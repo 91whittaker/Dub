@@ -170,6 +170,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   .actions button { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  .bpm-benchmark { margin-top: 1rem; padding: .85rem 0 0; border-top: 1px solid rgba(160,170,220,.25); }
+  .bpm-benchmark h3 { margin: 0 0 .25rem; font-size: .95rem; }
+  .bpm-benchmark p { margin: .3rem 0; }
+  .bpm-benchmark a { color: inherit; text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -208,6 +212,12 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <p class="fine" id="fileBarCount" hidden aria-live="polite"></p>
     <a class="button" id="fileSave" download hidden>Save converted file</a>
+    <aside class="bpm-benchmark" id="bpmBenchmark" aria-labelledby="bpmBenchmarkTitle">
+      <h3 id="bpmBenchmarkTitle">BPM accuracy benchmark</h3>
+      <p><strong>18/30 (60%)</strong> right on the first pick <span aria-hidden="true">·</span> <strong>23/30 (76.7%)</strong> right including alternate readings</p>
+      <p class="fine">30 labeled 18-second jive, quickstep, and tango recordings. A pick counts within 4% of the reference tempo; half or double speed doesn’t count by itself. This is a test-set score, not confidence for your upload.</p>
+      <p class="fine"><a href="https://github.com/CPJKU/BallroomAnnotations">Reference labels</a> · Tested December 20, 2026</p>
+    </aside>
   </section>
   <section id="linkPanel" hidden aria-label="YouTube link tools">
 
@@ -724,6 +734,7 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     $("#filePanel").hidden = localMode === "youtube";
     $("#linkPanel").hidden = localMode !== "youtube";
     $("#fileOutput").hidden = localMode !== "convert";
+    $("#bpmBenchmark").hidden = localMode !== "bpm";
     const label = localMode === "convert" ? "Convert a file" : "Find BPM";
     $("#fileTitle").textContent = label;
     $("#fileSubmit").textContent = localMode === "convert" ? "Convert file" : label;
