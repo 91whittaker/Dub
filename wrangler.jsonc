@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dub",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-20",
+  "containers": [
+    {
+      "class_name": "DubContainer",
+      "image": "./Dockerfile",
+      "max_instances": 1,
+      "instance_type": "standard-1"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "DUB", "class_name": "DubContainer" }]
+  },
+  "exports": {
+    "DubContainer": { "type": "durable-object", "storage": "sqlite" }
+  }
+}
