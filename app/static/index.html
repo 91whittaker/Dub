@@ -120,6 +120,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   color: white; background: var(--ink);
 }
 .tempo small { display: block; font-weight: 500; color: #c9d0db; }
+.tempo small[hidden] { display: none; }
 .tempo strong { font: 800 2.25rem/1.15 var(--display); font-variant-numeric: tabular-nums; }
 .tempo .unit { margin-left: 6px; color: var(--amber); font: 600 .95rem var(--display); }
 .beats { display: flex; gap: 5px; }
@@ -205,6 +206,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <div>
         <small id="tempoLabel">Estimated tempo</small>
         <strong id="bpm"></strong><span id="unit" class="unit">BPM</span>
+        <small id="alternateBpm" hidden></small>
       </div>
       <div id="beats" class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     </div>
@@ -254,11 +256,15 @@ const state = { url: "", info: null, timer: null, version: 0 };
 // meter
 const meter = $("#meter");
 for (let i = 0; i < SEGMENTS; i++) meter.appendChild(document.createElement("i"));
-function showTempo(bpm) {
+function showTempo(bpm, alternate) {
   const detected = Number.isFinite(bpm) && bpm > 0;
   $("#tempoLabel").textContent = detected ? "Estimated tempo" : "No steady beat detected";
   $("#bpm").textContent = detected ? String(bpm) : "";
   $("#unit").hidden = $("#beats").hidden = !detected;
+  const alternateLabel = $("#alternateBpm");
+  const hasAlternate = detected && Number.isFinite(alternate) && alternate > 0;
+  alternateLabel.textContent = hasAlternate ? `Also fits: ${alternate} BPM (${alternate < bpm ? "half" : "double"}-time)` : "";
+  alternateLabel.hidden = !hasAlternate;
   if (detected) $("#beats").style.setProperty("--interval", (60 / bpm) + "s");
   $("#tempo").hidden = false;
 }
@@ -439,7 +445,7 @@ async function poll(id, version) {
     const job = await api(`/api/jobs/${id}`);
     if (version !== state.version) return;
     setMeter(job.progress);
-    if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm);
+    if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm, job.alternate_bpm);
     if (job.status === "error") {
       pauseAction("media", job.retry_after, job.error === YOUTUBE_LIMITED);
       return fail(job.error || "Conversion failed.");

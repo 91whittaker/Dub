@@ -11,7 +11,7 @@ FRAMES_PER_SECOND = RATE // HOP
 WINDOW = 256
 
 
-def estimate_bpm(pcm: bytes) -> float | None:
+def estimate_bpm_pair(pcm: bytes) -> tuple[float, float | None] | None:
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
     if len(samples) < RATE * 8 or np.max(np.abs(samples)) < 0.001:
         return None
@@ -114,10 +114,27 @@ def estimate_bpm(pcm: bytes) -> float | None:
     best = int(np.argmax(score))
     if score[best] < 0.18 or support[best] < 0.2:
         return None
-    return float(tempos[best])
+    primary = float(tempos[best])
+    alternates = []
+    for target in (primary / 2, primary * 2):
+        if not tempos[0] <= target <= tempos[-1]:
+            continue
+        close = np.flatnonzero(np.abs(tempos - target) <= target * 0.025)
+        i = close[np.argmax(score[close])]
+        if not (0 < i < len(score) - 1 and score[i] >= score[i-1] and score[i] >= score[i+1]):
+            continue
+        margin = score[best] - score[i]
+        if margin <= 0.12 and score[i] >= 0.18 and support[i] >= 0.2:
+            alternates.append((score[i], float(tempos[i])))
+    return primary, max(alternates)[1] if alternates else None
 
 
-def detect_bpm(source: Path, duration: float) -> float | None:
+def estimate_bpm(pcm: bytes) -> float | None:
+    estimate = estimate_bpm_pair(pcm)
+    return estimate[0] if estimate else None
+
+
+def detect_bpm_pair(source: Path, duration: float) -> tuple[float, float | None] | None:
     """BPM is optional. A failed analysis must never cost a user their file."""
     try:
         start = min(30, max(0, (duration - 60) / 2))
@@ -127,7 +144,13 @@ def detect_bpm(source: Path, duration: float) -> float | None:
              "-ar", str(RATE), "-f", "s16le", "pipe:1"],
             capture_output=True, timeout=20, check=True,
         )
-        return estimate_bpm(result.stdout)
+        return estimate_bpm_pair(result.stdout)
     except Exception as exc:
         logging.getLogger("uvicorn.error").info("dub tempo failure=%s", type(exc).__name__)
         return None
+
+
+
+def detect_bpm(source: Path, duration: float) -> float | None:
+    estimate = detect_bpm_pair(source, duration)
+    return estimate[0] if estimate else None

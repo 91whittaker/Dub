@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .tempo import detect_bpm
+from .tempo import detect_bpm_pair
 from .youtube import (
     Downloader, LIMITED, REFUSED, QuietLog, SourceStopped, check_available,
     clean_url, pause, preview, remaining,
@@ -274,8 +274,8 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
 
         media = files[0]
         update(job_id, status="analyzing", progress=89)
-        bpm = detect_bpm(media, info.get("duration") or 0)
-        update(job_id, bpm=bpm, status="converting", progress=91)
+        bpm, alternate = detect_bpm_pair(media, info.get("duration") or 0) or (None, None)
+        update(job_id, bpm=bpm, alternate_bpm=alternate, status="converting", progress=91)
         filename = f"{title}.{fmt}"
         final = folder / f"output.{fmt}"
         if fmt == "mp4":
