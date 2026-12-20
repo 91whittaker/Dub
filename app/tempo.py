@@ -74,6 +74,43 @@ def estimate_bpm(pcm: bytes) -> float | None:
         if low_one.max() >= 0.30:
             score = 0.24 * score + 0.76 * low_score
             support = np.maximum(support, low_support)
+    # Compare plausible beat grids against the repeating low-end accent at
+    # the start of a bar. Keep this a tie-breaker, not a fixed meter assumption.
+    if low_corr is not None:
+        peaks = np.flatnonzero((score[1:-1] > score[:-2]) & (score[1:-1] >= score[2:])) + 1
+        peaks = np.unique(np.r_[peaks, np.argmax(score)])
+        strongest = peaks[np.argsort(score[peaks])[-10:]]
+        plausible = strongest[score[strongest] >= score.max() - 0.20]
+        bass = np.maximum(low_flux - np.convolve(low_flux, np.ones(25) / 25, mode="same"), 0)
+        onset = np.flatnonzero((bass[1:-1] >= bass[:-2]) & (bass[1:-1] > bass[2:])) + 1
+        onset = onset[bass[onset] >= np.percentile(bass, 97)]
+        if len(onset) >= 10 and bass[onset].sum() > 0:
+            amp = bass[onset]
+            for i in plausible:
+                hints = []
+                for meter in (3, 4):
+                    period = lag[i] * meter
+                    if len(bass) < 4 * period:
+                        continue
+                    # Fold strong bass onsets across bars. The template peaks
+                    # only if the accent recurs at the same bar phase.
+                    bins = meter * 16
+                    phase = np.mod(np.rint(onset / period * bins).astype(int), bins)
+                    profile = np.bincount(phase, weights=amp, minlength=bins)
+                    profile = (profile + np.roll(profile, 1) + np.roll(profile, -1)) / amp.sum()
+                    starts = np.arange(16)
+                    on_grid = sum(profile[starts + beat * 16] for beat in range(meter))
+                    off_grid = sum(profile[(starts + beat * 16 + 8) % bins] for beat in range(meter))
+                    for beat in range(meter):
+                        down = profile[starts + beat * 16]
+                        other = (on_grid - down) / (meter - 1)
+                        # Don't call each bar a beat: intervening on-beats must
+                        # also carry evidence, not just one repeated impact.
+                        value = np.maximum(down - other, 0) * np.minimum(1, other * 9)
+                        value *= np.maximum(on_grid - off_grid, 0)
+                        hints.append(float(value.max()))
+                if hints:
+                    score[i] += 0.14 * max(hints)
     best = int(np.argmax(score))
     if score[best] < 0.18 or support[best] < 0.2:
         return None
