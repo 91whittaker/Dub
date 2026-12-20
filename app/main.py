@@ -30,7 +30,7 @@ from pydantic import BaseModel
 from .tempo import detect_bpm
 from .youtube import (
     Downloader, LIMITED, REFUSED, QuietLog, SourceStopped, check_available,
-    clean_url, preview, remaining,
+    clean_url, pause, preview, remaining,
 )
 
 # ---------------------------------------------------------------- config
@@ -65,6 +65,7 @@ app = FastAPI(title="Dub", docs_url=None, redoc_url=None)
 pool = ThreadPoolExecutor(max_workers=WORKERS)
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
+media_fetch_lock = threading.Lock()
 active_videos: set[str] = set()
 rate_lock = threading.Lock()
 hits: dict[tuple[str, str], deque] = defaultdict(deque)
@@ -240,18 +241,30 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
                 {"format": "bestaudio/best", "outtmpl": str(folder / "media.%(ext)s")}
             )
 
-        with Downloader(opts) as ydl:
-            # Resolve exactly once and validate before selecting/downloading streams.
-            info = ydl.extract_info(url, download=False, process=False)
-            if not info or info.get("_type", "video") != "video":
-                raise SourceStopped("Dub needs a single YouTube video.")
-            if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
-                raise SourceStopped("Live streams can't be converted.")
-            if (info.get("duration") or 0) > MAX_DURATION:
-                hours = MAX_DURATION / 3600
-                raise SourceStopped(f"Videos longer than {hours:g} hours aren't supported.")
-            update(job_id, status="downloading")
-            ydl.process_ie_result(info, download=True)
+        # Serialize upstream media across video IDs. Recheck after waiting, not
+        # just at submission. Leave analysis and conversion outside this gate.
+        with media_fetch_lock:
+            if remaining("media"):
+                raise SourceStopped(LIMITED)
+            try:
+                with Downloader(opts) as ydl:
+                    # Resolve exactly once and validate before selecting/downloading streams.
+                    info = ydl.extract_info(url, download=False, process=False)
+                    if not info or info.get("_type", "video") != "video":
+                        raise SourceStopped("Dub needs a single YouTube video.")
+                    if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
+                        raise SourceStopped("Live streams can't be converted.")
+                    if (info.get("duration") or 0) > MAX_DURATION:
+                        hours = MAX_DURATION / 3600
+                        raise SourceStopped(f"Videos longer than {hours:g} hours aren't supported.")
+                    update(job_id, status="downloading")
+                    ydl.process_ie_result(info, download=True)
+            except Exception as exc:
+                # Some extractor paths surface a 429 only as a wrapped error.
+                # Keep the transport's Retry-After if it already set a pause.
+                if friendly_error(exc) == LIMITED and not remaining("media"):
+                    pause("media", None)
+                raise
 
         title = safe_name(info.get("title", ""))
         files = [p for p in folder.glob("media.*") if p.name.count(".") == 1
