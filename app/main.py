@@ -30,7 +30,7 @@ from pydantic import BaseModel
 from .tempo import detect_bpm
 from .youtube import (
     Downloader, LIMITED, REFUSED, QuietLog, SourceStopped, check_available,
-    clean_url, preview,
+    clean_url, preview, remaining,
 )
 
 # ---------------------------------------------------------------- config
@@ -65,6 +65,8 @@ app = FastAPI(title="Dub", docs_url=None, redoc_url=None)
 pool = ThreadPoolExecutor(max_workers=WORKERS)
 jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
+active_videos: set[str] = set()
+rate_lock = threading.Lock()
 hits: dict[tuple[str, str], deque] = defaultdict(deque)
 
 
@@ -91,12 +93,15 @@ def client_ip(request: Request) -> str:
 def check_rate(request: Request, bucket: str, limit: int) -> None:
     key = (client_ip(request), bucket)
     now = time.time()
-    q = hits[key]
-    while q and now - q[0] > RATE_WINDOW:
-        q.popleft()
-    if len(q) >= limit:
-        raise HTTPException(429, "Too many requests. Wait a few minutes and try again.")
-    q.append(now)
+    with rate_lock:
+        q = hits[key]
+        while q and now - q[0] >= RATE_WINDOW:
+            q.popleft()
+        if len(q) >= limit:
+            wait = max(1, int(q[0] + RATE_WINDOW - now) + 1)
+            raise HTTPException(429, "Dub’s request limit was reached. Please wait.",
+                                headers={"Retry-After": str(wait)})
+        q.append(now)
 
 
 def safe_name(title: str) -> str:
@@ -282,6 +287,9 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
         logging.getLogger("uvicorn.error").info("dub job failure=%s", type(exc).__name__)
         update(job_id, status="error", error=friendly_error(exc))
         shutil.rmtree(folder, ignore_errors=True)
+    finally:
+        with jobs_lock:
+            active_videos.discard(url)
 
 
 def convert_to_mp4(src: Path, out: Path) -> None:
@@ -321,25 +329,36 @@ def health() -> dict:
 @app.post("/api/info")
 def info(body: InfoRequest, request: Request) -> dict:
     check_rate(request, "info", RATE_LIMIT * 3)
-    return preview(clean_url(body.url))
+    return {**preview(clean_url(body.url)), "retry_after": remaining("media")}
 
 
 @app.post("/api/jobs")
 def create_job(body: JobRequest, request: Request) -> dict:
-    check_rate(request, "jobs", RATE_LIMIT)
     url = clean_url(body.url)
     if body.quality not in QUALITIES[body.format]:
         raise HTTPException(400, "Unsupported quality for that format.")
     check_available("media")
     job_id = uuid.uuid4().hex
     with jobs_lock:
+        # One in-flight request per video, including aliases and quality changes.
+        # Never give a second caller the first caller's download link.
+        if url in active_videos:
+            raise HTTPException(409, "Dub is already processing this video. Please wait.")
+        check_rate(request, "jobs", RATE_LIMIT)
+        active_videos.add(url)
         jobs[job_id] = {
             "status": "queued",
             "progress": 0,
             "created": time.time(),
             "format": body.format,
         }
-    pool.submit(run_job, job_id, url, body.format, body.quality)
+    try:
+        pool.submit(run_job, job_id, url, body.format, body.quality)
+    except RuntimeError:
+        with jobs_lock:
+            active_videos.discard(url)
+            jobs.pop(job_id, None)
+        raise HTTPException(503, "Dub is restarting. Please try again shortly.") from None
     return {"id": job_id}
 
 
@@ -349,7 +368,10 @@ def job_status(job_id: str) -> dict:
         job = jobs.get(job_id)
         if not job:
             raise HTTPException(404, "This job has expired. Start again.")
-        return {k: v for k, v in job.items() if k not in {"created", "finished"}}
+        result = {k: v for k, v in job.items() if k not in {"created", "finished"}}
+    if result.get("error") == LIMITED:
+        result["retry_after"] = remaining("media")
+    return result
 
 
 @app.get("/api/jobs/{job_id}/file")

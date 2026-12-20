@@ -66,6 +66,7 @@ def pause(resource, retry_after):
             seconds = 300
     with _lock:
         _paused_until[resource] = max(_paused_until[resource], time.monotonic() + max(1, seconds))
+    log.info("dub cooldown scope=%s seconds=%d", resource, remaining(resource))
 
 
 def remaining(resource):

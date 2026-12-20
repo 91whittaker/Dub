@@ -90,6 +90,32 @@ class DubTests(unittest.TestCase):
         self.assertEqual(r.status_code, 429)
         self.assertGreaterEqual(int(r.headers["Retry-After"]), 899)
 
+    def test_cooldown_on_previews_and_failed_jobs(self):
+        youtube.pause("media", None)
+        with patch.object(main, "preview", return_value={"title": "Example"}):
+            info = self.client.post("/api/info", json={"url": URL}).json()
+            self.assertTrue(298 <= info["retry_after"] <= 300)
+        with patch.dict(main.jobs, {"failed": {"status": "error", "error": youtube.LIMITED}}):
+            result = self.client.get("/api/jobs/failed").json()
+            self.assertGreater(result["retry_after"], 0)
+            self.assertEqual(self.client.get("/api/jobs/failed/file").status_code, 404)
+        with patch.object(main.pool, "submit") as submit:
+            self.assertEqual(self.client.post("/api/jobs", json=JOB).status_code, 429)
+            submit.assert_not_called()
+        self.assertFalse(main.active_videos)
+
+    def test_one_job_per_video(self):
+        with patch.object(main.pool, "submit") as submit, patch.dict(main.jobs, {}):
+            try:
+                first = self.client.post("/api/jobs", json=JOB)
+                second = self.client.post("/api/jobs", json={**JOB, "url": "youtu.be/" + VIDEO_ID})
+                self.assertEqual(first.status_code, 200)
+                self.assertEqual(second.status_code, 409)
+                self.assertNotIn(first.json()["id"], second.text)
+                submit.assert_called_once()
+            finally:
+                main.active_videos.discard(URL)
+
     def test_validate_before_downloading(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(main, "WORK_DIR", Path(tmp)), \
              patch.object(main.Downloader, "process_ie_result") as download:

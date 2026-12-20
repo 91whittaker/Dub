@@ -162,6 +162,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   </form>
   <p id="message" class="message" role="status" aria-live="polite"></p>
 
+  <p id="lookupWait" class="message" hidden></p>
   <section id="result" hidden>
     <div class="media">
       <img id="thumb" alt="">
@@ -191,8 +192,9 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </fieldset>
 
     <p id="availability" class="message">YouTube provides the preview. Dub checks download access when you convert.</p>
+    <p id="mediaWait" class="message" hidden></p>
     <div class="actions">
-      <button id="convert" type="button" aria-describedby="availability">Convert</button>
+      <button id="convert" type="button" aria-describedby="availability mediaWait">Convert</button>
     </div>
   </section>
 
@@ -267,7 +269,12 @@ async function api(path, options) {
   const res = await fetch(path, options);
   let data = {};
   try { data = await res.json(); } catch { /* non-JSON error */ }
-  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Dub couldn’t complete this request. Try again later.");
+  if (!res.ok) {
+    if (res.status === 429) {
+      pauseAction(path === "/api/info" ? "lookup" : "media", Number(res.headers.get("Retry-After")));
+    }
+    throw new Error(typeof data.detail === "string" ? data.detail : "Dub couldn’t complete this request. Try again later.");
+  }
   return data;
 }
 const fmtTime = (s) => {
@@ -307,15 +314,39 @@ function renderChips() {
   }
 }
 
+// Cooldowns never resubmit requests. Only a new click can start a job.
+const waits = { lookup: 0, media: 0 };
+let waitingTimer, converting = false, lookingUp = false;
+function refreshActions() {
+  clearTimeout(waitingTimer);
+  const left = (key) => Math.max(0, Math.ceil((waits[key] - Date.now()) / 1000));
+  const lookup = left("lookup"), media = left("media");
+  $("#lookupBtn").disabled = lookingUp || lookup > 0;
+  $("#convert").disabled = converting || media > 0;
+  for (const [id, seconds, label] of [["#lookupWait", lookup, "Previews"], ["#mediaWait", media, "Downloads"]]) {
+    const el = $(id);
+    el.hidden = !seconds;
+    el.textContent = seconds ? label + " paused by a rate limit. Try again in " + fmtTime(seconds) + "." : "";
+  }
+  if (lookup || media) waitingTimer = setTimeout(refreshActions, 1000);
+}
+function pauseAction(key, seconds) {
+  if (Number.isFinite(seconds) && seconds > 0) {
+    waits[key] = Math.max(waits[key], Date.now() + seconds * 1000);
+    refreshActions();
+  }
+}
+
 // look up
 $("#lookup").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (lookingUp || waits.lookup > Date.now()) return;
   const url = $("#url").value.trim();
   if (!url) { say("Paste a YouTube link first.", true); return; }
   resetJob();
   const version = state.version;
   $("#result").hidden = true;
-  $("#lookupBtn").disabled = true;
+  lookingUp = true; refreshActions();
   say("Looking up the video…");
   try {
     const info = await api("/api/info", {
@@ -325,6 +356,7 @@ $("#lookup").addEventListener("submit", async (e) => {
     if (info.is_live) throw new Error("Live streams can't be converted.");
     if (info.too_long) throw new Error("That video is too long for this server.");
     state.url = url; state.info = info;
+    pauseAction("media", info.retry_after);
     $("#availability").textContent = info.preview_available === false
       ? "Preview unavailable. Dub will check this link when you convert."
       : "YouTube provides the preview. Dub checks download access when you convert.";
@@ -342,7 +374,7 @@ $("#lookup").addEventListener("submit", async (e) => {
   } catch (err) {
     if (version === state.version) say(err.message, true);
   } finally {
-    if (version === state.version) $("#lookupBtn").disabled = false;
+    if (version === state.version) { lookingUp = false; refreshActions(); }
   }
 });
 
@@ -355,23 +387,24 @@ $("#chips").addEventListener("change", resetJob);
 // Invalidate an old preview or job if the user edits the link.
 $("#url").addEventListener("input", () => {
   resetJob();
-  $("#lookupBtn").disabled = false;
+  lookingUp = false; refreshActions();
   $("#result").hidden = true;
   state.url = ""; state.info = null;
   say("");
 });
 
 function setBusy(busy) {
-  $("#convert").disabled = busy;
+  converting = busy; refreshActions();
   document.querySelectorAll("#result fieldset").forEach((el) => { el.disabled = busy; });
 }
 
 // convert
 $("#convert").addEventListener("click", async () => {
   const format = currentFormat(), quality = currentQuality();
-  if (!quality || !state.url || state.url !== $("#url").value.trim()) return;
+  if (converting || waits.media > Date.now() || !quality || !state.url || state.url !== $("#url").value.trim()) return;
   const version = ++state.version;
   setBusy(true);
+  $("#save").removeAttribute("href");
   $("#tempo").hidden = true;
   $("#progress").hidden = false; $("#done").hidden = true;
   setMeter(0); $("#status").textContent = "Starting…"; $("#status").style.color = "";
@@ -390,7 +423,10 @@ async function poll(id, version) {
     if (version !== state.version) return;
     setMeter(job.progress);
     if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm);
-    if (job.status === "error") return fail(job.error || "Conversion failed.");
+    if (job.status === "error") {
+      pauseAction("media", job.retry_after);
+      return fail(job.error || "Conversion failed.");
+    }
     if (job.status === "done") return finish(id, job);
     const label = { queued: "Waiting in line…", checking: "Checking download access with YouTube…", downloading: `Downloading, ${Math.round(job.progress)}%`, analyzing: "Measuring BPM…", converting: "Converting…" }[job.status] || "Working…";
     $("#status").textContent = label;
