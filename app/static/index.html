@@ -271,7 +271,7 @@ async function api(path, options) {
   try { data = await res.json(); } catch { /* non-JSON error */ }
   if (!res.ok) {
     if (res.status === 429) {
-      pauseAction(path === "/api/info" ? "lookup" : "media", Number(res.headers.get("Retry-After")));
+      pauseAction(path === "/api/info" ? "lookup" : "media", Number(res.headers.get("Retry-After")), data.detail === YOUTUBE_LIMITED);
     }
     throw new Error(typeof data.detail === "string" ? data.detail : "Dub couldn’t complete this request. Try again later.");
   }
@@ -315,7 +315,9 @@ function renderChips() {
 }
 
 // Cooldowns never resubmit requests. Only a new click can start a job.
+const YOUTUBE_LIMITED = "YouTube is rate-limiting Dub. Please try again later.";
 const waits = { lookup: 0, media: 0 };
+const youtubeLimited = { lookup: false, media: false };
 let waitingTimer, converting = false, lookingUp = false;
 function refreshActions() {
   clearTimeout(waitingTimer);
@@ -323,18 +325,21 @@ function refreshActions() {
   const lookup = left("lookup"), media = left("media");
   $("#lookupBtn").disabled = lookingUp || lookup > 0;
   $("#convert").disabled = converting || media > 0;
-  for (const [id, seconds, label] of [["#lookupWait", lookup, "Previews"], ["#mediaWait", media, "Downloads"]]) {
+  for (const [key, id, seconds, action] of [["lookup", "#lookupWait", lookup, "preview"], ["media", "#mediaWait", media, "download"]]) {
     const el = $(id);
-    el.hidden = !seconds;
-    el.textContent = seconds ? label + " paused by a rate limit. Try again in " + fmtTime(seconds) + "." : "";
+    const wait = seconds ? "Dub’s " + action + " cooldown: " + fmtTime(seconds) + "." : "";
+    const status = youtubeLimited[key] ? "YouTube rate-limited the latest " + action + " request. YouTube’s reset time isn’t confirmed." : "";
+    el.textContent = [status, wait].filter(Boolean).join(" ");
+    el.hidden = !el.textContent;
   }
   if (lookup || media) waitingTimer = setTimeout(refreshActions, 1000);
 }
-function pauseAction(key, seconds) {
+function pauseAction(key, seconds, fromYouTube = false) {
+  if (fromYouTube) youtubeLimited[key] = true;
   if (Number.isFinite(seconds) && seconds > 0) {
     waits[key] = Math.max(waits[key], Date.now() + seconds * 1000);
-    refreshActions();
   }
+  refreshActions();
 }
 
 // look up
@@ -356,7 +361,8 @@ $("#lookup").addEventListener("submit", async (e) => {
     if (info.is_live) throw new Error("Live streams can't be converted.");
     if (info.too_long) throw new Error("That video is too long for this server.");
     state.url = url; state.info = info;
-    pauseAction("media", info.retry_after);
+    if (info.preview_available !== false) youtubeLimited.lookup = false;
+    pauseAction("media", info.retry_after, info.retry_after > 0);
     $("#availability").textContent = info.preview_available === false
       ? "Preview unavailable. Dub will check this link when you convert."
       : "YouTube provides the preview. Dub checks download access when you convert.";
@@ -424,7 +430,7 @@ async function poll(id, version) {
     setMeter(job.progress);
     if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm);
     if (job.status === "error") {
-      pauseAction("media", job.retry_after);
+      pauseAction("media", job.retry_after, job.error === YOUTUBE_LIMITED);
       return fail(job.error || "Conversion failed.");
     }
     if (job.status === "done") return finish(id, job);
@@ -435,6 +441,7 @@ async function poll(id, version) {
 }
 
 function finish(id, job) {
+  youtubeLimited.media = false;
   setMeter(100);
   $("#status").textContent = job.format.toUpperCase() + " ready.";
   $("#save").href = `/api/jobs/${id}/file`;
