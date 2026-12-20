@@ -5,10 +5,10 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt 'yt-dlp[default]' \
+RUN pip install --no-cache-dir -r requirements.txt \
  && deno --version \
  && python -m pip show yt-dlp-ejs
 COPY app ./app
-ENV DUB_WORK_DIR=/tmp/dub-jobs
+ENV DUB_WORK_DIR=/tmp/dub-jobs OPENBLAS_NUM_THREADS=1
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

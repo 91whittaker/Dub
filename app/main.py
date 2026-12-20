@@ -1,4 +1,4 @@
-"""Dub: convert a YouTube link to MP3, WAV or MP4.
+"""Dub: convert a YouTube link to audio or video and estimate tempo.
 
 Run:  uvicorn app.main:app --reload
 Needs: ffmpeg on PATH, and `pip install -r requirements.txt`.
@@ -21,13 +21,17 @@ from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlparse
 
-import yt_dlp
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+from .tempo import detect_bpm
+from .youtube import (
+    Downloader, LIMITED, REFUSED, QuietLog, SourceStopped, check_available,
+    clean_url, preview,
+)
 
 # ---------------------------------------------------------------- config
 BASE_DIR = Path(__file__).parent
@@ -40,20 +44,21 @@ WORKERS = int(os.environ.get("DUB_WORKERS", 2))
 COOKIES_FILE = os.environ.get("DUB_COOKIES_FILE")  # optional, see README
 TRUST_PROXY = os.environ.get("DUB_TRUST_PROXY") == "1"
 
-ALLOWED_HOSTS = {
-    "youtube.com",
-    "www.youtube.com",
-    "m.youtube.com",
-    "music.youtube.com",
-    "youtu.be",
-}
-
 QUALITIES = {
     "mp3": {"128", "192", "256", "320"},
     "wav": {"16-44", "24-48"},
+    "flac": {"16-44", "24-48"},
+    "m4a": {"128", "192", "256"},
+    "aiff": {"16-44", "24-48"},
+    "ogg": {"4", "6", "8"},
+    "opus": {"96", "128", "160", "192"},
     "mp4": {"360", "480", "720", "1080", "best"},
 }
-MEDIA_TYPES = {"mp3": "audio/mpeg", "wav": "audio/wav", "mp4": "video/mp4"}
+MEDIA_TYPES = {
+    "mp3": "audio/mpeg", "wav": "audio/wav", "mp4": "video/mp4",
+    "flac": "audio/flac", "m4a": "audio/mp4", "aiff": "audio/aiff",
+    "ogg": "audio/ogg", "opus": "audio/ogg",
+}
 
 WORK_DIR.mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="Dub", docs_url=None, redoc_url=None)
@@ -70,7 +75,7 @@ class InfoRequest(BaseModel):
 
 class JobRequest(BaseModel):
     url: str
-    format: Literal["mp3", "wav", "mp4"]
+    format: Literal["mp3", "wav", "mp4", "flac", "m4a", "aiff", "ogg", "opus"]
     quality: str
 
 
@@ -94,15 +99,6 @@ def check_rate(request: Request, bucket: str, limit: int) -> None:
     q.append(now)
 
 
-def clean_url(raw: str) -> str:
-    raw = raw.strip()
-    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme not in ("http", "https") or host not in ALLOWED_HOSTS:
-        raise HTTPException(400, "Paste a YouTube link, like https://youtu.be/…")
-    return parsed.geturl()
-
-
 def safe_name(title: str) -> str:
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", title)
     name = re.sub(r"\s+", " ", name).strip(" .")
@@ -111,17 +107,29 @@ def safe_name(title: str) -> str:
 
 def friendly_error(exc: Exception) -> str:
     text = str(exc)
+    if isinstance(exc, SourceStopped):
+        return text
+    if "HTTP Error 429" in text:
+        return LIMITED
+    if "HTTP Error 403" in text or "HTTP Error 401" in text:
+        return REFUSED
+    if "Conversion failed" in text:
+        return "The audio or video couldn’t be converted. Try another format."
+    if "player response" in text.lower():
+        return "Dub couldn’t read the YouTube player response. No file was created."
+    if "timed out" in text.lower():
+        return "YouTube took too long to respond. Try again later."
     if "Sign in to confirm" in text or "not a bot" in text:
-        return "YouTube is asking this server to prove it is not a bot. The host needs a cookies file (see README)."
+        return "YouTube requires verification for this request. Dub can’t download this video."
     if "Private video" in text:
         return "That video is private."
     if "age" in text.lower() and "confirm" in text.lower():
         return "That video is age-restricted and can't be fetched without a signed-in session."
     if "unavailable" in text.lower():
-        return "That video is unavailable in this region or has been removed."
+        return "YouTube says this video is unavailable."
     if "Requested format is not available" in text:
-        return "That quality isn't available for this video. Pick a lower one."
-    return "Couldn't process that video. Check the link and try again."
+        return "That quality isn't available for this video. Try Best available."
+    return "Dub couldn’t finish the conversion. No file was created."
 
 
 def base_opts() -> dict:
@@ -130,7 +138,11 @@ def base_opts() -> dict:
         "no_warnings": True,
         "noplaylist": True,
         "socket_timeout": 20,
-        "retries": 3,
+        "logger": QuietLog(),
+        "extractor_retries": 0,
+        "retries": 0,
+        "fragment_retries": 0,
+        "skip_unavailable_fragments": False,
         "max_filesize": 2 * 1024**3,
     }
     if COOKIES_FILE:
@@ -142,6 +154,8 @@ def update(job_id: str, **fields) -> None:
     with jobs_lock:
         if job_id in jobs:
             jobs[job_id].update(fields)
+            if fields.get("status") in {"done", "error"}:
+                jobs[job_id]["finished"] = time.time()
 
 
 def progress_hook(job_id: str):
@@ -162,17 +176,33 @@ def progress_hook(job_id: str):
 
 # ---------------------------------------------------------------- work
 def convert_audio(src: Path, out: Path, fmt: str, quality: str, meta: dict) -> None:
-    cmd = ["ffmpeg", "-y", "-i", str(src), "-vn", "-ac", "2"]
-    if fmt == "mp3":
-        cmd += ["-codec:a", "libmp3lame", "-b:a", f"{quality}k"]
-        if meta.get("title"):
-            cmd += ["-metadata", f"title={meta['title']}"]
-        if meta.get("uploader"):
-            cmd += ["-metadata", f"artist={meta['uploader']}"]
-    elif quality == "24-48":
-        cmd += ["-ar", "48000", "-c:a", "pcm_s24le"]
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(src),
+           "-map", "0:a:0", "-vn", "-ac", "2"]
+    codecs = {"mp3": "libmp3lame", "m4a": "aac", "opus": "libopus"}
+    if fmt in codecs:
+        cmd += ["-c:a", codecs[fmt], "-b:a", f"{quality}k"]
+        if fmt == "opus":
+            cmd += ["-ar", "48000"]
+    elif fmt == "ogg":
+        cmd += ["-c:a", "libvorbis", "-q:a", quality]
+    elif fmt in ("wav", "aiff", "flac"):
+        high_res = quality == "24-48"
+        cmd += ["-ar", "48000" if high_res else "44100"]
+        if fmt == "flac":
+            cmd += ["-c:a", "flac", "-sample_fmt", "s32" if high_res else "s16",
+                    "-bits_per_raw_sample", "24" if high_res else "16"]
+        else:
+            depth = 24 if high_res else 16
+            endian = "be" if fmt == "aiff" else "le"
+            cmd += ["-c:a", f"pcm_s{depth}{endian}"]
     else:
-        cmd += ["-ar", "44100", "-c:a", "pcm_s16le"]
+        raise ValueError("Unknown audio format")
+    for key, value in (("title", meta.get("title")), ("artist", meta.get("uploader"))):
+        if value:
+            cmd += ["-metadata", f"{key}={value}"]
+    if meta.get("bpm") and fmt in {"mp3", "flac", "ogg", "opus"}:
+        tag = "TBPM" if fmt == "mp3" else "BPM"
+        cmd += ["-metadata", f"{tag}={round(meta['bpm'])}"]
     cmd.append(str(out))
     try:
         subprocess.run(cmd, capture_output=True, check=True, timeout=1800)
@@ -182,9 +212,9 @@ def convert_audio(src: Path, out: Path, fmt: str, quality: str, meta: dict) -> N
 
 def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
     folder = WORK_DIR / job_id
-    folder.mkdir(parents=True, exist_ok=True)
     try:
-        update(job_id, status="downloading")
+        folder.mkdir(parents=True, exist_ok=True)
+        update(job_id, status="checking")
         opts = base_opts()
         opts["progress_hooks"] = [progress_hook(job_id)]
 
@@ -194,7 +224,7 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
                 {
                     "format": (
                         f"bv*{cap}[vcodec^=avc1]+ba[ext=m4a]/"
-                        f"bv*{cap}+ba/b{cap}/b"
+                        f"bv*{cap}+ba/b{cap}"
                     ),
                     "merge_output_format": "mp4",
                     "outtmpl": str(folder / "media.%(ext)s"),
@@ -205,38 +235,51 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
                 {"format": "bestaudio/best", "outtmpl": str(folder / "media.%(ext)s")}
             )
 
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-            if info.get("is_live"):
-                raise ValueError("Live streams can't be converted.")
+        with Downloader(opts) as ydl:
+            # Resolve exactly once and validate before selecting/downloading streams.
+            info = ydl.extract_info(url, download=False, process=False)
+            if not info or info.get("_type", "video") != "video":
+                raise SourceStopped("Dub needs a single YouTube video.")
+            if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
+                raise SourceStopped("Live streams can't be converted.")
             if (info.get("duration") or 0) > MAX_DURATION:
                 hours = MAX_DURATION / 3600
-                raise ValueError(f"Videos longer than {hours:g} hours aren't supported.")
+                raise SourceStopped(f"Videos longer than {hours:g} hours aren't supported.")
+            update(job_id, status="downloading")
             ydl.process_ie_result(info, download=True)
 
         title = safe_name(info.get("title", ""))
-        media = next(iter(sorted(folder.glob("media.*"))), None)
-        if media is None:
+        files = [p for p in folder.glob("media.*") if p.name.count(".") == 1
+                 and p.suffix not in {".part", ".ytdl", ".temp"} and p.stat().st_size]
+        if len(files) != 1:
             raise RuntimeError("No file was produced")
 
-        final = folder / f"{title}.{fmt}"
+        media = files[0]
+        update(job_id, status="analyzing", progress=89)
+        bpm = detect_bpm(media, info.get("duration") or 0)
+        update(job_id, bpm=bpm, status="converting", progress=91)
+        filename = f"{title}.{fmt}"
+        final = folder / f"output.{fmt}"
         if fmt == "mp4":
-            media.rename(final) if media.suffix == ".mp4" else convert_to_mp4(media, final)
+            if media.suffix == ".mp4":
+                media.rename(final)
+            else:
+                convert_to_mp4(media, final)
         else:
-            update(job_id, status="converting", progress=90)
-            convert_audio(media, final, fmt, quality, info)
+            convert_audio(media, final, fmt, quality, {**info, "bpm": bpm})
             media.unlink(missing_ok=True)
 
+        if final.stat().st_size == 0:
+            raise RuntimeError("Empty output")
         update(
             job_id,
             status="done",
             progress=100,
-            filename=final.name,
+            filename=filename,
             size=final.stat().st_size,
         )
-    except ValueError as exc:
-        update(job_id, status="error", error=str(exc))
     except Exception as exc:  # noqa: BLE001 - surface a friendly message
+        logging.getLogger("uvicorn.error").info("dub job failure=%s", type(exc).__name__)
         update(job_id, status="error", error=friendly_error(exc))
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -259,7 +302,7 @@ def janitor() -> None:
         time.sleep(60)
         cutoff = time.time() - JOB_TTL
         with jobs_lock:
-            expired = [i for i, j in jobs.items() if j["created"] < cutoff]
+            expired = [i for i, j in jobs.items() if j.get("finished", float("inf")) < cutoff]
             for job_id in expired:
                 jobs.pop(job_id, None)
         for job_id in expired:
@@ -275,111 +318,10 @@ def health() -> dict:
     return {"ok": True, "ffmpeg": shutil.which("ffmpeg") is not None}
 
 
-# One-shot, data-minimized diagnostics for the licensed Blender test clip only.
-_DIAG_URL = "https://www.youtube.com/watch?v=WhWc3b3KhnY"
-_diag_lock = threading.Lock()
-_diag_used = False
-
-
-class _DiagnosticLog:
-    def __init__(self):
-        self.events = set()
-
-    def _record(self, message):
-        message = message.lower()
-        groups = (
-            ("explicit_bot_gate", ("not a bot", "confirm you’re not a bot")),
-            ("explicit_sign_in", ("sign in to confirm", "login required")),
-            ("http_denial_warning", ("http error 401", "http error 403", "http error 429")),
-            ("player_response_missing", ("failed to extract any player response",)),
-            ("javascript_runtime", ("javascript runtime", "js runtime", "javascript challenge")),
-            ("network_warning", ("timed out", "certificate verify", "connection reset", "name resolution")),
-            ("extractor_warning", ("unable to extract", "failed to parse", "unsupported")),
-        )
-        matched = {category for category, labels in groups if any(label in message for label in labels)}
-        self.events.update(matched or {"other"})
-
-    def debug(self, message):
-        pass
-
-    def warning(self, message):
-        self._record(message)
-
-    def error(self, message):
-        self._record(message)
-
-
-def _diagnostic_info(url, options):
-    log = _DiagnosticLog()
-    codes = set()
-    classes = set()
-    result = "ok"
-
-    class DiagnosticDownloader(yt_dlp.YoutubeDL):
-        def urlopen(self, request):
-            try:
-                response = super().urlopen(request)
-            except Exception as exc:
-                classes.add(type(exc).__name__)
-                status = getattr(exc, "status", getattr(exc, "code", None))
-                if type(status) is int and 100 <= status <= 599:
-                    codes.add(status)
-                raise
-            status = getattr(response, "status", None)
-            if type(status) is int and 100 <= status <= 599:
-                codes.add(status)
-            return response
-
-    try:
-        with DiagnosticDownloader({**options, "logger": log, "no_warnings": False}) as ydl:
-            return ydl.extract_info(url, download=False)
-    except Exception as exc:
-        result = type(exc).__name__
-        raise
-    finally:
-        logging.getLogger("uvicorn.error").info(
-            "dub_extractor_diagnostic runtime_deno=%s http=%s transport=%s warnings=%s result=%s",
-            bool(shutil.which("deno")), sorted(codes), sorted(classes), sorted(log.events), result,
-        )
-
-
 @app.post("/api/info")
 def info(body: InfoRequest, request: Request) -> dict:
     check_rate(request, "info", RATE_LIMIT * 3)
-    url = clean_url(body.url)
-    global _diag_used
-    diagnose = False
-    if url == _DIAG_URL:
-        with _diag_lock:
-            diagnose = not _diag_used
-            _diag_used = True
-    options = {**base_opts(), "skip_download": True}
-    try:
-        if diagnose:
-            data = _diagnostic_info(url, options)
-        else:
-            with yt_dlp.YoutubeDL(options) as ydl:
-                data = ydl.extract_info(url, download=False)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(422, friendly_error(exc)) from exc
-
-    heights = sorted(
-        {
-            f["height"]
-            for f in data.get("formats", [])
-            if f.get("height") and f.get("vcodec") not in (None, "none")
-        }
-    )
-    duration = data.get("duration") or 0
-    return {
-        "title": data.get("title", "Untitled"),
-        "uploader": data.get("uploader") or data.get("channel") or "",
-        "duration": duration,
-        "thumbnail": data.get("thumbnail"),
-        "heights": heights,
-        "is_live": bool(data.get("is_live")),
-        "too_long": duration > MAX_DURATION,
-    }
+    return preview(clean_url(body.url))
 
 
 @app.post("/api/jobs")
@@ -388,6 +330,7 @@ def create_job(body: JobRequest, request: Request) -> dict:
     url = clean_url(body.url)
     if body.quality not in QUALITIES[body.format]:
         raise HTTPException(400, "Unsupported quality for that format.")
+    check_available("media")
     job_id = uuid.uuid4().hex
     with jobs_lock:
         jobs[job_id] = {
@@ -406,7 +349,7 @@ def job_status(job_id: str) -> dict:
         job = jobs.get(job_id)
         if not job:
             raise HTTPException(404, "This job has expired. Start again.")
-        return {k: v for k, v in job.items() if k != "created"}
+        return {k: v for k, v in job.items() if k not in {"created", "finished"}}
 
 
 @app.get("/api/jobs/{job_id}/file")
@@ -415,7 +358,7 @@ def job_file(job_id: str):
         job = jobs.get(job_id)
     if not job or job.get("status") != "done":
         raise HTTPException(404, "File not ready or expired.")
-    path = WORK_DIR / job_id / job["filename"]
+    path = WORK_DIR / job_id / ("output." + job["format"])
     if not path.exists():
         raise HTTPException(404, "File not ready or expired.")
     return FileResponse(

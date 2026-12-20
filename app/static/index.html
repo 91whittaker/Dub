@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dub: YouTube to MP3, WAV or MP4</title>
-<meta name="description" content="Paste a YouTube link and save it as MP3, WAV or MP4.">
+<title>Dub | YouTube converter and BPM meter</title>
+<meta name="description" content="Convert eligible YouTube videos to MP3, WAV, FLAC, M4A, AIFF, OGG, Opus or MP4 with a tempo estimate.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -71,6 +71,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   margin-top: 32px; padding: 14px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
 }
+.media:has(img[hidden]) { grid-template-columns: 1fr; }
 .media img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 2px; background: var(--line); }
 .media h2 { font: 600 1.1rem/1.3 var(--display); margin: 0 0 4px; overflow-wrap: anywhere; }
 .media p { margin: 0; color: var(--slate); font-size: .92rem; }
@@ -78,7 +79,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 /* choices */
 fieldset { border: 0; margin: 28px 0 0; padding: 0; min-width: 0; }
 legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
-.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .key input, .chip input { position: absolute; opacity: 0; pointer-events: none; }
 .key span {
   display: block; height: 100%; padding: 14px 14px 12px; cursor: pointer;
@@ -113,16 +114,35 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .done .button { height: auto; min-height: 56px; padding: 12px 24px; overflow-wrap: anywhere; text-align: left; }
 .done .meta { color: var(--slate); font-size: .9rem; margin: 10px 0 0; }
 
+.tempo {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  margin: 16px 0 20px; padding: 16px 20px; border-radius: 4px;
+  color: white; background: var(--ink);
+}
+.tempo small { display: block; font-weight: 500; color: #c9d0db; }
+.tempo strong { font: 800 2.25rem/1.15 var(--display); font-variant-numeric: tabular-nums; }
+.tempo .unit { margin-left: 6px; color: var(--amber); font: 600 .95rem var(--display); }
+.beats { display: flex; gap: 5px; }
+.beats i { display: block; background: #424b59; height: 22px; width: 10px; border-radius: 1px; }
+@media (prefers-reduced-motion: reduce) { .beats i:first-child { background: var(--amber); } }
+@media (prefers-reduced-motion: no-preference) {
+  .beats i { animation: beat calc(var(--interval) * 4) steps(1) infinite; }
+  .beats i:nth-child(2) { animation-delay: var(--interval); }
+  .beats i:nth-child(3) { animation-delay: calc(2 * var(--interval)); }
+  .beats i:nth-child(4) { animation-delay: calc(3 * var(--interval)); }
+  @keyframes beat { 0% { box-shadow: inset 0 0 0 12px var(--amber); } 25%, 100% { box-shadow: none; } }
+}
 .fine { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--slate); font-size: .85rem; max-width: 56ch; }
 
 @media (max-width: 560px) {
   .wrap { padding-top: 28px; }
   .brand { margin-bottom: 40px; }
   .lookup { flex-direction: column; }
+  .lookup input { flex: none; width: 100%; }
   .lookup button { width: 100%; }
   .media { grid-template-columns: 1fr; }
-  .keys { grid-template-columns: 1fr; }
-  .key span { display: flex; align-items: baseline; gap: 12px; }
+  .keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .key span { padding: 11px 12px; }
   .key small { margin-top: 0; }
   .actions button { width: 100%; }
 }
@@ -133,7 +153,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 <main class="wrap">
   <p class="brand">Dub</p>
   <h1>Turn a YouTube link into a file.</h1>
-  <p class="lede">Paste a link, pick MP3, WAV or MP4, and save it. Works on videos you own or have permission to download.</p>
+  <p class="lede">Choose from seven audio formats or MP4 video. Dub measures the beat automatically during conversion.</p>
 
   <form id="lookup" class="lookup" novalidate>
     <input id="url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
@@ -154,9 +174,14 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <fieldset>
       <legend>Format</legend>
       <div class="keys" id="keys">
-        <label class="key"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b><small>Small files that play anywhere</small></span></label>
-        <label class="key"><input type="radio" name="format" value="wav"><span><b>WAV</b><small>Uncompressed, for editing</small></span></label>
-        <label class="key"><input type="radio" name="format" value="mp4"><span><b>MP4</b><small>Video with sound</small></span></label>
+        <label class="key"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b><small>Compact audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="wav"><span><b>WAV</b><small>PCM audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="flac"><span><b>FLAC</b><small>Lossless</small></span></label>
+        <label class="key"><input type="radio" name="format" value="m4a"><span><b>M4A</b><small>AAC audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="aiff"><span><b>AIFF</b><small>PCM audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="ogg"><span><b>OGG</b><small>Vorbis audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="opus"><span><b>Opus</b><small>Efficient audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="mp4"><span><b>MP4</b><small>Video + sound</small></span></label>
       </div>
     </fieldset>
 
@@ -165,14 +190,22 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <div class="chips" id="chips"></div>
     </fieldset>
 
+    <p id="availability" class="message">YouTube provides the preview. Dub checks download access when you convert.</p>
     <div class="actions">
-      <button id="convert" type="button">Convert</button>
+      <button id="convert" type="button" aria-describedby="availability">Convert</button>
     </div>
   </section>
 
   <section id="progress" class="progress" hidden aria-live="polite">
     <div class="meter" id="meter" aria-hidden="true"></div>
     <p class="status" id="status"></p>
+    <div id="tempo" class="tempo" hidden>
+      <div>
+        <small id="tempoLabel">Estimated tempo</small>
+        <strong id="bpm"></strong><span id="unit" class="unit">BPM</span>
+      </div>
+      <div id="beats" class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    </div>
     <div class="done" id="done" hidden>
       <a class="button" id="save" download>Save file</a>
       <p class="meta" id="saveMeta"></p>
@@ -186,19 +219,36 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 <script>
 const $ = (s) => document.querySelector(s);
 const SEGMENTS = 36;
+const PCM = [["16-44", "16-bit, 44.1 kHz", "CD"], ["24-48", "24-bit, 48 kHz", "Studio"]];
+const bitrates = (...values) => values.map(n => [String(n), n + " kbps", ""]);
 const QUALITY = {
   mp3: [["128", "128 kbps", "Smallest"], ["192", "192 kbps", "Balanced"], ["256", "256 kbps", ""], ["320", "320 kbps", "Best"]],
-  wav: [["16-44", "16-bit, 44.1 kHz", "CD"], ["24-48", "24-bit, 48 kHz", "Studio"]],
+  wav: PCM, aiff: PCM, flac: PCM,
+  m4a: bitrates(128, 192, 256),
+  opus: bitrates(96, 128, 160, 192),
+  ogg: [["4", "Q4", "Small"], ["6", "Q6", "Balanced"], ["8", "Q8", "High"]],
   mp4: [["360", "360p", ""], ["480", "480p", ""], ["720", "720p", ""], ["1080", "1080p", ""], ["best", "Best available", ""]],
 };
-const DEFAULT_QUALITY = { mp3: "192", wav: "24-48", mp4: "1080" };
-const LEGEND = { mp3: "Bitrate", wav: "Bit depth and sample rate", mp4: "Resolution" };
+const DEFAULT_QUALITY = {
+  mp3: "192", wav: "24-48", flac: "24-48", m4a: "192", aiff: "24-48", ogg: "6", opus: "128", mp4: "1080"
+};
+const LEGEND = {
+  mp3: "Bitrate", m4a: "Bitrate", opus: "Bitrate", ogg: "Vorbis quality", mp4: "Maximum resolution"
+};
 
-const state = { url: "", info: null, timer: null };
+const state = { url: "", info: null, timer: null, version: 0 };
 
 // meter
 const meter = $("#meter");
 for (let i = 0; i < SEGMENTS; i++) meter.appendChild(document.createElement("i"));
+function showTempo(bpm) {
+  const detected = Number.isFinite(bpm) && bpm > 0;
+  $("#tempoLabel").textContent = detected ? "Estimated tempo" : "No steady beat detected";
+  $("#bpm").textContent = detected ? String(bpm) : "";
+  $("#unit").hidden = $("#beats").hidden = !detected;
+  if (detected) $("#beats").style.setProperty("--interval", (60 / bpm) + "s");
+  $("#tempo").hidden = false;
+}
 function setMeter(pct) {
   const lit = Math.round((pct / 100) * SEGMENTS);
   [...meter.children].forEach((el, i) => {
@@ -217,7 +267,7 @@ async function api(path, options) {
   const res = await fetch(path, options);
   let data = {};
   try { data = await res.json(); } catch { /* non-JSON error */ }
-  if (!res.ok) throw new Error(data.detail || "Something went wrong. Try again.");
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Dub couldn’t complete this request. Try again later.");
   return data;
 }
 const fmtTime = (s) => {
@@ -233,7 +283,7 @@ function renderChips() {
   const fmt = currentFormat();
   const maxHeight = Math.max(0, ...(state.info?.heights || [0]));
   let wanted = DEFAULT_QUALITY[fmt];
-  $("#qualityLegend").textContent = LEGEND[fmt];
+  $("#qualityLegend").textContent = LEGEND[fmt] || "Bit depth and sample rate";
   const chips = $("#chips");
   chips.innerHTML = "";
   const options = QUALITY[fmt].map(([value, label, hint]) => {
@@ -263,6 +313,7 @@ $("#lookup").addEventListener("submit", async (e) => {
   const url = $("#url").value.trim();
   if (!url) { say("Paste a YouTube link first.", true); return; }
   resetJob();
+  const version = state.version;
   $("#result").hidden = true;
   $("#lookupBtn").disabled = true;
   say("Looking up the video…");
@@ -270,29 +321,58 @@ $("#lookup").addEventListener("submit", async (e) => {
     const info = await api("/api/info", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
     });
+    if (version !== state.version) return;
     if (info.is_live) throw new Error("Live streams can't be converted.");
     if (info.too_long) throw new Error("That video is too long for this server.");
     state.url = url; state.info = info;
-    $("#thumb").src = info.thumbnail || "";
+    $("#availability").textContent = info.preview_available === false
+      ? "Preview unavailable. Dub will check this link when you convert."
+      : "YouTube provides the preview. Dub checks download access when you convert.";
+    const thumb = $("#thumb");
+    thumb.hidden = true;
+    thumb.onload = () => { thumb.hidden = false; };
+    thumb.onerror = () => { thumb.hidden = true; };
+    if (info.thumbnail) thumb.src = info.thumbnail;
+    else thumb.removeAttribute("src");
     $("#title").textContent = info.title;
-    $("#byline").textContent = [info.uploader, fmtTime(info.duration)].filter(Boolean).join(", ");
+    $("#byline").textContent = [info.uploader, info.duration ? fmtTime(info.duration) : ""].filter(Boolean).join(", ");
     renderChips();
     $("#result").hidden = false;
     say("");
   } catch (err) {
-    say(err.message, true);
+    if (version === state.version) say(err.message, true);
   } finally {
-    $("#lookupBtn").disabled = false;
+    if (version === state.version) $("#lookupBtn").disabled = false;
   }
 });
 
-document.querySelectorAll('input[name="format"]').forEach((el) => el.addEventListener("change", renderChips));
+document.querySelectorAll('input[name="format"]').forEach((el) => el.addEventListener("change", () => {
+  resetJob();
+  renderChips();
+}));
+$("#chips").addEventListener("change", resetJob);
+
+// Invalidate an old preview or job if the user edits the link.
+$("#url").addEventListener("input", () => {
+  resetJob();
+  $("#lookupBtn").disabled = false;
+  $("#result").hidden = true;
+  state.url = ""; state.info = null;
+  say("");
+});
+
+function setBusy(busy) {
+  $("#convert").disabled = busy;
+  document.querySelectorAll("#result fieldset").forEach((el) => { el.disabled = busy; });
+}
 
 // convert
 $("#convert").addEventListener("click", async () => {
   const format = currentFormat(), quality = currentQuality();
-  if (!quality) return;
-  $("#convert").disabled = true;
+  if (!quality || !state.url || state.url !== $("#url").value.trim()) return;
+  const version = ++state.version;
+  setBusy(true);
+  $("#tempo").hidden = true;
   $("#progress").hidden = false; $("#done").hidden = true;
   setMeter(0); $("#status").textContent = "Starting…"; $("#status").style.color = "";
   try {
@@ -300,30 +380,32 @@ $("#convert").addEventListener("click", async () => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: state.url, format, quality }),
     });
-    poll(id);
-  } catch (err) { fail(err.message); }
+    if (version === state.version) poll(id, version);
+  } catch (err) { if (version === state.version) fail(err.message); }
 });
 
-async function poll(id) {
+async function poll(id, version) {
   try {
     const job = await api(`/api/jobs/${id}`);
+    if (version !== state.version) return;
     setMeter(job.progress);
+    if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm);
     if (job.status === "error") return fail(job.error || "Conversion failed.");
     if (job.status === "done") return finish(id, job);
-    const label = { queued: "Waiting in line…", downloading: `Downloading, ${Math.round(job.progress)}%`, converting: "Converting…" }[job.status] || "Working…";
+    const label = { queued: "Waiting in line…", checking: "Checking download access with YouTube…", downloading: `Downloading, ${Math.round(job.progress)}%`, analyzing: "Measuring BPM…", converting: "Converting…" }[job.status] || "Working…";
     $("#status").textContent = label;
-    state.timer = setTimeout(() => poll(id), 700);
-  } catch (err) { fail(err.message); }
+    state.timer = setTimeout(() => poll(id, version), 1000);
+  } catch (err) { if (version === state.version) fail(err.message); }
 }
 
 function finish(id, job) {
   setMeter(100);
-  $("#status").textContent = "Ready.";
+  $("#status").textContent = job.format.toUpperCase() + " ready.";
   $("#save").href = `/api/jobs/${id}/file`;
   $("#save").textContent = `Save ${job.filename}`;
   $("#saveMeta").textContent = `${fmtSize(job.size)}. Available for about 30 minutes.`;
   $("#done").hidden = false;
-  $("#convert").disabled = false;
+  setBusy(false);
 }
 
 function fail(text) {
@@ -331,13 +413,16 @@ function fail(text) {
   setMeter(0);
   $("#status").textContent = text;
   $("#status").style.color = "var(--error)";
-  $("#convert").disabled = false;
+  setBusy(false);
 }
 
 function resetJob() {
+  state.version++;
+  $("#tempo").hidden = true;
+  $("#save").removeAttribute("href");
   clearTimeout(state.timer);
   $("#progress").hidden = true; $("#done").hidden = true;
-  $("#convert").disabled = false;
+  setBusy(false);
 }
 
 $("#again").addEventListener("click", () => {
