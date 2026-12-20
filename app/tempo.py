@@ -59,7 +59,7 @@ def estimate_bpm(pcm: bytes) -> float | None:
             return np.interp(lag * multiplier, np.arange(len(corr)), corr)
         one, two, three, four = (at(k) for k in range(1, 5))
         score = 0.4 * one + 0.28 * two + 0.17 * three + 0.15 * four
-        score -= 0.30 * np.maximum(0, at(0.5)) + 0.17 * np.maximum(0, at(1 / 3))
+        score -= 0.20 * np.maximum(0, at(0.5)) + 0.17 * np.maximum(0, at(1 / 3))
         return score, np.maximum(one, two), one
 
     corr = autocorrelation(flux)
@@ -71,7 +71,7 @@ def estimate_bpm(pcm: bytes) -> float | None:
         low_score, low_support, low_one = rhythm_scores(low_corr)
         # Prefer a coherent bass pulse over louder subdivisions, but keep the
         # full-band estimate for tracks without a regular low-frequency pulse.
-        if low_one.max() >= 0.38:
+        if low_one.max() >= 0.30:
             score = 0.24 * score + 0.76 * low_score
             support = np.maximum(support, low_support)
     best = int(np.argmax(score))
