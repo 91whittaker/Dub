@@ -105,10 +105,23 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 
 /* progress meter */
 .progress { margin-top: 32px; }
-.meter { display: grid; grid-template-columns: repeat(36, 1fr); gap: 3px; height: 28px; }
-.meter i { background: var(--line); border-radius: 1px; transition: background-color .12s; }
-.meter i.on { background: var(--signal); }
-.meter i.on.hot { background: var(--amber); }
+.deck-meter {
+  display:grid; grid-template-columns:repeat(24,minmax(0,1fr)); gap:clamp(2px,.65vw,5px);
+  height:44px; align-items:center; padding:8px 10px; margin:10px 0;
+  background:#141728; border:1px solid #333a61; border-radius:10px; overflow:hidden;
+}
+.deck-meter i { width:100%; height:var(--height); border-radius:3px; background:#333959; opacity:.66; }
+.deck-meter i.on { background:linear-gradient(180deg,#69e8ff,#6474ff 68%,#b967ff); opacity:1; box-shadow:0 0 6px #795dff80; }
+.deck-meter.is-scanning i { animation:deck-scan 1.48s linear infinite; animation-delay:var(--delay); }
+.deck-meter[data-state="done"] i.on { background:linear-gradient(180deg,#b2ffe7,#47d2ad); }
+@keyframes deck-scan {
+  0%,18% { background:#8aeaff; opacity:1; box-shadow:0 0 8px #8972ffa0; }
+  30% { background:#7669fa; opacity:.85; }
+  42%,100% { background:#333959; opacity:.65; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .deck-meter.is-scanning i { animation:none; background:#655ac1; }
+}
 .status { margin: 10px 0 0; font-weight: 500; }
 .done { margin-top: 20px; }
 .done .button { height: auto; min-height: 56px; padding: 12px 24px; overflow-wrap: anywhere; text-align: left; }
@@ -188,6 +201,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </form>
     <p id="fileLimit" class="fine">Up to 25 MB and five minutes. Your file is sent to Dub for processing and removed when the request finishes.</p>
     <p id="fileStatus" class="message" role="status" aria-live="polite"></p>
+    <div class="deck-meter" id="fileMeter" role="progressbar" aria-label="File progress" hidden></div>
     <div id="fileTempo" class="tempo" hidden aria-live="polite">
       <strong id="fileBpm"></strong><span class="unit">BPM</span>
       <small id="fileAlt"></small><small id="fileBar"></small>
@@ -203,6 +217,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   </form>
   <p id="message" class="message" role="status" aria-live="polite"></p>
 
+  <div class="deck-meter" id="lookupMeter" role="progressbar" aria-label="YouTube lookup progress" hidden></div>
   <p id="lookupWait" class="message" hidden></p>
   <section id="result" hidden>
     <div class="media">
@@ -240,7 +255,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   </section>
 
   <section id="progress" class="progress" hidden aria-live="polite">
-    <div class="meter" id="meter" aria-hidden="true"></div>
+    <div class="deck-meter" id="meter" role="progressbar" aria-label="YouTube conversion progress" hidden></div>
     <p class="status" id="status"></p>
     <div id="tempo" class="tempo" hidden>
       <div>
@@ -278,7 +293,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 
 <script>
 const $ = (s) => document.querySelector(s);
-const SEGMENTS = 36;
+const SEGMENTS = 24;
 const PCM = [["16-44", "16-bit, 44.1 kHz", "CD"], ["24-48", "24-bit, 48 kHz", "Studio"]];
 const bitrates = (...values) => values.map(n => [String(n), n + " kbps", ""]);
 const QUALITY = {
@@ -299,8 +314,17 @@ const LEGEND = {
 const state = { url: "", info: null, timer: null, version: 0 };
 
 // meter
-const meter = $("#meter");
-for (let i = 0; i < SEGMENTS; i++) meter.appendChild(document.createElement("i"));
+const meter = $("#meter"), fileMeter = $("#fileMeter"), lookupMeter = $("#lookupMeter");
+for (const el of [meter,fileMeter,lookupMeter]) {
+  const shape = [34,55,75,45,85,64,43,72,100,65,43,78,92,100,68,45,83,63,45,75,89,60,44,30];
+  for (let i=0;i<SEGMENTS;i++) {
+    const led = document.createElement("i");
+    led.setAttribute("aria-hidden","true");
+    led.style.setProperty("--height",shape[i]+"%");
+    led.style.setProperty("--delay",(i*.034-1.45)+"s");
+    el.appendChild(led);
+  }
+}
 let lastTempoJob = null;
 let tempoTaps = [];
 function tapEstimate(taps) {
@@ -345,12 +369,16 @@ function showTempo(bpm, alternate, bar, jobId) {
   if (detected) $("#beats").style.setProperty("--interval", (60 / bpm) + "s");
   $("#tempo").hidden = false;
 }
-function setMeter(pct) {
-  const lit = Math.round((pct / 100) * SEGMENTS);
-  [...meter.children].forEach((el, i) => {
-    el.classList.toggle("on", i < lit);
-    el.classList.toggle("hot", i < lit && i >= SEGMENTS - 5);
-  });
+function setDeck(el, state, stage="", amount=null) {
+  el.hidden = state === "off";
+  el.dataset.state = state;
+  el.classList.toggle("is-scanning", state === "scan");
+  const pct = state === "done" ? 100 : Number.isFinite(amount) ? Math.min(100,Math.max(0,amount)) : null;
+  if (pct === null) el.removeAttribute("aria-valuenow");
+  else el.setAttribute("aria-valuenow",String(Math.round(pct)));
+  el.setAttribute("aria-valuetext",stage);
+  const lit = pct === null ? 0 : Math.round(pct*SEGMENTS/100);
+  [...el.children].forEach((led,i)=>led.classList.toggle("on",i<lit));
 }
 
 // helpers
@@ -446,6 +474,7 @@ $("#lookup").addEventListener("submit", async (e) => {
   const version = state.version;
   $("#result").hidden = true;
   lookingUp = true; refreshActions();
+  setDeck(lookupMeter,"scan","Looking up video");
   say("Looking up the video…");
   try {
     const info = await api("/api/info", {
@@ -474,7 +503,7 @@ $("#lookup").addEventListener("submit", async (e) => {
   } catch (err) {
     if (version === state.version) say(err.message, true);
   } finally {
-    if (version === state.version) { lookingUp = false; refreshActions(); }
+    if (version === state.version) { lookingUp = false; setDeck(lookupMeter,"off"); refreshActions(); }
   }
 });
 
@@ -507,7 +536,7 @@ $("#convert").addEventListener("click", async () => {
   $("#save").removeAttribute("href");
   $("#tempo").hidden = true;
   $("#progress").hidden = false; $("#done").hidden = true;
-  setMeter(0); $("#status").textContent = "Starting…"; $("#status").style.color = "";
+  setDeck(meter,"scan","Starting"); $("#status").textContent = "Starting…"; $("#status").style.color = "";
   try {
     const { id } = await api("/api/jobs", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -521,14 +550,16 @@ async function poll(id, version) {
   try {
     const job = await api(`/api/jobs/${id}`);
     if (version !== state.version) return;
-    setMeter(job.progress);
     if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm, job.alternate_bpm, job.bar_bpm, id);
     if (job.status === "error") {
       pauseAction("media", job.retry_after, job.error === YOUTUBE_LIMITED);
       return fail(job.error || "Conversion failed.");
     }
     if (job.status === "done") return finish(id, job);
-    const label = { queued: "Waiting in line…", checking: "Checking download access with YouTube…", downloading: `Downloading, ${Math.round(job.progress)}%`, analyzing: "Measuring BPM…", converting: "Converting…" }[job.status] || "Working…";
+    const downloading = job.status === "downloading" && Number.isFinite(job.progress) && job.progress > 0;
+    const downloadPct = downloading ? Math.min(100, Math.round(job.progress*100/88)) : null;
+    const label = { queued: "Waiting in line…", checking: "Checking download access with YouTube…", downloading: downloadPct === null ? "Downloading…" : `Downloading · about ${downloadPct}%`, analyzing: "Measuring BPM…", converting: "Converting…" }[job.status] || "Working…";
+    setDeck(meter, downloading ? "value" : "scan",label,downloadPct);
     $("#status").textContent = label;
     state.timer = setTimeout(() => poll(id, version), 1000);
   } catch (err) { if (version === state.version) fail(err.message); }
@@ -536,7 +567,7 @@ async function poll(id, version) {
 
 function finish(id, job) {
   youtubeLimited.media = false;
-  setMeter(100);
+  setDeck(meter,"done","Conversion complete");
   $("#status").textContent = job.format.toUpperCase() + " ready.";
   $("#save").href = `/api/jobs/${id}/file`;
   $("#save").textContent = `Save ${job.filename}`;
@@ -547,7 +578,7 @@ function finish(id, job) {
 
 function fail(text) {
   clearTimeout(state.timer);
-  setMeter(0);
+  setDeck(meter,"off");
   $("#status").textContent = text;
   $("#status").style.color = "var(--error)";
   setBusy(false);
@@ -555,6 +586,8 @@ function fail(text) {
 
 function resetJob() {
   state.version++;
+  setDeck(lookupMeter,"off");
+  setDeck(meter,"off");
   $("#tempo").hidden = true;
   $("#save").removeAttribute("href");
   clearTimeout(state.timer);
@@ -660,6 +693,7 @@ let localMode = "bpm";
 let localObjectURL = "";
 let localBusy = false;
 function clearLocalResult() {
+  setDeck(fileMeter,"off");
   $("#fileTempo").hidden = true;
   $("#fileSave").hidden = true;
   if (localObjectURL) { URL.revokeObjectURL(localObjectURL); localObjectURL = ""; }
@@ -693,6 +727,38 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     clearLocalResult();
   });
 }
+// Native upload events report bytes actually sent, not a simulated timer.
+function submitLocalFile(url, file, mode) {
+  return new Promise((resolve,reject) => {
+    const xhr = new XMLHttpRequest();
+    const stage = mode === "bpm" ? "Finding the BPM…" : "Converting your file…";
+    const show = (state,text,pct=null) => {
+      setDeck(fileMeter,state,text,pct);
+      if ($("#fileStatus").textContent !== text) $("#fileStatus").textContent = text;
+    };
+    xhr.open("POST",url);
+    xhr.responseType = "blob";
+    xhr.setRequestHeader("Content-Type","application/octet-stream");
+    xhr.upload.addEventListener("progress",e => {
+      if (e.lengthComputable && e.total > 0 && e.loaded < e.total) {
+        const percent = Math.floor(100*e.loaded/e.total);
+        show("value",`Uploading · ${percent}%`,percent);
+      }
+    });
+    xhr.upload.addEventListener("load",()=>show("scan",stage));
+    xhr.addEventListener("progress",()=>show("scan",mode === "convert" ? "Receiving the converted file…" : stage));
+    xhr.addEventListener("load",async () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(xhr.response);
+      let detail;
+      try { detail = JSON.parse(await xhr.response.text()).detail; } catch {}
+      reject(new Error(typeof detail === "string" ? detail : "Dub couldn’t process that file. Try again."));
+    });
+    for (const ev of ["error","abort","timeout"])
+      xhr.addEventListener(ev,()=>reject(new Error("Connection interrupted. Try again.")));
+    xhr.send(file);
+  });
+}
+
 $("#fileForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (localBusy) return;
@@ -705,17 +771,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const query = mode === "convert" ? "?" + new URLSearchParams({format, quality:$("#fileQuality").value}) : "";
   localBusy = true;
   for (const control of $("#fileForm").elements) control.disabled = true;
-  $("#fileStatus").textContent = mode === "bpm" ? "Uploading and listening for the beat…" : "Uploading and converting…";
+  setDeck(fileMeter,"scan","Uploading");
+  $("#fileStatus").textContent = "Uploading…";
   try {
-    const r = await fetch("/api/file/" + mode + query, {
-      method:"POST", headers:{"Content-Type":"application/octet-stream"}, body:file, cache:"no-store"
-    });
-    if (!r.ok) {
-      const error = await r.json().catch(() => ({}));
-      throw new Error(typeof error.detail === "string" ? error.detail : "Dub couldn’t process that file. Try again.");
-    }
+    const r = await submitLocalFile("/api/file/" + mode + query, file, mode);
     if (mode === "bpm") {
-      const result = await r.json();
+      const result = JSON.parse(await r.text());
       if (result.bpm == null) {
         $("#fileStatus").textContent = "Dub couldn’t find a steady beat in this file.";
       } else {
@@ -727,14 +788,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
         $("#fileStatus").textContent = "Tempo estimated.";
       }
     } else {
-      localObjectURL = URL.createObjectURL(await r.blob());
+      localObjectURL = URL.createObjectURL(r);
       const link = $("#fileSave");
       link.href = localObjectURL;
       link.download = file.name.replace(/\.[^.]+$/, "") + "." + format;
       link.hidden = false;
       $("#fileStatus").textContent = "Your converted file is ready.";
     }
+    setDeck(fileMeter,"done",mode === "bpm" ? "Analysis complete" : "Conversion complete");
   } catch (e) {
+    setDeck(fileMeter,"off");
     $("#fileStatus").textContent = e.message || "Connection interrupted. Try again.";
   } finally {
     localBusy = false;
