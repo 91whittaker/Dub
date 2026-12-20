@@ -206,6 +206,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <strong id="fileBpm"></strong><span class="unit">BPM</span>
       <small id="fileAlt"></small><small id="fileBar"></small>
     </div>
+    <p class="fine" id="fileBarCount" hidden aria-live="polite"></p>
     <a class="button" id="fileSave" download hidden>Save converted file</a>
   </section>
   <section id="linkPanel" hidden aria-label="YouTube link tools">
@@ -695,6 +696,8 @@ let localBusy = false;
 function clearLocalResult() {
   setDeck(fileMeter,"off");
   $("#fileTempo").hidden = true;
+  $("#fileBarCount").hidden = true;
+  $("#fileBarCount").textContent = "";
   $("#fileSave").hidden = true;
   if (localObjectURL) { URL.revokeObjectURL(localObjectURL); localObjectURL = ""; }
   $("#fileStatus").textContent = "";
@@ -777,6 +780,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const r = await submitLocalFile("/api/file/" + mode + query, file, mode);
     if (mode === "bpm") {
       const result = JSON.parse(await r.text());
+      const count = result.beats_per_bar;
+      $("#fileBarCount").textContent = [3, 4, 5].includes(count)
+        ? "Beats per bar (beta): " + count
+        : "Beats per bar (beta): Unclear";
+      $("#fileBarCount").hidden = false;
       if (result.bpm == null) {
         $("#fileStatus").textContent = "Dub couldn’t find a steady beat in this file.";
       } else {

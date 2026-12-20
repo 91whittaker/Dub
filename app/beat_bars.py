@@ -1,0 +1,77 @@
+"""Conservative beats-per-bar estimates; never changes an existing tempo result."""
+import wave
+
+import numpy as np
+
+from .frequency import RATE, extract
+
+
+def estimate(source, tempos):
+    """Read only a bounded excerpt of the mono PCM already decoded by Find BPM."""
+    if not any(tempos):
+        return None
+    with wave.open(str(source), "rb") as wav:
+        if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
+            return None
+        pcm = wav.readframes(32 * RATE)
+    return from_bands(extract(pcm), tempos)
+
+
+def from_bands(bands, tempos):
+    if not bands:
+        return None
+    ts = bands["bass"][0]
+    if len(ts) < 2:
+        return None
+
+    channels = []
+    for name in ("sub_bass", "bass", "midrange"):
+        flux = bands[name][2]
+        scale = np.quantile(flux, .97)
+        if scale > .015:
+            channels.append(np.minimum(1, flux / scale))
+    if len(channels) < 2:
+        return None
+
+    scores = {}
+    for bpm in dict.fromkeys(tempos):
+        if not bpm or not 42 <= bpm <= 235:
+            continue
+        step = 60 / bpm
+        grid = np.arange(step, ts[-1] - step, step)
+        times = grid[None, :] + np.linspace(0, step, 36, endpoint=False)[:, None]
+        split = int(np.searchsorted(grid, ts[-1] / 3))
+        if split < 6:
+            continue
+        x = np.stack([
+            np.maximum.reduce([np.interp(times + d, ts, c) for d in (-.024, 0, .024)])
+            for c in channels
+        ], axis=-1)
+        x = x[np.argmax(x[:, :split].mean(axis=(1, 2)))]
+        for count in (3, 4, 5):
+            train_n = split // count
+            total = len(x) // count
+            if train_n < 2 or total - train_n < 4:
+                continue
+            rows = x[: total * count].reshape(total, count, len(channels))
+            rows = rows - rows.mean(axis=1, keepdims=True)
+            if count == 4:
+                # Alternating accents alone do not identify a four-beat bar.
+                rows = .5 * (rows - np.roll(rows, 2, axis=1))
+            template = rows[:train_n].mean(axis=0)
+            norm = np.linalg.norm(template)
+            if norm < .10:
+                continue
+            hold = rows[train_n:]
+            agreements = np.einsum("bij,ij->b", hold, template) / (
+                np.maximum(.10, np.linalg.norm(hold, axis=(1, 2))) * norm
+            )
+            score = min(float(y.mean()) for y in np.array_split(agreements, 2))
+            scores[count] = max(score, scores.get(count, -1))
+
+    order = sorted(scores, key=scores.get, reverse=True)
+    if not order or scores[order[0]] < .50:
+        return None
+    if len(order) > 1 and scores[order[0]] - scores[order[1]] < .16:
+        return None
+    return order[0]

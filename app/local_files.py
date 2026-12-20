@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
 from .frequency import analyze_source
+from .beat_bars import estimate as estimate_bars
 from .tempo import detect_bpm_details
 
 BYTE_CAP = 25 * 1024**2
@@ -67,7 +68,12 @@ def analyze_path(src, duration, has_audio):
         bands = analyze_source(wav, seconds, tempos)
     except Exception:
         bands = None
-    return dict(zip(("bpm","alternate_bpm","bar_bpm"),tempos), frequency_analysis=bands)
+    try:
+        beats_per_bar = estimate_bars(wav, tempos)
+    except Exception:
+        beats_per_bar = None
+    return dict(zip(("bpm","alternate_bpm","bar_bpm"),tempos),
+                frequency_analysis=bands, beats_per_bar=beats_per_bar)
 
 def convert_path(src, out, fmt, quality, has_audio, has_video):
     from .main import convert_audio
