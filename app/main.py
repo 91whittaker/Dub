@@ -28,7 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .tempo import detect_bpm_details
-from . import frequency
+from . import frequency, local_files
 from .youtube import (
     Downloader, LIMITED, REFUSED, QuietLog, SourceStopped, check_available,
     clean_url, pause, preview, remaining,
@@ -182,9 +182,13 @@ def progress_hook(job_id: str):
 
 
 # ---------------------------------------------------------------- work
-def convert_audio(src: Path, out: Path, fmt: str, quality: str, meta: dict) -> None:
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(src),
-           "-map", "0:a:0", "-vn", "-ac", "2"]
+def convert_audio(src: Path, out: Path, fmt: str, quality: str, meta: dict, *, local_options=None, local_limit: int = 0) -> None:
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y"]
+    if local_options:
+        cmd += ["-threads", "1", "-filter_threads", "1", *local_options]
+    cmd += ["-i", str(src), "-map", "0:a:0", "-vn", "-ac", "2"]
+    if local_limit:
+        cmd += ["-t", str(local_limit), "-threads", "1", "-map_metadata", "-1"]
     codecs = {"mp3": "libmp3lame", "m4a": "aac", "opus": "libopus"}
     if fmt in codecs:
         cmd += ["-c:a", codecs[fmt], "-b:a", f"{quality}k"]
@@ -212,7 +216,7 @@ def convert_audio(src: Path, out: Path, fmt: str, quality: str, meta: dict) -> N
         cmd += ["-metadata", f"{tag}={round(meta['bpm'])}"]
     cmd.append(str(out))
     try:
-        subprocess.run(cmd, capture_output=True, check=True, timeout=1800)
+        subprocess.run(cmd, capture_output=True, check=True, timeout=55 if local_limit else 1800)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError("Conversion failed") from exc
 
@@ -335,6 +339,13 @@ def janitor() -> None:
                 jobs.pop(job_id, None)
         for job_id in expired:
             shutil.rmtree(WORK_DIR / job_id, ignore_errors=True)
+        # Sweep abandoned uploads if a process or client disconnected mid-response.
+        for folder in (WORK_DIR / "file-uploads").glob("dub-upload-*"):
+            try:
+                if folder.stat().st_mtime < time.time() - 1800:
+                    shutil.rmtree(folder, ignore_errors=True)
+            except OSError:
+                pass
 
 
 threading.Thread(target=janitor, daemon=True).start()
@@ -345,6 +356,16 @@ threading.Thread(target=janitor, daemon=True).start()
 def health() -> dict:
     return {"ok": True, "ffmpeg": shutil.which("ffmpeg") is not None,
             "frequency_analysis": "48khz-multiresolution-v1", "frequency_self_check": frequency.self_check()}
+
+
+@app.post("/api/file/bpm")
+async def find_file_bpm(request: Request):
+    return await local_files.execute(request, "bpm")
+
+
+@app.post("/api/file/convert")
+async def convert_file(request: Request, format: str = "", quality: str = "", filename: str = ""):
+    return await local_files.execute(request, "convert", format, quality, filename)
 
 
 @app.post("/api/info")

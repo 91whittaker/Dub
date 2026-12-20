@@ -133,6 +133,15 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   .beats i:nth-child(4) { animation-delay: calc(3 * var(--interval)); }
   @keyframes beat { 0% { box-shadow: inset 0 0 0 12px var(--amber); } 25%, 100% { box-shadow: none; } }
 }
+.tool-switch { display:flex; flex-wrap:wrap; gap:9px; margin:22px 0; }
+.tool-switch button { padding:10px 14px; }
+.tool-switch button[aria-pressed="true"] { background:var(--ink); color:white; border-color:var(--ink); }
+.file-box { border:1px solid var(--line); padding:clamp(16px,4vw,30px); margin:16px 0 24px; border-radius:8px; }
+.file-box h2 { margin-top:0; }
+.file-box form { display:grid; gap:14px; max-width:36rem; }
+.file-box input[type=file], .file-box select { width:100%; max-width:100%; min-width:0; padding:10px; }
+.file-box .fine { margin-top:14px; }
+.file-box .tempo:not([hidden]) { display:block; }
 .fine { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--slate); font-size: .85rem; max-width: 56ch; }
 
 @media (max-width: 560px) {
@@ -153,8 +162,39 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 <body>
 <main class="wrap">
   <p class="brand">Dub</p>
-  <h1>Turn a YouTube link into a file.</h1>
-  <p class="lede">Choose from seven audio formats or MP4 video. Dub measures the beat automatically during conversion.</p>
+  <h1>Find the tempo. Convert the file.</h1>
+  <p class="lede">Choose a file from this device to find its BPM or convert it. A YouTube link is a separate option.</p>
+  <nav class="tool-switch" aria-label="Dub tools">
+    <button type="button" class="quiet" data-mode="bpm" aria-controls="filePanel" aria-pressed="true">Find BPM</button>
+    <button type="button" class="quiet" data-mode="convert" aria-controls="filePanel" aria-pressed="false">Convert a file</button>
+    <button type="button" class="quiet" data-mode="youtube" aria-controls="linkPanel" aria-pressed="false">YouTube link</button>
+  </nav>
+  <section id="filePanel" class="file-box" aria-labelledby="fileTitle">
+    <h2 id="fileTitle">Find BPM</h2>
+    <form id="fileForm">
+      <label for="sourceFile">Choose an audio or video file</label>
+      <input id="sourceFile" type="file" accept="audio/*,video/*,.wav,.aif,.aiff,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mkv,.mp4,.mov" aria-describedby="fileLimit" required>
+      <div id="fileOutput" hidden>
+        <label for="fileFormat">Output format</label>
+        <select id="fileFormat">
+          <option value="mp3">MP3</option><option value="wav">WAV</option><option value="flac">FLAC</option>
+          <option value="m4a">M4A</option><option value="aiff">AIFF</option><option value="ogg">OGG</option>
+          <option value="opus">Opus</option><option value="mp4">MP4 video</option>
+        </select>
+        <label for="fileQuality">Quality</label>
+        <select id="fileQuality"></select>
+      </div>
+      <button type="submit" id="fileSubmit">Find BPM</button>
+    </form>
+    <p id="fileLimit" class="fine">Up to 25 MB and five minutes. Your file is sent to Dub for processing and removed when the request finishes.</p>
+    <p id="fileStatus" class="message" role="status" aria-live="polite"></p>
+    <div id="fileTempo" class="tempo" hidden aria-live="polite">
+      <strong id="fileBpm"></strong><span class="unit">BPM</span>
+      <small id="fileAlt"></small><small id="fileBar"></small>
+    </div>
+    <a class="button" id="fileSave" download hidden>Save converted file</a>
+  </section>
+  <section id="linkPanel" hidden aria-label="YouTube link tools">
 
   <form id="lookup" class="lookup" novalidate>
     <input id="url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
@@ -220,6 +260,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
   </section>
 
+  </section>
+
   <section class="progress" aria-labelledby="recordTitle">
     <h2 id="recordTitle">Record tab audio</h2>
     <p>For audio you own or have permission to record. Open it in another tab in this browser, then choose that tab and turn on <b>Share tab audio</b>. Nothing is uploaded.</p>
@@ -231,7 +273,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
   </section>
 
-  <p class="fine">Files are deleted from the server about 30 minutes after conversion. Only use Dub for media you own, that is licensed for reuse, or that you have permission to download. You are responsible for following YouTube's Terms of Service and copyright law.</p>
+  <p class="fine">YouTube downloads expire after about 30 minutes. Only use Dub for media you own, that is licensed for reuse, or that you have permission to download. You are responsible for following YouTube's Terms of Service and copyright law.</p>
 </main>
 
 <script>
@@ -613,6 +655,93 @@ $("#again").addEventListener("click", () => {
     }
   });
 })();
+
+let localMode = "bpm";
+let localObjectURL = "";
+let localBusy = false;
+function clearLocalResult() {
+  $("#fileTempo").hidden = true;
+  $("#fileSave").hidden = true;
+  if (localObjectURL) { URL.revokeObjectURL(localObjectURL); localObjectURL = ""; }
+  $("#fileStatus").textContent = "";
+}
+function fillLocalQuality() {
+  const format = $("#fileFormat").value;
+  const select = $("#fileQuality");
+  select.replaceChildren();
+  for (const [value,label] of QUALITY[format]) {
+    if (format === "mp4" && value === "best") continue;
+    select.add(new Option(label,value));
+  }
+  select.value = format === "mp4" ? "1080" : DEFAULT_QUALITY[format];
+  if (!select.value) select.selectedIndex = 0;
+}
+fillLocalQuality();
+$("#fileFormat").addEventListener("change", fillLocalQuality);
+$("#sourceFile").addEventListener("change", clearLocalResult);
+for (const button of document.querySelectorAll("[data-mode]")) {
+  button.addEventListener("click", () => {
+    if (localBusy) return;
+    localMode = button.dataset.mode;
+    document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+    $("#filePanel").hidden = localMode === "youtube";
+    $("#linkPanel").hidden = localMode !== "youtube";
+    $("#fileOutput").hidden = localMode !== "convert";
+    const label = localMode === "convert" ? "Convert a file" : "Find BPM";
+    $("#fileTitle").textContent = label;
+    $("#fileSubmit").textContent = localMode === "convert" ? "Convert file" : label;
+    clearLocalResult();
+  });
+}
+$("#fileForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (localBusy) return;
+  clearLocalResult();
+  const file = $("#sourceFile").files[0];
+  if (!file || !file.size) { $("#fileStatus").textContent = "Choose a nonempty file first."; return; }
+  if (file.size > 25*1024*1024) { $("#fileStatus").textContent = "Choose a file under 25 MB."; return; }
+  const mode = localMode;
+  const format = $("#fileFormat").value;
+  const query = mode === "convert" ? "?" + new URLSearchParams({format, quality:$("#fileQuality").value}) : "";
+  localBusy = true;
+  for (const control of $("#fileForm").elements) control.disabled = true;
+  $("#fileStatus").textContent = mode === "bpm" ? "Uploading and listening for the beat…" : "Uploading and converting…";
+  try {
+    const r = await fetch("/api/file/" + mode + query, {
+      method:"POST", headers:{"Content-Type":"application/octet-stream"}, body:file, cache:"no-store"
+    });
+    if (!r.ok) {
+      const error = await r.json().catch(() => ({}));
+      throw new Error(typeof error.detail === "string" ? error.detail : "Dub couldn’t process that file. Try again.");
+    }
+    if (mode === "bpm") {
+      const result = await r.json();
+      if (result.bpm == null) {
+        $("#fileStatus").textContent = "Dub couldn’t find a steady beat in this file.";
+      } else {
+        const round = n => Math.round(n);
+        $("#fileBpm").textContent = round(result.bpm);
+        $("#fileAlt").textContent = result.alternate_bpm == null ? "" : "Alternate pulse: " + round(result.alternate_bpm) + " BPM";
+        $("#fileBar").textContent = result.bar_bpm == null ? "" : "Three-beats-per-bar reading: " + round(result.bar_bpm) + " BPM";
+        $("#fileTempo").hidden = false;
+        $("#fileStatus").textContent = "Tempo estimated.";
+      }
+    } else {
+      localObjectURL = URL.createObjectURL(await r.blob());
+      const link = $("#fileSave");
+      link.href = localObjectURL;
+      link.download = file.name.replace(/\.[^.]+$/, "") + "." + format;
+      link.hidden = false;
+      $("#fileStatus").textContent = "Your converted file is ready.";
+    }
+  } catch (e) {
+    $("#fileStatus").textContent = e.message || "Connection interrupted. Try again.";
+  } finally {
+    localBusy = false;
+    for (const control of $("#fileForm").elements) control.disabled = false;
+  }
+});
+
 </script>
 </body>
 </html>
