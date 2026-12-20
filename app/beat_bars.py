@@ -1,77 +1,98 @@
-"""Conservative beats-per-bar estimates; never changes an existing tempo result."""
+"""Estimate the repeating bar length at the tempo displayed by Find BPM."""
 import wave
 
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 
-from .frequency import RATE, extract
+from .frequency import RATE
+
+FRAMES_PER_SECOND = 100
+STEPS_PER_BEAT = 12  # Sample both straight and triplet subdivisions.
+WINDOW = 2048
+BAND_STARTS = (30, 94, 172, 300, 530, 950, 1600, 2900, 5000, 9000)
 
 
 def estimate(source, tempos):
-    """Read only a bounded excerpt of the mono PCM already decoded by Find BPM."""
-    if not any(tempos):
+    """Use only the primary BPM. Four beats at double time are two here."""
+    if not tempos or not tempos[0] or not 42 <= tempos[0] <= 235:
         return None
     with wave.open(str(source), "rb") as wav:
         if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
             return None
-        pcm = wav.readframes(32 * RATE)
-    return from_bands(extract(pcm), tempos)
+        pcm = wav.readframes(60 * RATE)
+    if len(pcm) < 8 * RATE * 2:
+        return None
+    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+    return _grouping(_envelopes(samples), tempos[0])
 
 
-def from_bands(bands, tempos):
-    if not bands:
+def _envelopes(samples):
+    """Keep dynamics between beats, including quieter offbeat accents."""
+    frames = np.lib.stride_tricks.sliding_window_view(samples, WINDOW)[::RATE // FRAMES_PER_SECOND]
+    window = np.hanning(WINDOW).astype(np.float32)
+    bins = np.searchsorted(np.fft.rfftfreq(WINDOW, 1 / RATE), BAND_STARTS)
+    power = np.empty((len(frames), len(bins)), dtype=np.float32)
+    # Bound scratch space independently of the length of the excerpt.
+    for i in range(0, len(frames), 128):
+        spectrum = np.fft.rfft(frames[i:i+128] * window, axis=1)
+        power[i:i+len(spectrum)] = np.add.reduceat(np.abs(spectrum)**2, bins, axis=1)
+    energy = np.sqrt(power)
+    scale = np.percentile(energy, 97, axis=0)
+    active = scale > max(.001, scale.max() * .008)
+    if active.sum() < 2:
         return None
-    ts = bands["bass"][0]
-    if len(ts) < 2:
-        return None
+    envelope = np.log1p(5 * energy[:, active] / scale[active])
+    return gaussian_filter1d(envelope, 1.8, axis=0)
 
-    channels = []
-    for name in ("sub_bass", "bass", "midrange"):
-        flux = bands[name][2]
-        scale = np.quantile(flux, .97)
-        if scale > .015:
-            channels.append(np.minimum(1, flux / scale))
-    if len(channels) < 2:
-        return None
 
-    scores = {}
-    for bpm in dict.fromkeys(tempos):
-        if not bpm or not 42 <= bpm <= 235:
-            continue
-        step = 60 / bpm
-        grid = np.arange(step, ts[-1] - step, step)
-        times = grid[None, :] + np.linspace(0, step, 36, endpoint=False)[:, None]
-        split = int(np.searchsorted(grid, ts[-1] / 3))
-        if split < 6:
-            continue
-        x = np.stack([
-            np.maximum.reduce([np.interp(times + d, ts, c) for d in (-.024, 0, .024)])
-            for c in channels
-        ], axis=-1)
-        x = x[np.argmax(x[:, :split].mean(axis=(1, 2)))]
-        for count in (3, 4, 5):
-            train_n = split // count
-            total = len(x) // count
-            if train_n < 2 or total - train_n < 4:
-                continue
-            rows = x[: total * count].reshape(total, count, len(channels))
-            rows = rows - rows.mean(axis=1, keepdims=True)
-            if count == 4:
-                # Alternating accents alone do not identify a four-beat bar.
-                rows = .5 * (rows - np.roll(rows, 2, axis=1))
-            template = rows[:train_n].mean(axis=0)
-            norm = np.linalg.norm(template)
-            if norm < .10:
-                continue
-            hold = rows[train_n:]
-            agreements = np.einsum("bij,ij->b", hold, template) / (
-                np.maximum(.10, np.linalg.norm(hold, axis=(1, 2))) * norm
-            )
-            score = min(float(y.mean()) for y in np.array_split(agreements, 2))
-            scores[count] = max(score, scores.get(count, -1))
+def _agreement(patterns, lag):
+    a, b = patterns[:-lag], patterns[lag:]
+    return 2 * np.sum(a * b) / (np.sum(a*a + b*b) + 1e-8)
 
-    order = sorted(scores, key=scores.get, reverse=True)
-    if not order or scores[order[0]] < .50:
+
+def _measure(bars):
+    """Measure repetition left after removing shorter, shared patterns."""
+    if bars.shape[1] == 4:
+        # A repeating pair by itself cannot establish a four-beat bar.
+        accents = (bars[:, :2] - bars[:, 2:]) / 2
+    else:
+        accents = bars - bars.mean(axis=1, keepdims=True)
+    contrast = np.sqrt(np.mean(accents**2) / (np.mean(bars**2) + 1e-10))
+    # Sum dot products of distinct bars in linear time. Subtract the
+    # self-products so even a single loud transient cannot vote for itself.
+    energy = np.sum(accents**2)
+    shared = (np.sum(accents.sum(axis=0)**2) - energy) / ((len(bars)-1) * energy + 1e-8)
+    one = _agreement(accents, 1)
+    two = _agreement(accents, 2)
+    score = .55 * shared + .25 * one + .20 * two
+    consistent = contrast > .055 and shared > .10 and min(one, two) > .04
+    return score, consistent
+
+
+def _grouping(envelopes, bpm):
+    if envelopes is None:
         return None
-    if len(order) > 1 and scores[order[0]] - scores[order[1]] < .16:
+    frames_per_beat = 60 * FRAMES_PER_SECOND / bpm
+    count = int((len(envelopes) - 1) / frames_per_beat)
+    if count < 15:
         return None
-    return order[0]
+    # Fractional positions avoid accumulating a timing error over many bars.
+    times = np.arange(count * STEPS_PER_BEAT) * (frames_per_beat / STEPS_PER_BEAT)
+    i = times.astype(int)
+    sampled = envelopes[i] + (envelopes[i+1] - envelopes[i]) * (times-i)[:, None]
+    beats = sampled.reshape(count, -1)
+    results = []
+    for size in (3, 4, 5):
+        repeats = count // size
+        if repeats >= 5:
+            bars = beats[:repeats*size].reshape(repeats, size, -1)
+            score, consistent = _measure(bars)
+            results.append((score, size, consistent))
+
+    results.sort(reverse=True)
+    best, size, consistent = results[0]
+    second = results[1][0] if len(results) > 1 else 0
+    # These are evidence thresholds, not calibrated probabilities.
+    if consistent and best > .15 and best - second > .10:
+        return size
+    return None
