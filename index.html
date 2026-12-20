@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dub: YouTube to MP3, WAV or MP4</title>
+<meta name="description" content="Paste a YouTube link and save it as MP3, WAV or MP4.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --fog: #e8ebef;
+  --panel: #f7f8fa;
+  --ink: #12161c;
+  --slate: #566070;
+  --line: #c6ccd5;
+  --signal: #2740e0;
+  --signal-dark: #1c2fb0;
+  --amber: #e8a100;
+  --error: #b3261e;
+  --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --body: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--fog);
+  color: var(--ink);
+  font: 400 1rem/1.55 var(--body);
+  min-height: 100vh;
+}
+.wrap { max-width: 680px; margin: 0 auto; padding: 40px 20px 72px; }
+.brand { font: 800 1.5rem/1 var(--display); letter-spacing: -0.02em; margin: 0 0 56px; }
+h1 {
+  font: 800 clamp(2.3rem, 7vw, 3.7rem)/1.02 var(--display);
+  letter-spacing: -0.035em;
+  margin: 0 0 14px;
+  max-width: 14ch;
+}
+.lede { color: var(--slate); margin: 0 0 32px; max-width: 46ch; }
+
+/* url form */
+.lookup { display: flex; gap: 10px; }
+.lookup input {
+  flex: 1; min-width: 0; height: 56px; padding: 0 16px;
+  font: 500 1rem var(--body); color: var(--ink);
+  background: var(--panel); border: 2px solid var(--ink); border-radius: 4px;
+}
+.lookup input::placeholder { color: #8a93a1; }
+button, .button {
+  font: 600 1rem var(--body); height: 56px; padding: 0 24px;
+  border: 2px solid var(--signal); background: var(--signal); color: #fff;
+  border-radius: 4px; cursor: pointer; display: inline-flex;
+  align-items: center; justify-content: center; text-decoration: none;
+}
+button:hover, .button:hover { background: var(--signal-dark); border-color: var(--signal-dark); }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.quiet { background: transparent; color: var(--ink); border-color: var(--ink); }
+.quiet:hover { background: var(--ink); color: #fff; border-color: var(--ink); }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+
+.message { min-height: 1.5em; margin: 12px 0 0; font-size: .95rem; color: var(--slate); }
+.message.error { color: var(--error); font-weight: 500; }
+
+/* media summary */
+.media {
+  display: grid; grid-template-columns: 168px 1fr; gap: 16px;
+  margin-top: 32px; padding: 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+}
+.media img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 2px; background: var(--line); }
+.media h2 { font: 600 1.1rem/1.3 var(--display); margin: 0 0 4px; overflow-wrap: anywhere; }
+.media p { margin: 0; color: var(--slate); font-size: .92rem; }
+
+/* choices */
+fieldset { border: 0; margin: 28px 0 0; padding: 0; min-width: 0; }
+legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
+.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.key input, .chip input { position: absolute; opacity: 0; pointer-events: none; }
+.key span {
+  display: block; height: 100%; padding: 14px 14px 12px; cursor: pointer;
+  background: var(--panel); border: 2px solid var(--line); border-radius: 4px;
+}
+.key b { display: block; font: 800 1.5rem/1.1 var(--display); letter-spacing: -0.02em; }
+.key small { display: block; margin-top: 4px; color: var(--slate); font-size: .85rem; line-height: 1.35; }
+.key input:checked + span { background: var(--ink); border-color: var(--ink); color: #fff; }
+.key input:checked + span small { color: #c9d0db; }
+.key input:focus-visible + span, .chip input:focus-visible + span { outline: 3px solid var(--amber); outline-offset: 2px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip span {
+  display: inline-block; padding: 9px 14px; cursor: pointer;
+  border: 2px solid var(--line); border-radius: 4px; background: var(--panel);
+  font-weight: 500; font-size: .95rem;
+}
+.chip em { font-style: normal; color: var(--slate); font-weight: 400; margin-left: 6px; font-size: .85rem; }
+.chip input:checked + span { border-color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); }
+.chip input:disabled + span { opacity: .4; cursor: not-allowed; text-decoration: line-through; }
+
+.actions { margin-top: 28px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* progress meter */
+.progress { margin-top: 32px; }
+.meter { display: grid; grid-template-columns: repeat(36, 1fr); gap: 3px; height: 28px; }
+.meter i { background: var(--line); border-radius: 1px; transition: background-color .12s; }
+.meter i.on { background: var(--signal); }
+.meter i.on.hot { background: var(--amber); }
+.status { margin: 10px 0 0; font-weight: 500; }
+.done { margin-top: 20px; }
+.done .button { height: auto; min-height: 56px; padding: 12px 24px; overflow-wrap: anywhere; text-align: left; }
+.done .meta { color: var(--slate); font-size: .9rem; margin: 10px 0 0; }
+
+.fine { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--slate); font-size: .85rem; max-width: 56ch; }
+
+@media (max-width: 560px) {
+  .wrap { padding-top: 28px; }
+  .brand { margin-bottom: 40px; }
+  .lookup { flex-direction: column; }
+  .lookup button { width: 100%; }
+  .media { grid-template-columns: 1fr; }
+  .keys { grid-template-columns: 1fr; }
+  .key span { display: flex; align-items: baseline; gap: 12px; }
+  .key small { margin-top: 0; }
+  .actions button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <p class="brand">Dub</p>
+  <h1>Turn a YouTube link into a file.</h1>
+  <p class="lede">Paste a link, pick MP3, WAV or MP4, and save it. Works on videos you own or have permission to download.</p>
+
+  <form id="lookup" class="lookup" novalidate>
+    <input id="url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+           placeholder="https://youtu.be/…" aria-label="YouTube link" required>
+    <button id="lookupBtn" type="submit">Look up</button>
+  </form>
+  <p id="message" class="message" role="status" aria-live="polite"></p>
+
+  <section id="result" hidden>
+    <div class="media">
+      <img id="thumb" alt="">
+      <div>
+        <h2 id="title"></h2>
+        <p id="byline"></p>
+      </div>
+    </div>
+
+    <fieldset>
+      <legend>Format</legend>
+      <div class="keys" id="keys">
+        <label class="key"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b><small>Small files that play anywhere</small></span></label>
+        <label class="key"><input type="radio" name="format" value="wav"><span><b>WAV</b><small>Uncompressed, for editing</small></span></label>
+        <label class="key"><input type="radio" name="format" value="mp4"><span><b>MP4</b><small>Video with sound</small></span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend id="qualityLegend">Quality</legend>
+      <div class="chips" id="chips"></div>
+    </fieldset>
+
+    <div class="actions">
+      <button id="convert" type="button">Convert</button>
+    </div>
+  </section>
+
+  <section id="progress" class="progress" hidden aria-live="polite">
+    <div class="meter" id="meter" aria-hidden="true"></div>
+    <p class="status" id="status"></p>
+    <div class="done" id="done" hidden>
+      <a class="button" id="save" download>Save file</a>
+      <p class="meta" id="saveMeta"></p>
+      <div class="actions"><button id="again" type="button" class="quiet">Convert another</button></div>
+    </div>
+  </section>
+
+  <p class="fine">Files are deleted from the server about 30 minutes after conversion. Only use Dub for media you own, that is licensed for reuse, or that you have permission to download. You are responsible for following YouTube's Terms of Service and copyright law.</p>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const SEGMENTS = 36;
+const QUALITY = {
+  mp3: [["128", "128 kbps", "Smallest"], ["192", "192 kbps", "Balanced"], ["256", "256 kbps", ""], ["320", "320 kbps", "Best"]],
+  wav: [["16-44", "16-bit, 44.1 kHz", "CD"], ["24-48", "24-bit, 48 kHz", "Studio"]],
+  mp4: [["360", "360p", ""], ["480", "480p", ""], ["720", "720p", ""], ["1080", "1080p", ""], ["best", "Best available", ""]],
+};
+const DEFAULT_QUALITY = { mp3: "192", wav: "24-48", mp4: "1080" };
+const LEGEND = { mp3: "Bitrate", wav: "Bit depth and sample rate", mp4: "Resolution" };
+
+const state = { url: "", info: null, timer: null };
+
+// meter
+const meter = $("#meter");
+for (let i = 0; i < SEGMENTS; i++) meter.appendChild(document.createElement("i"));
+function setMeter(pct) {
+  const lit = Math.round((pct / 100) * SEGMENTS);
+  [...meter.children].forEach((el, i) => {
+    el.classList.toggle("on", i < lit);
+    el.classList.toggle("hot", i < lit && i >= SEGMENTS - 5);
+  });
+}
+
+// helpers
+function say(text, isError = false) {
+  const el = $("#message");
+  el.textContent = text;
+  el.classList.toggle("error", isError);
+}
+async function api(path, options) {
+  const res = await fetch(path, options);
+  let data = {};
+  try { data = await res.json(); } catch { /* non-JSON error */ }
+  if (!res.ok) throw new Error(data.detail || "Something went wrong. Try again.");
+  return data;
+}
+const fmtTime = (s) => {
+  s = Math.round(s || 0);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+};
+const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const currentFormat = () => document.querySelector('input[name="format"]:checked').value;
+const currentQuality = () => (document.querySelector('input[name="quality"]:checked') || {}).value;
+
+function renderChips() {
+  const fmt = currentFormat();
+  const maxHeight = Math.max(0, ...(state.info?.heights || [0]));
+  let wanted = DEFAULT_QUALITY[fmt];
+  $("#qualityLegend").textContent = LEGEND[fmt];
+  const chips = $("#chips");
+  chips.innerHTML = "";
+  const options = QUALITY[fmt].map(([value, label, hint]) => {
+    const unavailable = fmt === "mp4" && value !== "best" && maxHeight && Number(value) > maxHeight;
+    return { value, label, hint, unavailable };
+  });
+  if (options.find((o) => o.value === wanted)?.unavailable) {
+    wanted = [...options].reverse().find((o) => !o.unavailable)?.value || "best";
+  }
+  for (const o of options) {
+    const label = document.createElement("label");
+    label.className = "chip";
+    const input = document.createElement("input");
+    input.type = "radio"; input.name = "quality"; input.value = o.value;
+    input.checked = o.value === wanted; input.disabled = o.unavailable;
+    const span = document.createElement("span");
+    span.textContent = o.label;
+    if (o.hint) { const em = document.createElement("em"); em.textContent = o.hint; span.appendChild(em); }
+    label.append(input, span);
+    chips.appendChild(label);
+  }
+}
+
+// look up
+$("#lookup").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const url = $("#url").value.trim();
+  if (!url) { say("Paste a YouTube link first.", true); return; }
+  resetJob();
+  $("#result").hidden = true;
+  $("#lookupBtn").disabled = true;
+  say("Looking up the video…");
+  try {
+    const info = await api("/api/info", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
+    });
+    if (info.is_live) throw new Error("Live streams can't be converted.");
+    if (info.too_long) throw new Error("That video is too long for this server.");
+    state.url = url; state.info = info;
+    $("#thumb").src = info.thumbnail || "";
+    $("#title").textContent = info.title;
+    $("#byline").textContent = [info.uploader, fmtTime(info.duration)].filter(Boolean).join(", ");
+    renderChips();
+    $("#result").hidden = false;
+    say("");
+  } catch (err) {
+    say(err.message, true);
+  } finally {
+    $("#lookupBtn").disabled = false;
+  }
+});
+
+document.querySelectorAll('input[name="format"]').forEach((el) => el.addEventListener("change", renderChips));
+
+// convert
+$("#convert").addEventListener("click", async () => {
+  const format = currentFormat(), quality = currentQuality();
+  if (!quality) return;
+  $("#convert").disabled = true;
+  $("#progress").hidden = false; $("#done").hidden = true;
+  setMeter(0); $("#status").textContent = "Starting…"; $("#status").style.color = "";
+  try {
+    const { id } = await api("/api/jobs", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: state.url, format, quality }),
+    });
+    poll(id);
+  } catch (err) { fail(err.message); }
+});
+
+async function poll(id) {
+  try {
+    const job = await api(`/api/jobs/${id}`);
+    setMeter(job.progress);
+    if (job.status === "error") return fail(job.error || "Conversion failed.");
+    if (job.status === "done") return finish(id, job);
+    const label = { queued: "Waiting in line…", downloading: `Downloading, ${Math.round(job.progress)}%`, converting: "Converting…" }[job.status] || "Working…";
+    $("#status").textContent = label;
+    state.timer = setTimeout(() => poll(id), 700);
+  } catch (err) { fail(err.message); }
+}
+
+function finish(id, job) {
+  setMeter(100);
+  $("#status").textContent = "Ready.";
+  $("#save").href = `/api/jobs/${id}/file`;
+  $("#save").textContent = `Save ${job.filename}`;
+  $("#saveMeta").textContent = `${fmtSize(job.size)}. Available for about 30 minutes.`;
+  $("#done").hidden = false;
+  $("#convert").disabled = false;
+}
+
+function fail(text) {
+  clearTimeout(state.timer);
+  setMeter(0);
+  $("#status").textContent = text;
+  $("#status").style.color = "var(--error)";
+  $("#convert").disabled = false;
+}
+
+function resetJob() {
+  clearTimeout(state.timer);
+  $("#progress").hidden = true; $("#done").hidden = true;
+  $("#convert").disabled = false;
+}
+
+$("#again").addEventListener("click", () => {
+  resetJob();
+  $("#result").hidden = true;
+  $("#url").value = ""; $("#url").focus();
+  say("");
+});
+</script>
+</body>
+</html>
