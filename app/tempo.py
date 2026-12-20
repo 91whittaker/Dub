@@ -11,14 +11,6 @@ FRAMES_PER_SECOND = RATE // HOP
 WINDOW = 256
 
 
-def _grid_onsets(pcm):
- x=np.frombuffer(pcm,dtype='<i2').astype('float32')/32768
- frames=np.lib.stride_tricks.sliding_window_view(x,256)[::40]
- fft=np.abs(np.fft.rfft(frames*np.hanning(256),axis=1))
- d=np.maximum(np.diff(np.log1p(fft),axis=0,prepend=0),0)
- low=d[:,1:6].sum(axis=1); mid=d[:,5:43].sum(axis=1)
- def norm(x):return np.minimum(x/(np.percentile(x,98)+1e-9),1.5)
- return .62*norm(low)+.38*norm(mid), norm(low)
 def _count_grid(env,low,bpm):
  period=12000/bpm
  maxenv=np.lib.stride_tricks.sliding_window_view(np.pad(env,6),13).max(axis=1)
@@ -38,7 +30,48 @@ def _count_grid(env,low,bpm):
   if value>best[0]:best=(value,(phase,fill,floor,accent))
  return best
 
-def estimate_bpm_pair(pcm: bytes) -> tuple[float, float | None] | None:
+def _max_window(x, radius):
+    return np.lib.stride_tricks.sliding_window_view(np.pad(x, radius), 2*radius+1).max(axis=1)
+
+def _normalize(x, cap):
+    return np.minimum(x / (np.percentile(x, 98)+1e-9), cap)
+
+def _bar_reading(low, mid, high, primary):
+    candidate = primary*3
+    if not (60 <= candidate <= 200):
+        return None
+    period = 60*FRAMES_PER_SECOND/candidate
+    low_n, mid_n, high_n = [_normalize(x, 1.5) for x in (low, mid, high)]
+    e = _max_window(.62*low_n+.38*mid_n, 6)
+    l = _max_window(low_n, 6)
+    # Third check A: balanced intervening beats plus a recurring bar accent.
+    for phase in np.linspace(0,period,40,endpoint=False):
+        k = np.rint(np.arange(phase,len(e)-1,period)).astype(int)
+        k = k[(k>=14)&(k<len(e)-14)]
+        for shift in range(3):
+            j = np.roll(k,-shift)[:len(k)//3*3].reshape(-1,3)
+            if len(j)<4: continue
+            fill = np.min((e[j]>=.29).mean(axis=0))
+            accent = l[j[:,0]].mean()-np.max(l[j[:,1:]].mean(axis=0))
+            if fill>=.75 and accent>=.30 and .40*fill+.60*accent>=.60:
+                return round(candidate,1)
+    # Third check B: sparse 3/4, kick on 1 and snare on 2 across three sections.
+    # Reject triplets on hats alone and require a consistent three-beat grid.
+    l, md, h = [_max_window(_normalize(x,2),5) for x in (low,mid,high)]
+    for phase in np.linspace(0,3*period,96,endpoint=False):
+        k=np.rint(np.arange(phase,len(l)-3*period,period)).astype(int)
+        k=k[:len(k)//3*3].reshape(-1,3)
+        if len(k)<4:continue
+        for j in np.array_split(k,3):
+            a,b,c=l[j],md[j],h[j]
+            if (a[:,0].mean()-np.max(a[:,1:].mean(axis=0)) < .65 or
+                b[:,1].mean()-b[:,2].mean() < .95 or
+                (c>=.25).mean(axis=0).min()<.90): break
+        else:
+            return round(candidate,1)
+    return None
+
+def estimate_bpm_details(pcm: bytes) -> tuple[float, float | None, float | None] | None:
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
     if len(samples) < RATE * 8 or np.max(np.abs(samples)) < 0.001:
         return None
@@ -49,6 +82,9 @@ def estimate_bpm_pair(pcm: bytes) -> tuple[float, float | None] | None:
     window = np.hanning(WINDOW).astype(np.float32)
     flux = np.empty(len(frames), dtype=np.float32)
     low_flux = np.empty_like(flux)
+    raw_low = np.empty_like(flux)
+    mid_flux = np.empty_like(flux)
+    high_flux = np.empty_like(flux)
     prev = np.zeros(WINDOW // 2 + 1, dtype=np.float32)
     for i in range(0, len(frames), 256):
         mag = np.abs(np.fft.rfft(frames[i:i + 256] * window, axis=1))
@@ -57,6 +93,9 @@ def estimate_bpm_pair(pcm: bytes) -> tuple[float, float | None] | None:
         # Give low-frequency transients weight comparable to broad-band snares.
         rise = np.maximum(rise, 0)
         low_flux[i:i + len(mag)] = rise[:, 1:5].sum(axis=1)
+        raw_low[i:i + len(mag)] = rise[:, 1:6].sum(axis=1)
+        mid_flux[i:i + len(mag)] = rise[:, 5:43].sum(axis=1)
+        high_flux[i:i + len(mag)] = rise[:, 45:].sum(axis=1)
         flux[i:i + len(mag)] = rise.sum(axis=1) + 4 * rise[:, :7].sum(axis=1)
         prev = spectrum[-1]
 
@@ -161,14 +200,21 @@ def estimate_bpm_pair(pcm: bytes) -> tuple[float, float | None] | None:
     contender = int(np.argmax(competing))
     if score[contender] >= 0.18 and support[contender] >= 0.2 and score[best] - score[contender] < 0.02:
         rival = float(tempos[contender])
-        onsets = _grid_onsets(pcm)
+        gl, gm = _normalize(raw_low,1.5), _normalize(mid_flux,1.5)
+        onsets = (.62*gl+.38*gm, gl)
         main_grid, _ = _count_grid(*onsets, primary)
         rival_grid, details = _count_grid(*onsets, rival)
         if details and details[2] >= 0.90 and rival_grid - main_grid >= 0.14:
             primary = rival
             if alternate is not None and min(abs(alternate / primary - r) for r in (.5, 2)) > .04:
                 alternate = None
-    return primary, alternate
+    bar = _bar_reading(raw_low, mid_flux, high_flux, primary)
+    return primary, alternate, bar
+
+
+def estimate_bpm_pair(pcm: bytes) -> tuple[float, float | None] | None:
+    result = estimate_bpm_details(pcm)
+    return result[:2] if result is not None else None
 
 
 def estimate_bpm(pcm: bytes) -> float | None:
@@ -176,7 +222,7 @@ def estimate_bpm(pcm: bytes) -> float | None:
     return estimate[0] if estimate else None
 
 
-def detect_bpm_pair(source: Path, duration: float) -> tuple[float, float | None] | None:
+def detect_bpm_details(source: Path, duration: float) -> tuple[float, float | None, float | None] | None:
     """BPM is optional. A failed analysis must never cost a user their file."""
     try:
         start = min(30, max(0, (duration - 60) / 2))
@@ -186,11 +232,16 @@ def detect_bpm_pair(source: Path, duration: float) -> tuple[float, float | None]
              "-ar", str(RATE), "-f", "s16le", "pipe:1"],
             capture_output=True, timeout=20, check=True,
         )
-        return estimate_bpm_pair(result.stdout)
+        return estimate_bpm_details(result.stdout)
     except Exception as exc:
         logging.getLogger("uvicorn.error").info("dub tempo failure=%s", type(exc).__name__)
         return None
 
+
+
+def detect_bpm_pair(source: Path, duration: float) -> tuple[float, float | None] | None:
+    result = detect_bpm_details(source, duration)
+    return result[:2] if result is not None else None
 
 
 def detect_bpm(source: Path, duration: float) -> float | None:

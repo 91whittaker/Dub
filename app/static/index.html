@@ -207,6 +207,9 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <small id="tempoLabel">Estimated tempo</small>
         <strong id="bpm"></strong><span id="unit" class="unit">BPM</span>
         <small id="alternateBpm" hidden></small>
+        <small id="barBpm" hidden></small>
+        <button id="tapTempo" type="button">Tap to confirm</button>
+        <small id="tapBpm" role="status"></small>
       </div>
       <div id="beats" class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     </div>
@@ -256,15 +259,47 @@ const state = { url: "", info: null, timer: null, version: 0 };
 // meter
 const meter = $("#meter");
 for (let i = 0; i < SEGMENTS; i++) meter.appendChild(document.createElement("i"));
-function showTempo(bpm, alternate) {
+let lastTempoJob = null;
+let tempoTaps = [];
+function tapEstimate(taps) {
+  if (taps.length < 5 || !taps.every(Number.isFinite)) return null;
+  const gaps = taps.slice(1).map((t, i) => t - taps[i]);
+  const median = (values) => {
+    const a = [...values].sort((x, y) => x - y), i = a.length >> 1;
+    return a.length % 2 ? a[i] : (a[i-1] + a[i]) / 2;
+  };
+  if (gaps.some(g => g <= 0)) return null;
+  const center = median(gaps);
+  if (center < 230 || center > 1520) return null;
+  const aligned = gaps.filter(g => Math.abs(g - center) <= .16 * center);
+  if (aligned.length < 4 || aligned.length / gaps.length < .67) return null;
+  return Math.round(600000 / median(aligned)) / 10;
+}
+$("#tapTempo").addEventListener("click", () => {
+  const now = performance.now();
+  if (tempoTaps.length && now - tempoTaps.at(-1) > 3500) tempoTaps = [];
+  tempoTaps = [...tempoTaps.slice(-8), now];
+  const bpm = tapEstimate(tempoTaps);
+  $("#tapBpm").textContent = bpm !== null ? `Your tapped tempo: ${Math.round(bpm)} BPM` :
+    (tempoTaps.length < 5 ? `Keep tapping (${tempoTaps.length}/5)` : "Keep tapping a steady beat");
+});
+function showTempo(bpm, alternate, bar, jobId) {
+  if (jobId !== lastTempoJob) {
+    lastTempoJob = jobId;
+    tempoTaps = [];
+    $("#tapBpm").textContent = "";
+  }
   const detected = Number.isFinite(bpm) && bpm > 0;
   $("#tempoLabel").textContent = detected ? "Estimated tempo" : "No steady beat detected";
-  $("#bpm").textContent = detected ? String(bpm) : "";
+  $("#bpm").textContent = detected ? String(Math.round(bpm)) : "";
   $("#unit").hidden = $("#beats").hidden = !detected;
   const alternateLabel = $("#alternateBpm");
   const hasAlternate = detected && Number.isFinite(alternate) && alternate > 0;
-  alternateLabel.textContent = hasAlternate ? `Also fits: ${alternate} BPM (${alternate < bpm ? "half" : "double"}-time)` : "";
+  alternateLabel.textContent = hasAlternate ? `Also fits: ${Math.round(alternate)} BPM (${alternate < bpm ? "half" : "double"}-time)` : "";
   alternateLabel.hidden = !hasAlternate;
+  const hasBar = detected && Number.isFinite(bar) && bar > 0;
+  $("#barBpm").hidden = !hasBar;
+  $("#barBpm").textContent = hasBar ? `Also fits: ${Math.round(bar)} BPM (three beats per bar)` : "";
   if (detected) $("#beats").style.setProperty("--interval", (60 / bpm) + "s");
   $("#tempo").hidden = false;
 }
@@ -445,7 +480,7 @@ async function poll(id, version) {
     const job = await api(`/api/jobs/${id}`);
     if (version !== state.version) return;
     setMeter(job.progress);
-    if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm, job.alternate_bpm);
+    if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm, job.alternate_bpm, job.bar_bpm, id);
     if (job.status === "error") {
       pauseAction("media", job.retry_after, job.error === YOUTUBE_LIMITED);
       return fail(job.error || "Conversion failed.");
