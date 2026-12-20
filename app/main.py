@@ -28,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .tempo import detect_bpm_details
+from . import frequency
 from .youtube import (
     Downloader, LIMITED, REFUSED, QuietLog, SourceStopped, check_available,
     clean_url, pause, preview, remaining,
@@ -275,7 +276,13 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
         media = files[0]
         update(job_id, status="analyzing", progress=89)
         bpm, alternate, bar_bpm = detect_bpm_details(media, info.get("duration") or 0) or (None, None, None)
-        update(job_id, bpm=bpm, alternate_bpm=alternate, bar_bpm=bar_bpm, status="converting", progress=91)
+        try:
+            frequency_data = frequency.analyze_source(media, info.get("duration") or 0, (bpm, alternate, bar_bpm))
+        except Exception as exc:
+            logging.getLogger("uvicorn.error").info("dub frequency analysis failure=%s", type(exc).__name__)
+            frequency_data = None
+        update(job_id, bpm=bpm, alternate_bpm=alternate, bar_bpm=bar_bpm,
+               frequency_analysis=frequency_data, status="converting", progress=91)
         filename = f"{title}.{fmt}"
         final = folder / f"output.{fmt}"
         if fmt == "mp4":
@@ -336,7 +343,8 @@ threading.Thread(target=janitor, daemon=True).start()
 # ---------------------------------------------------------------- routes
 @app.get("/api/health")
 def health() -> dict:
-    return {"ok": True, "ffmpeg": shutil.which("ffmpeg") is not None}
+    return {"ok": True, "ffmpeg": shutil.which("ffmpeg") is not None,
+            "frequency_analysis": "48khz-multiresolution-v1", "frequency_self_check": frequency.self_check()}
 
 
 @app.post("/api/info")
