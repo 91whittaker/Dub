@@ -215,6 +215,17 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
   </section>
 
+  <section class="progress" aria-labelledby="recordTitle">
+    <h2 id="recordTitle">Record tab audio</h2>
+    <p>For audio you own or have permission to record. Open it in another tab in this browser, then choose that tab and turn on <b>Share tab audio</b>. Nothing is uploaded.</p>
+    <p id="recordStatus" class="message" role="status"></p>
+    <div class="actions">
+      <button id="startTabAudio" type="button">Share tab and record</button>
+      <button id="stopTabAudio" type="button" class="quiet" hidden>Stop recording</button>
+      <a id="saveTabAudio" class="button" download hidden>Save recording</a>
+    </div>
+  </section>
+
   <p class="fine">Files are deleted from the server about 30 minutes after conversion. Only use Dub for media you own, that is licensed for reuse, or that you have permission to download. You are responsible for following YouTube's Terms of Service and copyright law.</p>
 </main>
 
@@ -474,6 +485,93 @@ $("#again").addEventListener("click", () => {
   $("#url").value = ""; $("#url").focus();
   say("");
 });
+
+(() => {
+  const start = $("#startTabAudio"), stop = $("#stopTabAudio"), save = $("#saveTabAudio"), status = $("#recordStatus");
+  const maximumMs = 20 * 60 * 1000;
+  let outputUrl;
+  const available = typeof navigator.mediaDevices?.getDisplayMedia === "function" && typeof MediaRecorder !== "undefined";
+  if (!available) {
+    start.disabled = true;
+    status.textContent = "Tab audio recording needs a supported desktop browser, such as Chrome or Edge. It isn’t available in this browser.";
+    return;
+  }
+  function wav(audio) {
+    const channels = audio.numberOfChannels, size = audio.length * channels * 2;
+    const view = new DataView(new ArrayBuffer(44 + size));
+    const tag = (off, str) => [...str].forEach((c, i) => view.setUint8(off + i, c.charCodeAt(0)));
+    const u16 = (off, n) => view.setUint16(off, n, true);
+    const u32 = (off, n) => view.setUint32(off, n, true);
+    tag(0, "RIFF"); u32(4, 36 + size); tag(8, "WAVE"); tag(12, "fmt ");
+    u32(16, 16); u16(20, 1); u16(22, channels); u32(24, audio.sampleRate);
+    u32(28, audio.sampleRate * channels * 2); u16(32, channels * 2); u16(34, 16); tag(36, "data"); u32(40, size);
+    const planes = Array.from({length: channels}, (_, i) => audio.getChannelData(i));
+    let off = 44;
+    for (let i = 0; i < audio.length; i++) for (const plane of planes) {
+      const sample = Math.max(-1, Math.min(1, plane[i]));
+      view.setInt16(off, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
+      off += 2;
+    }
+    return new Blob([view.buffer], {type: "audio/wav"});
+  }
+  start.addEventListener("click", async () => {
+    let stream, recorder, timer, failed = false;
+    const chunks = [];
+    const reset = () => { start.disabled = false; stop.hidden = true; stop.disabled = false; stop.onclick = null; };
+    const release = () => { clearTimeout(timer); stream?.getTracks().forEach(t => t.stop()); };
+    start.disabled = true;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: true, systemAudio: "exclude", selfBrowserSurface: "exclude"});
+      const audio = stream.getAudioTracks(), video = stream.getVideoTracks()[0];
+      if (!audio.length || (video?.getSettings().displaySurface && video.getSettings().displaySurface !== "browser")) {
+        release(); reset();
+        status.textContent = "Choose a browser tab and turn on Share tab audio.";
+        return;
+      }
+      const options = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? {mimeType: "audio/webm;codecs=opus"} : {};
+      recorder = new MediaRecorder(new MediaStream(audio), options);
+      const stopNow = () => {
+        if (recorder.state !== "inactive") {
+          stop.disabled = true;
+          recorder.stop();
+        }
+        release();
+      };
+      recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      recorder.onerror = () => {
+        failed = true; release(); reset(); status.textContent = "Recording stopped because the browser reported an error.";
+      };
+      recorder.onstop = async () => {
+        release(); stop.hidden = true;
+        if (failed) return;
+        if (!chunks.length) { reset(); status.textContent = "No audio was recorded."; return; }
+        status.textContent = "Preparing your recording…";
+        let output = new Blob(chunks, {type: recorder.mimeType || chunks[0].type || "audio/webm"});
+        let ext = output.type.includes("mp4") ? "m4a" : output.type.includes("ogg") ? "ogg" : "webm";
+        let context;
+        try {
+          context = new AudioContext();
+          output = wav(await context.decodeAudioData(await output.arrayBuffer()));
+          ext = "wav";
+        } catch { /* Save the original recording if WAV conversion is unavailable. */ }
+        finally { if (context) context.close().catch(() => {}); }
+        if (outputUrl) URL.revokeObjectURL(outputUrl);
+        outputUrl = URL.createObjectURL(output);
+        save.href = outputUrl; save.download = "dub-recording." + ext; save.hidden = false;
+        status.textContent = ext === "wav" ? "Recording ready to save as WAV." : "Recording ready in " + ext.toUpperCase() + " format.";
+        reset();
+      };
+      for (const track of stream.getTracks()) track.addEventListener("ended", stopNow, {once: true});
+      recorder.start(1000);
+      stop.onclick = stopNow; stop.hidden = false;
+      timer = setTimeout(stopNow, maximumMs);
+      status.textContent = "Recording tab audio. Click Stop recording when the song ends (20-minute limit).";
+    } catch {
+      release(); reset();
+      status.textContent = "Recording didn’t start. Allow tab audio sharing in the browser to try again.";
+    }
+  });
+})();
 </script>
 </body>
 </html>
