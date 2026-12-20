@@ -9,6 +9,7 @@ YouTube's Terms of Service or copyright law.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -274,13 +275,91 @@ def health() -> dict:
     return {"ok": True, "ffmpeg": shutil.which("ffmpeg") is not None}
 
 
+# One-shot, data-minimized diagnostics for the licensed Blender test clip only.
+_DIAG_URL = "https://www.youtube.com/watch?v=WhWc3b3KhnY"
+_diag_lock = threading.Lock()
+_diag_used = False
+
+
+class _DiagnosticLog:
+    def __init__(self):
+        self.events = set()
+
+    def _record(self, message):
+        message = message.lower()
+        groups = (
+            ("explicit_bot_gate", ("not a bot", "confirm you’re not a bot")),
+            ("explicit_sign_in", ("sign in to confirm", "login required")),
+            ("http_denial_warning", ("http error 401", "http error 403", "http error 429")),
+            ("player_response_missing", ("failed to extract any player response",)),
+            ("javascript_runtime", ("javascript runtime", "js runtime", "javascript challenge")),
+            ("network_warning", ("timed out", "certificate verify", "connection reset", "name resolution")),
+            ("extractor_warning", ("unable to extract", "failed to parse", "unsupported")),
+        )
+        matched = {category for category, labels in groups if any(label in message for label in labels)}
+        self.events.update(matched or {"other"})
+
+    def debug(self, message):
+        pass
+
+    def warning(self, message):
+        self._record(message)
+
+    def error(self, message):
+        self._record(message)
+
+
+def _diagnostic_info(url, options):
+    log = _DiagnosticLog()
+    codes = set()
+    classes = set()
+    result = "ok"
+
+    class DiagnosticDownloader(yt_dlp.YoutubeDL):
+        def urlopen(self, request):
+            try:
+                response = super().urlopen(request)
+            except Exception as exc:
+                classes.add(type(exc).__name__)
+                status = getattr(exc, "status", getattr(exc, "code", None))
+                if type(status) is int and 100 <= status <= 599:
+                    codes.add(status)
+                raise
+            status = getattr(response, "status", None)
+            if type(status) is int and 100 <= status <= 599:
+                codes.add(status)
+            return response
+
+    try:
+        with DiagnosticDownloader({**options, "logger": log, "no_warnings": False}) as ydl:
+            return ydl.extract_info(url, download=False)
+    except Exception as exc:
+        result = type(exc).__name__
+        raise
+    finally:
+        logging.getLogger("uvicorn.error").info(
+            "dub_extractor_diagnostic runtime_deno=%s http=%s transport=%s warnings=%s result=%s",
+            bool(shutil.which("deno")), sorted(codes), sorted(classes), sorted(log.events), result,
+        )
+
+
 @app.post("/api/info")
 def info(body: InfoRequest, request: Request) -> dict:
     check_rate(request, "info", RATE_LIMIT * 3)
     url = clean_url(body.url)
+    global _diag_used
+    diagnose = False
+    if url == _DIAG_URL:
+        with _diag_lock:
+            diagnose = not _diag_used
+            _diag_used = True
+    options = {**base_opts(), "skip_download": True}
     try:
-        with yt_dlp.YoutubeDL({**base_opts(), "skip_download": True}) as ydl:
-            data = ydl.extract_info(url, download=False)
+        if diagnose:
+            data = _diagnostic_info(url, options)
+        else:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                data = ydl.extract_info(url, download=False)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(422, friendly_error(exc)) from exc
 
