@@ -11,6 +11,33 @@ FRAMES_PER_SECOND = RATE // HOP
 WINDOW = 256
 
 
+def _grid_onsets(pcm):
+ x=np.frombuffer(pcm,dtype='<i2').astype('float32')/32768
+ frames=np.lib.stride_tricks.sliding_window_view(x,256)[::40]
+ fft=np.abs(np.fft.rfft(frames*np.hanning(256),axis=1))
+ d=np.maximum(np.diff(np.log1p(fft),axis=0,prepend=0),0)
+ low=d[:,1:6].sum(axis=1); mid=d[:,5:43].sum(axis=1)
+ def norm(x):return np.minimum(x/(np.percentile(x,98)+1e-9),1.5)
+ return .62*norm(low)+.38*norm(mid), norm(low)
+def _count_grid(env,low,bpm):
+ period=12000/bpm
+ maxenv=np.lib.stride_tricks.sliding_window_view(np.pad(env,6),13).max(axis=1)
+ maxlow=np.lib.stride_tricks.sliding_window_view(np.pad(low,6),13).max(axis=1)
+ best=(-1,None)
+ for phase in np.linspace(0,period,40,endpoint=False):
+  k=np.rint(np.arange(phase,len(env)-1,period)).astype(int)
+  k=k[(k>=14)&(k<len(env)-14)]
+  hit=maxenv[k]
+  if len(hit)<10: continue
+  sections=np.array_split(hit,3)
+  fill=np.mean(hit>=.29)
+  floor=min(np.mean(v>=.29) for v in sections)
+  accent=max(float(np.mean(maxlow[k[shift::m]])-np.mean(maxlow[k])) for m in (3,4) for shift in range(m))
+  # Check the same grid across all windows, not just the loudest bar.
+  value=.55*fill+.35*floor+.10*min(accent,1)
+  if value>best[0]:best=(value,(phase,fill,floor,accent))
+ return best
+
 def estimate_bpm_pair(pcm: bytes) -> tuple[float, float | None] | None:
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
     if len(samples) < RATE * 8 or np.max(np.abs(samples)) < 0.001:
@@ -126,7 +153,22 @@ def estimate_bpm_pair(pcm: bytes) -> tuple[float, float | None] | None:
         margin = score[best] - score[i]
         if margin <= 0.12 and score[i] >= 0.18 and support[i] >= 0.2:
             alternates.append((score[i], float(tempos[i])))
-    return primary, max(alternates)[1] if alternates else None
+    alternate = max(alternates)[1] if alternates else None
+    # Check the best independent reading only if the first pass is a near tie.
+    related = np.logical_or.reduce([np.abs(tempos / primary - r) <= 0.025 * r
+                                  for r in (1/3, 1/2, 1, 2, 3)])
+    competing = np.where(related, -np.inf, score)
+    contender = int(np.argmax(competing))
+    if score[contender] >= 0.18 and support[contender] >= 0.2 and score[best] - score[contender] < 0.02:
+        rival = float(tempos[contender])
+        onsets = _grid_onsets(pcm)
+        main_grid, _ = _count_grid(*onsets, primary)
+        rival_grid, details = _count_grid(*onsets, rival)
+        if details and details[2] >= 0.90 and rival_grid - main_grid >= 0.14:
+            primary = rival
+            if alternate is not None and min(abs(alternate / primary - r) for r in (.5, 2)) > .04:
+                alternate = None
+    return primary, alternate
 
 
 def estimate_bpm(pcm: bytes) -> float | None:
