@@ -822,7 +822,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if (mode === "bpm") {
       const result = JSON.parse(await r.text());
       const meter = result.experimental_preview?.meter || "Unclear";
-      $("#previewResult").textContent = "Time signature: " + meter;
+      $("#previewResult").textContent = "Time signature: " + meter + (result.experimental_preview?.confidence === "estimated" ? " (estimated)" : "");
       $("#previewResult").hidden = false;
       $("#fileBarCount").hidden = true;
       if (result.bpm == null) {
