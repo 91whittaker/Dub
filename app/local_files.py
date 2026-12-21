@@ -81,6 +81,25 @@ def analyze_path(src, duration, has_audio, preview=False):
         result["analysis_revision"] = os.environ.get("RENDER_GIT_COMMIT", "")
     return result
 
+def analyze_v2_path(src, duration, has_audio):
+    if not has_audio:
+        raise HTTPException(422, "This file has no audio track to analyze.")
+    from scipy.io.wavfile import read
+    from .joint_v2_preview import predict
+    wav = src.parent / "joint-v2.wav"
+    start = min(30, max(0, (duration-60)/2))
+    ffmpeg([*INPUT,"-ss",str(start),"-i",str(src),"-t","60","-map","0:a:0",
+            "-vn","-ac","1","-ar","8000","-map_metadata","-1","-c:a","pcm_s16le",str(wav)], 14)
+    rate, samples = read(wav)
+    if rate != 8000:
+        raise HTTPException(422, "Could not normalize this clip.")
+    try:
+        result = predict(samples)
+    except Exception:
+        raise HTTPException(503, "The experimental model is not available. Standard Dub is still available.") from None
+    return dict(result, model="dub-joint-v2-experimental")
+
+
 def convert_path(src, out, fmt, quality, has_audio, has_video):
     from .main import convert_audio
     if fmt == "mp4":
@@ -137,6 +156,9 @@ async def execute(request: Request, operation: str, fmt: str = "", quality: str 
         if not total:
             raise HTTPException(400,"Choose a nonempty file.")
         d,a,v = await run_in_threadpool(probe,src)
+        if operation == "bpm" and request.query_params.get("preview") == "joint-v2":
+            result = await run_in_threadpool(analyze_v2_path,src,d,a)
+            return JSONResponse(result, headers={"Cache-Control":"no-store"})
         if operation == "bpm":
             result = await run_in_threadpool(analyze_path,src,d,a,request.query_params.get("preview") == "meter")
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
