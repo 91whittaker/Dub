@@ -26,7 +26,8 @@ def infer(x, bpm):
         phases = np.arange(48)*t/48
         grids = start+phases[:,None]+t*np.arange(int((end-start)/t)-1)
         def sample(signal, grid, width=.045):
-            return np.maximum.reduce([np.interp(grid+d*t,axis,signal) for d in (-width,0,width)])
+            width = min(.14, max(width, 10/t)) if signal is pulse or width==.045 else width
+            return np.maximum.reduce([np.interp(grid+d*t,axis,signal) for d in np.linspace(-width,width,7)])
         p = sample(pulse, grids)
         k = int(np.argmax((p-.45*sample(pulse,grids+.5*t)).mean(1)))
         g = grids[k]
@@ -42,23 +43,26 @@ def infer(x, bpm):
                 if not compound: continue
             elif compound: continue
             total=len(feat)//count
-            if total<4: continue
+            if total<3: continue
             rows=feat[:total*count].reshape(total,count,3)
             rows=rows-rows.mean(axis=1,keepdims=True)
             if count==4: rows=.5*(rows-np.roll(rows,2,axis=1))
             template=rows[:total//2].mean(0)
             norm=np.linalg.norm(template)
-            if norm<.12: continue
+            if norm<.08: continue
             hold=rows[total//2:]
-            agreement=np.einsum('bij,ij->b',hold,template)/(np.maximum(.12,np.linalg.norm(hold,axis=(1,2)))*norm)
+            agreement=np.einsum('bij,ij->b',hold,template)/(np.maximum(.08,np.linalg.norm(hold,axis=(1,2)))*norm)
             # Subdivision is supporting evidence, not a mandatory binary cue.
             # Require stronger recurrence when the subdivision is not explicit.
-            penalty = .12 if m != "6/8" and not (simple>=.58 and triple<=.36) else 0.0
+            penalty = .06 if m != "6/8" and not (simple>=.58 and triple<=.36) else 0.0
             scores[m].append(float(np.mean(agreement))-penalty)
-    ranked=sorted(((float(np.median(v)),m) for m,v in scores.items() if len(v)>=2),reverse=True)
-    if not ranked or ranked[0][0]<.55: return None,'insufficient_consistent_grouping'
-    if len(ranked)>1 and ranked[0][0]-ranked[1][0]<.16: return None,'ambiguous_grouping'
-    return ranked[0][1],'consistent_grouping'
+    ranked=sorted(((float(np.median(v)),m) for m,v in scores.items() if len(v)>=1),reverse=True)
+    if not ranked or ranked[0][0]<.35: return None,'insufficient_consistent_grouping'
+    margin=ranked[0][0]-ranked[1][0] if len(ranked)>1 else ranked[0][0]
+    if margin<.07: return None,'ambiguous_grouping'
+    m=ranked[0][1]
+    strong=ranked[0][0]>=.55 and margin>=.16 and len(scores[m])>=2
+    return m,'consistent_grouping' if strong else 'estimated_grouping'
 
 def analyze(path,bpm,grouping):
     result={'bpm':bpm,'meter':None,'reason':'invalid_bpm'}
@@ -71,6 +75,7 @@ def analyze(path,bpm,grouping):
         if len(pcm)<48000*4:
             result['reason']='short_audio'; return result
         result['meter'],result['reason']=infer(bands(resample_poly(pcm.astype(float),1,6)),bpm)
+        result['confidence']='high' if result['reason']=='consistent_grouping' else 'estimated' if result['meter'] else None
     except (ValueError,OSError,wave.Error):
         result['reason']='analysis_error'
     return result
