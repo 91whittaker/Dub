@@ -1,7 +1,7 @@
 """Experimental meter inference; never changes the primary BPM."""
 import wave
 import numpy as np
-from scipy.signal import resample_poly
+from scipy.signal import resample_poly, find_peaks
 FPS=200
 HOP=40
 def bands(pcm):
@@ -73,6 +73,27 @@ def infer(x, bpm):
         return None,'ambiguous_compound_meter'
     return m,'consistent_grouping' if strong else 'estimated_grouping'
 
+def sparse_accent_meter(pcm,bpm):
+    # Dedicated evidence path for isolated, regularly spaced accented clicks.
+    hop=240
+    a=pcm[:len(pcm)//hop*hop].astype(float).reshape(-1,hop)
+    env=np.sqrt(np.mean(a*a,axis=1))
+    peak=float(env.max())
+    if peak<=0 or np.mean(env<.03*peak)<.85: return None
+    t=60*200/bpm
+    p,_=find_peaks(np.r_[0,env,0],height=.12*peak,distance=max(1,int(.7*t)))
+    p=p-1
+    if len(p)<12 or np.max(np.abs(np.diff(p)-t))>.035*t: return None
+    v=env[p]
+    for m in (3,4,5):
+        if len(v)<4*m: continue
+        for phase in range(m):
+            mask=np.arange(len(v))%m==phase
+            hi,lo=v[mask],v[~mask]
+            if np.min(hi)>1.25*np.max(lo) and np.std(hi)/np.mean(hi)<.10 and np.std(lo)/np.mean(lo)<.10:
+                return f'{m}/4'
+    return None
+
 def analyze(path,bpm,grouping):
     result={'bpm':bpm,'meter':None,'reason':'invalid_bpm'}
     if bpm is None or not 35<=bpm<=300: return result
@@ -83,6 +104,9 @@ def analyze(path,bpm,grouping):
             pcm=np.frombuffer(w.readframes(min(w.getnframes(),60*48000)),dtype='<i2')
         if len(pcm)<48000*4:
             result['reason']='short_audio'; return result
+        accent=sparse_accent_meter(pcm,bpm)
+        if accent:
+            return {'bpm':bpm,'meter':accent,'reason':'consistent_accent_pattern','confidence':'estimated'}
         result['meter'],result['reason']=infer(bands(resample_poly(pcm.astype(float),1,6)),bpm)
         result['confidence']='high' if result['reason']=='consistent_grouping' else 'estimated' if result['meter'] else None
     except (ValueError,OSError,wave.Error):
