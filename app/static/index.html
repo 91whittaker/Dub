@@ -193,12 +193,12 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   <h1>Find the tempo. Convert the file.</h1>
   <p class="lede">Choose a file from this device to find its BPM or convert it. A YouTube link is a separate option.</p>
   <nav class="tool-switch" aria-label="Dub tools">
-    <button type="button" class="quiet" data-mode="bpm" aria-controls="filePanel" aria-pressed="true">Find BPM</button>
+    <button type="button" class="quiet" data-mode="bpm" aria-controls="filePanel" aria-pressed="true">Find BPM & Meter</button>
     <button type="button" class="quiet" data-mode="convert" aria-controls="filePanel" aria-pressed="false">Convert a file</button>
     <button type="button" class="quiet" data-mode="youtube" aria-controls="linkPanel" aria-pressed="false">YouTube link</button>
   </nav>
   <section id="filePanel" class="file-box" aria-labelledby="fileTitle">
-    <h2 id="fileTitle">Find BPM</h2>
+    <h2 id="fileTitle">Find BPM & Meter</h2>
     <form id="fileForm">
       <label for="sourceFile">Choose an audio or video file</label>
       <input id="sourceFile" type="file" accept="audio/*,video/*,.wav,.aif,.aiff,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mkv,.mp4,.mov" aria-describedby="fileLimit" required>
@@ -212,8 +212,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <label for="fileQuality">Quality</label>
         <select id="fileQuality"></select>
       </div>
-      <label id="previewOption"><input type="checkbox" id="previewMeter"> Show current BPM + experimental meter</label>
-      <button type="submit" id="fileSubmit">Find BPM</button>
+
+      <button type="submit" id="fileSubmit">Find BPM & Meter</button>
     </form>
     <p id="fileLimit" class="fine">Up to 25 MB and five minutes. Your file is sent to Dub for processing and removed when the request finishes.</p>
     <p id="fileStatus" class="message" role="status" aria-live="polite"></p>
@@ -762,10 +762,10 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
     $("#filePanel").hidden = localMode === "youtube";
     $("#linkPanel").hidden = localMode !== "youtube";
-    $("#previewOption").hidden = localMode !== "bpm";
+
     $("#fileOutput").hidden = localMode !== "convert";
     $("#bpmBenchmark").hidden = localMode !== "bpm";
-    const label = localMode === "convert" ? "Convert a file" : "Find BPM";
+    const label = localMode === "convert" ? "Convert a file" : "Find BPM & Meter";
     $("#fileTitle").textContent = label;
     $("#fileSubmit").textContent = localMode === "convert" ? "Convert file" : label;
     clearLocalResult();
@@ -812,7 +812,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   if (file.size > 25*1024*1024) { $("#fileStatus").textContent = "Choose a file under 25 MB."; return; }
   const mode = localMode;
   const format = $("#fileFormat").value;
-  const query = mode === "convert" ? "?" + new URLSearchParams({format, quality:$("#fileQuality").value}) : ($("#previewMeter").checked ? "?preview=meter" : "");
+  const query = mode === "convert" ? "?" + new URLSearchParams({format, quality:$("#fileQuality").value}) : "?preview=meter";
   localBusy = true;
   for (const control of $("#fileForm").elements) control.disabled = true;
   setDeck(fileMeter,"scan","Uploading");
@@ -821,16 +821,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const r = await submitLocalFile("/api/file/" + mode + query, file, mode);
     if (mode === "bpm") {
       const result = JSON.parse(await r.text());
-      const preview = result.experimental_preview;
-      if (preview) {
-        $("#previewResult").textContent = "Experimental meter: " + (preview.meter || "Unclear");
-        $("#previewResult").hidden = false;
-      }
-      const count = result.beats_per_bar;
-      $("#fileBarCount").textContent = [3, 4, 5].includes(count)
-        ? "Beats per bar (beta): " + count
-        : "Beats per bar (beta): Unclear";
-      $("#fileBarCount").hidden = Boolean(preview);
+      const meter = result.experimental_preview?.meter || "Unclear";
+      $("#previewResult").textContent = "Time signature: " + meter;
+      $("#previewResult").hidden = false;
+      $("#fileBarCount").hidden = true;
       if (result.bpm == null) {
         $("#fileStatus").textContent = "Current Dub BPM: Unclear";
       } else {
@@ -839,7 +833,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         $("#fileAlt").textContent = "";
         $("#fileBar").textContent = "";
         $("#fileTempo").hidden = false;
-        $("#fileStatus").textContent = "Current Dub estimate";
+        $("#fileStatus").textContent = "Tempo and meter analysis complete.";
       }
     } else {
       localObjectURL = URL.createObjectURL(r);
