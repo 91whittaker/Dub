@@ -21,6 +21,7 @@ def infer(x, bpm):
     hats = .12*x[1]+.30*x[2]+.58*x[3]
     axis = np.arange(n)
     scores = {m: [] for m in ('3/4','4/4','5/4','6/8')}
+    compound_windows=0
     for start in np.arange(0, n-12*t, 12*t):
         end = min(n, start+24*t)
         phases = np.arange(48)*t/48
@@ -32,16 +33,21 @@ def infer(x, bpm):
         k = int(np.argmax((p-.45*sample(pulse,grids+.5*t)).mean(1)))
         g = grids[k]
         if len(g)<12 or p[k].mean()<.08: continue
+        # Align individual beats to nearby onsets, penalizing timing displacement.
+        offsets=np.linspace(-min(.12*t,12),min(.12*t,12),13)
+        local=np.interp(g[:,None]+offsets,axis,pulse)-.18*np.abs(offsets)/max(1,np.max(np.abs(offsets)))
+        g=g+offsets[np.argmax(local,axis=1)]
         a,b,c = [sample(hats,g+f*t,.055) for f in (1/3,.5,2/3)]
         active = np.maximum.reduce([a,b,c])>.06
         triple = float(np.mean((np.minimum(a,c)>=.72*np.maximum(b,.035))[active])) if active.sum()>=4 else 0.0
         simple = float(np.mean((b>=1.17*np.maximum(np.minimum(a,c),.035))[active])) if active.sum()>=4 else 0.0
         compound = triple>=.64 and simple<=.24
+        compound_windows += int(compound)
         feat = np.stack([sample(ch,g) for ch in x[:3]],axis=1)
         for m,count in [('3/4',3),('4/4',4),('5/4',5),('6/8',2)]:
             if m=='6/8':
                 if not compound: continue
-            elif compound: continue
+            # Swung simple meters can also contain triplet subdivisions.
             total=len(feat)//count
             if total<3: continue
             rows=feat[:total*count].reshape(total,count,3)
@@ -55,6 +61,7 @@ def infer(x, bpm):
             # Subdivision is supporting evidence, not a mandatory binary cue.
             # Require stronger recurrence when the subdivision is not explicit.
             penalty = .06 if m != "6/8" and not (simple>=.58 and triple<=.36) else 0.0
+            if compound and m!="6/8": penalty += .08
             scores[m].append(float(np.mean(agreement))-penalty)
     ranked=sorted(((float(np.median(v)),m) for m,v in scores.items() if len(v)>=1),reverse=True)
     if not ranked or ranked[0][0]<.35: return None,'insufficient_consistent_grouping'
@@ -62,6 +69,8 @@ def infer(x, bpm):
     if margin<.07: return None,'ambiguous_grouping'
     m=ranked[0][1]
     strong=ranked[0][0]>=.55 and margin>=.16 and len(scores[m])>=2
+    if m=='6/8' and (not strong or compound_windows<2):
+        return None,'ambiguous_compound_meter'
     return m,'consistent_grouping' if strong else 'estimated_grouping'
 
 def analyze(path,bpm,grouping):
