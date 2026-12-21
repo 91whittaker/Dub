@@ -9,6 +9,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
  && deno --version \
  && python -m pip show yt-dlp-ejs
 COPY app ./app
+COPY learning ./learning
+RUN python -c "import boto3; from learning.checkpoint_store import CheckpointStore"
 ENV DUB_WORK_DIR=/tmp/dub-jobs OPENBLAS_NUM_THREADS=1
 # Run the conversion matrix on the same binaries that will serve downloads.
 # Test media comes from a loopback HTTP fixture, never from YouTube.
