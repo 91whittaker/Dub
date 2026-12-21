@@ -350,6 +350,23 @@ def janitor() -> None:
 
 threading.Thread(target=janitor, daemon=True).start()
 
+def verify_learning_storage():
+    """Read-only startup probe; never activate experimental weights."""
+    logger = logging.getLogger("uvicorn.error")
+    try:
+        from learning.checkpoint_store import from_environment
+        store = from_environment()
+        blob = store.load_experimental("joint-extra-trees", "v1",
+            "dbead105b871443491ab59fb9b03274eb340cb534274bf17fa2d75d6a198d79c", "joblib")
+        logger.info("dub learning storage verified bytes=%d", len(blob))
+    except Exception as exc:
+        logger.warning("dub learning storage unavailable type=%s", type(exc).__name__)
+
+@app.on_event("startup")
+def start_learning_probe():
+    threading.Thread(target=verify_learning_storage, daemon=True).start()
+
+
 
 # ---------------------------------------------------------------- routes
 @app.get("/api/health")
