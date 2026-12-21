@@ -186,7 +186,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .bpm-benchmark summary { cursor: pointer; font-weight: 600; color: var(--signal-dark); }
 .bpm-benchmark a { color: inherit; text-underline-offset: 2px; }
 </style>
-</head>
+<style>.dub-feedback[hidden],.dub-feedback [hidden]{display:none!important}.dub-feedback{margin-top:16px;padding:12px 0;border-top:1px solid #343d48}.dub-feedback strong{font-size:.92rem}.dub-feedback .fine{margin:6px 0}.dub-feedback-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.dub-feedback button{padding:6px 10px;font-size:.8rem}.dub-feedback form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}.dub-feedback label{display:grid;gap:4px;font-size:.8rem}.dub-feedback input{max-width:155px;min-height:36px}.dub-feedback #dubFeedbackStatus{color:#61e0e8}</style></head>
 <body>
 <main class="wrap">
   <p class="brand">Dub</p>
@@ -225,6 +225,26 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <p class="fine" id="fileBarCount" hidden aria-live="polite"></p>
     <p class="fine" id="previewResult" hidden aria-live="polite"></p>
     <a class="button" id="fileSave" download hidden>Save converted file</a>
+    <section id="dubFeedback" class="dub-feedback" aria-label="Improve this result" hidden>
+      <div id="dubFeedbackResult" hidden>
+        <strong>Help Dub improve</strong>
+        <p class="fine">Confirm what you hear or correct either value. Saved on this device only. No audio or filename saved.</p>
+        <div class="dub-feedback-actions">
+          <button id="dubConfirm" type="button">Both are right</button>
+          <button id="dubEdit" type="button" aria-expanded="false">Correct result</button>
+        </div>
+        <form id="dubCorrection" hidden>
+          <label>Correct BPM <input id="dubCorrectBpm" type="number" inputmode="decimal" min="1" max="1000" step="0.1" placeholder="Leave blank if unsure"></label>
+          <label>Correct time signature <input id="dubCorrectMeter" type="text" maxlength="7" placeholder="e.g. 4/4"></label>
+          <button type="submit">Save correction</button>
+        </form>
+      </div>
+      <div class="dub-feedback-actions" id="dubFeedbackLibrary" hidden>
+        <button id="dubExport" type="button">Export feedback</button>
+        <button id="dubClear" type="button">Clear saved feedback</button>
+      </div>
+      <p id="dubFeedbackStatus" class="fine" role="status" aria-live="polite"></p>
+    </section>
     <aside class="bpm-benchmark" id="bpmBenchmark" aria-labelledby="bpmBenchmarkTitle">
       <h3 id="bpmBenchmarkTitle">BPM accuracy</h3>
       <p>How often the first BPM estimate came within 4% of the reference tempo.</p>
@@ -730,7 +750,86 @@ $("#again").addEventListener("click", () => {
 let localMode = "bpm";
 let localObjectURL = "";
 let localBusy = false;
+
+const DUB_FEEDBACK_KEY = "dub-confirmed-feedback-v1";
+let dubFeedbackCurrent = null;
+const measuredBpm = n => typeof n === "number" && Number.isFinite(n) && n >= 1 && n <= 1000 ? Math.round(n*10)/10 : null;
+function measuredMeter(s) {
+  s=typeof s==="string"?s.trim():"";
+  const m=s.match(/^([1-9]\d?)\s*\/\s*(1|2|4|8|16|32|64)$/);
+  return m?m[1]+"/"+m[2]:null;
+}
+function dubSavedFeedback(){
+  try { const data=JSON.parse(localStorage.getItem(DUB_FEEDBACK_KEY)||"[]");return Array.isArray(data)?data:[]; }
+  catch { return []; }
+}
+function renderDubFeedback(){
+  const n = dubSavedFeedback().length;
+  $("#dubFeedback").hidden = localMode !== "bpm" || (!dubFeedbackCurrent && !n);
+  $("#dubFeedbackResult").hidden = !dubFeedbackCurrent;
+  $("#dubFeedbackLibrary").hidden = !n;
+  $("#dubExport").textContent = "Export feedback ("+n+")";
+}
+function resetDubFeedback(){
+  dubFeedbackCurrent=null;
+  $("#dubCorrection").reset();$("#dubCorrection").hidden=true;
+  $("#dubEdit").setAttribute("aria-expanded","false");
+  $("#dubFeedbackStatus").textContent="";
+  renderDubFeedback();
+}
+function showDubFeedback(result){
+  resetDubFeedback();
+  const bpm=measuredBpm(result.bpm),meter=measuredMeter(result.experimental_preview?.meter);
+  const version=/^[0-9a-f]{7,40}$/i.test(result.analysis_revision||"")?result.analysis_revision:"unknown";
+  dubFeedbackCurrent={id:globalThis.crypto?.randomUUID?.() ?? ("local-"+Date.now()+"-"+Math.random().toString(36).slice(2)),version,bpm,meter};
+  $("#dubConfirm").hidden=bpm===null||meter===null;
+  renderDubFeedback();
+}
+function saveDubFeedback(bpm,meter){
+  if(!dubFeedbackCurrent||(!bpm&&!meter))return;
+  const {id,version,bpm:estimated_bpm,meter:estimated_meter}=dubFeedbackCurrent;
+  const rows=dubSavedFeedback(), index=rows.findIndex(x=>x.id===id);
+  if(index<0&&rows.length>=500){$("#dubFeedbackStatus").textContent="Export and clear your saved feedback before adding more.";return;}
+  const row={id,version,estimated_bpm,estimated_meter,confirmed_bpm:bpm,confirmed_meter:meter};
+  if(index<0)rows.push(row);else rows[index]=row;
+  try{localStorage.setItem(DUB_FEEDBACK_KEY,JSON.stringify(rows));}
+  catch{$("#dubFeedbackStatus").textContent="This browser couldn’t save feedback.";return;}
+  $("#dubCorrection").hidden=true;$("#dubEdit").setAttribute("aria-expanded","false");
+  $("#dubFeedbackStatus").textContent="Feedback saved on this device.";
+  renderDubFeedback();
+}
+$("#dubConfirm").addEventListener("click",()=>{
+  if(dubFeedbackCurrent?.bpm&&dubFeedbackCurrent?.meter)saveDubFeedback(dubFeedbackCurrent.bpm,dubFeedbackCurrent.meter);
+});
+$("#dubEdit").addEventListener("click",()=>{
+  const form=$("#dubCorrection");form.hidden=!form.hidden;
+  $("#dubEdit").setAttribute("aria-expanded",String(!form.hidden));
+  if(!form.hidden)$("#dubCorrectBpm").focus();
+});
+$("#dubCorrection").addEventListener("submit",e=>{
+  e.preventDefault();
+  const rawBpm=$("#dubCorrectBpm").value,rawMeter=$("#dubCorrectMeter").value.trim();
+  const bpm=rawBpm?measuredBpm(Number(rawBpm)):null,meter=measuredMeter(rawMeter);
+  if((rawBpm&&!bpm)||(rawMeter&&!meter)||(!bpm&&!meter)){
+    $("#dubFeedbackStatus").textContent="Enter a BPM or a time signature like 4/4.";return;
+  }
+  saveDubFeedback(bpm,meter);
+});
+$("#dubExport").addEventListener("click",()=>{
+  const rows=dubSavedFeedback();if(!rows.length)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify({schema:"dub-feedback-v1",rows},null,2)],{type:"application/json"}));
+  const a=document.createElement("a");a.href=url;a.download="dub-confirmed-feedback.json";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+$("#dubClear").addEventListener("click",()=>{
+  if(!window.confirm("Clear saved Dub feedback from this device?"))return;
+  try{localStorage.removeItem(DUB_FEEDBACK_KEY);renderDubFeedback();$("#dubFeedbackStatus").textContent="Feedback cleared.";}
+  catch{$("#dubFeedbackStatus").textContent="This browser couldn’t clear saved feedback.";}
+});
+renderDubFeedback();
+
 function clearLocalResult() {
+  resetDubFeedback();
   setDeck(fileMeter,"off");
   $("#fileTempo").hidden = true;
   $("#previewResult").hidden = true;
@@ -821,6 +920,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const r = await submitLocalFile("/api/file/" + mode + query, file, mode);
     if (mode === "bpm") {
       const result = JSON.parse(await r.text());
+      showDubFeedback(result);
       const meter = result.experimental_preview?.meter || "Unclear";
       $("#previewResult").textContent = "Time signature: " + meter + (result.experimental_preview?.confidence === "estimated" ? " (estimated)" : "");
       $("#previewResult").hidden = false;
@@ -856,3 +956,4 @@ $("#fileForm").addEventListener("submit", async (event) => {
 </script>
 </body>
 </html>
+
