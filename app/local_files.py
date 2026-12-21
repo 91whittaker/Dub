@@ -100,6 +100,20 @@ def analyze_v2_path(src, duration, has_audio):
     return dict(result, model="dub-joint-v2-experimental")
 
 
+def analyze_anchor_r7_path(src, duration, has_audio):
+    if not has_audio:
+        raise HTTPException(422, "This file has no audio track to analyze.")
+    from scipy.io.wavfile import read
+    from .anchor_r7 import predict
+    wav = src.parent / "anchor-r7.wav"
+    ffmpeg([*INPUT,"-i",str(src),"-t","24","-map","0:a:0",
+            "-vn","-ac","1","-ar","8000","-map_metadata","-1","-c:a","pcm_s16le",str(wav)], 14)
+    rate, samples = read(wav)
+    if rate != 8000:
+        raise HTTPException(422, "Could not normalize this clip.")
+    return predict(samples)
+
+
 def convert_path(src, out, fmt, quality, has_audio, has_video):
     from .main import convert_audio
     if fmt == "mp4":
@@ -156,6 +170,9 @@ async def execute(request: Request, operation: str, fmt: str = "", quality: str 
         if not total:
             raise HTTPException(400,"Choose a nonempty file.")
         d,a,v = await run_in_threadpool(probe,src)
+        if operation == "bpm" and request.query_params.get("preview") == "anchor-r7":
+            result = await run_in_threadpool(analyze_anchor_r7_path,src,d,a)
+            return JSONResponse(result, headers={"Cache-Control":"no-store"})
         if operation == "bpm" and request.query_params.get("preview") == "joint-v2":
             result = await run_in_threadpool(analyze_v2_path,src,d,a)
             return JSONResponse(result, headers={"Cache-Control":"no-store"})

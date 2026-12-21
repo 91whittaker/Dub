@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Dub · Anchor R7 preview</title><style>
+:root{color-scheme:dark}body{max-width:34rem;margin:10vh auto;padding:1.5rem;font:1rem/1.5 system-ui;background:#141120;color:#f8f5ff}h1{line-height:1.1}a{color:#cabcff}button{background:#7046bf;color:white;padding:.7rem 1.05rem;border:0;border-radius:.5rem;font:inherit;cursor:pointer}input{display:block;margin:1rem 0;max-width:100%}#result{font-size:1.2rem;color:#decfff}.quiet{color:#d0c5df}</style>
+<a href="/">← Standard Dub</a><a href="/v2.html">V2 preview</a> · <h1>Dub Anchor R7 Preview</h1><p class="quiet">Experimental BPM and beat timing from the first 24 seconds. The timing grid assumes four beats per bar; it does not detect meter, downbeats or musical key. Anchor R7 hit 8 of 8 BPMs within 4% on previously tested Candombe clips, versus V2’s 7 of 8. It has not been validated for general music.</p>
+<form id="form"><label for="track">Audio or video file (up to 25 MB)</label><input id="track" type="file" accept="audio/*,video/*,.m4a,.ogg,.opus,.wav,.mp3,.aac,.flac" required><button id="go">Analyze clip</button></form><p id="result" role="status" aria-live="polite"></p><p class="quiet">Analyzing does not train Dub. The preview doesn’t change the standard scorer.</p>
+<script>
+const out=document.getElementById('result'),go=document.getElementById('go');
+document.getElementById('form').addEventListener('submit',async event=>{
+ event.preventDefault();const file=document.getElementById('track').files[0];if(!file)return;
+ go.disabled=true;out.textContent='Analyzing…';
+ try {
+  const res=await fetch('/api/file/bpm?preview=anchor-r7',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
+  const data=await res.json();
+  if(!res.ok) throw new Error(typeof data.detail==='string'?data.detail:'Could not analyze this file.');
+  if(data.model!=='dub-anchor-r7-experimental') throw new Error('The preview is not available yet.');
+  out.textContent=data.bpm==null?'Unclear. Try a louder section with at least four seconds of rhythm.':String(data.bpm)+' BPM (experimental)';
+ }catch(e){out.textContent=e.message}finally{go.disabled=false;}
+});
+</script></html>
