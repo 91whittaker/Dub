@@ -2,6 +2,7 @@
 import asyncio
 import json
 import math
+import os
 import shutil
 import subprocess
 import tempfile
@@ -77,6 +78,7 @@ def analyze_path(src, duration, has_audio, preview=False):
     if preview:
         from .meter_preview import analyze
         result["experimental_preview"] = analyze(wav, tempos[0], beats_per_bar)
+        result["analysis_revision"] = os.environ.get("RENDER_GIT_COMMIT", "")
     return result
 
 def convert_path(src, out, fmt, quality, has_audio, has_video):
