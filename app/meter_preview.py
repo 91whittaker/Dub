@@ -14,49 +14,60 @@ def bands(pcm):
   d=np.maximum(np.diff(f,prepend=f[0]),0)
   e.append(np.clip(d/max(1e-5,np.percentile(d,96)),0,3))
  return np.array(e)
-def subdivision(x, bpm):
-    n=x.shape[1]; t=60*FPS/bpm
-    pulse=.53*x[0]+.37*x[1]+.10*x[2]
-    hats=.12*x[1]+.30*x[2]+.58*x[3]
-    phase=np.arange(36)*t/36
-    anchor=None; results=[]
-    for lo,hi in zip(np.arange(0,n-5*t,5*t),np.arange(5*t,n,5*t)):
-        grid=phase[:,None]+t*(np.arange(9)+int(lo/t)-1)
-        ok=(grid>=lo+.1*t)&(grid<=hi-.9*t)
-        v=np.interp(grid,np.arange(n),pulse)
-        half=np.interp(grid+.5*t,np.arange(n),pulse)
-        score=np.sum((v-.48*half)*ok,axis=1)/np.maximum(ok.sum(axis=1),1)
-        if anchor is not None:
-            d=np.abs((phase-anchor+t/2)%t-t/2)
-            score=score-.45*d/t
-        k=int(np.argmax(score));anchor=phase[k];g=grid[k,ok[k]]
-        if len(g)<4:continue
-        def foot(a,b):
-            h=np.interp(g[:,None]+np.linspace(a,b,9)*t,np.arange(n),hats)
-            return np.max(h,axis=1)
-        a,b,c=(foot(*p) for p in [(.28,.39),(.44,.57),(.61,.72)])
-        # Relative odds, per beat; not an absolute amplitude difference.
-        loud=np.maximum(np.maximum(a,b),c)
-        active=loud>.025
-        if active.sum()<3:continue
-        results.append((float(np.mean((np.minimum(a,c)>=.72*np.maximum(b,.035))[active])),
-                        float(np.mean((b>=1.17*np.maximum(np.minimum(a,c),.035))[active]))))
-    if len(results)<2:return None,results
-    a,b=np.median(results,axis=0)
-    return ('triple' if a>=.64 and b<=.24 else 'simple' if b>=.58 and a<=.36 else None),results
+def infer(x, bpm):
+    t = 60 * FPS / bpm
+    n = x.shape[1]
+    pulse = .53*x[0]+.37*x[1]+.10*x[2]
+    hats = .12*x[1]+.30*x[2]+.58*x[3]
+    axis = np.arange(n)
+    scores = {m: [] for m in ('3/4','4/4','5/4','6/8')}
+    for start in np.arange(0, n-12*t, 16*t):
+        end = min(n, start+24*t)
+        phases = np.arange(48)*t/48
+        grids = start+phases[:,None]+t*np.arange(int((end-start)/t)-1)
+        def sample(signal, grid, width=.045):
+            return np.maximum.reduce([np.interp(grid+d*t,axis,signal) for d in (-width,0,width)])
+        p = sample(pulse, grids)
+        k = int(np.argmax((p-.45*sample(pulse,grids+.5*t)).mean(1)))
+        g = grids[k]
+        if len(g)<12 or p[k].mean()<.08: continue
+        a,b,c = [sample(hats,g+f*t,.055) for f in (1/3,.5,2/3)]
+        active = np.maximum.reduce([a,b,c])>.06
+        if active.sum()<4: continue
+        triple = np.mean((np.minimum(a,c)>=.72*np.maximum(b,.035))[active])
+        simple = np.mean((b>=1.17*np.maximum(np.minimum(a,c),.035))[active])
+        feat = np.stack([sample(ch,g) for ch in x[:3]],axis=1)
+        for m,count in [('3/4',3),('4/4',4),('5/4',5),('6/8',2)]:
+            if m=='6/8':
+                if triple<.64 or simple>.24: continue
+            elif simple<.58 or triple>.36: continue
+            total=len(feat)//count
+            if total<4: continue
+            rows=feat[:total*count].reshape(total,count,3)
+            rows=rows-rows.mean(axis=1,keepdims=True)
+            if count==4: rows=.5*(rows-np.roll(rows,2,axis=1))
+            template=rows[:total//2].mean(0)
+            norm=np.linalg.norm(template)
+            if norm<.12: continue
+            hold=rows[total//2:]
+            agreement=np.einsum('bij,ij->b',hold,template)/(np.maximum(.12,np.linalg.norm(hold,axis=(1,2)))*norm)
+            scores[m].append(float(np.mean(agreement)))
+    ranked=sorted(((float(np.median(v)),m) for m,v in scores.items() if len(v)>=2),reverse=True)
+    if not ranked or ranked[0][0]<.55: return None,'insufficient_consistent_grouping'
+    if len(ranked)>1 and ranked[0][0]-ranked[1][0]<.16: return None,'ambiguous_grouping'
+    return ranked[0][1],'consistent_grouping'
 
-
-def analyze(path, bpm, grouping):
-    result = {"bpm": bpm, "meter": None}
-    if bpm is None or not 35 <= bpm <= 300 or grouping not in (3, 4, 5):
-        return result
-    with wave.open(str(path), "rb") as w:
-        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (48000, 1, 2):
-            return result
-        pcm=np.frombuffer(w.readframes(min(w.getnframes(),18*48000)), dtype="<i2")
-    if len(pcm)<48000*4:
-        return result
-    sub,_=subdivision(bands(resample_poly(pcm.astype(float),1,6)),bpm)
-    if sub=="simple":
-        result["meter"]=str(grouping)+"/4"
+def analyze(path,bpm,grouping):
+    result={'bpm':bpm,'meter':None,'reason':'invalid_bpm'}
+    if bpm is None or not 35<=bpm<=300: return result
+    try:
+        with wave.open(str(path),'rb') as w:
+            if (w.getframerate(),w.getnchannels(),w.getsampwidth())!=(48000,1,2):
+                result['reason']='unsupported_pcm'; return result
+            pcm=np.frombuffer(w.readframes(min(w.getnframes(),60*48000)),dtype='<i2')
+        if len(pcm)<48000*4:
+            result['reason']='short_audio'; return result
+        result['meter'],result['reason']=infer(bands(resample_poly(pcm.astype(float),1,6)),bpm)
+    except (ValueError,OSError,wave.Error):
+        result['reason']='analysis_error'
     return result
