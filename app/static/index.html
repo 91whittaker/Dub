@@ -170,10 +170,21 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   .actions button { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-  .bpm-benchmark { margin-top: 1rem; padding: .85rem 0 0; border-top: 1px solid rgba(160,170,220,.25); }
-  .bpm-benchmark h3 { margin: 0 0 .25rem; font-size: .95rem; }
-  .bpm-benchmark p { margin: .3rem 0; }
-  .bpm-benchmark a { color: inherit; text-decoration: underline; }
+/* Measured results stay separate from the uploaded file's reading. */
+.bpm-benchmark { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px; }
+.bpm-benchmark h3 { margin: 0 0 6px; font: 700 1.14rem/1.2 var(--display); }
+.bpm-benchmark p { margin: 4px 0; color: var(--slate); font-size: .88rem; }
+.bpm-benchmark h4 { margin: 0; font: 600 .97rem/1.4 var(--body); }
+.bpm-benchmark .results { margin: 14px 0; display: grid; gap: 10px; }
+.bpm-benchmark .result { background: var(--panel); border-radius: 8px; padding: 14px 16px; }
+.bpm-benchmark .flag { display: inline-block; margin-bottom: 6px; font: 700 .74rem/1.4 var(--body); color: var(--signal-dark); letter-spacing: .055em; text-transform: uppercase; }
+.bpm-benchmark .trial .flag { color: #814600; }
+.bpm-benchmark .measure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; margin: 4px 0; }
+.bpm-benchmark .measure strong { font: 800 1.85rem/1.15 var(--display); letter-spacing: -.035em; color: var(--ink); }
+.bpm-benchmark .measure span { font-size: .92rem; }
+.bpm-benchmark details { font-size: .88rem; }
+.bpm-benchmark summary { cursor: pointer; font-weight: 600; color: var(--signal-dark); }
+.bpm-benchmark a { color: inherit; text-underline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -213,10 +224,29 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <p class="fine" id="fileBarCount" hidden aria-live="polite"></p>
     <a class="button" id="fileSave" download hidden>Save converted file</a>
     <aside class="bpm-benchmark" id="bpmBenchmark" aria-labelledby="bpmBenchmarkTitle">
-      <h3 id="bpmBenchmarkTitle">BPM accuracy benchmark</h3>
-      <p><strong>18/30 (60%)</strong> right on the first pick <span aria-hidden="true">·</span> <strong>23/30 (76.7%)</strong> right including alternate readings</p>
-      <p class="fine">30 labeled 18-second jive, quickstep, and tango recordings. A pick counts within 4% of the reference tempo; half or double speed doesn’t count by itself. This is a test-set score, not confidence for your upload.</p>
-      <p class="fine"><a href="https://github.com/CPJKU/BallroomAnnotations">Reference labels</a> · Tested December 20, 2026</p>
+      <h3 id="bpmBenchmarkTitle">BPM accuracy</h3>
+      <p>How often the first BPM estimate came within 4% of the reference tempo.</p>
+      <div class="results">
+        <div class="result">
+          <span class="flag">Current detector</span>
+          <h4>Ballroom · 30 clips</h4>
+          <p class="measure"><strong>60%</strong> <span>18/30 correct</span></p>
+          <p>Including alternate readings, 23/30 matched (76.7%).</p>
+        </div>
+        <div class="result trial">
+          <span class="flag">Experimental · offline only</span>
+          <h4>GTZAN · 184 clips</h4>
+          <p class="measure"><strong>52.2%</strong> <span>96/184 correct</span></p>
+          <p>The current detector scored 46.2% (85/184) on these same clips. The experiment improved 11 first picks.</p>
+          <p>Including alternate readings, both methods matched 108/184 (58.7%).</p>
+        </div>
+      </div>
+      <details>
+        <summary>How we tested</summary>
+        <p>December 20, 2026 · Each score describes a test set. Your upload uses the current detector.</p>
+        <p>The <a href="https://github.com/CPJKU/BallroomAnnotations">Ballroom test</a> used 18-second jive, quickstep and tango clips. The <a href="https://github.com/CPJKU/beat_this_annotations">GTZAN test</a> used 92 slower and 92 faster recordings. The two sets contain different music, so compare methods on the same set.</p>
+        <p>The experiment used an additional beat tracker to check half-time and double-time choices. Missing estimates and readings at half or double the reference tempo counted as misses.</p>
+      </details>
     </aside>
   </section>
   <section id="linkPanel" hidden aria-label="YouTube link tools">
