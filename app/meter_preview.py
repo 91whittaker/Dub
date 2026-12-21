@@ -76,8 +76,8 @@ def infer(x, bpm):
 def sparse_accent_meter(pcm,bpm):
     # Dedicated evidence path for isolated, regularly spaced accented clicks.
     hop=240
-    a=pcm[:len(pcm)//hop*hop].astype(float).reshape(-1,hop)
-    env=np.sqrt(np.mean(a*a,axis=1))
+    a=pcm[:len(pcm)//hop*hop].reshape(-1,hop)
+    env=np.sqrt(np.einsum('ij,ij->i',a,a,dtype=np.float64)/hop)
     peak=float(env.max())
     if peak<=0 or np.mean(env<.03*peak)<.85: return None
     t=60*200/bpm
