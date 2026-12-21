@@ -212,6 +212,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <label for="fileQuality">Quality</label>
         <select id="fileQuality"></select>
       </div>
+      <label id="previewOption"><input type="checkbox" id="previewMeter"> Show current BPM + experimental meter</label>
       <button type="submit" id="fileSubmit">Find BPM</button>
     </form>
     <p id="fileLimit" class="fine">Up to 25 MB and five minutes. Your file is sent to Dub for processing and removed when the request finishes.</p>
@@ -222,6 +223,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <small id="fileAlt"></small><small id="fileBar"></small>
     </div>
     <p class="fine" id="fileBarCount" hidden aria-live="polite"></p>
+    <p class="fine" id="previewResult" hidden aria-live="polite"></p>
     <a class="button" id="fileSave" download hidden>Save converted file</a>
     <aside class="bpm-benchmark" id="bpmBenchmark" aria-labelledby="bpmBenchmarkTitle">
       <h3 id="bpmBenchmarkTitle">BPM accuracy</h3>
@@ -390,23 +392,18 @@ $("#tapTempo").addEventListener("click", () => {
   $("#tapBpm").textContent = bpm !== null ? `Your tapped tempo: ${Math.round(bpm)} BPM` :
     (tempoTaps.length < 5 ? `Keep tapping (${tempoTaps.length}/5)` : "Keep tapping a steady beat");
 });
-function showTempo(bpm, alternate, bar, jobId) {
+function showTempo(bpm, jobId) {
   if (jobId !== lastTempoJob) {
     lastTempoJob = jobId;
     tempoTaps = [];
     $("#tapBpm").textContent = "";
   }
   const detected = Number.isFinite(bpm) && bpm > 0;
-  $("#tempoLabel").textContent = detected ? "Estimated tempo" : "No steady beat detected";
+  $("#tempoLabel").textContent = detected ? "Current Dub estimate" : "Current Dub BPM: Unclear";
   $("#bpm").textContent = detected ? String(Math.round(bpm)) : "";
   $("#unit").hidden = $("#beats").hidden = !detected;
-  const alternateLabel = $("#alternateBpm");
-  const hasAlternate = detected && Number.isFinite(alternate) && alternate > 0;
-  alternateLabel.textContent = hasAlternate ? `Also fits: ${Math.round(alternate)} BPM (${alternate < bpm ? "half" : "double"}-time)` : "";
-  alternateLabel.hidden = !hasAlternate;
-  const hasBar = detected && Number.isFinite(bar) && bar > 0;
-  $("#barBpm").hidden = !hasBar;
-  $("#barBpm").textContent = hasBar ? `Also fits: ${Math.round(bar)} BPM (three beats per bar)` : "";
+  $("#alternateBpm").hidden = $("#barBpm").hidden = true;
+  $("#alternateBpm").textContent = $("#barBpm").textContent = "";
   if (detected) $("#beats").style.setProperty("--interval", (60 / bpm) + "s");
   $("#tempo").hidden = false;
 }
@@ -591,7 +588,7 @@ async function poll(id, version) {
   try {
     const job = await api(`/api/jobs/${id}`);
     if (version !== state.version) return;
-    if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm, job.alternate_bpm, job.bar_bpm, id);
+    if ("bpm" in job && $("#tempo").hidden) showTempo(job.bpm, id);
     if (job.status === "error") {
       pauseAction("media", job.retry_after, job.error === YOUTUBE_LIMITED);
       return fail(job.error || "Conversion failed.");
@@ -736,6 +733,8 @@ let localBusy = false;
 function clearLocalResult() {
   setDeck(fileMeter,"off");
   $("#fileTempo").hidden = true;
+  $("#previewResult").hidden = true;
+  $("#previewResult").textContent = "";
   $("#fileBarCount").hidden = true;
   $("#fileBarCount").textContent = "";
   $("#fileSave").hidden = true;
@@ -763,6 +762,7 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
     $("#filePanel").hidden = localMode === "youtube";
     $("#linkPanel").hidden = localMode !== "youtube";
+    $("#previewOption").hidden = localMode !== "bpm";
     $("#fileOutput").hidden = localMode !== "convert";
     $("#bpmBenchmark").hidden = localMode !== "bpm";
     const label = localMode === "convert" ? "Convert a file" : "Find BPM";
@@ -812,7 +812,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   if (file.size > 25*1024*1024) { $("#fileStatus").textContent = "Choose a file under 25 MB."; return; }
   const mode = localMode;
   const format = $("#fileFormat").value;
-  const query = mode === "convert" ? "?" + new URLSearchParams({format, quality:$("#fileQuality").value}) : "";
+  const query = mode === "convert" ? "?" + new URLSearchParams({format, quality:$("#fileQuality").value}) : ($("#previewMeter").checked ? "?preview=meter" : "");
   localBusy = true;
   for (const control of $("#fileForm").elements) control.disabled = true;
   setDeck(fileMeter,"scan","Uploading");
@@ -821,20 +821,25 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const r = await submitLocalFile("/api/file/" + mode + query, file, mode);
     if (mode === "bpm") {
       const result = JSON.parse(await r.text());
+      const preview = result.experimental_preview;
+      if (preview) {
+        $("#previewResult").textContent = "Experimental meter: " + (preview.meter || "Unclear");
+        $("#previewResult").hidden = false;
+      }
       const count = result.beats_per_bar;
       $("#fileBarCount").textContent = [3, 4, 5].includes(count)
         ? "Beats per bar (beta): " + count
         : "Beats per bar (beta): Unclear";
-      $("#fileBarCount").hidden = false;
+      $("#fileBarCount").hidden = Boolean(preview);
       if (result.bpm == null) {
-        $("#fileStatus").textContent = "Dub couldn’t find a steady beat in this file.";
+        $("#fileStatus").textContent = "Current Dub BPM: Unclear";
       } else {
         const round = n => Math.round(n);
         $("#fileBpm").textContent = round(result.bpm);
-        $("#fileAlt").textContent = result.alternate_bpm == null ? "" : "Alternate pulse: " + round(result.alternate_bpm) + " BPM";
-        $("#fileBar").textContent = result.bar_bpm == null ? "" : "Three-beats-per-bar reading: " + round(result.bar_bpm) + " BPM";
+        $("#fileAlt").textContent = "";
+        $("#fileBar").textContent = "";
         $("#fileTempo").hidden = false;
-        $("#fileStatus").textContent = "Tempo estimated.";
+        $("#fileStatus").textContent = "Current Dub estimate";
       }
     } else {
       localObjectURL = URL.createObjectURL(r);
