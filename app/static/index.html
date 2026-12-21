@@ -212,6 +212,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <label for="fileQuality">Quality</label>
         <select id="fileQuality"></select>
       </div>
+      <label id="previewOption"><input type="checkbox" id="previewMeter"> Try experimental BPM and meter</label>
       <button type="submit" id="fileSubmit">Find BPM</button>
     </form>
     <p id="fileLimit" class="fine">Up to 25 MB and five minutes. Your file is sent to Dub for processing and removed when the request finishes.</p>
@@ -222,6 +223,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <small id="fileAlt"></small><small id="fileBar"></small>
     </div>
     <p class="fine" id="fileBarCount" hidden aria-live="polite"></p>
+    <p class="fine" id="previewResult" hidden aria-live="polite"></p>
     <a class="button" id="fileSave" download hidden>Save converted file</a>
     <aside class="bpm-benchmark" id="bpmBenchmark" aria-labelledby="bpmBenchmarkTitle">
       <h3 id="bpmBenchmarkTitle">BPM accuracy</h3>
@@ -736,6 +738,8 @@ let localBusy = false;
 function clearLocalResult() {
   setDeck(fileMeter,"off");
   $("#fileTempo").hidden = true;
+  $("#previewResult").hidden = true;
+  $("#previewResult").textContent = "";
   $("#fileBarCount").hidden = true;
   $("#fileBarCount").textContent = "";
   $("#fileSave").hidden = true;
@@ -763,6 +767,7 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
     $("#filePanel").hidden = localMode === "youtube";
     $("#linkPanel").hidden = localMode !== "youtube";
+    $("#previewOption").hidden = localMode !== "bpm";
     $("#fileOutput").hidden = localMode !== "convert";
     $("#bpmBenchmark").hidden = localMode !== "bpm";
     const label = localMode === "convert" ? "Convert a file" : "Find BPM";
@@ -812,7 +817,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   if (file.size > 25*1024*1024) { $("#fileStatus").textContent = "Choose a file under 25 MB."; return; }
   const mode = localMode;
   const format = $("#fileFormat").value;
-  const query = mode === "convert" ? "?" + new URLSearchParams({format, quality:$("#fileQuality").value}) : "";
+  const query = mode === "convert" ? "?" + new URLSearchParams({format, quality:$("#fileQuality").value}) : ($("#previewMeter").checked ? "?preview=meter" : "");
   localBusy = true;
   for (const control of $("#fileForm").elements) control.disabled = true;
   setDeck(fileMeter,"scan","Uploading");
@@ -821,6 +826,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const r = await submitLocalFile("/api/file/" + mode + query, file, mode);
     if (mode === "bpm") {
       const result = JSON.parse(await r.text());
+      const preview = result.experimental_preview;
+      if (preview) {
+        const bpm = preview.bpm == null ? "BPM unclear" : Math.round(preview.bpm) + " BPM";
+        $("#previewResult").textContent = "Experimental preview: " + bpm + " · Meter pattern: " + (preview.meter || "unclear");
+        $("#previewResult").hidden = false;
+      }
       const count = result.beats_per_bar;
       $("#fileBarCount").textContent = [3, 4, 5].includes(count)
         ? "Beats per bar (beta): " + count

@@ -55,7 +55,7 @@ def ffmpeg(args, timeout):
     except (subprocess.CalledProcessError, OSError):
         raise HTTPException(422, "Dub couldn’t process this file.") from None
 
-def analyze_path(src, duration, has_audio):
+def analyze_path(src, duration, has_audio, preview=False):
     if not has_audio:
         raise HTTPException(422, "This file has no audio track to analyze.")
     wav = src.parent / "analysis.wav"
@@ -72,8 +72,12 @@ def analyze_path(src, duration, has_audio):
         beats_per_bar = estimate_bars(wav, tempos)
     except Exception:
         beats_per_bar = None
-    return dict(zip(("bpm","alternate_bpm","bar_bpm"),tempos),
-                frequency_analysis=bands, beats_per_bar=beats_per_bar)
+    result = dict(zip(("bpm","alternate_bpm","bar_bpm"),tempos),
+                  frequency_analysis=bands, beats_per_bar=beats_per_bar)
+    if preview:
+        from .meter_preview import analyze
+        result["experimental_preview"] = analyze(wav, tempos[0], beats_per_bar)
+    return result
 
 def convert_path(src, out, fmt, quality, has_audio, has_video):
     from .main import convert_audio
@@ -132,7 +136,7 @@ async def execute(request: Request, operation: str, fmt: str = "", quality: str 
             raise HTTPException(400,"Choose a nonempty file.")
         d,a,v = await run_in_threadpool(probe,src)
         if operation == "bpm":
-            result = await run_in_threadpool(analyze_path,src,d,a)
+            result = await run_in_threadpool(analyze_path,src,d,a,request.query_params.get("preview") == "meter")
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
         out = folder/f"converted.{fmt}"
         await run_in_threadpool(convert_path,src,out,fmt,quality,a,v)
