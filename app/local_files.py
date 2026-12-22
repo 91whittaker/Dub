@@ -100,6 +100,28 @@ def analyze_v2_path(src, duration, has_audio):
     return dict(result, model="dub-joint-v2-experimental")
 
 
+def analyze_golden_path(src, duration, has_audio):
+    if not has_audio:
+        raise HTTPException(422, "This file has no audio track to analyze.")
+    from scipy.io.wavfile import read
+    from .golden_tempo_preview import predict
+    wav = src.parent / "golden.wav"
+    ffmpeg([*INPUT, "-i", str(src), "-t", "24", "-map", "0:a:0", "-vn",
+            "-ac", "1", "-ar", "8000", "-map_metadata", "-1", "-c:a", "pcm_s16le", str(wav)], 14)
+    rate, samples = read(wav)
+    if rate != 8000:
+        raise HTTPException(422, "Could not normalize this clip.")
+    bpm = predict(samples)
+    # Retain the exact historical v2 preprocessing and model for meter only.
+    try:
+        meter = analyze_v2_path(src, duration, has_audio).get("meter")
+    except HTTPException:
+        meter = None
+    return {"bpm": bpm, "meter": meter, "model": "dub-golden-tempo-preview",
+            "tempo_model": "golden-69-groove-v1", "meter_model": "dub-joint-v2-experimental",
+            "beat_timestamps": None, "downbeat_timestamps": None}
+
+
 def analyze_anchor_r7_path(src, duration, has_audio):
     if not has_audio:
         raise HTTPException(422, "This file has no audio track to analyze.")
@@ -172,6 +194,9 @@ async def execute(request: Request, operation: str, fmt: str = "", quality: str 
         d,a,v = await run_in_threadpool(probe,src)
         if operation == "bpm" and request.query_params.get("preview") == "anchor-r7":
             result = await run_in_threadpool(analyze_anchor_r7_path,src,d,a)
+            return JSONResponse(result, headers={"Cache-Control":"no-store"})
+        if operation == "bpm" and request.query_params.get("preview") == "golden":
+            result = await run_in_threadpool(analyze_golden_path,src,d,a)
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
         if operation == "bpm" and request.query_params.get("preview") == "joint-v2":
             result = await run_in_threadpool(analyze_v2_path,src,d,a)
