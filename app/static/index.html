@@ -185,6 +185,29 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .bpm-benchmark details { font-size: .88rem; }
 .bpm-benchmark summary { cursor: pointer; font-weight: 600; color: var(--signal-dark); }
 .bpm-benchmark a { color: inherit; text-underline-offset: 2px; }
+.dub-viewer {background:#101828;color:#ecf3fb;border:1px solid #283853;border-radius:18px;padding:clamp(15px,3vw,24px);margin-top:24px}
+.dub-viewer .dv-top,.dub-viewer .dv-files,.dub-viewer .dv-transport,.dub-viewer .dv-key {display:flex;align-items:center;gap:10px}
+.dub-viewer .dv-top,.dub-viewer .dv-key {justify-content:space-between}
+.dub-viewer h2 {margin:5px 0 0;color:#f7fbff;font-size:clamp(1.3rem,4vw,1.75rem)}
+.dub-viewer .dv-kicker,.dub-viewer .dv-local,.dub-viewer .dv-key {font-size:.68rem;letter-spacing:.1em;color:#8ee2e5}
+.dub-viewer .dv-local{border:1px solid #2b6271;border-radius:999px;padding:5px 9px;white-space:nowrap}
+.dub-viewer .dv-copy,.dub-viewer .dv-name,.dub-viewer .dv-status {color:#b3c2d7;font-size:.9rem}
+.dub-viewer .dv-copy {margin:8px 0 12px}
+.dub-viewer .dv-files {flex-wrap:wrap;margin-bottom:12px;min-width:0}
+.dub-viewer .dv-pick,.dub-viewer button {appearance:none;background:#243f61;border:1px solid #355379;color:white;border-radius:8px;padding:8px 11px;font:inherit;font-size:.85rem;font-weight:600;line-height:1.15;min-height:36px;cursor:pointer}
+.dub-viewer .dv-use{background:transparent}
+.dub-viewer button:disabled{opacity:.45;cursor:default}
+.dub-viewer .dv-file{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0;border:0}
+.dub-viewer .dv-files:focus-within .dv-pick {outline:2px solid #8ee2e5;outline-offset:2px}
+.dub-viewer .dv-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.dub-viewer .dv-stage {border-radius:12px;background:#080f1b;border:1px solid #263451;overflow:hidden}
+.dub-viewer canvas {display:block;width:100%;height:clamp(196px,36vw,300px)}
+.dub-viewer .dv-key{padding:7px 12px;background:#0c1627;font-size:clamp(.48rem,1.7vw,.67rem)}
+.dub-viewer .dv-transport {margin-top:10px}
+.dub-viewer input[type=range]{width:auto;flex:1;min-width:40px;accent-color:#75d6f8;margin:0;padding:0}
+.dub-viewer #dubViewerClock{font: .75rem ui-monospace,monospace;white-space:nowrap;color:#d0deed}
+.dub-viewer .dv-status{margin:7px 0 0}
+.dub-viewer .dv-status:empty{display:none}
 </style>
 <style>.dub-feedback[hidden],.dub-feedback [hidden]{display:none!important}.dub-feedback{margin-top:16px;padding:12px 0;border-top:1px solid #343d48}.dub-feedback strong{font-size:.92rem}.dub-feedback .fine{margin:6px 0}.dub-feedback-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.dub-feedback button{padding:6px 10px;font-size:.8rem}.dub-feedback form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}.dub-feedback label{display:grid;gap:4px;font-size:.8rem}.dub-feedback input{max-width:155px;min-height:36px}.dub-feedback #dubFeedbackStatus{color:#61e0e8}</style></head>
 <body>
@@ -196,6 +219,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <button type="button" class="quiet" data-mode="bpm" aria-controls="filePanel" aria-pressed="true">Find BPM & Meter</button>
     <button type="button" class="quiet" data-mode="convert" aria-controls="filePanel" aria-pressed="false">Convert a file</button>
     <button type="button" class="quiet" data-mode="youtube" aria-controls="linkPanel" aria-pressed="false">YouTube link</button>
+    <a class="quiet" href="#audioViewer" style="align-self:center">3D Audio Viewer</a>
   </nav>
   <section id="filePanel" class="file-box" aria-labelledby="fileTitle">
     <h2 id="fileTitle">Find BPM & Meter</h2>
@@ -338,6 +362,28 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
   </section>
 
+  </section>
+
+  <section class="progress dub-viewer" id="audioViewer" aria-labelledby="dubViewerTitle">
+    <div class="dv-top"><div><span class="dv-kicker">DUB / LISTENING ROOM</span><h2 id="dubViewerTitle">3D Audio Viewer</h2></div><span class="dv-local">ON DEVICE</span></div>
+    <p class="dv-copy">Play an audio file and watch six seconds of frequency history. Your file stays on this device.</p>
+    <div class="dv-files">
+      <label class="dv-pick" for="dubViewerFile">Choose audio</label>
+      <input class="dv-file" id="dubViewerFile" type="file" accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mp4">
+      <button class="dv-use" id="dubViewerReuse" type="button" hidden>Use selected file</button>
+      <span class="dv-name" id="dubViewerName">No audio selected</span>
+    </div>
+    <div class="dv-stage">
+      <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
+      <div class="dv-key" aria-hidden="true"><span>30 Hz · BASS</span><span>1 kHz · MID</span><span>20 kHz · HIGH</span></div>
+    </div>
+    <div class="dv-transport">
+      <button type="button" id="dubViewerPlay" disabled>Play</button>
+      <input type="range" id="dubViewerSeek" aria-label="Seek in audio" min="0" max="0" step=".01" value="0" disabled>
+      <span id="dubViewerClock">0:00 / 0:00</span>
+    </div>
+    <p id="dubViewerStatus" class="dv-status" role="status"></p>
+    <audio id="dubViewerAudio" preload="metadata" hidden></audio>
   </section>
 
   <section class="progress" aria-labelledby="recordTitle">
@@ -953,6 +999,147 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
 });
 
+</script>
+<script>
+(() => {
+  'use strict';
+  const byId = id => document.getElementById(id);
+  const audio = byId('dubViewerAudio'), file = byId('dubViewerFile');
+  const play = byId('dubViewerPlay'), seek = byId('dubViewerSeek');
+  const status = byId('dubViewerStatus'), name = byId('dubViewerName'), clock = byId('dubViewerClock');
+  const sourceFile = byId('sourceFile'), reuse = byId('dubViewerReuse');
+  const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
+  const cols = 36, history = [], span = 6, frameGap = .05;
+  const bounds = Array.from({length:cols+1}, (_,i)=>30*(20000/30)**(i/cols));
+  const silent = new Float32Array(cols);
+  let ctx, analyser, bins, ranges, objectURL, raf = 0, last = -Infinity, switching = false;
+  const dur = () => Number.isFinite(audio.duration) ? audio.duration : 0;
+  const fmt = t => { const n = Math.floor(Math.max(0, t || 0)); return Math.floor(n/60)+':'+String(n%60).padStart(2,'0'); };
+  function timer() {
+    const t = audio.currentTime;
+    seek.value = String(t);
+    clock.textContent = fmt(t)+' / '+fmt(dur());
+  }
+  function clear() {history.length=0;last=-Infinity;}
+  function read() {
+    analyser.getFloatFrequencyData(bins);
+    return Float32Array.from(ranges, ([a,b])=>{
+      if (a>=bins.length || b<=a) return 0;
+      let peak=-Infinity;
+      for(let i=a;i<b;i++) peak=Math.max(peak,bins[i]);
+      return Math.max(0,Math.min(1,(peak+83)/59));
+    });
+  }
+  function paint() {
+    if (!c) return;
+    const r=canvas.getBoundingClientRect(), d=Math.min(devicePixelRatio||1,2);
+    const w=r.width,h=r.height;
+    if (w<1 || h<1) return;
+    const W=Math.round(w*d), H=Math.round(h*d);
+    if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
+    c.setTransform(d,0,0,d,0,0);
+    const shade=c.createLinearGradient(0,0,0,h);
+    shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');
+    c.fillStyle=shade;c.fillRect(0,0,w,h);
+    const t=audio.currentTime;
+    const project=(x,age,y)=>{
+      const a=age/span, width=1-.53*a;
+      return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
+    };
+    const path=(arr)=>{c.beginPath();arr.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));};
+    c.lineWidth=1;c.font='10px ui-monospace, monospace';
+    for(const age of [6,4,2,0]){
+      const A=project(0,age,0),B=project(1,age,0);
+      c.strokeStyle='#29435d';path([A,B]);c.stroke();
+      c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);
+    }
+    for(let col=0;col<=6;col++){c.strokeStyle='#213750';path([project(col/6,6,0),project(col/6,0,0)]);c.stroke();}
+    let prev=null;
+    for(const frame of history){
+      const age=Math.max(0,t-frame.t);
+      if(age>span)continue;
+      const alpha=(1-age/span)*.82+.12, pts=Array.from(frame.v,(v,i)=>project(i/(cols-1),age,v));
+      if(prev){
+        for(let i=0;i<cols-1;i+=2){
+          const j=Math.min(i+2,cols-1);
+          c.fillStyle='hsla('+(187+i*1.08)+',88%,'+(28+frame.v[i]*24)+'%,'+(alpha*.39)+')';
+          path([prev[i],prev[j],pts[j],pts[i]]);c.fill();
+        }
+      }
+      c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
+      path(pts);c.stroke();prev=pts;
+    }
+    if(!history.length){
+      c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
+      c.fillText(audio.getAttribute('src')?'Press Play to see frequency trails':'Choose audio to begin',w/2,h*.51);
+      c.textAlign='left';
+    }
+  }
+  function draw() {
+    raf=0;
+    if(audio.paused||audio.ended||audio.seeking||document.hidden) return;
+    const t=audio.currentTime;
+    if(t<last) clear();
+    if(t-last>=frameGap){
+      history.push({t,v:analyser?read():silent});
+      while(history.length && (t-history[0].t>span || history.length>124))history.shift();
+      last=t;paint();timer();
+    }
+    raf=requestAnimationFrame(draw);
+  }
+  function begin() {if(!raf && !audio.paused && !document.hidden)raf=requestAnimationFrame(draw);}
+  function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
+  function load(newFile) {
+    if(!newFile)return;
+    switching=true;
+    audio.pause();cancel();clear();
+    if(objectURL) URL.revokeObjectURL(objectURL);
+    objectURL=URL.createObjectURL(newFile);
+    name.textContent=newFile.name;
+    seek.disabled=play.disabled=true;
+    seek.value='0';seek.max='0';clock.textContent='0:00 / 0:00';
+    status.textContent='Loading audio…';play.textContent='Play';
+    audio.src=objectURL;audio.load();paint();
+  }
+  file.addEventListener('change',()=>{load(file.files[0]);file.value='';});
+  function reuseReady(){reuse.hidden=!(sourceFile && sourceFile.files.length);}
+  if(sourceFile){sourceFile.addEventListener('change',reuseReady);reuse.addEventListener('click',()=>load(sourceFile.files[0]));reuseReady();}
+  audio.addEventListener('loadedmetadata',()=>{
+    switching=false;seek.max=String(dur());seek.disabled=!dur();play.disabled=false;status.textContent='';timer();paint();
+  });
+  audio.addEventListener('error',()=>{switching=false;play.disabled=seek.disabled=true;status.textContent='This browser cannot play that file. Try MP3, M4A or WAV.';cancel();});
+  play.addEventListener('click',async()=>{
+    if(!audio.paused){audio.pause();return;}
+    try{
+      if(!ctx){
+        const Audio=window.AudioContext||window.webkitAudioContext;
+        if(!Audio)throw Error('Audio visualization is not available in this browser.');
+        ctx=new Audio();analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.54;
+        const input=ctx.createMediaElementSource(audio);input.connect(analyser);analyser.connect(ctx.destination);
+        bins=new Float32Array(analyser.frequencyBinCount);
+        const hz=ctx.sampleRate/analyser.fftSize;
+        ranges=bounds.slice(0,-1).map((a,i)=>[Math.ceil(a/hz),Math.min(bins.length,Math.max(Math.ceil(a/hz)+1,Math.ceil(bounds[i+1]/hz)))]);
+      }
+      if(audio.ended || (dur() && audio.currentTime>=dur()-.05)){clear();audio.currentTime=0;seek.value='0';timer();paint();}
+      const unlock=ctx.resume(), start=audio.play();await Promise.all([unlock,start]);
+      status.textContent='';begin();
+    }catch(e){status.textContent=e.message||'Could not start playback.';}
+  });
+  audio.addEventListener('play',()=>{play.textContent='Pause';begin();});
+  audio.addEventListener('pause',()=>{play.textContent='Play';cancel();if(!switching){timer();paint();}});
+  audio.addEventListener('ended',()=>{play.textContent='Play';cancel();timer();paint();});
+  audio.addEventListener('seeking',()=>{cancel();clear();timer();paint();});
+  audio.addEventListener('seeked',()=>{timer();paint();begin();});
+  seek.addEventListener('input',()=>{
+    const t=Number(seek.value);
+    if(Number.isFinite(t) && dur()){if(t>=dur()-.05)audio.pause();audio.currentTime=Math.min(t,dur());timer();}
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else{paint();begin();}});
+  if('ResizeObserver' in window)new ResizeObserver(paint).observe(canvas);
+  else window.addEventListener('resize',paint);
+  window.addEventListener('pagehide',event=>{if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
+  paint();
+})();
 </script>
 </body>
 </html>
