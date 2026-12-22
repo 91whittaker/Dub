@@ -208,6 +208,26 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer #dubViewerClock{font: .75rem ui-monospace,monospace;white-space:nowrap;color:#d0deed}
 .dub-viewer .dv-status{margin:7px 0 0}
 .dub-viewer .dv-status:empty{display:none}
+
+#filePanel[data-tool="bpm"] #fileTitle {height:0;width:1px;overflow:hidden;margin:0;padding:0;font-size:0}
+#filePanel[data-tool="bpm"] {padding:0;background:transparent;border:0;box-shadow:none}
+#filePanel[data-tool="bpm"] #audioViewer {margin-top:0}
+.dub-viewer[hidden], .dub-viewer .dv-metric[hidden] {display:none!important}
+.dub-viewer #dubViewerControls {margin:12px 0 5px}
+.dub-viewer #fileForm {display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap}
+.dub-viewer #dubSourceLabel {color:#cfdef0;font-size:.8rem;width:100%;margin:0}
+.dub-viewer #sourceFile {max-width:100%;flex:1 1 235px;width:auto;min-width:0;background:#0c1626;color:#d3e1f2;border:1px solid #345071;border-radius:8px;padding:4px;font-size:.825rem}
+.dub-viewer #sourceFile::file-selector-button {border:0;border-radius:5px;background:#2d5276;color:#fff;padding:7px 8px;margin-right:7px;font:inherit;font-weight:600}
+.dub-viewer #fileLimit,.dub-viewer #fileStatus {color:#adbed5;margin:7px 0;font-size:.76rem}
+.dub-viewer #fileStatus:empty {display:none}
+.dub-viewer #dubViewerReuse {display:none}
+.dub-viewer .dv-metrics {display:flex;flex-wrap:wrap;gap:8px}
+.dub-viewer .dv-metric {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-width:116px;min-height:55px;padding:7px 12px;margin:3px 0 6px;border-radius:9px;border:1px solid #355571;background:#162942;color:#ecf6ff}
+.dub-viewer .dv-metric .unit {font-size:.66rem;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:#9dd4e2;margin:0}
+.dub-viewer .dv-metric strong {font-size:clamp(1rem,4vw,1.35rem);font-family:var(--display);color:#f3faff;line-height:1.12;font-weight:800}
+.dub-viewer .dv-metric small:empty {display:none}
+.dub-viewer .dv-files {margin-top:3px}
+@media (max-width:480px){.dub-viewer #fileForm{gap:7px}.dub-viewer #sourceFile{flex-basis:170px}.dub-viewer .dv-metric {min-width:99px}}
 </style>
 <style>.dub-feedback[hidden],.dub-feedback [hidden]{display:none!important}.dub-feedback{margin-top:16px;padding:12px 0;border-top:1px solid #343d48}.dub-feedback strong{font-size:.92rem}.dub-feedback .fine{margin:6px 0}.dub-feedback-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.dub-feedback button{padding:6px 10px;font-size:.8rem}.dub-feedback form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}.dub-feedback label{display:grid;gap:4px;font-size:.8rem}.dub-feedback input{max-width:155px;min-height:36px}.dub-feedback #dubFeedbackStatus{color:#61e0e8}</style></head>
 <body>
@@ -221,10 +241,15 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <button type="button" class="quiet" data-mode="youtube" aria-controls="linkPanel" aria-pressed="false">YouTube link</button>
     <a class="quiet" href="#audioViewer" id="dubViewerLink" style="align-self:center">3D Audio Viewer</a>
   </nav>
-  <section id="filePanel" class="file-box" aria-labelledby="fileTitle">
+  <section id="filePanel" class="file-box" data-tool="bpm" aria-labelledby="fileTitle">
     <h2 id="fileTitle">Find BPM & Meter</h2>
+    <div id="dubConvertControls"></div>
+  <section class="progress dub-viewer" id="audioViewer" aria-labelledby="dubViewerTitle">
+    <div class="dv-top"><div><span class="dv-kicker">DUB / LISTENING ROOM</span><h2 id="dubViewerTitle">3D Audio Viewer</h2></div><span class="dv-local">LOCAL PLAYBACK</span></div>
+    <div id="dubViewerControls">
+      <div id="dubSharedControls">
     <form id="fileForm">
-      <label for="sourceFile" id="dubSourceLabel">Choose a file to analyze and play</label>
+      <label for="sourceFile" id="dubSourceLabel">Choose audio or video</label>
       <input id="sourceFile" type="file" accept="audio/*,video/*,.wav,.aif,.aiff,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mkv,.mp4,.mov" aria-describedby="fileLimit" required>
       <div id="fileOutput" hidden>
         <label for="fileFormat">Output format</label>
@@ -237,22 +262,24 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <select id="fileQuality"></select>
       </div>
 
-      <button type="submit" id="fileSubmit">Find BPM & Meter</button>
+      <button type="submit" id="fileSubmit">Analyze BPM & Meter</button>
     </form>
-    <p id="fileLimit" class="fine">Choose a file to load it in the viewer and start BPM and meter analysis. Analysis sends the file to Dub (up to 25 MB and five minutes) and removes it when the request finishes. For local playback without upload, use Viewer only below.</p>
+    <p id="fileLimit" class="fine">Analysis sends your file to Dub and removes it when finished (25 MB, 5 min). Viewer only stays on your device.</p>
     <p id="fileStatus" class="message" role="status" aria-live="polite"></p>
     <div class="deck-meter" id="fileMeter" role="progressbar" aria-label="File progress" hidden></div>
-    <div id="fileTempo" class="tempo" hidden aria-live="polite">
-      <strong id="fileBpm"></strong><span class="unit">BPM</span>
-      <small id="fileAlt"></small><small id="fileBar"></small>
+    <div class="dv-metrics" aria-live="polite">
+      <div id="fileTempo" class="tempo dv-metric" hidden>
+        <span class="unit">BPM</span><strong id="fileBpm"></strong>
+        <small id="fileAlt"></small><small id="fileBar"></small>
+      </div>
+      <div class="dv-metric" id="previewResult" hidden>
+        <span class="unit">Time signature</span><strong id="dubMeterValue"></strong>
+      </div>
     </div>
     <p class="fine" id="fileBarCount" hidden aria-live="polite"></p>
-    <p class="fine" id="previewResult" hidden aria-live="polite"></p>
     <a class="button" id="fileSave" download hidden>Save converted file</a>
-
-  <section class="progress dub-viewer" id="audioViewer" aria-labelledby="dubViewerTitle">
-    <div class="dv-top"><div><span class="dv-kicker">DUB / LISTENING ROOM</span><h2 id="dubViewerTitle">3D Audio Viewer</h2></div><span class="dv-local">ON DEVICE</span></div>
-    <p class="dv-copy">Play the file you chose above, or choose a file here for local playback only. The viewer itself never uploads audio.</p>
+      </div>
+    </div>
     <div class="dv-files">
       <label class="dv-pick" for="dubViewerFile">Viewer only</label>
       <input class="dv-file" id="dubViewerFile" type="file" accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mp4">
@@ -880,7 +907,7 @@ function clearLocalResult() {
   setDeck(fileMeter,"off");
   $("#fileTempo").hidden = true;
   $("#previewResult").hidden = true;
-  $("#previewResult").textContent = "";
+  $("#dubMeterValue").textContent = "";
   $("#fileBarCount").hidden = true;
   $("#fileBarCount").textContent = "";
   $("#fileSave").hidden = true;
@@ -900,12 +927,22 @@ function fillLocalQuality() {
 }
 fillLocalQuality();
 $("#fileFormat").addEventListener("change", fillLocalQuality);
+function syncDubToolLayout() {
+  const converted = localMode === "convert";
+  const panel = $("#filePanel"), wrapper = $("#dubSharedControls");
+  const slot = $(converted ? "#dubConvertControls" : "#dubViewerControls");
+  panel.dataset.tool = localMode;
+  if (wrapper.parentNode !== slot) slot.appendChild(wrapper);
+  $("#audioViewer").hidden = converted;
+}
+syncDubToolLayout();
 $("#sourceFile").addEventListener("change", clearLocalResult);
 for (const button of document.querySelectorAll("[data-mode]")) {
   button.addEventListener("click", () => {
     if (localBusy) return;
     localMode = button.dataset.mode;
     document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+    syncDubToolLayout();
     $("#filePanel").hidden = localMode === "youtube";
     $("#linkPanel").hidden = localMode !== "youtube";
 
@@ -913,11 +950,11 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     $("#bpmBenchmark").hidden = localMode !== "bpm";
     const label = localMode === "convert" ? "Convert a file" : "Find BPM & Meter";
     $("#fileTitle").textContent = label;
-    $("#dubSourceLabel").textContent = localMode === "convert" ? "Choose a file to convert" : "Choose a file to analyze and play";
+    $("#dubSourceLabel").textContent = localMode === "convert" ? "Choose a file to convert" : "Choose audio or video";
     $("#fileLimit").textContent = localMode === "convert"
       ? "Up to 25 MB and five minutes. Your file is sent to Dub when you press Convert and removed when processing finishes."
-      : "Choose a file to load it in the viewer and start BPM and meter analysis. Analysis sends the file to Dub (up to 25 MB and five minutes) and removes it when the request finishes. For local playback without upload, use Viewer only below.";
-    $("#fileSubmit").textContent = localMode === "convert" ? "Convert file" : label;
+      : "Analysis sends your file to Dub and removes it when finished (25 MB, 5 min). Viewer only stays on your device.";
+    $("#fileSubmit").textContent = localMode === "convert" ? "Convert file" : "Analyze BPM & Meter";
     clearLocalResult();
   });
 }
@@ -973,19 +1010,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const result = JSON.parse(await r.text());
       showDubFeedback(result);
       const meter = result.experimental_preview?.meter || "Unclear";
-      $("#previewResult").textContent = "Time signature: " + meter + (result.experimental_preview?.confidence === "estimated" ? " (estimated)" : "");
+      $("#dubMeterValue").textContent = meter + (result.experimental_preview?.confidence === "estimated" ? " (estimated)" : "");
       $("#previewResult").hidden = false;
       $("#fileBarCount").hidden = true;
-      if (result.bpm == null) {
-        $("#fileStatus").textContent = "Current Dub BPM: Unclear";
-      } else {
-        const round = n => Math.round(n);
-        $("#fileBpm").textContent = round(result.bpm);
-        $("#fileAlt").textContent = "";
-        $("#fileBar").textContent = "";
-        $("#fileTempo").hidden = false;
-        $("#fileStatus").textContent = "Tempo and meter analysis complete.";
-      }
+      $("#fileBpm").textContent = result.bpm == null ? "Unclear" : Math.round(result.bpm);
+      $("#fileAlt").textContent = "";
+      $("#fileBar").textContent = "";
+      $("#fileTempo").hidden = false;
+      $("#fileStatus").textContent = "";
     } else {
       localObjectURL = URL.createObjectURL(r);
       const link = $("#fileSave");
@@ -1123,7 +1155,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     reuseReady();
   }
   byId('dubViewerLink').addEventListener('click',()=>{
-    if(byId('filePanel').hidden)document.querySelector('[data-mode="bpm"]').click();
+    if(byId('filePanel').hidden || byId('audioViewer').hidden)document.querySelector('[data-mode="bpm"]').click();
   });
   audio.addEventListener('loadedmetadata',()=>{
     switching=false;seek.max=String(dur());seek.disabled=!dur();play.disabled=false;status.textContent='';timer();paint();
