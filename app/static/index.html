@@ -219,12 +219,12 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <button type="button" class="quiet" data-mode="bpm" aria-controls="filePanel" aria-pressed="true">Find BPM & Meter</button>
     <button type="button" class="quiet" data-mode="convert" aria-controls="filePanel" aria-pressed="false">Convert a file</button>
     <button type="button" class="quiet" data-mode="youtube" aria-controls="linkPanel" aria-pressed="false">YouTube link</button>
-    <a class="quiet" href="#audioViewer" style="align-self:center">3D Audio Viewer</a>
+    <a class="quiet" href="#audioViewer" id="dubViewerLink" style="align-self:center">3D Audio Viewer</a>
   </nav>
   <section id="filePanel" class="file-box" aria-labelledby="fileTitle">
     <h2 id="fileTitle">Find BPM & Meter</h2>
     <form id="fileForm">
-      <label for="sourceFile">Choose an audio or video file</label>
+      <label for="sourceFile" id="dubSourceLabel">Choose a file to analyze and play</label>
       <input id="sourceFile" type="file" accept="audio/*,video/*,.wav,.aif,.aiff,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mkv,.mp4,.mov" aria-describedby="fileLimit" required>
       <div id="fileOutput" hidden>
         <label for="fileFormat">Output format</label>
@@ -239,7 +239,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 
       <button type="submit" id="fileSubmit">Find BPM & Meter</button>
     </form>
-    <p id="fileLimit" class="fine">Up to 25 MB and five minutes. Your file is sent to Dub for processing and removed when the request finishes.</p>
+    <p id="fileLimit" class="fine">Choose a file to load it in the viewer and start BPM and meter analysis. Analysis sends the file to Dub (up to 25 MB and five minutes) and removes it when the request finishes. For local playback without upload, use Viewer only below.</p>
     <p id="fileStatus" class="message" role="status" aria-live="polite"></p>
     <div class="deck-meter" id="fileMeter" role="progressbar" aria-label="File progress" hidden></div>
     <div id="fileTempo" class="tempo" hidden aria-live="polite">
@@ -249,6 +249,29 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <p class="fine" id="fileBarCount" hidden aria-live="polite"></p>
     <p class="fine" id="previewResult" hidden aria-live="polite"></p>
     <a class="button" id="fileSave" download hidden>Save converted file</a>
+
+  <section class="progress dub-viewer" id="audioViewer" aria-labelledby="dubViewerTitle">
+    <div class="dv-top"><div><span class="dv-kicker">DUB / LISTENING ROOM</span><h2 id="dubViewerTitle">3D Audio Viewer</h2></div><span class="dv-local">ON DEVICE</span></div>
+    <p class="dv-copy">Play the file you chose above, or choose a file here for local playback only. The viewer itself never uploads audio.</p>
+    <div class="dv-files">
+      <label class="dv-pick" for="dubViewerFile">Viewer only</label>
+      <input class="dv-file" id="dubViewerFile" type="file" accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mp4">
+      <button class="dv-use" id="dubViewerReuse" type="button" hidden>Use selected file</button>
+      <span class="dv-name" id="dubViewerName">No audio selected</span>
+    </div>
+    <div class="dv-stage">
+      <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
+      <div class="dv-key" aria-hidden="true"><span>30 Hz · BASS</span><span>1 kHz · MID</span><span>20 kHz · HIGH</span></div>
+    </div>
+    <div class="dv-transport">
+      <button type="button" id="dubViewerPlay" disabled>Play</button>
+      <input type="range" id="dubViewerSeek" aria-label="Seek in audio" min="0" max="0" step=".01" value="0" disabled>
+      <span id="dubViewerClock">0:00 / 0:00</span>
+    </div>
+    <p id="dubViewerStatus" class="dv-status" role="status"></p>
+    <audio id="dubViewerAudio" preload="metadata" hidden></audio>
+  </section>
+
     <section id="dubFeedback" class="dub-feedback" aria-label="Improve this result" hidden>
       <div id="dubFeedbackResult" hidden>
         <strong>Help Dub improve</strong>
@@ -362,28 +385,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
   </section>
 
-  </section>
-
-  <section class="progress dub-viewer" id="audioViewer" aria-labelledby="dubViewerTitle">
-    <div class="dv-top"><div><span class="dv-kicker">DUB / LISTENING ROOM</span><h2 id="dubViewerTitle">3D Audio Viewer</h2></div><span class="dv-local">ON DEVICE</span></div>
-    <p class="dv-copy">Play an audio file and watch six seconds of frequency history. Your file stays on this device.</p>
-    <div class="dv-files">
-      <label class="dv-pick" for="dubViewerFile">Choose audio</label>
-      <input class="dv-file" id="dubViewerFile" type="file" accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mp4">
-      <button class="dv-use" id="dubViewerReuse" type="button" hidden>Use selected file</button>
-      <span class="dv-name" id="dubViewerName">No audio selected</span>
-    </div>
-    <div class="dv-stage">
-      <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
-      <div class="dv-key" aria-hidden="true"><span>30 Hz · BASS</span><span>1 kHz · MID</span><span>20 kHz · HIGH</span></div>
-    </div>
-    <div class="dv-transport">
-      <button type="button" id="dubViewerPlay" disabled>Play</button>
-      <input type="range" id="dubViewerSeek" aria-label="Seek in audio" min="0" max="0" step=".01" value="0" disabled>
-      <span id="dubViewerClock">0:00 / 0:00</span>
-    </div>
-    <p id="dubViewerStatus" class="dv-status" role="status"></p>
-    <audio id="dubViewerAudio" preload="metadata" hidden></audio>
   </section>
 
   <section class="progress" aria-labelledby="recordTitle">
@@ -912,6 +913,10 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     $("#bpmBenchmark").hidden = localMode !== "bpm";
     const label = localMode === "convert" ? "Convert a file" : "Find BPM & Meter";
     $("#fileTitle").textContent = label;
+    $("#dubSourceLabel").textContent = localMode === "convert" ? "Choose a file to convert" : "Choose a file to analyze and play";
+    $("#fileLimit").textContent = localMode === "convert"
+      ? "Up to 25 MB and five minutes. Your file is sent to Dub when you press Convert and removed when processing finishes."
+      : "Choose a file to load it in the viewer and start BPM and meter analysis. Analysis sends the file to Dub (up to 25 MB and five minutes) and removes it when the request finishes. For local playback without upload, use Viewer only below.";
     $("#fileSubmit").textContent = localMode === "convert" ? "Convert file" : label;
     clearLocalResult();
   });
@@ -1103,7 +1108,23 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   file.addEventListener('change',()=>{load(file.files[0]);file.value='';});
   function reuseReady(){reuse.hidden=!(sourceFile && sourceFile.files.length);}
-  if(sourceFile){sourceFile.addEventListener('change',reuseReady);reuse.addEventListener('click',()=>load(sourceFile.files[0]));reuseReady();}
+  const bpmMode=()=>document.querySelector('[data-mode="bpm"][aria-pressed="true"]')!==null;
+  const form=byId('fileForm');
+  if(sourceFile){
+    sourceFile.addEventListener('change',()=>{
+      reuseReady();
+      const selected=sourceFile.files[0];
+      if(!bpmMode()||!selected||!selected.size)return;
+      load(selected);
+      if(typeof form.requestSubmit==='function')form.requestSubmit();
+      else byId('fileSubmit').click();
+    });
+    reuse.addEventListener('click',()=>load(sourceFile.files[0]));
+    reuseReady();
+  }
+  byId('dubViewerLink').addEventListener('click',()=>{
+    if(byId('filePanel').hidden)document.querySelector('[data-mode="bpm"]').click();
+  });
   audio.addEventListener('loadedmetadata',()=>{
     switching=false;seek.max=String(dur());seek.disabled=!dur();play.disabled=false;status.textContent='';timer();paint();
   });
