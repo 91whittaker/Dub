@@ -401,6 +401,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   .dub-viewer .dv-stage-meter .dv-meter-pair{grid-template-columns:minmax(0,1fr) 32px 32px}
 }
 </style>
+<style id="dub-surface-three">
+.dub-viewer .dv-stage:has(.dv-surface-webgl){position:relative}
+.dub-viewer .dv-surface-webgl{position:absolute;pointer-events:none;z-index:1}
+.dub-viewer .dv-surface-webgl[hidden]{display:none}
+</style>
 </head>
 <body>
 <main class="wrap">
@@ -2334,7 +2339,165 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return [w*(.5+scale*x)+depthX,h*(horizon+scale*y)+depthY];
     };
   }
+  // Lazy, same-origin Three.js. Only the optional Surface requests it.
+  let surfaceGPU=null,surfaceBoot=null,surfaceUnavailable=false;
+  function startSurfaceGPU(){
+    if(surfaceGPU||surfaceBoot||surfaceUnavailable)return;
+    surfaceBoot=import('./three-r184.module.min.js').then(T=>{
+      const el=document.createElement('canvas');
+      el.className='dv-surface-webgl';el.setAttribute('aria-hidden','true');el.hidden=true;
+      let r;
+      try{
+        r=new T.WebGLRenderer({canvas:el,alpha:true,antialias:false,powerPreference:'low-power'});
+        const gl=r.getContext(),gpuHint=gl.getExtension('WEBGL_debug_renderer_info');
+        const software=Boolean(gpuHint&&/swiftshader|llvmpipe|software/i.test(gl.getParameter(gpuHint.UNMASKED_RENDERER_WEBGL)));
+        r.setClearColor(0,0);
+        const maxV=36000,maxI=216000,G=new T.BufferGeometry(), attrs={};
+        for(const name of ['position','normal','layoutClip','pigment']){
+          attrs[name]=new T.BufferAttribute(new Float32Array(maxV*3),3).setUsage(T.DynamicDrawUsage);
+          G.setAttribute(name,attrs[name]);
+        }
+        const index=new T.BufferAttribute(new Uint32Array(maxI),1).setUsage(T.DynamicDrawUsage);
+        G.setIndex(index);G.setDrawRange(0,0);
+        const material=new T.ShaderMaterial({
+          side:T.DoubleSide,depthWrite:true,depthTest:true,defines:software?{LOW_SURFACE_GPU:1}:{},
+          vertexShader:`
+            attribute vec3 layoutClip;
+            attribute vec3 pigment;
+            varying vec3 clothNormal;
+            varying vec3 clothPigment;
+            varying vec3 clothPosition;
+            void main(){
+              clothNormal=normal;clothPigment=pigment;clothPosition=position;
+              gl_Position=vec4(layoutClip,1.0);
+            }
+          `,
+          fragmentShader:`
+            varying vec3 clothNormal;
+            varying vec3 clothPigment;
+            varying vec3 clothPosition;
+            void main(){
+              vec3 n=normalize(clothNormal);
+              float key=dot(n,normalize(vec3(-0.45,0.88,-0.22)))*0.5+0.5;
+              float fill=dot(n,normalize(vec3(0.75,0.54,0.40)))*0.5+0.5;
+              float dusk=0.84+0.16*(1.0-clothPosition.z);
+              vec3 light=vec3(0.69+key*0.30+fill*0.13,0.72+key*0.29+fill*0.10,0.75+key*0.26+fill*0.08);
+              // Very faint stationary warp/weft; derivative fade avoids distant shimmer.
+              float weave=1.0;
+              #ifndef LOW_SURFACE_GPU
+              vec2 thread=vec2(clothPosition.x*1150.0,clothPosition.z*850.0);
+              float visibility=1.0-smoothstep(0.8,2.1,max(fwidth(thread.x),fwidth(thread.y)));
+              weave+=0.022*visibility*sin(thread.x)*sin(thread.y);
+              #endif
+              gl_FragColor=vec4(clamp(clothPigment*light*dusk*weave,0.0,1.0),1.0);
+            }
+          `
+        });
+        const mesh=new T.Mesh(G,material);mesh.frustumCulled=false;
+        const scene=new T.Scene();scene.add(mesh);
+        el.addEventListener('webglcontextlost',event=>{
+          event.preventDefault();surfaceUnavailable=true;el.hidden=true;
+          surfaceGPU=null;if(useSurface)paint();
+        },{once:true});
+        canvas.after(el);
+        surfaceGPU={el,r,G,attrs,index,scene,camera:new T.Camera(),software,W:0,H:0,d:0};
+        if(useSurface)paint();
+      }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface)paint();}
+    }).catch(()=>{surfaceUnavailable=true;if(useSurface)paint();});
+  }
+  const surfacePigment=spectralRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
+  function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy){
+    if(!surfaceGPU){startSurfaceGPU();return false;}
+    const {el,r,G,attrs,index,scene,camera}=surfaceGPU;
+    el.hidden=false;
+    try{
+      const d=Math.min(dpr(),surfaceGPU.software?Math.min(1,Math.sqrt(85000/(w*h))):w<500?1.20:1.5);
+      if(surfaceGPU.W!==w||surfaceGPU.H!==h||surfaceGPU.d!==d){
+        el.style.left=canvas.offsetLeft+'px';el.style.top=canvas.offsetTop+'px';
+        el.style.width=w+'px';el.style.height=h+'px';
+        r.setPixelRatio(d);r.setSize(w,h,false);
+        Object.assign(surfaceGPU,{W:w,H:h,d});
+      }else if(el.offsetTop!==canvas.offsetTop){el.style.top=canvas.offsetTop+'px';}
+      const runs=[];let run=[],previous=null,lastDrawn=-Infinity;
+      for(const f of frames){
+        if(!Number.isFinite(f.t)||f.t<t-span||f.t>t+.001)continue;
+        if(previous!==null&&f.t-previous>.18){
+          if(run.length>1)runs.push(run);run=[];lastDrawn=-Infinity;
+        }
+        previous=f.t;
+        const age=t-f.t,step=age>3?.175:age>1.5?.100:.065;
+        if(f.t-lastDrawn>=step||f===frames.at(-1)){run.push(f);lastDrawn=f.t;}
+      }
+      if(run.length>1)runs.push(run);
+      const pos=attrs.position.array,col=attrs.pigment.array,clipPos=attrs.layoutClip.array,nor=attrs.normal.array,idx=index.array;
+      let count=0,faces=0;
+      const derivative=(left,here,right,da,db)=>{
+        if(!(da>0&&db>0))return 0;
+        const a=(here-left)/da,b=(right-here)/db;
+        if(a*b<=0)return 0;
+        return 3*(da+db)/((2*db+da)/a+(db+2*da)/b);
+      };
+      function midpoint(vals,x,i){
+        const l=vals[i],u=vals[i+1],dt=x[i+1]-x[i];
+        const s0=i?derivative(vals[i-1],l,u,x[i]-x[i-1],dt):0;
+        const s1=i+2<x.length?derivative(l,u,vals[i+2],dt,x[i+2]-x[i+1]):0;
+        return Math.max(Math.min(l,u),Math.min(Math.max(l,u),.5*(l+u)+dt*(s0-s1)*.125));
+      }
+      for(const rows of runs)for(const strip of strips){
+        const n=strip.length, m=rows.length;
+        if(n<2)continue;
+        const C=2*n-1,subT=1,R=subT*(m-1)+1,base=count;
+        if(count+C*R>pos.length/3||faces+(C-1)*(R-1)*6>idx.length)continue;
+        const xs=strip.map(s=>s[0]),ts=rows.map(f=>f.t);
+        const xx=Array.from({length:C},(_,i)=>i%2?(xs[i>>1]+xs[(i>>1)+1])*.5:xs[i>>1]);
+        const tt=subT===1?ts:Array.from({length:R},(_,i)=>i%2?(ts[i>>1]+ts[(i>>1)+1])*.5:ts[i>>1]);
+        const freq=rows.map(f=>{
+          const raw=strip.map(([,i,j])=>{
+            const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
+            return j<=-2?0:trailHeight(j>=0&&f.upper?f.upper[j]:f.v[i],hz);
+          });
+          return Float32Array.from({length:C},(_,i)=>i%2?midpoint(raw,xs,i>>1):raw[i>>1]);
+        });
+        const rows2=subT===1?freq:Array.from({length:R},(_,rr)=>{
+          if(!(rr%2))return freq[rr>>1];
+          const i=rr>>1,dt=ts[i+1]-ts[i];
+          return Float32Array.from({length:C},(_,j)=>{
+            const lo=freq[i][j],hi=freq[i+1][j];
+            const a=i?derivative(freq[i-1][j],lo,hi,ts[i]-ts[i-1],dt):0;
+            const b=i+2<m?derivative(lo,hi,freq[i+2][j],dt,ts[i+2]-ts[i+1]):0;
+            return Math.max(Math.min(lo,hi),Math.min(Math.max(lo,hi),.5*(lo+hi)+dt*(a-b)*.125));
+          });
+        });
+        for(let y=0;y<R;y++)for(let x=0;x<C;x++){
+          const u=xx[x],age=Math.max(0,t-tt[y]),zz=age/span,hv=rows2[y][x];
+          const [px,py]=project(u,age,hv);
+          const k=3*count++;
+          pos[k]=u;pos[k+1]=hv*.37;pos[k+2]=zz;
+          const dx0=Math.max(0,x-1),dx1=Math.min(C-1,x+1),dy0=Math.max(0,y-1),dy1=Math.min(R-1,y+1);
+          const dx=(rows2[y][dx1]-rows2[y][dx0])*.37/Math.max(.005,xx[dx1]-xx[dx0]);
+          const dz=(rows2[dy0][x]-rows2[dy1][x])*.37/Math.max(.012,(tt[dy1]-tt[dy0])/span);
+          const len=Math.hypot(dx,1,dz);
+          nor[k]=-dx/len;nor[k+1]=1/len;nor[k+2]=-dz/len;
+          clipPos[k]=2*px/w-1;clipPos[k+1]=1-2*py/h;
+          clipPos[k+2]=cameraMoved?.87*((zz-.5)*cy-(u-.5)*sy)-.20*hv:1.30*(zz-.5)-.20*hv;
+          const rgb=surfacePigment[Math.round(clip(.14+.86*hv)*64)];
+          col.set(rgb,k);
+          if(x+1<C&&y+1<R){
+            const i=base+y*C+x;
+            idx[faces++]=i;idx[faces++]=i+C;idx[faces++]=i+1;
+            idx[faces++]=i+1;idx[faces++]=i+C;idx[faces++]=i+C+1;
+          }
+        }
+      }
+      if(count)for(const a of Object.values(attrs)){a.clearUpdateRanges();a.addUpdateRange(0,count*3);a.needsUpdate=true;}
+      if(faces){index.clearUpdateRanges();index.addUpdateRange(0,faces);index.needsUpdate=true;}
+      G.setDrawRange(0,faces);
+      r.render(scene,camera);
+      return true;
+    }catch(e){surfaceUnavailable=true;el.hidden=true;r.dispose();surfaceGPU=null;return false;}
+  }
   function paint() {
+    if(surfaceGPU&&!useSurface)surfaceGPU.el.hidden=true;
     if (!c) return;
     const r=canvas.getBoundingClientRect(), d=dpr();
     const w=r.width,h=r.height;
@@ -2529,7 +2692,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       c.restore();
     }
-    if(useSurface)paintCloth();
+    if(useSurface){if(!paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy))paintCloth();}
     else visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
       if(age===null || (useWireframe&&priorRun!==run)){
         prior=null;priorValues=null;meshStarted=false;
