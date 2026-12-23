@@ -464,9 +464,9 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <label class="dv-view-label" for="dubViewerView">View</label>
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas dubViewerLevelPanel">
         <optgroup label="Spectrum">
-          <option value="depth" selected>3D waterfall</option>
+          <option value="depth">3D waterfall</option>
           <option value="depth-mesh">3D wireframe</option>
-          <option value="depth-surface">3D surface</option>
+          <option value="depth-surface" selected>3D surface</option>
           <option value="sideways">3D sideways</option>
           <option value="2d">2D spectrum</option>
           <option value="detail">2D Detail</option>
@@ -488,8 +488,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </label>
     </div>
     <div class="dv-region-tools">
-      <button id="dubFitFrequencies" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">Fit frequencies</button>
-      <span id="dubFitFrequencyStatus" class="fine" hidden></span>
+      <button id="dubFitFrequencies" type="button" aria-pressed="true" aria-controls="dubViewerCanvas">Full frequency range</button>
+      <span id="dubFitFrequencyStatus" class="fine">Waiting for enough audio evidence</span>
       <button id="dubDepthExplore" type="button" aria-pressed="false" aria-controls="dubViewerCanvas dubDepthTools">Explore</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
@@ -517,7 +517,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <span>Band level</span>
         <span class="dv-region-scale">Quiet <i aria-hidden="true"></i> Strongest</span>
       </div>
-      <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
+      <canvas id="dubViewerCanvas" role="img" aria-label="3D frequency surface: bass to treble, with connected measured rows of the last six seconds."></canvas>
       <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Linear frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
     </div>
       <aside class="dv-lufs-column dv-meter-pair">
@@ -1420,7 +1420,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
   const palette3D=byId('dub3DColors'),paletteGroup3D=byId('dub3DColorGroup'),paletteMeaning3D=byId('dub3DColorMeaning');
-  let useSideways3D=false,useWireframe=false,useSurface=false,heat3D=false;
+  let useSideways3D=false,useWireframe=false,useSurface=views.value.split('+')[0]==='depth-surface',heat3D=false;
   const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools');
   const depthPoints=new Map();
   let depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
@@ -1493,7 +1493,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
 
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
   const fitToggle=byId('dubFitFrequencies'),fitStatus=byId('dubFitFrequencyStatus');
-  let fitRequested=false;
+  let fitRequested=true;
   const cols = 36, history = [], surfaceHalo = [], span = 6, frameGap = 1/30;
   let flatMode=false,detailMode=false,lastFlatPaint=-Infinity,editDragRect=null;
   const detailRows=108; // Three separately measured cells per standard band.
@@ -1659,12 +1659,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return level; // Original measured scale for 3D and wireframe, unchanged.
     });
   }
-  function measureDetail(){
-    return Uint8Array.from(detailRanges,({low,first,last})=>{
+  function measureDetail(surfaceFine,surfaceFineHz){
+    return Uint8Array.from(detailRanges,({low,first,last},j)=>{
       const data=low?bassBins:bins;
       if(last<=first)return 255; // No native bin; leave the cell empty.
-      let peak=-Infinity;
-      for(let bin=first;bin<last;bin++)peak=Math.max(peak,data[bin]);
+      let peak=-Infinity,best=first;
+      for(let bin=first;bin<last;bin++)if(data[bin]>peak){peak=data[bin];best=bin;}
+      if(j>=bassCols*3&&j<upperFirstCol*3){
+        surfaceFine[j-bassCols*3]=clip((peak+83)/59);
+        surfaceFineHz[j-bassCols*3]=surfacePeakHz(data,best,ctx.sampleRate/analyser.fftSize,detailBounds[j],detailBounds[j+1]);
+      }
       return Number.isFinite(peak)?measuredColorIndex((peak+83)/59):0;
     });
   }
@@ -2321,10 +2325,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const margin=Math.min(.001,(hi-lo)*.001);
     return Math.max(lo+margin,Math.min(hi-margin,f));
   }
-  function surfaceX(frame,[x,i,j],axis){
-    if(j<=-2)return x; // Cosmetic floor anchors are not observations.
-    const hz=frame.surfaceHz?.[j>=0?upperFirstCol+j:i];
+  function surfaceX(frame,[x,i,j,fine],axis){
+    if(j===-2||j===-3)return x; // Cosmetic floor anchors are not observations.
+    const hz=fine===undefined?frame.surfaceHz?.[j>=0?upperFirstCol+j:i]:frame.surfaceFineHz?.[fine];
     return hz>axis.lo&&hz<axis.hi?frequencyPosition(hz,axis):x;
+  }
+  function surfaceKnotHeight(frame,[,i,j,fine]){
+    if(j===-2||j===-3)return 0;
+    if(fine!==undefined){
+      const k=fine+bassCols*3;
+      return trailHeight(frame.surfaceFine?.[fine]??0,(detailBounds[k]+detailBounds[k+1])*.5);
+    }
+    const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
+    return trailHeight(j>=0&&frame.upper?frame.upper[j]:frame.v[i],hz);
   }
   function read(t,surfaceHz) {
     analyser.getFloatFrequencyData(bins);bassAnalyser.getFloatFrequencyData(bassBins);
@@ -2378,7 +2391,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return [w*(.5+scale*x)+depthX,h*(horizon+scale*y)+depthY];
     };
   }
-  // Lazy, same-origin Three.js. Only the optional Surface requests it.
+  // Lazy, same-origin Three.js. Only Surface with measured audio requests it.
   let surfaceGPU=null,surfaceBoot=null,surfaceUnavailable=false,surfaceKickPending=false,surfaceLayout=null;
   function startSurfaceGPU(){
     if(surfaceGPU||surfaceBoot||surfaceUnavailable)return;
@@ -2538,6 +2551,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     surfaceAttacks.set(b,{previous:a.t,rising:false});return false;
   }
+  const surfaceKnotCache=new WeakMap();
+  function surfaceMeasuredProfile(frame,strip,axis){
+    let cache=surfaceKnotCache.get(strip);
+    if(!cache){cache=new WeakMap();surfaceKnotCache.set(strip,cache);}
+    let profile=cache.get(frame);
+    if(!profile){
+      profile={t:frame.t,x:Float32Array.from(strip,v=>surfaceX(frame,v,axis)),
+        h:Float32Array.from(strip,v=>surfaceKnotHeight(frame,v))};
+      cache.set(frame,profile);
+    }
+    return profile;
+  }
   function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const {el,r,G,attrs,index,scene,camera}=surfaceGPU;
@@ -2579,45 +2604,31 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(run.length>1)runs.push(run);
       const pos=attrs.position.array,col=attrs.pigment.array,nor=attrs.normal.array,idx=index.array;
       let count=0,faces=0;const pigmentRamp=heat3D?surfaceHeatPigment:surfacePigment;
-      const derivative=(left,here,right,da,db)=>{
-        if(!(da>0&&db>0))return 0;
-        const a=(here-left)/da,b=(right-here)/db;
-        if(a*b<=0)return 0;
-        return 3*(da+db)/((2*db+da)/a+(db+2*da)/b);
-      };
-      function midpoint(vals,x,i){
-        const l=vals[i],u=vals[i+1],dt=x[i+1]-x[i];
-        const s0=i?derivative(vals[i-1],l,u,x[i]-x[i-1],dt):0;
-        const s1=i+2<x.length?derivative(l,u,vals[i+2],dt,x[i+2]-x[i+1]):0;
-        return Math.max(Math.min(l,u),Math.min(Math.max(l,u),.5*(l+u)+dt*(s0-s1)*.125));
-      }
       for(const rows of runs)for(const strip of strips){
-        const n=strip.length, m=rows.length;
-        if(n<2)continue;
-        const subF=surfaceGPU.software?1:2,C=subF*(n-1)+1,subT=1,R=subT*(m-1)+1,base=count;
+        const C=strip.length,base=count;
+        if(C<2)continue;
+        const axis=spectrumAxis();
+        const knots=rows.map(f=>surfaceMeasuredProfile(f,strip,axis));
+        const profile=[];
+        for(let i=0;i<knots.length;i++){
+          const a=knots[i-1],b=knots[i],dt=a?b.t-a.t:0;
+          // Densify real, steep edges only: one bounded row between two observed
+          // times. Absolute-time knots and their neighbors never depend on age.
+          if(dt>.038&&dt<=.12&&a.h.some((v,j)=>Math.abs(b.h[j]-v)>.10)){
+            const p=knots[i-2],dp=p?a.t-p.t:0;
+            const h=a.h.map((v,j)=>{
+              const u=b.h[j],sec=(u-v)/dt;
+              const prev=dp>0&&dp<=.18?(v-p.h[j])/dp:0;
+              const slope=sec*prev>0?2*sec*prev/(sec+prev):0;
+              return Math.max(Math.min(v,u),Math.min(Math.max(v,u),(v+u)*.5+dt*slope*.125));
+            });
+            profile.push({t:(a.t+b.t)*.5,x:a.x.map((x,j)=>(x+b.x[j])*.5),h});
+          }
+          profile.push(b);
+        }
+        const R=profile.length;
         if(count+C*R>pos.length/3||faces+(C-1)*(R-1)*6>idx.length)continue;
-        const axis=spectrumAxis(),ts=rows.map(f=>f.t);
-        const rowXs=rows.map(f=>strip.map(v=>surfaceX(f,v,axis)));
-        const xxByRow=subF===1?rowXs:rowXs.map(xs=>Array.from({length:C},(_,i)=>i%2?(xs[i>>1]+xs[(i>>1)+1])*.5:xs[i>>1]));
-        const tt=subT===1?ts:Array.from({length:R},(_,i)=>i%2?(ts[i>>1]+ts[(i>>1)+1])*.5:ts[i>>1]);
-        const freq=rows.map((f,y)=>{
-          const xs=rowXs[y];
-          const raw=strip.map(([,i,j])=>{
-            const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
-            return j<=-2?0:trailHeight(j>=0&&f.upper?f.upper[j]:f.v[i],hz);
-          });
-          return subF===1?raw:Float32Array.from({length:C},(_,i)=>i%2?midpoint(raw,xs,i>>1):raw[i>>1]);
-        });
-        const rows2=subT===1?freq:Array.from({length:R},(_,rr)=>{
-          if(!(rr%2))return freq[rr>>1];
-          const i=rr>>1,dt=ts[i+1]-ts[i];
-          return Float32Array.from({length:C},(_,j)=>{
-            const lo=freq[i][j],hi=freq[i+1][j];
-            const a=i?derivative(freq[i-1][j],lo,hi,ts[i]-ts[i-1],dt):0;
-            const b=i+2<m?derivative(lo,hi,freq[i+2][j],dt,ts[i+2]-ts[i+1]):0;
-            return Math.max(Math.min(lo,hi),Math.min(Math.max(lo,hi),.5*(lo+hi)+dt*(a-b)*.125));
-          });
-        });
+        const xxByRow=profile.map(v=>v.x),rows2=profile.map(v=>v.h),tt=profile.map(v=>v.t);
         for(let y=0;y<R;y++)for(let x=0;x<C;x++){
           const xx=xxByRow[y],u=xx[x],age=Math.max(0,t-tt[y]),zz=age/span,hv=rows2[y][x];
           const k=3*count++;
@@ -2712,14 +2723,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     // Keep the original band grid, but shape its upper territory from real
     // narrower bins instead of filling a whole multi-kHz band from its peak.
-    const strips=isFit?[fitStrip()]:visibleRuns.map(([first,end])=>[
-      ...(useSurface?surfaceStrip(first,end):[]),
-      ...(!useSurface?[
+    const strips=useSurface?visibleRuns.map(([first,end])=>surfaceStrip(first,end)):
+      isFit?[fitStrip()]:visibleRuns.map(([first,end])=>[
       // A ground anchor is a geometric endpoint, not an FFT measurement.
       [edges[first],first,first===0?-2:-1],...Array.from({length:Math.min(end,upperFirstCol)-first},(_,j)=>[centers[first+j],first+j,-1]),
       ...upperCenters.map((hz,j)=>[linearHz(hz),hz<bounds[35]?34:35,j]),
       [edges[end],end-1,end===cols?-3:upperCells-1]
-      ]:[])
     ]);
     function fitStrip(){
       const a=[[0,0,-2]];
@@ -2734,13 +2743,24 @@ $("#fileForm").addEventListener("submit", async (event) => {
       a.push([1,cols-1,-3]);return a;
     }
     function surfaceStrip(first,end){
-      const strip=[[edges[first],first,first===0?-2:-1]];
-      for(let i=first;i<Math.min(end,upperFirstCol);i++)strip.push([centers[i],i,-1]);
+      const strip=[[0,first,-2]];
+      function insert(hz,i,j,fine){
+        if(hz>axis.lo&&hz<axis.hi)strip.push([frequencyPosition(hz,axis),i,j,fine]);
+      }
+      for(let i=first;i<Math.min(end,upperFirstCol);i++){
+        const economical=surfaceGPU?.software!==false;
+        const split=!economical||i>=29||(i>=19&&i%2===0);
+        if(i<bassCols||!split||detailBounds.length<=i*3+3){
+          insert((bounds[i]+bounds[i+1])*.5,i,-1);
+        }else{
+          for(let k=i*3;k<i*3+3;k++)insert((detailBounds[k]+detailBounds[k+1])*.5,i,-1,k-bassCols*3);
+        }
+      }
       for(let j=0;j<upperCenters.length;j++){
         const hz=upperCenters[j],i=hz<bounds[35]?34:35;
-        if(i>=first&&i<end)strip.push([linearHz(hz),i,j]);
+        if(i>=first&&i<end)insert(hz,i,j);
       }
-      strip.push([edges[end],end-1,end===cols?-3:strip.at(-1)[2]]);
+      strip.push([1,end-1,-3]);
       return strip;
     }
     let prior=null,priorValues=null,slot=0,priorRun=-1,meshStarted=false;
@@ -2776,10 +2796,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(n<2)continue;
         const xsByRow=rows.map(({f})=>strip.map(v=>surfaceX(f,v,axis)));
         const ts=rows.map(a=>1-a.age/span);
-        const H=rows.map(({f})=>Float32Array.from(strip,([,i,j])=>{
-          const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
-          return j<=-2?0:trailHeight(j>=0&&f.upper?f.upper[j]:f.v[i],hz);
-        }));
+        const H=rows.map(({f})=>Float32Array.from(strip,v=>surfaceKnotHeight(f,v)));
         const at=(r,i)=>H[r][i];
         function slope(r,i,axis){
           const dim=axis?m:n,k=axis?r:i,coords=axis?ts:xsByRow[r];
@@ -2855,7 +2872,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     if(useSurface){
       surfaceLayout={w,h,strips,project,cameraMoved,cy,sy,axis,hasFrames:frames.length>0};
-      if(!paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy))paintCloth();
+      if((surfaceGPU||frames.length)&&!paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy))paintCloth();
     }
     else visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
       if(age===null || (useWireframe&&priorRun!==run)){
@@ -3012,7 +3029,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const surfaceHz=analyser?new Float32Array(upperFirstCol+upperCells):null;
       const frame={t,surfaceHz,v:analyser?read(t,surfaceHz):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
       if(analyser){
-        frame.detail=measureDetail();frame.upper2D=new Uint8Array(upperCells);
+        frame.surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
+        frame.surfaceFineHz=new Float32Array(frame.surfaceFine.length);
+        frame.detail=measureDetail(frame.surfaceFine,frame.surfaceFineHz);frame.upper2D=new Uint8Array(upperCells);
         const weak=new Uint8Array(upperCells);
         frame.upper=measuredUpper(frame.upper2D,weak,surfaceHz);
         observeFrequencyRange(frame,weak);
