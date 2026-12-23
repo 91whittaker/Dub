@@ -2313,32 +2313,58 @@ $("#fileForm").addEventListener("submit", async (event) => {
           values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
         }
         if(prior){
-          for(let a=from;a<ix-1;a++){
-            const u=2*a,b=a+1,v=2*b;
-            const strongest=Math.max(values[a],values[b],priorValues[a],priorValues[b]);
-            if(!strongest)continue; // true silence stays on the neutral plane
+          // Use broader surface faces like the original waterfall wherever
+          // the projected profile is already straight. Keep genuine local
+          // peaks/troughs by splitting if either row would lose its shape.
+          function nearLine(row,a,m,b){
+            const x0=row[2*a],y0=row[2*a+1],dx=row[2*b]-x0,dy=row[2*b+1]-y0;
+            const x=row[2*m]-x0,y=row[2*m+1]-y0;
+            return Math.abs(dy*x-dx*y)<=1.1*Math.max(.1,Math.hypot(dx,dy));
+          }
+          const stride=w<540?3:2;
+          for(let a=from;a<ix-1;){
+            let b=Math.min(a+stride,ix-1);
+            while(b>a+1){
+              let flat=true;
+              for(let k=a+1;k<b;k++){
+                if(!nearLine(pts,a,k,b)||!nearLine(prior,a,k,b)){flat=false;break;}
+              }
+              if(flat)break;
+              b--;
+            }
+            let strongest=0;
+            for(let k=a;k<=b;k++)strongest=Math.max(strongest,values[k],priorValues[k]);
+            const u=2*a,v=2*b;a=b;
+            if(!strongest)continue;
             const shade=Math.round(clip(strongest)*64),opacity=alpha*(.34+.56*strongest**4);
             c.fillStyle='rgba('+spectralRGB[shade]+','+opacity+')';
-            c.beginPath();c.moveTo(prior[u],prior[u+1]);c.lineTo(prior[v],prior[v+1]);
-            c.lineTo(pts[v],pts[v+1]);c.lineTo(pts[u],pts[u+1]);c.fill();
+            // The measured corners form a 3D patch, not necessarily a
+            // simple quadrilateral after projection. Triangulate its surface
+            // and fill the two consistently wound triangles in one operation
+            // so an overlap never cuts a bow-tie hole or doubles opacity.
+            const ax=prior[u],ay=prior[u+1],bx=prior[v],by=prior[v+1];
+            const cx=pts[v],cy=pts[v+1],dx=pts[u],dy=pts[u+1];
+            c.beginPath();
+            c.moveTo(ax,ay);
+            if((bx-ax)*(cy-ay)-(by-ay)*(cx-ax)>=0){c.lineTo(bx,by);c.lineTo(cx,cy);}
+            else{c.lineTo(cx,cy);c.lineTo(bx,by);}
+            c.closePath();c.moveTo(ax,ay);
+            if((cx-ax)*(dy-ay)-(cy-ay)*(dx-ax)>=0){c.lineTo(cx,cy);c.lineTo(dx,dy);}
+            else{c.lineTo(dx,dy);c.lineTo(cx,cy);}
+            c.closePath();c.fill();
           }
         }
-        // One connected profile per visible run (not a series of horizontal tiles).
-        c.strokeStyle='rgba(135,167,192,'+(alpha*.40)+')';c.lineWidth=age<.1?1.4:.8;
-        c.beginPath();c.moveTo(pts[2*from],pts[2*from+1]);
-        for(let a=from+1;a<ix;a++)c.lineTo(pts[2*a],pts[2*a+1]);
-        c.stroke();
-        for(const soft of [false,true]){
-          c.strokeStyle=soft?'rgba(113,185,225,'+(alpha*.68)+')':'rgba(103,215,255,'+alpha+')';
-          c.lineWidth=age<.1?(soft?1.25:1.7):1;
-          c.beginPath();
-          let connect=false;
-          for(let a=from;a<ix-1;a++){
-            const level=Math.max(values[a],values[a+1]);
-            if(!level||(level<.12)!==soft){connect=false;continue;}
-            if(!connect)c.moveTo(pts[2*a],pts[2*a+1]);
-            c.lineTo(pts[2*a+2],pts[2*a+3]);connect=true;
-          }
+        // Copy the original wave's one connected contour, not two layers
+        // of differently colored horizontal strokes. Quiet bands sit at
+        // height zero; trailing quiet frequencies keep only the grid floor.
+        let left=from,right=ix-1;
+        while(left<ix&&!values[left])left++;
+        while(right>=from&&!values[right])right--;
+        if(left<=right){
+          left=Math.max(from,left-1);right=Math.min(ix-1,right+1);
+          c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
+          c.beginPath();c.moveTo(pts[2*left],pts[2*left+1]);
+          for(let a=left+1;a<=right;a++)c.lineTo(pts[2*a],pts[2*a+1]);
           c.stroke();
         }
       }
