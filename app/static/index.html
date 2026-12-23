@@ -454,9 +454,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <button id="dubDepthExplore" type="button" aria-pressed="false" aria-controls="dubViewerCanvas dubDepthTools">Explore</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
-      <button id="dubBandSolo" type="button" aria-pressed="false" aria-controls="dubBandAxis dubViewerCanvas">Solo</button>
-      <button id="dubBandListen" type="button" aria-pressed="false" aria-describedby="dubBandNote">Listen filtered</button>
-      <button id="dubBandReset" type="button" aria-controls="dubBandAxis dubViewerCanvas">Show all</button>
       <output id="dubRegionInfo" aria-live="polite" hidden></output>
     </div>
     <div id="dubDepthTools" class="dv-explore-tools" hidden>
@@ -477,7 +474,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <p id="dubEditStatus" class="dv-preview-help" role="status" aria-live="polite">Tap a measured cell or drag a box in a snapshot.</p>
       <p class="dv-preview-help">Change the dB, then tap Preview gain. Gain preview stays on this device and does not upload the file again.</p>
     </section>
-    <p class="dv-band-note" id="dubBandNote"><span id="dubBandHint">Tap a frequency number to hide its band. Audio stays unchanged.</span> <output id="dubBandCount" aria-live="polite"></output></p>
     <div class="dv-stage-meter">
     <div class="dv-stage">
       <div id="dubRegionLegend" class="dv-region-legend" hidden>
@@ -486,8 +482,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
       <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Linear frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
-      <p id="dub3DAngleBands" class="dv-angle-controls-caption" hidden>Band filters · separate from the linear scale</p>
-      <div id="dubBandAxis" class="dv-key dv-freq-axis dv-band-axis" role="group" aria-label="Frequency band display" aria-describedby="dubBandNote"></div>
     </div>
       <aside class="dv-lufs-column dv-meter-pair">
         <div class="dv-lufs-ticks" aria-hidden="true"><span style="--rail-top:0%">0</span><span style="--rail-top:16.66667%">−10</span><span style="--rail-top:33.33333%">−20</span><span style="--rail-top:50%">−30</span><span style="--rail-top:66.66667%">−40</span><span style="--rail-top:83.33333%">−50</span><span style="--rail-top:100%">−60</span></div>
@@ -1360,7 +1354,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const sourceFile = byId('sourceFile');
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
   const regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
-  const spectrumAngleKey=byId('dub3DAngleKey'),spectrumAngleBands=byId('dub3DAngleBands');
+  const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
   let useSideways3D=false;
   const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools'),depthHistory=byId('dubDepthHistory'),
@@ -1502,7 +1496,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.classList.toggle('dv-explore',depthExplore);
     spectrumStage.classList.toggle('dv-sideways-stage',angled);
     spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode);
-    spectrumAngleKey.hidden=!angled;spectrumAngleBands.hidden=flatMode;
+    spectrumAngleKey.hidden=!angled;
     regionSnapshot.hidden=!flatMode||detailMode;
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
     regionSnapshot.textContent=frozen?'Resume live':'Snapshot';
@@ -1522,7 +1516,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :depthExplore?'Interactive frequency waterfall camera':regionAria);
     regionReadout();
-    if(flatMode&&!regionBounds()&&!detailMode&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Numbered band controls below. Snapshot freezes the map without pausing playback.';
+    if(flatMode&&!regionBounds()&&!detailMode&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Snapshot freezes the map without pausing playback.';
     if(detailMode)regionInfo.textContent='108 divisions · Read-only · Choose 2D spectrum for Snapshot and gain.';
   }
   function resetRegion(keepSnapshot=false){
@@ -1764,8 +1758,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function showDraggedTrail(){
     if(!previewFrame)previewFrame=requestAnimationFrame(()=>{previewFrame=0;paint();});
   }
-  const xyz=[new Float32Array(cols*4),new Float32Array(cols*4)];
-  const magnitudes=[new Float32Array(cols),new Float32Array(cols)];
+  // Enough vertices for one center per band and two edges per visible run.
+  const xyz=[new Float32Array(cols*6),new Float32Array(cols*6)];
+  const magnitudes=[new Float32Array(cols*3),new Float32Array(cols*3)];
   let visible=true, lastPaint=-Infinity;
   let seekPreview=null, seekJob=null, seekDelay=0, seekStamp=-Infinity, dragging=false, refreshAfterSeek=false;
   const scrubGap=85;
@@ -1778,17 +1773,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // Use the actual support of each measured band, including 20 and 20,000 Hz.
   // The projection changes; analyser bins and filter boundaries do not.
   const linear3DEdges=bounds.map(hz=>(hz-bassFloor)/(trebleTop-bassFloor));
+  const linear3DCenters=linear3DEdges.slice(0,-1).map((f,i)=>(f+linear3DEdges[i+1])*.5);
   const linear3DTicks=['20 Hz','5,015','10,010','15,005','20 kHz'];
-  function axisPosition(hz){
-    if(hz<=bounds[0])return 6.5;
-    const hi=bounds.findIndex(f=>hz<=f);
-    if(hi<0)return 93.5;
-    const f=Math.log(hz/bounds[hi-1])/Math.log(bounds[hi]/bounds[hi-1]);
-    return 6.5+87*((hi-1+f)/cols);
-  }
-  const bandAxis=byId('dubBandAxis'),bandCount=byId('dubBandCount'),bandReset=byId('dubBandReset');
-  const bandSolo=byId('dubBandSolo'),bandHint=byId('dubBandHint'),bandListen=byId('dubBandListen');
-  // Axis ticks are the controls; band divisions are snapped to the nearest measured column.
+  // Frequencies are display-only; the whole mix always reaches the analyser.
   const bandTicks=[{hz:20,label:'20 Hz',kind:'Sub bass'},{hz:63,label:'63',kind:'Bass'},{hz:125,label:'125',kind:'Low mids'},
     {hz:500,label:'500',kind:'Mids'},{hz:2000,label:'2k',kind:'Upper mids'},{hz:8000,label:'8k',kind:'Treble'},{hz:20000,label:'20k',kind:'Air'}];
   const bandCuts=[0,...bandTicks.slice(1).map((x,i)=>{
@@ -1797,58 +1784,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }),cols];
   const bandMask=bandTicks.map(()=>true),visibleCols=new Uint8Array(cols).fill(1);
   const bandForCol=Uint8Array.from({length:cols},(_,i)=>bandCuts.findIndex((cut,j)=>j>0&&i<cut)-1);
-  let visibleRuns=[[0,cols]],soloMode=false,soloBand=-1,preSoloMask=null,shownBands=bandTicks.length;
-  let listenFiltered=false,monitorInput,monitorDry,monitorOut,monitorRoute,monitorKey='';
-  function restoreBandMask(){
-    if(preSoloMask)bandMask.splice(0,bandMask.length,...preSoloMask);
-    soloBand=-1;preSoloMask=null;
-  }
-  const bandControls=bandTicks.map(({hz,label,kind},j)=>{
-    const el=document.createElement('button');
-    const range=regionFreq(bounds[bandCuts[j]])+'–'+regionFreq(bounds[bandCuts[j+1]]);
-    el.type='button';el.style.left=axisPosition(hz)+'%';el.append(document.createTextNode(label));
-    const tag=document.createElement('small');tag.textContent=kind;tag.setAttribute('aria-hidden','true');el.append(tag);
-    el.title=range;el.dataset.frequency=String(hz);el.setAttribute('aria-controls','dubViewerCanvas');
-    const name=kind+' · '+regionFreq(hz)+' band ('+range+')';
-    function update(){
-      el.setAttribute('aria-label',(soloMode?'Solo ':'Toggle ')+name);
-      el.setAttribute('aria-pressed',String(soloMode?soloBand===j:bandMask[j]));
-      el.classList.toggle('dv-soloed',soloBand===j);
-      el.classList.toggle('dv-band-hidden',!bandMask[j]);
-    }
-    el.addEventListener('click',()=>{
-      if(soloMode){
-        if(soloBand===j)restoreBandMask();
-        else{if(soloBand<0)preSoloMask=bandMask.slice();soloBand=j;bandMask.forEach((_,k)=>{bandMask[k]=k===j;});}
-      }else bandMask[j]=!bandMask[j];
-      applyBandMask();
-    });
-    update();bandAxis.append(el);return update;
-  });
-  bandSolo.addEventListener('click',()=>{if(soloMode)restoreBandMask();soloMode=!soloMode;applyBandMask();});
-  bandReset.addEventListener('click',()=>{bandMask.fill(true);soloMode=false;soloBand=-1;preSoloMask=null;applyBandMask();});
-  bandListen.addEventListener('click',()=>{listenFiltered=!listenFiltered;applyBandMask();});
-  bandReset.disabled=true;
-  function applyBandMask(){
-    shownBands=bandMask.filter(Boolean).length;
-    bandCount.textContent=shownBands===bandMask.length?'':shownBands===0?'No bands shown.':shownBands+' of '+bandMask.length+' shown.';
-    const gesture=soloMode?'Tap a frequency to solo it.':'Tap a frequency to hide its band.';
-    bandHint.textContent=gesture+(listenFiltered?' Listening filter on; meters show the original mix.':' Audio stays unchanged.');
-    bandListen.setAttribute('aria-pressed',String(listenFiltered));
-    bandSolo.setAttribute('aria-pressed',String(soloMode));
-    bandReset.disabled=shownBands===bandMask.length&&!soloMode;
-    bandControls.forEach(update=>update());
-    visibleRuns=[];
-    for(let i=0;i<cols;i++){
-      visibleCols[i]=bandMask[bandForCol[i]]?1:0;
-      if(visibleCols[i]){
-        if(i&&visibleCols[i-1])visibleRuns[visibleRuns.length-1][1]=i+1;
-        else visibleRuns.push([i,i+1]);
-      }
-    }
-    if(regionView)regionReadout();
-    syncMonitor();paint();
-  }
+  const visibleRuns=[[0,cols]],shownBands=bandTicks.length,listenFiltered=false;
+  let monitorInput,monitorDry,monitorOut,monitorRoute,monitorKey='';
   // Only the final listening branch changes; analysis and meters are fed by the original audio.
   function fadeMonitor(g,to,initial){
     const now=ctx.currentTime;
@@ -2206,12 +2143,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   // The canvas exaggerates faint FFT residue into separate ripples. A soft
   // display floor keeps height and shading stable without modifying measured data.
-  function trailHeight(v){
-    const floor=13/59, full=25/59; // about -70 and -58 dB on the spectrum scale
-    if(v<=floor)return 0;
+  function trailHeight(v,hz){
+    const floor=13/59, full=25/59; // existing response from -70 to -58 FFT dB
     if(v>=full)return v;
-    const k=(v-floor)/(full-floor);
-    return v*k*k*(3-2*k);
+    const k=clip((v-floor)/(full-floor));
+    const original=v*k*k*(3-2*k);
+    // Weak measured treble still merits a small trace. Keep lower bands
+    // unchanged, and fade back to the normal response by -58 FFT dB.
+    const upper=clip((hz-8000)/7000), quietFloor=2/59; // -81 FFT dB
+    const weak=v*Math.sqrt(clip((v-quietFloor)/(full-quietFloor)));
+    return original+upper*(weak-original);
   }
   function paint() {
     if (!c) return;
@@ -2265,6 +2206,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(let j=0;j<linear3DTicks.length;j++){const f=j/4;c.strokeStyle='#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
     c.strokeStyle='#486783';
     path([project(0,0,0),project(0,span,0),project(1,span,0),project(1,0,0),project(0,0,0)]);c.stroke();
+    // Sparse/quiet audio still has a full-width zero-height reference plane.
+    // Hidden ranges stay unfilled, and unmeasured times have no audio surface.
+    for(const [first,end] of visibleRuns){
+      c.fillStyle='rgba(72,103,131,.09)';
+      path([project(linear3DEdges[first],span,0),project(linear3DEdges[end],span,0),
+        project(linear3DEdges[end],0,0),project(linear3DEdges[first],0,0)]);c.fill();
+    }
+    const strips=visibleRuns.map(([first,end])=>[
+      [linear3DEdges[first],first],
+      ...Array.from({length:end-first},(_,j)=>[linear3DCenters[first+j],first+j]),
+      [linear3DEdges[end],end-1]
+    ]);
     let prior=null,priorValues=null,slot=0;
     // At the rear, draw near rows last as in the front-facing default.
     const visitCameraRows=(visit)=>{
@@ -2277,25 +2230,42 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(age===null){prior=null;priorValues=null;return;}
       const alpha=(1-age/span)*.82+.12;
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
-      c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
-      for(let i=0;i<cols;i++){
-        const v=lo[i]+(hi[i]-lo[i])*k, drawn=trailHeight(v);values[i]=v;
-        if(!visibleCols[i])continue;
-        // A band's two edges share its measured level. Never smear across
-        // neighboring bands to fill a gap or bridge an unmeasured time span.
-        const u=4*i, v0=linear3DEdges[i],v1=linear3DEdges[i+1];
-        [pts[u],pts[u+1]]=project(v0,age,drawn);
-        [pts[u+2],pts[u+3]]=project(v1,age,drawn);
-        const strongest=prior?Math.max(v,priorValues[i]):v;
-        if(!trailHeight(strongest))continue;
-        if(prior){
-          const shade=Math.round(clip(strongest)*64),opacity=alpha*(.34+.56*strongest**4);
-          c.fillStyle='rgba('+spectralRGB[shade]+','+opacity+')';
-          c.beginPath();c.moveTo(prior[u],prior[u+1]);c.lineTo(prior[u+2],prior[u+3]);
-          c.lineTo(pts[u+2],pts[u+3]);c.lineTo(pts[u],pts[u+1]);c.fill();
+      let ix=0;
+      for(const strip of strips){
+        const from=ix;
+        for(const [f,i] of strip){
+          const hz=bassFloor+linear3DCenters[i]*(trebleTop-bassFloor);
+          const v=trailHeight(lo[i]+(hi[i]-lo[i])*k,hz);
+          values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
         }
-        if(drawn){
-          c.beginPath();c.moveTo(pts[u],pts[u+1]);c.lineTo(pts[u+2],pts[u+3]);c.stroke();
+        if(prior){
+          for(let a=from;a<ix-1;a++){
+            const u=2*a,b=a+1,v=2*b;
+            const strongest=Math.max(values[a],values[b],priorValues[a],priorValues[b]);
+            if(!strongest)continue; // true silence stays on the neutral plane
+            const shade=Math.round(clip(strongest)*64),opacity=alpha*(.34+.56*strongest**4);
+            c.fillStyle='rgba('+spectralRGB[shade]+','+opacity+')';
+            c.beginPath();c.moveTo(prior[u],prior[u+1]);c.lineTo(prior[v],prior[v+1]);
+            c.lineTo(pts[v],pts[v+1]);c.lineTo(pts[u],pts[u+1]);c.fill();
+          }
+        }
+        // One connected profile per visible run (not a series of horizontal tiles).
+        c.strokeStyle='rgba(135,167,192,'+(alpha*.40)+')';c.lineWidth=age<.1?1.4:.8;
+        c.beginPath();c.moveTo(pts[2*from],pts[2*from+1]);
+        for(let a=from+1;a<ix;a++)c.lineTo(pts[2*a],pts[2*a+1]);
+        c.stroke();
+        for(const soft of [false,true]){
+          c.strokeStyle=soft?'rgba(113,185,225,'+(alpha*.68)+')':'rgba(103,215,255,'+alpha+')';
+          c.lineWidth=age<.1?(soft?1.25:1.7):1;
+          c.beginPath();
+          let connect=false;
+          for(let a=from;a<ix-1;a++){
+            const level=Math.max(values[a],values[a+1]);
+            if(!level||(level<.12)!==soft){connect=false;continue;}
+            if(!connect)c.moveTo(pts[2*a],pts[2*a+1]);
+            c.lineTo(pts[2*a+2],pts[2*a+3]);connect=true;
+          }
+          c.stroke();
         }
       }
       prior=pts;priorValues=values;
