@@ -351,7 +351,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <span class="dv-name" id="dubViewerName">No audio selected</span>
     </div>
     <div class="dv-region-tools">
-      <button id="dubRegionToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" disabled>Select region</button>
+      <button id="dubRegionToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">2D view</button>
+      <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
       <button id="dubBandSolo" type="button" aria-pressed="false" aria-controls="dubBandAxis dubViewerCanvas">Solo</button>
       <button id="dubBandListen" type="button" aria-pressed="false" aria-describedby="dubBandNote">Listen filtered</button>
@@ -1160,10 +1161,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const sourceFile = byId('sourceFile');
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
   const regionToggle=byId('dubRegionToggle'),regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
-  const regionLegend=byId('dubRegionLegend');
+  const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
   const cols = 36, history = [], span = 6, frameGap = 1/30;
+  let flatMode=false,lastFlatPaint=-Infinity;
   let regionView=null,regionStart=null,regionEnd=null,regionPointer=null,regionCursor=null;
-  const regionHint='Drag a box across time and frequency. Read-only; playback is unchanged.';
+  const regionHint='Snapshot · Drag a box across time and frequency. Playback is unchanged.';
+  const liveFlatHint='Live 2D · Snapshot freezes the map for selection without pausing playback.';
   const regionAria='Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance';
   const regionClamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
   const regionFreq=f=>f>=1000?Number((f/1000).toPrecision(3))+' kHz':Number(f.toPrecision(3))+' Hz';
@@ -1178,7 +1181,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function regionReadout(){
     const b=regionBounds();
-    let msg=b?regionTime(b[2])+' – '+regionTime(b[3])+' · '+regionFreq(bounds[b[0]])+' – '+regionFreq(bounds[b[1]]):regionHint;
+    let msg=b?regionTime(b[2])+' – '+regionTime(b[3])+' · '+regionFreq(bounds[b[0]])+' – '+regionFreq(bounds[b[1]]):regionView?regionHint:liveFlatHint;
     if(b&&regionPointer===null){
       let best=null,count=0;
       const hasVisible=visibleCols.slice(b[0],b[1]).some(Boolean);
@@ -1193,30 +1196,44 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(regionInfo.textContent!==msg)regionInfo.textContent=msg;
     regionClear.hidden=!b;
   }
-  function resetRegion(keepMode=false){
-    if(regionPointer!==null&&canvas.hasPointerCapture(regionPointer))canvas.releasePointerCapture(regionPointer);
-    regionPointer=null;regionStart=null;regionEnd=null;regionCursor=null;
-    if(!keepMode){
-      regionView=null;
-      regionToggle.setAttribute('aria-pressed','false');
-      regionToggle.textContent='Select region';regionInfo.hidden=true;regionClear.hidden=true;
-      regionLegend.hidden=true;canvas.removeAttribute('aria-describedby');
-      canvas.classList.remove('dv-region-on');
-      canvas.removeAttribute('tabindex');canvas.setAttribute('role','img');
-      canvas.setAttribute('aria-label',regionAria);
-    }else regionReadout();
+  function flatControls(){
+    const frozen=Boolean(regionView);
+    regionToggle.setAttribute('aria-pressed',String(flatMode));
+    regionToggle.textContent=flatMode?'Back to 3D':'2D view';
+    regionSnapshot.hidden=!flatMode;
+    regionSnapshot.setAttribute('aria-pressed',String(frozen));
+    regionSnapshot.textContent=frozen?'Resume live':'Snapshot';
+    regionSnapshot.disabled=!frozen&&!snapshot().frames.length;
+    regionInfo.hidden=regionLegend.hidden=!flatMode;
+    canvas.classList.toggle('dv-region-on',frozen);
+    if(flatMode)canvas.setAttribute('aria-describedby','dubRegionLegend');
+    else canvas.removeAttribute('aria-describedby');
+    if(frozen)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
+    canvas.setAttribute('role',frozen?'group':'img');
+    canvas.setAttribute('aria-label',frozen
+      ?'Select a region in the snapshot. Drag, or use arrow keys then Enter to set each corner. Escape clears the box.'
+      :flatMode?'Live 2D spectrogram: bass on the left, treble on the right, newest sound at the bottom.'
+      :regionAria);
+    regionReadout();
   }
-  function startRegion(){
+  function resetRegion(keepSnapshot=false){
+    const pointer=regionPointer;
+    regionPointer=null;regionStart=null;regionEnd=null;regionCursor=null;
+    if(pointer!==null&&canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);
+    if(!keepSnapshot)regionView=null;
+    lastFlatPaint=-Infinity;flatControls();
+  }
+  function toggleFlat(){
+    flatMode=!flatMode;
+    resetRegion();paint();
+  }
+  function toggleSnapshot(){
+    if(!flatMode)return;
     if(regionView){resetRegion();paint();return;}
     const {t,frames}=snapshot();
     if(!frames.length)return;
     regionView={t,frames:frames.slice()};
-    regionToggle.setAttribute('aria-pressed','true');regionToggle.textContent='Back to 3D';
-    regionInfo.hidden=false;regionLegend.hidden=false;canvas.classList.add('dv-region-on');canvas.tabIndex=0;
-    canvas.setAttribute('aria-describedby','dubRegionLegend');
-    canvas.setAttribute('role','group');
-    canvas.setAttribute('aria-label','Select a region. Drag, or use arrow keys then Enter to set each corner. Escape clears the box.');
-    regionReadout();paint();
+    flatControls();paint();canvas.focus({preventScroll:true});
   }
   const regionRect=(w,h)=>({x:w*.065,y:12,w:w*.87,h:h-35});
   function regionPoint(e){
@@ -1233,8 +1250,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const blend=j?(v-a[0])/(b[0]-a[0]):0;
     return 'rgb('+a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',')+')';
   });
-  function paintRegion(w,h){
-    const p=regionRect(w,h),{t,frames}=regionView,b=regionBounds();
+  function paintRegion(w,h,{t,frames}){
+    const p=regionRect(w,h),b=regionBounds();
     const Y=time=>p.y+p.h*(time-t+span)/span, X=col=>p.x+p.w*col/cols;
     c.fillStyle='#080f1b';c.fillRect(p.x,p.y,p.w,p.h);
     // Paint the recorded frames directly. Each cell keeps its measured band and
@@ -1271,6 +1288,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.fillStyle='#142238';c.fillRect(p.x+3,labelTop,width,13);
       c.fillStyle='#e9f5ff';c.fillText(label,p.x+8,labelTop+10);
     }
+    if(!frames.length){
+      c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
+      c.fillText('Play audio to see the live frequency history.',p.x+p.w/2,p.y+p.h*.5);
+      c.textAlign='left';
+    }
     if(b){
       const x=X(b[0]),y=Y(b[2]),rw=X(b[1])-x,rh=Math.max(2,Y(b[3])-y);
       c.fillStyle='rgba(174,242,255,.17)';c.fillRect(x,y,rw,rh);
@@ -1280,7 +1302,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.strokeStyle='#fff';c.lineWidth=2;c.strokeRect(X(regionCursor.col),Y(regionCursor.t)-3,p.w/cols,6);
     }
   }
-  regionToggle.addEventListener('click',startRegion);
+  regionToggle.addEventListener('click',toggleFlat);
+  regionSnapshot.addEventListener('click',toggleSnapshot);
   regionClear.addEventListener('click',()=>{resetRegion(true);paint();canvas.focus();});
   canvas.addEventListener('pointerdown',e=>{
     if(!regionView||regionPointer!==null||e.button!==0)return;
@@ -1822,11 +1845,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');
     c.fillStyle=shade;c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
-    regionToggle.disabled=!regionView&&!frames.length;
+    if(flatMode)regionSnapshot.disabled=!regionView&&!frames.length;
     const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
-    if(regionView){
-      paintRegion(w,h);paintLevel(t,frames);return;
+    if(flatMode){
+      paintRegion(w,h,regionView??{t,frames});paintLevel(t,frames);return;
     }
     const project=(x,age,y)=>{
       const a=age/span, width=1-.53*a;
@@ -1893,7 +1916,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
       last=t;
     }
     if(t-lastPaint>=1/30-.002 || t<lastPaint){
-      lastPaint=t;if(regionView){if(loudnessView())paintLevel(t,history);}else paint();timer();
+      lastPaint=t;
+      if(regionView){if(loudnessView())paintLevel(t,history);}
+      else if(!flatMode||t-lastFlatPaint>=1/15-.002||t<lastFlatPaint){
+        if(flatMode)lastFlatPaint=t;
+        paint();
+      }else if(loudnessView())paintLevel(t,history);
+      timer();
     }
     raf=requestAnimationFrame(draw);
   }
@@ -1966,7 +1995,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   audio.addEventListener('ended',()=>{play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
   audio.addEventListener('seeking',()=>{syncLufs(true,false);cancel();timer();});
   audio.addEventListener('seeked',()=>{syncLufs();settleSeek();});
-  seek.addEventListener('input',()=>{if(regionView)resetRegion();scrub(false);});
+  seek.addEventListener('input',()=>scrub(false));
   seek.addEventListener('change',()=>scrub(true));
   seek.addEventListener('pointercancel',()=>{if(dragging)scrub(true);});
   seek.addEventListener('blur',()=>{if(dragging)scrub(true);});
