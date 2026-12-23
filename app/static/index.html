@@ -2201,6 +2201,32 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const weak=v*Math.sqrt(clip((v-quietFloor)/(full-quietFloor)));
     return original+upper*(weak-original);
   }
+  // The default waterfall keeps its signature view. Explore uses one
+  // rigid Y-axis rotation and a fixed-elevation perspective camera instead.
+  function exploreProjection(w,h,cy,sy){
+    const pitchSin=.55,pitchCos=Math.sqrt(1-pitchSin*pitchSin),distance=1.46;
+    const heightScale=.37, horizon=.47;
+    function view(f,age,level){
+      const x=f-.5,z=age/span-.5,y=level*heightScale;
+      const X=x*cy+z*sy,Z=z*cy-x*sy;
+      const depth=distance+Z*pitchCos-y*pitchSin;
+      return [X*.82/depth,-(Z*pitchSin+y*pitchCos)*1.12/depth,depth];
+    }
+    // One viewport fit for the whole world box preserves proportions while
+    // keeping the unzoomed graph inside the Canvas even at diagonal headings.
+    let fit=1;
+    for(const f of [0,1])for(const age of [0,span])for(const level of [0,1]){
+      const [x,y]=view(f,age,level);
+      if(x)fit=Math.min(fit,.455/Math.abs(x));
+      if(y>0)fit=Math.min(fit,(.875-horizon)/y);
+      if(y<0)fit=Math.min(fit,(horizon-.065)/-y);
+    }
+    const scale=fit*depthScale;
+    return (f,age,level)=>{
+      const [x,y]=view(f,age,level);
+      return [w*(.5+scale*x)+depthX,h*(horizon+scale*y)+depthY];
+    };
+  }
   function paint() {
     if (!c) return;
     const r=canvas.getBoundingClientRect(), d=dpr();
@@ -2226,20 +2252,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
     syncDepthTools(t);
     const trailTime=depthExplore&&depthAnchor!==null?depthAnchor:t;
     const trailFrames=depthExplore&&depthAnchor!==null?recordedAt(trailTime):frames;
-    const cameraMoved=depthExplore&&(depthYaw||depthX||depthY||depthScale!==1);
+    const cameraMoved=depthExplore;
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
     const project=useSideways3D?(frequency,age,level)=>{
       // Rotate the waterfall's footprint without rotating the measured height.
       const a=age/span, time=1-a, scale=1/(1+.16*frequency+.09*a);
       return [w*(.50+(.085+.73*time+.14*frequency-.50)*scale),
         h*(.86-.43*frequency-.09*a-level*(.36-.09*frequency))];
-    }:(x,age,y)=>{
-      if(cameraMoved){
-        const f=x-.5, z=age/span-.5;
-        const a=z*cy-f*sy+.5, u=f*cy+z*sy;
-        return [w*(.5+depthScale*(u*.87*(1-.53*a)+.045*a))+depthX,
-          h*(.55+depthScale*(.29-.58*a-y*(.38-.15*a)))+depthY];
-      }
+    }:cameraMoved?exploreProjection(w,h,cy,sy):(x,age,y)=>{
       const a=age/span, width=1-.53*a;
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
     };
