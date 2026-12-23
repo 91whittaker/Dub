@@ -406,6 +406,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 </style>
 <style id="dub-surface-three">
 .dub-viewer .dv-stage:has(.dv-surface-webgl){position:relative}
+.dub-viewer .dv-stage.dv-polished-surface{border-color:#30445c}
+.dub-viewer .dv-stage.dv-polished-surface .dv-band-axis{background:#0a1424}
 .dub-viewer .dv-surface-webgl{position:absolute;pointer-events:none;z-index:1}
 .dub-viewer .dv-surface-webgl[hidden]{display:none}
 </style>
@@ -488,8 +490,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </label>
     </div>
     <div class="dv-region-tools">
-      <button id="dubFitFrequencies" type="button" aria-pressed="true" aria-controls="dubViewerCanvas">Full frequency range</button>
-      <span id="dubFitFrequencyStatus" class="fine">Waiting for audio</span>
+      <button id="dubFitFrequencies" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">Fit frequencies</button>
+      <span id="dubFitFrequencyStatus" class="fine">20 Hz–20 kHz · full range</span>
       <button id="dubRefitFrequencies" type="button" hidden aria-controls="dubViewerCanvas">Refit range</button>
       <button id="dubDepthExplore" type="button" aria-pressed="false" aria-controls="dubViewerCanvas dubDepthTools">Explore</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
@@ -1494,7 +1496,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
 
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
   const fitToggle=byId('dubFitFrequencies'),fitStatus=byId('dubFitFrequencyStatus');
-  let fitRequested=true;
+  let fitRequested=false;
   const cols = 36, history = [], surfaceHalo = [], span = 6, frameGap = 1/30;
   let flatMode=false,detailMode=false,lastFlatPaint=-Infinity,editDragRect=null;
   const detailRows=108; // Three separately measured cells per standard band.
@@ -1545,6 +1547,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.classList.toggle('dv-explore',depthExplore);
     spectrumStage.classList.toggle('dv-sideways-stage',angled);
     spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode);
+    spectrumStage.classList.toggle('dv-polished-surface',useSurface);
     spectrumAngleKey.hidden=!angled;
     regionSnapshot.hidden=!flatMode||detailMode;
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
@@ -1897,6 +1900,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumTicksHz=[[20,'20 Hz'],[5000,'5,000'],[10000,'10,000'],[15000,'15,000'],[20000,'20,000']];
   const linear3DTicks=spectrumTicksHz.map(([hz,label])=>[linearHz(hz),label]);
   const fixedSpectrumAxis=Object.freeze({lo:20,hi:20000});
+  // 3D Surface shows the complete range with room for the bass and mids.
+  // Coordinates and ticks share this same octave scale. The test generator
+  // and the other views keep their existing full-range linear coordinates.
+  const fullSurfaceAxis=Object.freeze({lo:20,hi:20000});
+  const fullSurfaceTicks=Object.freeze([[20,'20 Hz'],[100,'100'],[500,'500'],[2000,'2k'],[10000,'10k'],[20000,'20k']]);
   const refitButton=byId('dubRefitFrequencies');
   let surfaceTrackAxis=null,earlyFrequencyAxis=null;
   function surfaceFitWaiting(){
@@ -1923,8 +1931,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     detectedAxis=null;fitElapsed=0;fitLastFrame=fitSampleTime=null;fitCounts.fill(0);
   }
   function spectrumAxis(){
-    if(!fitRequested||activeSignal)return fixedSpectrumAxis;
-    return useSurface?(surfaceTrackAxis??fixedSpectrumAxis):(detectedAxis??fixedSpectrumAxis);
+    if(activeSignal)return fixedSpectrumAxis;
+    if(useSurface){
+      if(!fitRequested||!surfaceTrackAxis||surfaceTrackAxis===fixedSpectrumAxis)return fullSurfaceAxis;
+      return surfaceTrackAxis;
+    }
+    return fitRequested?(detectedAxis??fixedSpectrumAxis):fixedSpectrumAxis;
   }
   function frequencyPosition(hz,axis){
     return axis===fixedSpectrumAxis?linearHz(hz):Math.log(hz/axis.lo)/Math.log(axis.hi/axis.lo);
@@ -1934,17 +1946,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function frequencyTicks(axis){
     if(axis===fixedSpectrumAxis)return spectrumTicksHz;
+    if(axis===fullSurfaceAxis)return fullSurfaceTicks;
     return [axis.lo,...[.25,.5,.75].map(f=>Math.round(frequencyAt(f,axis))),axis.hi].map(hz=>[hz,hz.toLocaleString('en-US')]);
   }
   function fitUi(){
     fitToggle.disabled=Boolean(regionView)||Boolean(activeSignal);
     fitToggle.setAttribute('aria-pressed',String(fitRequested));
     fitToggle.textContent=fitRequested?'Full frequency range':'Fit frequencies';
-    fitStatus.hidden=!fitRequested;
+    fitStatus.hidden=!fitRequested&&!useSurface;
     const shown=regionView?.axis??(useSurface?surfaceTrackAxis:detectedAxis);
     const refit=hasMoreFrequencies();
     refitButton.hidden=!refit||Boolean(regionView);
-    const text=activeSignal?'Test signal · full range':!shown?'Finding track range…':
+    const text=activeSignal?'Test signal · full range':useSurface&&!fitRequested?'20 Hz–20 kHz · full range':!shown?'Finding track range…':
       shown===fixedSpectrumAxis?'Full range · held':regionFreq(shown.lo)+' – '+regionFreq(shown.hi)+(useSurface?' · held':' · octave scale');
     if(fitStatus.textContent!==text)fitStatus.textContent=text;
   }
@@ -1952,7 +1965,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(regionView||activeSignal)return;
     fitRequested=!fitRequested;
     if(useSurface&&fitRequested&&(history.length||audio.paused&&audio.currentTime>0))
-      surfaceTrackAxis=detectedAxis??earlyFrequencyAxis??surfaceTrackAxis??fixedSpectrumAxis;
+      surfaceTrackAxis=detectedAxis??earlyFrequencyAxis??surfaceTrackAxis;
     fitUi();paint();
   });
   function observeFrequencyRange(f,weak){
@@ -2457,7 +2470,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           attrs[name]=new T.BufferAttribute(new Float32Array(maxV*3),3).setUsage(T.DynamicDrawUsage);
           G.setAttribute(name,attrs[name]);
         }
-        const index=new T.BufferAttribute(new Uint32Array(maxI),1).setUsage(T.DynamicDrawUsage);
+        const index=new T.BufferAttribute(new Uint16Array(maxI),1).setUsage(T.DynamicDrawUsage);
         G.setIndex(index);G.setDrawRange(0,0);
         const SATIN_LIGHT=`
             vec3 satinShade(vec3 n,vec3 pigment,vec3 cameraRay,float age){
@@ -2473,7 +2486,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
               float signal=smoothstep(0.14,0.79,pigment.g);
               float depth=0.72+0.28*(1.0-clamp(age,0.0,1.0));
               vec3 ambient=vec3(0.47,0.57,0.72)+diffuse*vec3(0.34,0.35,0.30)+bounce*vec3(0.11,0.10,0.075);
-              vec3 cloth=pigment*ambient+vec3(0.035,0.10,0.16)*(satin*0.72+rim*fold*0.70)*signal;
+              vec3 cloth=pigment*ambient+vec3(0.05,0.12,0.18)*(satin*0.64+rim*fold*0.56)*signal;
               return clamp(cloth*depth,0.0,1.0);
             }
         `;
@@ -2538,10 +2551,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
               gl_FragColor=vec4(clothLighting,exitFade);
               #else
               vec3 cloth=satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z);
-              vec2 thread=vec2(clothPosition.x*1150.0,clothPosition.z*850.0);
-              float visible=1.0-smoothstep(0.8,2.1,max(fwidth(thread.x),fwidth(thread.y)));
-              float weave=1.0+0.016*visible*sin(thread.x)*sin(thread.y);
-              gl_FragColor=vec4(clamp(cloth*weave,0.0,1.0),exitFade);
+              gl_FragColor=vec4(cloth,exitFade);
               #endif
             }
           `
@@ -2601,7 +2611,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     surfaceAttacks.set(b,{previous:a.t,rising:false});return false;
   }
-  const surfaceKnotCache=new WeakMap();
+  const surfaceKnotCache=new WeakMap(),surfaceStripsByAxis=new WeakMap();
   function surfaceMeasuredProfile(frame,strip,axis){
     let cache=surfaceKnotCache.get(strip);
     if(!cache){cache=new WeakMap();surfaceKnotCache.set(strip,cache);}
@@ -2653,7 +2663,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       if(run.length>1)runs.push(run);
       const pos=attrs.position.array,col=attrs.pigment.array,nor=attrs.normal.array,idx=index.array;
-      let count=0,faces=0;const pigmentRamp=heat3D?surfaceHeatPigment:surfacePigment;
+      let count=0,faces=0;const topology=[];const pigmentRamp=heat3D?surfaceHeatPigment:surfacePigment;
       for(const rows of runs)for(const strip of strips){
         const C=strip.length,base=count;
         if(C<2)continue;
@@ -2679,6 +2689,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const R=profile.length;
         if(count+C*R>pos.length/3||faces+(C-1)*(R-1)*6>idx.length)continue;
         const xxByRow=profile.map(v=>v.x),rows2=profile.map(v=>v.h),tt=profile.map(v=>v.t);
+        topology.push(C,R,base);faces+=(C-1)*(R-1)*6;
         for(let y=0;y<R;y++)for(let x=0;x<C;x++){
           const xx=xxByRow[y],u=xx[x],age=Math.max(0,t-tt[y]),zz=age/span,hv=rows2[y][x];
           const k=3*count++;
@@ -2686,19 +2697,27 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const dx0=Math.max(0,x-1),dx1=Math.min(C-1,x+1),dy0=Math.max(0,y-1),dy1=Math.min(R-1,y+1);
           const dx=(rows2[y][dx1]-rows2[y][dx0])*.37/Math.max(.005,xx[dx1]-xx[dx0]);
           const dz=(rows2[dy0][x]-rows2[dy1][x])*.37/Math.max(.012,(tt[dy1]-tt[dy0])/span);
-          const len=Math.hypot(dx,1,dz);
+          const len=Math.sqrt(dx*dx+1+dz*dz);
           nor[k]=-dx/len;nor[k+1]=1/len;nor[k+2]=-dz/len;
           const rgb=pigmentRamp[Math.round(clip(.14+.86*hv)*64)];
           col.set(rgb,k);
-          if(x+1<C&&y+1<R){
-            const i=base+y*C+x;
-            idx[faces++]=i;idx[faces++]=i+C;idx[faces++]=i+1;
-            idx[faces++]=i+1;idx[faces++]=i+C;idx[faces++]=i+C+1;
-          }
         }
       }
       if(count)for(const a of Object.values(attrs)){a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;}
-      if(faces){index.clearUpdateRanges();index.addUpdateRange(0,faces);index.needsUpdate=true;}
+      const oldTopology=surfaceGPU.topology;
+      if(!oldTopology||oldTopology.length!==topology.length||topology.some((v,i)=>v!==oldTopology[i])){
+        let at=0;
+        for(let j=0;j<topology.length;j+=3){
+          const C=topology[j],R=topology[j+1],base=topology[j+2];
+          for(let y=0;y<R-1;y++)for(let x=0;x<C-1;x++){
+            const i=base+y*C+x;
+            idx[at++]=i;idx[at++]=i+C;idx[at++]=i+1;
+            idx[at++]=i+1;idx[at++]=i+C;idx[at++]=i+C+1;
+          }
+        }
+        surfaceGPU.topology=topology;
+        if(faces){index.clearUpdateRanges();index.addUpdateRange(0,faces);index.needsUpdate=true;}
+      }
       G.setDrawRange(0,faces);
       surfaceGPU.builtAt=t;presentSurfaceGPU(t,immediate);
       return true;
@@ -2714,7 +2733,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
     c.setTransform(d,0,0,d,0,0);
     const shade=c.createLinearGradient(0,0,0,h);
-    shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');
+    if(useSurface){shade.addColorStop(0,'#172840');shade.addColorStop(.52,'#101d2f');shade.addColorStop(1,'#0a1322');}
+    else{shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');}
     c.fillStyle=shade;c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
     fitUi();syncVisibleLufsRail(t,frames);
@@ -2761,7 +2781,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const axis=spectrumAxis(),isFit=axis!==fixedSpectrumAxis;
     const ticks=isFit?frequencyTicks(axis).map(([hz,label])=>[frequencyPosition(hz,axis),label]):linear3DTicks;
     const edges=linear3DEdges,centers=linear3DCenters;
-    for(const [f] of ticks){c.strokeStyle='#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
+    for(const [f] of ticks){c.strokeStyle=useSurface?'#2b4057':'#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
     c.strokeStyle='#486783';
     path([project(0,0,0),project(0,span,0),project(1,span,0),project(1,0,0),project(0,0,0)]);c.stroke();
     // Sparse/quiet audio still has a full-width zero-height reference plane.
@@ -2793,12 +2813,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
       a.push([1,cols-1,-3]);return a;
     }
     function surfaceStrip(first,end){
+      let byBand=surfaceStripsByAxis.get(axis);
+      if(!byBand){byBand=new Map();surfaceStripsByAxis.set(axis,byBand);}
+      const economical=surfaceGPU?.software!==false,key=first+':'+end+':'+economical;
+      const saved=byBand.get(key);if(saved)return saved;
       const strip=[[0,first,-2]];
       function insert(hz,i,j,fine){
         if(hz>axis.lo&&hz<axis.hi)strip.push([frequencyPosition(hz,axis),i,j,fine]);
       }
       for(let i=first;i<Math.min(end,upperFirstCol);i++){
-        const economical=surfaceGPU?.software!==false;
         const split=!economical||i>=29||(i>=19&&i%2===0);
         if(i<bassCols||!split||detailBounds.length<=i*3+3){
           insert((bounds[i]+bounds[i+1])*.5,i,-1);
@@ -2810,7 +2833,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const hz=upperCenters[j],i=hz<bounds[35]?34:35;
         if(i>=first&&i<end)insert(hz,i,j);
       }
-      strip.push([1,end-1,-3]);
+      strip.push([1,end-1,-3]);byBand.set(key,strip);
       return strip;
     }
     let prior=null,priorValues=null,slot=0,priorRun=-1,meshStarted=false;
@@ -3048,7 +3071,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         c.fillText(age?'−'+age+'s':'Now',px,py+14);
       }
     }
-    c.font='9px ui-monospace, monospace';c.fillStyle='#caddef';
+    c.font=useSurface?'10px ui-monospace, monospace':'9px ui-monospace, monospace';c.fillStyle=useSurface?'#deebf8':'#caddef';
     if(useSideways3D){
       c.textAlign='left';
       for(const [f,label] of ticks){
@@ -3132,6 +3155,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
   function load(newFile) {
     if(!newFile)return;
+    if(useSurface)fitRequested=false;
     resetFrequencyFit();
     endEditFile();
     resetDepth();
