@@ -265,8 +265,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-chart-key i{display:inline-block;width:8px;height:8px;border-radius:2px}
 .dub-viewer .dv-chart-key .dv-heat{width:29px;height:6px;margin:0}
 .dub-viewer .dv-key-gold{background:#ffba68}
-.dub-viewer .dv-key-orange{background:#ffab63}
-.dub-viewer .dv-key-red{background:#ff1846;box-shadow:0 0 5px #ff355a}
+.dub-viewer .dv-key-near-red{background:#ff244e}
+.dub-viewer .dv-key-red{width:9px;height:12px;background:#ff1846;box-shadow:0 0 5px #ff355a;position:relative}
+.dub-viewer .dv-key-red::after{content:"";position:absolute;inset:2px 4px;background:#ffb2bc}
+.dub-viewer .dv-peak-rail-key{color:#adbed5;font-size:.7rem;line-height:1.35;margin:4px 0}
 .dub-viewer .dv-peak-detail{color:#cbd9ed;line-height:1.4;margin:5px 0 1px;font-size:.72rem;min-height:1em}
 .dub-viewer .dv-peak-detail strong{color:#fff}
 .dub-viewer #dubViewerLevel:focus-visible{outline:2px solid #8edcf1;outline-offset:2px}
@@ -353,9 +355,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <p class="dv-band-note" id="dubBandNote"><span id="dubBandHint">Tap a frequency number to hide its band. Audio stays unchanged.</span> <output id="dubBandCount" aria-live="polite"></output></p>
     <div class="dv-stage">
-      <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
+      <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance" aria-describedby="dubPeakRailGuide"></canvas>
       <div id="dubBandAxis" class="dv-key dv-freq-axis dv-band-axis" role="group" aria-label="Frequency band display" aria-describedby="dubBandNote"></div>
     </div>
+    <p id="dubPeakRailGuide" class="dv-peak-rail-key">Right time rail: red = mix peak near full scale; longer, bright-core red = full scale. Marks show time, not a frequency band.</p>
     <p class="dv-peaks"><span>Prominent frequencies</span><output id="dubViewerPeaks" aria-label="Prominent measured spectral frequencies">—</output></p>
     <div id="dubViewerLevelPanel" class="dv-level" hidden>
       <div class="dv-level-head"><strong>Mix loudness over time</strong><div class="dv-level-readouts"><output id="dubViewerLufs" aria-label="Momentary and short-term loudness in LUFS" aria-live="off">M — · S — LUFS</output><output id="dubViewerLevelNow" aria-label="Current RMS and highest sample peak shown">— dBFS</output></div></div>
@@ -363,8 +366,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <div class="dv-chart-key" aria-label="Chart key">
         <span><i class="dv-heat" aria-hidden="true"></i>Band level</span>
         <span><i class="dv-key-gold" aria-hidden="true"></i>Mix RMS</span>
-        <span><i class="dv-key-orange" aria-hidden="true"></i>Near 0 dBFS</span>
-        <span><i class="dv-key-red" aria-hidden="true"></i>At 0 dBFS</span>
+        <span><i class="dv-key-near-red" aria-hidden="true"></i>Near full scale (−1 to &lt;0 dBFS)</span>
+        <span><i class="dv-key-red" aria-hidden="true"></i>Full scale (≥0 dBFS)</span>
       </div>
       <p id="dubPeakDetail" class="dv-peak-detail" aria-live="polite">Tap a peak mark to see its time and level.</p>
     </div>
@@ -390,7 +393,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <dt>Frequency</dt><dd>Hz means cycles per second, not loudness. Bass is left, mids are in the center, and treble is right. Below 20 Hz, Dub can show activity you might not hear. The listed peaks are the strongest frequencies right now.</dd>
         <dt>Waterfall</dt><dd>Each line shows a moment in time. “Now” is nearest you; older sound recedes. Higher ridges and warmer colors in the loudness view mean more level in that band.</dd>
         <dt>RMS &amp; LUFS</dt><dd>The yellow RMS line shows short-window signal energy. LUFS weights frequencies to estimate perceived loudness: M is 0.4 seconds, S is 3 seconds, and Integrated summarizes the whole track.</dd>
-        <dt>Peaks &amp; clipping</dt><dd>Orange means a sample came within 1 dB of full scale; red means it reached 0 dBFS or higher. A brief peak can happen while the yellow line stays low. Red flags possible clipping; it doesn’t prove the recording clipped.</dd>
+        <dt>Peaks &amp; clipping</dt><dd>Bright red marks samples within 1 dB of full scale; longer red marks with a bright core mean 0 dBFS or higher. A brief peak can happen while the yellow line stays low. Red flags possible clipping; it doesn’t prove the recording clipped.</dd>
       </dl>
     </details>
     <p id="dubViewerStatus" class="dv-status" role="status"></p>
@@ -1651,6 +1654,35 @@ $("#fileForm").addEventListener("submit", async (event) => {
     return Array.from({length:17},(_,a)=>'rgba('+rgb+','+(a/16)+')');
   });
   function energyColor(x,alpha) {return palette[Math.round(clip(x)*16)][Math.round(clip(alpha)*16)];}
+  const nearPeakRed='#ff244e',fullPeakRed='#ff1846',fullPeakCore='#ffb2bc';
+  function measuredPeakMarks(t,frames){
+    const byTime=new Map();
+    for(const frame of frames){
+      const {peak:db,peakTime:at,level}=frame;
+      if(!Number.isFinite(level)||!Number.isFinite(db)||db< -1||
+        !Number.isFinite(at)||at<t-span||at>t+.001)continue;
+      const prior=byTime.get(at);
+      if(!prior||db>prior.db)byTime.set(at,{t:at,db});
+    }
+    return [...byTime.values()].sort((a,b)=>a.t-b.t);
+  }
+  // Both plots mark the same measured whole-mix peak time, not a spectral column.
+  function paintPeakTicks(g,marks,segment){
+    g.lineCap='round';
+    for(const full of [false,true]){
+      const set=marks.filter(mark=>(mark.db>=0)===full);
+      if(!set.length)continue;
+      g.beginPath();
+      for(const mark of set){
+        const [x0,y0,x1,y1]=segment(mark,full?14:8);
+        g.moveTo(x0,y0);g.lineTo(x1,y1);
+      }
+      if(full){g.strokeStyle='rgba(255,30,65,.38)';g.lineWidth=7;g.stroke();}
+      g.strokeStyle=full?fullPeakRed:nearPeakRed;g.lineWidth=full?3.6:2.5;g.stroke();
+      if(full){g.strokeStyle=fullPeakCore;g.lineWidth=1;g.stroke();}
+    }
+    g.lineCap='butt';
+  }
   let visiblePeakMarks=[],selectedPeak=null;
   function peakDescription(mark){
     const value=mark.db>=0?'Full scale reached (≥ 0 dBFS). Check for clipping.'
@@ -1677,7 +1709,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       pickPeak(visiblePeakMarks[i]);
     });
   }
-  function paintLevel(t,frames) {
+  function paintLevel(t,frames,marks=measuredPeakMarks(t,frames)) {
     if(!mc||!loudnessView())return;
     const r=meterCanvas.getBoundingClientRect(),d=dpr(),w=r.width,h=r.height;
     if(w<1||h<1)return;
@@ -1696,7 +1728,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       mc.fillStyle='#99afca';mc.fillText(age?'−'+age+'s':'now',Math.min(x,w-18),h-4);
     }
     let lastPoint=null,latest=null,peak=-Infinity;
-    visiblePeakMarks=[];
+    visiblePeakMarks=marks.map(mark=>({...mark,x:at(mark.t,0)[0]}));
     for(const frame of frames){
       if(frame.t<t-span||!Number.isFinite(frame.level))continue;
       const xy=at(frame.t,frame.level);
@@ -1707,28 +1739,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
       lastPoint=xy;latest=frame.level;
       if(!Number.isFinite(frame.peak)||frame.peakTime<t-span||frame.peakTime>t+.001)continue;
       peak=Math.max(peak,frame.peak);
-      if(frame.peak>=-1){
-        const [x,y]=at(frame.peakTime,0);
-        visiblePeakMarks.push({x,t:frame.peakTime,db:frame.peak});
-        if(frame.peak<0){
-          mc.strokeStyle='#ffab63';mc.lineWidth=2;
-          mc.beginPath();mc.moveTo(x,y);mc.lineTo(x,y+9);mc.stroke();
-        }
-      }
     }
-    visiblePeakMarks.sort((a,b)=>a.t-b.t);
-    visiblePeakMarks=visiblePeakMarks.filter((m,i,v)=>!i||m.t!==v[i-1].t);
-    // Batch all full-scale marks so a dense master does not add a draw call per peak.
-    if(visiblePeakMarks.some(mark=>mark.db>=0)){
-      const [,topY]=at(t,0);
-      mc.beginPath();
-      for(const mark of visiblePeakMarks)if(mark.db>=0){
-        mc.moveTo(mark.x,topY+1);mc.lineTo(mark.x,topY+15);
-      }
-      mc.strokeStyle='rgba(255,30,65,.38)';mc.lineWidth=7;mc.stroke();
-      mc.strokeStyle='#ff1846';mc.lineWidth=3.6;mc.stroke();
-      mc.strokeStyle='#ffb2bc';mc.lineWidth=1;mc.stroke();
-    }
+    paintPeakTicks(mc,visiblePeakMarks,(mark,length)=>{
+      const [x,y]=at(mark.t,0);return [x,y+1,x,y+1+length];
+    });
     if(selectedPeak&&selectedPeak.t>=t-span&&selectedPeak.t<=t){
       const [x,y]=at(selectedPeak.t,0);mc.strokeStyle='#f4fbff';mc.lineWidth=1;
       mc.beginPath();mc.moveTo(x-4,y+18);mc.lineTo(x+4,y+18);mc.stroke();
@@ -1774,12 +1788,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const shade=c.createLinearGradient(0,0,0,h);
     shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');
     c.fillStyle=shade;c.fillRect(0,0,w,h);
-    const {t,frames}=snapshot();
+    const {t,frames}=snapshot(),marks=measuredPeakMarks(t,frames);
     regionToggle.disabled=!regionView&&!frames.length;
     const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
     if(regionView){
-      paintRegion(w,h);paintLevel(t,frames);return;
+      paintRegion(w,h);paintLevel(t,frames,marks);return;
     }
     const project=(x,age,y)=>{
       const a=age/span, width=1-.53*a;
@@ -1821,12 +1835,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       c.stroke();prior=pts;priorValues=values;
     });
+    if(marks.length){
+      paintPeakTicks(c,marks,(mark,length)=>{
+        const [x,y]=project(1,Math.max(0,t-mark.t),0);
+        return [x+3,y,x+3+length,y];
+      });
+    }
     if(!frames.length){
       c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
       c.fillText(!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
       c.textAlign='left';
     }
-    paintLevel(t,frames);
+    paintLevel(t,frames,marks);
   }
   function draw() {
     raf=0;
