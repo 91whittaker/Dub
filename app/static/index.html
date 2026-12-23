@@ -2914,8 +2914,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const surfacePigment=spectralRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   // Raised Blue only: pale blue through the top palette bin, with white reserved
   // for the independently measured ceiling marker. The flat/2D palette is shared unchanged.
-  const surfaceIce=[68,216,241],surfaceIceCSS='#44d8f1';
-  const surfaceRaisedBlueRGB=spectralRGB.map((rgb,i)=>i<58?rgb:rgb.split(',').map((n,k)=>Math.round(Math.min(Number(n),surfaceIce[k]))).join(','));
+  const surfaceIce=[230,245,255],surfaceIceCSS='#e6f5ff';
+  const surfaceRaisedBlueRGB=spectralRGB.map((rgb,i)=>i<58?rgb:rgb.split(',').map((n,k)=>Math.min(Number(n),surfaceIce[k])).join(','));
   const surfaceRaisedBluePigment=surfaceRaisedBlueRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   const surfaceHeatPigment=heatRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   function presentSurfaceGPU(time,force=false){
