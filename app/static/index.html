@@ -1075,6 +1075,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const cols = 36, history = [], span = 6, frameGap = 1/30;
   const xyz=[new Float32Array(cols*2),new Float32Array(cols*2)];
   let visible=true, lastPaint=-Infinity;
+  let seekPreview=null, seekJob=null, seekDelay=0, seekStamp=-Infinity, dragging=false, refreshAfterSeek=false;
+  const scrubGap=85;
   const dpr=()=>Math.min(devicePixelRatio||1,1.6);
   const bounds = Array.from({length:cols+1}, (_,i)=>30*(20000/30)**(i/cols));
   const silent = new Float32Array(cols);
@@ -1084,11 +1086,58 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const dur = () => Number.isFinite(audio.duration) ? audio.duration : 0;
   const fmt = t => { const n = Math.floor(Math.max(0, t || 0)); return Math.floor(n/60)+':'+String(n%60).padStart(2,'0'); };
   function timer() {
-    const t = audio.currentTime;
-    seek.value = String(t);
-    clock.textContent = fmt(t)+' / '+fmt(dur());
+    const t = seekPreview===null?audio.currentTime:seekPreview;
+    if(seekPreview===null)seek.value=String(t);
+    const label=fmt(t)+' / '+fmt(dur());
+    if(clock.textContent!==label)clock.textContent=label;
   }
   function clear() {history.length=0;last=-Infinity;lastPeaks=-Infinity;meter.textContent='— dBFS';peaks.textContent='—';}
+  function resetSeek() {
+    if(seekDelay)clearTimeout(seekDelay);
+    seekDelay=0;seekPreview=null;seekJob=null;seekStamp=-Infinity;dragging=false;refreshAfterSeek=false;
+  }
+  function seekWork() {
+    if(seekDelay){clearTimeout(seekDelay);seekDelay=0;}
+    if(!seekJob || audio.seeking || !dur())return;
+    const delay=scrubGap-(performance.now()-seekStamp);
+    if(!seekJob.final&&delay>0){
+      seekDelay=setTimeout(seekWork,delay);
+      return;
+    }
+    const next=seekJob;seekJob=null;
+    const target=Math.min(next.t,dur());
+    const end=target>=dur()-.05;
+    // A moving thumb must not pause playback. At the very end, reserve the stop for release.
+    if(end&&!next.final)return;
+    if(end&&next.final&&!audio.paused)audio.pause();
+    if(Math.abs(audio.currentTime-target)<.015){
+      if(!dragging){seekPreview=null;timer();}
+      return;
+    }
+    seekStamp=performance.now();
+    audio.currentTime=target;
+  }
+  function scrub(final) {
+    const t=Number(seek.value);
+    if(!dur()||!Number.isFinite(t))return;
+    dragging=!final;seekPreview=t;seekJob={t,final};timer();seekWork();
+  }
+  function settleSeek() {
+    const t=audio.currentTime, first=history[0], tail=history[history.length-1];
+    if(first&&tail&&t>=first.t&&t<=tail.t+.18){
+      // Retain real already-measured rows behind a short backward seek, never future rows.
+      while(history.length&&history[history.length-1].t>t)history.pop();
+      last=history.length?history[history.length-1].t:-Infinity;
+      lastPeaks=-Infinity;refreshAfterSeek=false;paint();
+    }else if(audio.paused){
+      clear();refreshAfterSeek=false;paint();
+    }else{
+      // Keep the last painted trace during the decoder seek, then replace it on the first fresh sample.
+      refreshAfterSeek=true;
+    }
+    if(!dragging&&!seekJob)seekPreview=null;
+    timer();seekWork();begin();
+  }
   function frequencyPeaks(t) {
     if(t-lastPeaks<.2)return;
     lastPeaks=t;
@@ -1228,7 +1277,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     raf=0;
     if(audio.paused||audio.ended||audio.seeking||document.hidden||!visible) return;
     const t=audio.currentTime;
-    if(t<last)clear();
+    if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     if(t-last>=frameGap-.003){
       history.push({t,v:analyser?read(t):silent,level:rmsLevel()});
       while(history.length && (t-history[0].t>span || history.length>200))history.shift();
@@ -1243,7 +1292,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
   function load(newFile) {
     if(!newFile)return;
-    switching=true;
+    switching=true;resetSeek();
     audio.pause();cancel();clear();
     if(objectURL) URL.revokeObjectURL(objectURL);
     objectURL=URL.createObjectURL(newFile);
@@ -1271,7 +1320,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   audio.addEventListener('loadedmetadata',()=>{
     switching=false;seek.max=String(dur());seek.disabled=!dur();play.disabled=false;status.textContent='';timer();paint();
   });
-  audio.addEventListener('error',()=>{switching=false;play.disabled=seek.disabled=true;status.textContent='This browser cannot play that file. Try MP3, M4A or WAV.';cancel();});
+  audio.addEventListener('error',()=>{switching=false;resetSeek();play.disabled=seek.disabled=true;status.textContent='This browser cannot play that file. Try MP3, M4A or WAV.';cancel();});
   play.addEventListener('click',async()=>{
     if(!audio.paused){audio.pause();return;}
     try{
@@ -1292,20 +1341,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const hz=ctx.sampleRate/analyser.fftSize;
         ranges=bounds.slice(0,-1).map((a,i)=>[Math.ceil(a/hz),Math.min(bins.length,Math.max(Math.ceil(a/hz)+1,Math.ceil(bounds[i+1]/hz)))]);
       }
-      if(audio.ended || (dur() && audio.currentTime>=dur()-.05)){clear();audio.currentTime=0;seek.value='0';timer();paint();}
+      if(audio.ended || (dur() && audio.currentTime>=dur()-.05)){resetSeek();clear();audio.currentTime=0;seek.value='0';timer();paint();}
       const unlock=ctx.resume(), start=audio.play();await Promise.all([unlock,start]);
       status.textContent='';begin();
     }catch(e){status.textContent=e.message||'Could not start playback.';}
   });
   audio.addEventListener('play',()=>{play.textContent='Pause';begin();});
   audio.addEventListener('pause',()=>{play.textContent='Play';cancel();if(!switching){timer();paint();}});
-  audio.addEventListener('ended',()=>{play.textContent='Play';cancel();timer();paint();});
-  audio.addEventListener('seeking',()=>{cancel();clear();timer();paint();});
-  audio.addEventListener('seeked',()=>{timer();paint();begin();});
-  seek.addEventListener('input',()=>{
-    const t=Number(seek.value);
-    if(Number.isFinite(t) && dur()){if(t>=dur()-.05)audio.pause();audio.currentTime=Math.min(t,dur());timer();}
-  });
+  audio.addEventListener('ended',()=>{play.textContent='Play';cancel();resetSeek();timer();paint();});
+  audio.addEventListener('seeking',()=>{cancel();timer();});
+  audio.addEventListener('seeked',settleSeek);
+  seek.addEventListener('input',()=>scrub(false));
+  seek.addEventListener('change',()=>scrub(true));
+  seek.addEventListener('pointercancel',()=>{if(dragging)scrub(true);});
+  seek.addEventListener('blur',()=>{if(dragging)scrub(true);});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else{if(audio.currentTime-last>.35)clear();paint();begin();}});
   if('IntersectionObserver' in window)new IntersectionObserver(entries=>{
     visible=entries.some(e=>e.isIntersecting);
