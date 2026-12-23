@@ -2654,7 +2654,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             }
         `;
         const material=new T.ShaderMaterial({
-          side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:software?{LOW_SURFACE_GPU:1}:{},
+          side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
           uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},
             surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()}},
 
@@ -2675,7 +2675,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
             #endif
             void main(){
               clothNormal=normal;clothPigment=pigment;clothPosition=position;
+              #ifdef CLOSED_SURFACE_CONE
+              if(surfaceFlat>0.5||position.z>0.0)clothPosition.z+=surfaceSlide/6.0;
+              #else
               clothPosition.z+=surfaceSlide/6.0;
+              #endif
               // At the rear, lower each band onto its own frequency baseline.
               // Never compress X: that would move the ridges to the wrong Hz.
               if(surfaceFlat<0.5 && clothPosition.z>${surfaceTailStart}){
@@ -2734,6 +2738,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
               // A height-based snowcap sits above the lighting, not in the FFT or level meters.
               if(surfaceBlue>0.5){
                 float height=clothPosition.y/0.37;
+                #ifdef CLOSED_SURFACE_CONE
+                // Local relief shadows, not a shadow map or another draw pass.
+                // Darker folds sit below the untouched ice and summit highlights.
+                if(clothPosition.z<0.28){
+                  vec3 reliefNormal=normalize(clothNormal);
+                  float key=dot(reliefNormal,vec3(-0.4250,0.6679,-0.6173));
+                  float pocket=smoothstep(0.08,0.90,1.0-reliefNormal.y);
+                  float shade=(0.86+0.14*smoothstep(-0.45,0.57,key))*(1.0-0.18*pocket);
+                  cloth*=mix(shade,1.0,smoothstep(0.15,0.28,clothPosition.z));
+                }
+                #endif
                 float frost=smoothstep(${surfaceSnowStart},${surfaceSnowFrost},height);
                 cloth=mix(cloth,vec3(0.84,0.93,1.0),frost);
                 // Antialias the tiny core around ceiling-touching vertices
@@ -2907,7 +2922,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     const result={a,b,palette,col,normal};surfaceRowAttributes.set(row,result);return result;
   }
-  const surfaceBevelPreview=new URLSearchParams(location.search).get("bevel")==="1";
+  const surfacePreviewQuery=new URLSearchParams(location.search);
+  const surfaceConePreview=surfacePreviewQuery.get("front")==="cone";
+  const surfaceBevelPreview=!surfaceConePreview&&surfacePreviewQuery.get("bevel")==="1";
+  const surfaceConeProfile=[.24,.50,.77,1].map(u=>[u,1-u*u*(3-2*u),6*u*(1-u)*.37/.047]);
   function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy,immediate=true){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const {el,r,G,attrs,index,scene,camera}=surfaceGPU;
@@ -2946,12 +2964,39 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(slot!==previousSlot||attack||measuredSurfaceCrest(previousFrame,f,input[i+1])||f===frames.at(-1))run.push(f);
         previousFrame=f;previousSlot=slot;
       }
-      if(run.length>1)runs.push(run);
+      if(run.length>1||(surfaceConePreview&&!useColorSurface&&run.length===1&&run[0]===frames.at(-1)))runs.push(run);
       const pos=attrs.position.array,col=attrs.pigment.array,nor=attrs.normal.array,idx=index.array;
       let count=0,faces=0;const topology=[],stitches=[];const pigmentRamp=heat3D?surfaceHeatPigment:surfacePigment;
       surfaceGPU.blue.value=heat3D?0:1;
       const colorOnly=useColorSurface;
       surfaceGPU.flat.value=colorOnly?1:0;
+      const cone=surfaceConePreview&&!colorOnly&&strips.length===1;
+      function drawCone(front){
+        const n=front.x.length,added=5*n,indices=30*(n-1);
+        if(count+added>pos.length/3||faces+indices>idx.length)return;
+        let prev=front;
+        for(const [u,taper,dydz] of surfaceConeProfile){
+          const rim={base:count,x:front.x};
+          for(let i=0;i<n;i++){
+            const k=3*count++,from=(front.base+i)*3,h=front.h[i];
+            pos[k]=pos[from];pos[k+1]=pos[from+1]*taper;pos[k+2]=-.047*u;
+            const dx=nor[from]*taper,dz=-dydz*h,len=Math.hypot(dx,1,dz);
+            nor[k]=dx/len;nor[k+1]=1/len;nor[k+2]=dz/len;
+            const ramp=pigmentRamp[Math.round(clip(.14+.86*h*taper)*64)];
+            col[k]=ramp[0]*.85;col[k+1]=ramp[1]*.9;col[k+2]=ramp[2]*.95;
+          }
+          stitches.push([prev,rim]);faces+=6*(n-1);prev=rim;
+        }
+        // Floor only under the visual taper, never under skipped audio.
+        const floor={base:count,x:front.x};
+        for(let i=0;i<n;i++){
+          const k=3*count++;
+          pos[k]=front.x[i];pos[k+1]=0;pos[k+2]=0;
+          nor[k]=0;nor[k+1]=-1;nor[k+2]=0;
+          col[k]=.024;col[k+1]=.055;col[k+2]=.111;
+        }
+        stitches.push([prev,floor]);faces+=6*(n-1);
+      }
       for(const rows of runs)for(const strip of strips){
         const C=strip.length,base=count;
         if(C<2)continue;
@@ -2969,6 +3014,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
         }
         let R=profile.length,frontRows=[];
         const newest=profile.at(-1);
+        if(cone&&R===1){
+          const row=frontWithExtrema(newest,axis,1),n=row.x.length;
+          if(count+6*n>pos.length/3||faces+30*(n-1)>idx.length)continue;
+          row.base=count;
+          for(let i=0;i<n;i++){
+            const k=3*count++,l=Math.max(0,i-1),r=Math.min(n-1,i+1);
+            const dx=.37*(row.h[r]-row.h[l])/Math.max(.004,row.x[r]-row.x[l]),len=Math.hypot(dx,1);
+            pos[k]=row.x[i];pos[k+1]=row.h[i]*.37;pos[k+2]=0;
+            nor[k]=-dx/len;nor[k+1]=1/len;nor[k+2]=0;
+            col.set(pigmentRamp[Math.round(clip(.14+.86*row.h[i])*64)],k);
+          }
+          drawCone(row);continue;
+        }
         if(!colorOnly&&strips.length===1&&newest.source===frames.at(-1)&&newest.source.frontExtrema?.length){
           const min=Math.max(1,R-3);
           let start=R-1;
@@ -2989,7 +3047,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const trailRows=profile;
         topology.push(C,R,base);faces+=(C-1)*(R-1)*6;
         for(let y=0;y<R;y++){
-          const row=trailRows[y],zz=Math.max(0,t-row.t)/span;
+          const row=trailRows[y],zz=cone&&row.source===frames.at(-1)?0:Math.max(0,t-row.t)/span;
           if(!colorOnly){
             const attrs=surfaceRowData(row,trailRows[Math.max(0,y-1)],trailRows[Math.min(R-1,y+1)],pigmentRamp);
             nor.set(attrs.normal,count*3);col.set(attrs.col,count*3);
@@ -3013,7 +3071,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             const dx=(row.h[r]-row.h[l])*.37/Math.max(.004,row.x[r]-row.x[l]);
             const dz=(v-h0)*.37/Math.max(.012,(row.t-prev.t)/span);
             const len=Math.hypot(dx,1,dz);
-            pos[k]=f;pos[k+1]=v*.37;pos[k+2]=Math.max(0,t-row.t)/span;
+            pos[k]=f;pos[k+1]=v*.37;pos[k+2]=cone&&row.t===frames.at(-1).t?0:Math.max(0,t-row.t)/span;
             nor[k]=-dx/len;nor[k+1]=1/len;nor[k+2]=-dz/len;
             col.set(pigmentRamp[Math.round(clip(.14+.86*v)*64)],k);
           }
@@ -3022,6 +3080,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         // A cosmetic beveled lip in front of Now. It isn't another spectrum
         // reading: keep the real front row and every history row unchanged.
         const n=prev.x.length;
+        if(cone&&newest.source===frames.at(-1))drawCone(prev);
         if(surfaceBevelPreview&&!colorOnly&&strips.length===1&&newest.source===frames.at(-1)&&
             count+2*n<=pos.length/3&&faces+12*(n-1)<=idx.length){
           const front=prev,frontDepth=pos[front.base*3+2];
