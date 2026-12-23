@@ -1262,7 +1262,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     });
   }
   // The canvas exaggerates faint FFT residue into separate ripples. A soft
-  // display floor keeps those bands level without modifying measured data.
+  // display floor keeps height and shading stable without modifying measured data.
   function trailHeight(v){
     const floor=13/59, full=25/59; // about -70 and -58 dB on the spectrum scale
     if(v<=floor)return 0;
@@ -1303,8 +1303,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const alpha=(1-age/span)*.82+.12, a=age/span, scale=1-.53*a, y=h*(.84-.58*a), dy=h*(.38-.15*a);
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
       for(let i=0;i<cols;i++){
-        const v=lo[i]+(hi[i]-lo[i])*k;values[i]=v;
-        pts[2*i]=w*(.50+(i/(cols-1)-.50)*.87*scale+.045*a);pts[2*i+1]=y-trailHeight(v)*dy;
+        const v=lo[i]+(hi[i]-lo[i])*k, drawn=trailHeight(v);values[i]=drawn;
+        pts[2*i]=w*(.50+(i/(cols-1)-.50)*.87*scale+.045*a);pts[2*i+1]=y-drawn*dy;
       }
       if(prior){
         for(let i=0;i<cols-1;i+=cellStride){
