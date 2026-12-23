@@ -428,7 +428,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <button id="dubEditUndo" type="button" disabled>Undo preview</button>
       </div>
       <p id="dubEditStatus" class="dv-preview-help" role="status" aria-live="polite">Tap a measured cell or drag a box in a snapshot.</p>
-      <p class="dv-preview-help">Gain preview renders only on this device. Standard BPM analysis and conversion are separate.</p>
+      <p class="dv-preview-help">Change the dB, then tap Preview gain. Preview renders on this device; BPM analysis and conversion are separate.</p>
     </section>
     <p class="dv-band-note" id="dubBandNote"><span id="dubBandHint">Tap a frequency number to hide its band. Audio stays unchanged.</span> <output id="dubBandCount" aria-live="polite"></output></p>
     <div class="dv-stage-meter">
@@ -2082,9 +2082,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(end-start<.012)return null;
     return {startSeconds:start,endSeconds:end,lowHz:bounds[b[0]],highHz:bounds[b[1]]};
   }
+  const maxEditSeconds=180, maxEditBytes=25*1024*1024;
   function editSourceBlocked(){
     if(!editOpenedLocally||!localFile||!objectURL)return 'Choose Open locally above to preview gain without uploading.';
-    if(dur()>60.05||localFile.size>25*1024*1024)return 'Gain preview needs a local mono/stereo clip up to 60 seconds and 25 MB. Normal playback and analysis are unchanged.';
+    if(dur()>maxEditSeconds+.05||localFile.size>maxEditBytes)return 'Gain preview supports local mono/stereo audio up to 3 minutes and 25 MB. You can still play this file unchanged.';
     return '';
   }
   function syncEditControls(){
@@ -2093,6 +2094,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const blocked=Boolean(editSourceBlocked());
     editGain.disabled=busy||!editSelection||blocked;editWhole.disabled=editGain.disabled;
     editApply.disabled=editGain.disabled;
+    editApply.textContent=editRendering?'Rendering…':'Preview gain';
     editAB.disabled=busy||!editPair;editUndo.disabled=editSwapping||(!editPair&&!editRendering);
     editAB.textContent=editSide==='B'?'Listen to original (A)':'Listen to edit (B)';
     editMode.textContent=editPair?(editSide==='B'?'B · Edit':'A · Original')+(editPair.whole?' · Whole track':' · Selected time'):'One edit · no export';
@@ -2102,13 +2104,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(editSelection&&!editPair&&!editRendering&&!editSwapping){
       const r=editSelection;
       editStatus.textContent=editSourceBlocked()||regionFreq(r.lowHz)+'–'+regionFreq(r.highHz)+' · '+
-        regionTime(r.startSeconds)+' – '+regionTime(r.endSeconds)+'. Drop or raise gain, then preview.';
+        regionTime(r.startSeconds)+' – '+regionTime(r.endSeconds)+'. Adjust the dB and tap Preview gain.';
     }
     syncEditControls();
   }
+  let editWorkerURL='';
+  function releaseEditWorker(){
+    if(editWorker){editWorker.terminate();editWorker=null;}
+    if(editWorkerURL){URL.revokeObjectURL(editWorkerURL);editWorkerURL='';}
+  }
   function stopEditWork(){
     editEpoch++;
-    if(editWorker){editWorker.terminate();editWorker=null;}
+    releaseEditWorker();
     editRendering=false;
   }
   function disposePair(pair){
@@ -2171,7 +2178,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(whole){region.startSeconds=0;region.endSeconds=dur();}
     const epoch=++editEpoch,anchor=hold.t;
     editRendering=true;editStatus.textContent='Measuring and rendering the preview on this device…';syncEditControls();
-    let scriptURL;
     function renderFailed(message){
       if(epoch!==editEpoch)return;
       editRendering=editSwapping=false;
@@ -2181,15 +2187,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const decoder=new Offline(1,1,48000);
       const decoded=await decoder.decodeAudioData(await file.arrayBuffer());
       if(epoch!==editEpoch)return;
-      if(decoded.numberOfChannels>2||decoded.duration>60.10)throw Error('Use mono/stereo audio up to 60 seconds.');
+      if(decoded.numberOfChannels>2||decoded.duration>maxEditSeconds+.10)throw Error('Gain preview supports mono or stereo audio up to 3 minutes. Normal playback is unchanged.');
       if(whole)region.endSeconds=decoded.duration;
       const channels=Array.from({length:decoded.numberOfChannels},(_,i)=>decoded.getChannelData(i).slice());
-      scriptURL=URL.createObjectURL(new Blob([editWorkerSource],{type:'text/javascript'}));
-      const worker=editWorker=new Worker(scriptURL);
+      editWorkerURL=URL.createObjectURL(new Blob([editWorkerSource],{type:'text/javascript'}));
+      const worker=editWorker=new Worker(editWorkerURL);
       worker.onmessage=async({data})=>{
-        worker.terminate();
         if(epoch!==editEpoch)return;
-        editWorker=null;
+        releaseEditWorker();
         if(data.error){renderFailed(data.error);return;}
         const next={...data,anchor,whole};
         for(const side of [next.original,next.edited]){
@@ -2211,10 +2216,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
           disposePair(next);if(epoch===editEpoch)renderFailed(e.message);
         }finally{if(epoch===editEpoch){editSwapping=false;syncEditControls();}}
       };
-      worker.onerror=()=>{worker.terminate();if(epoch===editEpoch){editWorker=null;renderFailed('The local audio engine did not finish.');}};
+      worker.onerror=()=>{if(epoch===editEpoch){releaseEditWorker();renderFailed('The local audio engine did not finish.');}};
       worker.postMessage({channels,rate:decoded.sampleRate,region,anchor,whole},channels.map(c=>c.buffer));
-    }catch(e){renderFailed(e.message);}
-    finally{if(scriptURL)URL.revokeObjectURL(scriptURL);}
+    }catch(e){if(epoch===editEpoch){releaseEditWorker();renderFailed(e.message);}}
   });
   editAB.addEventListener('click',async()=>{
     const p=editPair;if(!p||editRendering||editSwapping)return;
