@@ -541,28 +541,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </aside>
     </div>
     <p class="dv-peaks"><span>Prominent frequencies</span><output id="dubViewerPeaks" aria-label="Prominent measured spectral frequencies">—</output></p>
-    <div id="dubViewerLevelPanel" class="dv-level" hidden>
-      <div class="dv-level-head"><strong>Mix loudness over time</strong><div class="dv-level-readouts"><output id="dubViewerLufs" aria-label="Momentary and short-term loudness in LUFS" aria-live="off">M — · S — LUFS</output><output id="dubViewerLevelNow" aria-label="Current RMS and highest sample peak shown">— dBFS</output></div></div>
-      <canvas id="dubViewerLevel" role="img" tabindex="0" aria-label="Mix RMS and sample-peak markers. Tap a marker or use left and right arrow keys to inspect it." aria-describedby="dubPeakDetail"></canvas>
-      <div class="dv-chart-key" aria-label="Chart key">
-        <span><i class="dv-heat" aria-hidden="true"></i>Band level</span>
-        <span><i class="dv-key-rms-cyan" aria-hidden="true"></i>Mix RMS</span>
-        <span><i class="dv-key-near-yellow" aria-hidden="true"></i>Near full scale (−1 to &lt;0 dBFS)</span>
-        <span><i class="dv-key-red" aria-hidden="true"></i>Full scale (≥0 dBFS)</span>
-      </div>
-      <p id="dubPeakDetail" class="dv-peak-detail" aria-live="polite">Tap a peak mark to see its time and level.</p>
-    </div>
-    <section id="dubTrackSummary" class="dv-track-summary" aria-label="Separate whole-track loudness summary" hidden>
-      <strong>Whole-track loudness</strong>
-      <p id="dubTrackSummaryStatus" class="dv-level-note">Choose a track to measure.</p>
-      <dl id="dubTrackSummaryValues" hidden>
-        <div><dt>Integrated</dt><dd id="dubTrackIntegrated">—</dd></div>
-        <div><dt>Last 0.4 s</dt><dd id="dubTrackFinalM">—</dd></div>
-        <div><dt>Last 3 s</dt><dd id="dubTrackFinalS">—</dd></div>
-        <div><dt>Highest sample peak</dt><dd id="dubTrackPeak">—</dd></div>
-      </dl>
-      <p class="dv-level-note">Integrated averages the whole file with very quiet passages gated out. The last-window readings end at the track’s final sample. Sample peak is not true peak.</p>
-    </section>
     <div class="dv-transport">
       <button type="button" id="dubViewerPlay" disabled>Play</button>
       <input type="range" id="dubViewerSeek" aria-label="Seek in audio" min="0" max="0" step=".01" value="0" disabled>
@@ -592,6 +570,31 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <label class="dv-signal-monitor"><input id="dubSignalMonitor" type="checkbox" disabled> Listen quietly</label>
       </div>
       <p id="dubSignalStatus" class="dv-signal-status" role="status">Local only · −24 dBFS peak · Muted by default. Load a signal, then use Play.</p>
+    </details>
+    <details id="dubLoudnessDetails" class="dv-guide dv-loudness-details">
+      <summary>Mix loudness over time</summary>
+      <div id="dubViewerLevelPanel" class="dv-level" hidden>
+      <div class="dv-level-head"><strong>Mix levels</strong><div class="dv-level-readouts"><output id="dubViewerLufs" aria-label="Momentary and short-term loudness in LUFS" aria-live="off">M — · S — LUFS</output><output id="dubViewerLevelNow" aria-label="Current RMS and highest sample peak shown">— dBFS</output></div></div>
+      <canvas id="dubViewerLevel" role="img" tabindex="0" aria-label="Mix RMS and sample-peak markers. Tap a marker or use left and right arrow keys to inspect it." aria-describedby="dubPeakDetail"></canvas>
+      <div class="dv-chart-key" aria-label="Chart key">
+        <span><i class="dv-heat" aria-hidden="true"></i>Band level</span>
+        <span><i class="dv-key-rms-cyan" aria-hidden="true"></i>Mix RMS</span>
+        <span><i class="dv-key-near-yellow" aria-hidden="true"></i>Near full scale (−1 to &lt;0 dBFS)</span>
+        <span><i class="dv-key-red" aria-hidden="true"></i>Full scale (≥0 dBFS)</span>
+      </div>
+      <p id="dubPeakDetail" class="dv-peak-detail" aria-live="polite">Tap a peak mark to see its time and level.</p>
+    </div>
+    <section id="dubTrackSummary" class="dv-track-summary" aria-label="Separate whole-track loudness summary" hidden>
+      <strong>Whole-track loudness</strong>
+      <p id="dubTrackSummaryStatus" class="dv-level-note">Choose a track to measure.</p>
+      <dl id="dubTrackSummaryValues" hidden>
+        <div><dt>Integrated</dt><dd id="dubTrackIntegrated">—</dd></div>
+        <div><dt>Last 0.4 s</dt><dd id="dubTrackFinalM">—</dd></div>
+        <div><dt>Last 3 s</dt><dd id="dubTrackFinalS">—</dd></div>
+        <div><dt>Highest sample peak</dt><dd id="dubTrackPeak">—</dd></div>
+      </dl>
+      <p class="dv-level-note">Integrated averages the whole file with very quiet passages gated out. The last-window readings end at the track’s final sample. Sample peak is not true peak.</p>
+    </section>
     </details>
     <details class="dv-guide">
       <summary>How to read Dub</summary>
@@ -2165,7 +2168,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const silent = new Float32Array(cols);
   let ctx, analyser, bassAnalyser, bins, bassBins, ranges, objectURL, raf = 0, last = -Infinity, switching = false;
   let levelTaps=[], levelFrames=[], lastPeaks=-Infinity;
-  const loudnessView=()=>views.value.endsWith('+loudness');
+  const loudnessDetails=byId('dubLoudnessDetails');
+  const loudnessView=()=>loudnessDetails.open;
+  loudnessDetails.addEventListener('toggle',()=>{
+    levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||!loudnessView();
+    if(loudnessView())beginSummary();
+    paint();
+  });
   const trackSummary=byId('dubTrackSummary');
   const summaryWorkerSource="/* Offline, local-link-free whole-programme loudness.\n   BS.1770 K filter, 400ms programme blocks at 100ms hops, \u221270 LUFS and \u221210 LU relative gates. */\nself.onmessage=({data})=>{\n  const {rate,channels}=data,n=channels[0]?.length??0;\n  if(!n||channels.length>2)return self.postMessage({error:'Track loudness needs mono or stereo audio.'});\n  const k1=Math.tan(Math.PI*1681.974450955533/rate),q1=.7071752369554196;\n  const vh=10**(3.999843853973347/20),vb=vh**.4996667741545416,d1=1+k1/q1+k1*k1;\n  const shelf=[(vh+vb*k1/q1+k1*k1)/d1,2*(k1*k1-vh)/d1,(vh-vb*k1/q1+k1*k1)/d1,2*(k1*k1-1)/d1,(1-k1/q1+k1*k1)/d1];\n  const k2=Math.tan(Math.PI*38.13547087602444/rate),q2=.5003270373238773,d2=1+k2/q2+k2*k2;\n  const high=[1,-2,1,2*(k2*k2-1)/d2,(1-k2/q2+k2*k2)/d2];\n  const mem=new Float64Array(8);\n  function filt(x,c,p){const y=c[0]*x+mem[p];mem[p]=c[1]*x-c[3]*y+mem[p+1];mem[p+1]=c[2]*x-c[4]*y;return y;}\n  const hop=Math.round(rate*.1),w=4*hop,m=Math.round(rate*.4),s=3*rate;\n  let bucket=0,rolling=0,peak=0,peakSample=0,finalM=0,finalS=0;\n  const slots=new Float64Array(4),blocks=[],l=channels[0],r=channels[1];\n  for(let i=0;i<n;i++){\n    const lv=l[i],rv=r?r[i]:0,rawPeak=Math.max(Math.abs(lv),Math.abs(rv));\n    if(rawPeak>peak){peak=rawPeak;peakSample=i;}\n    const a=filt(filt(lv,shelf,0),high,2),b=r?filt(filt(rv,shelf,4),high,6):0,e=a*a+b*b;\n    bucket+=e;if(i>=n-m)finalM+=e;if(i>=n-s)finalS+=e;\n    if((i+1)%hop===0){\n      const j=((i+1)/hop-1)%4;\n      rolling+=bucket-slots[j];slots[j]=bucket;bucket=0;\n      if(i+1>=w)blocks.push(Math.max(0,rolling/w));\n    }\n  }\n  const toLufs=e=>e>1e-12?-0.691+10*Math.log10(e):null;\n  const absPower=10**((-70+.691)/10);\n  const first=blocks.filter(e=>e>=absPower);\n  const mean=x=>x.reduce((a,b)=>a+b,0)/x.length;\n  const relativePower=first.length?mean(first)/10:Infinity;\n  const passed=first.filter(e=>e>=relativePower);\n  self.postMessage({\n    integrated:passed.length?toLufs(mean(passed)):null,\n    finalM:n>=m?toLufs(finalM/m):null,finalS:n>=s?toLufs(finalS/s):null,\n    peak:peak>0?20*Math.log10(peak):null,peakTime:peak>0?peakSample/rate:null,\n    duration:n/rate,channels:channels.length\n  });\n};\n";
   let localFile=null,summaryEpoch=0,summaryWorker=null,summaryStarted=false,summaryResult=null;
@@ -3030,9 +3039,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
           }
           P.push(track);FX.push(dx);light.push(sh);
         }
+        const newestRow=rows.at(-1)?.f===frames.at(-1)?m-1:-1;
         const curves=P.map((points,r)=>points.slice(0,-1).map((_,i)=>{
           const j=i+1,lo=H[r][i],hi=H[r][j];
-          if(useColorSurface||lo===hi)return null;
+          // At Now, join measured knots directly. The older cloth can keep
+          // its monotone contours without softening the live leading edge.
+          if(useColorSurface||r===newestRow||lo===hi)return null;
           const xs=xsByRow[r],d=(xs[j]-xs[i])/3;
           const limit=v=>Math.max(Math.min(lo,hi),Math.min(Math.max(lo,hi),v));
           return [clothPoint(xs[i]+d,rows[r].age,limit(lo+FX[r][i]*d)),
