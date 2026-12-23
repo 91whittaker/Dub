@@ -1874,7 +1874,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // native cell rather than stretching a coarse bucket or interpolating audio.
   const flatRaster=document.createElement('canvas');
   const flatG=flatRaster.getContext('2d',{alpha:false});
-  let flatPixels=null,flatFrequencyRows=null,flatMeasuredInk=null,flatMeasuredColumn=null;
+  let flatPixels=null,flatFrequencyRows=null;
   // Color-only edge antialiasing; keep the measurements and edit coordinates.
   const flatSoftRGBA=(()=>{
     const bytes=new Uint8ClampedArray(4*258);
@@ -1888,29 +1888,29 @@ $("#fileForm").addEventListener("submit", async (event) => {
     bytes.set([8,15,27,255],257*4);
     return new Uint32Array(bytes.buffer);
   })();
-  function softenSpectrumInk(source,pixels,w,h){
-    const dst=new Uint32Array(pixels.buffer,pixels.byteOffset,pixels.length>>>2);
-    for(let y=0,k=0;y<h;y++)for(let x=0;x<w;x++,k++){
-      const v=source[k];
-      let ink=v<=64?v*4:257;
-      if(v<64&&v>0){
-        const l=x>0?source[k-1]:v,r=x+1<w?source[k+1]:v;
-        const u=y>0?source[k-w]:v,d=y+1<h?source[k+w]:v;
-        // Only mix ordinary measured colors. No blending into missing cells
-        // or around pure-white hits. Keep the cores of narrow, bright lines.
-        let delta=0;
-        if(l<64)delta+=l-v;if(r<64)delta+=r-v;
-        if(u<64)delta+=u-v;if(d<64)delta+=d-v;
-        if(delta>0)ink=Math.min(252,ink+Math.min(36,(delta+1)>>1));
-      }
-      dst[k]=flatSoftRGBA[ink];
-    }
-  }
   function intersectCells(edges,low,high){
     let first=0,end=edges.length-1;
     while(first<end&&edges[first+1]<=low)first++;
     while(end>first&&edges[end-1]>=high)end--;
     return [first,end];
+  }
+  // Continuous color patches join the same measured band centers used by the
+  // spectrum. Gaps and exact-ceiling color are never interpolated.
+  function spectrumMeshRows(edges,axis,h){
+    const centers=edges.slice(0,-1).map((lo,i)=>(frequencyPosition(lo,axis)+frequencyPosition(edges[i+1],axis))*.5);
+    return Array.from({length:h},(_,y)=>{
+      const high=frequencyAt(1-y/h,axis),low=frequencyAt(1-(y+1)/h,axis);
+      const [first,end]=intersectCells(edges,low,high);
+      const pos=1-(y+.5)/h;
+      let right=first;
+      while(right+1<centers.length&&centers[right]<pos)right++;
+      const left=Math.max(0,right-1);
+      const u=clip((pos-centers[left])/Math.max(.000001,centers[right]-centers[left]));
+      // A narrow band can't be shown narrower than a pixel. Retain the
+      // strongest cell when that pixel actually covers several full centers.
+      const aggregate=end-first>1&&centers[first]>=1-(y+1)/h&&centers[end-1]<=1-y/h;
+      return [first,end,left,right,u,aggregate];
+    });
   }
   function paintMeasuredFlat(w,h,t,frames,axis=spectrumAxis(),from=t-span,endTime=t){
     const p=regionRect(w,h);
@@ -1918,53 +1918,64 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const px=Math.max(1,Math.min(480,Math.round(p.w*dpr())));
     const py=Math.max(1,Math.min(600,Math.round(p.h*dpr())));
     if(!flatPixels||flatRaster.width!==px||flatRaster.height!==py){
-      flatRaster.width=px;flatRaster.height=py;flatPixels=flatG.createImageData(px,py);flatMeasuredInk=new Uint8Array(px*py);flatMeasuredColumn=new Uint8Array(py);
+      flatRaster.width=px;flatRaster.height=py;flatPixels=flatG.createImageData(px,py);
     }
-    if(!flatFrequencyRows||flatFrequencyRows.height!==py||flatFrequencyRows.axis!==axis){
+    const visibleKey=visibleCols.join("");
+    if(!flatFrequencyRows||flatFrequencyRows.height!==py||flatFrequencyRows.axis!==axis||flatFrequencyRows.bounds!==detailBounds||flatFrequencyRows.visibleKey!==visibleKey){
       const fine=[...detailBounds.slice(0,upperFirstCol*3),...upperEdges];
-      flatFrequencyRows={height:py,axis,data:Array.from({length:py},(_,y)=>{
-        const high=frequencyAt(1-y/py,axis),low=frequencyAt(1-(y+1)/py,axis);
-        return {fine:intersectCells(fine,low,high),coarse:intersectCells(bounds,low,high)};
-      })};
+      flatFrequencyRows={height:py,axis,bounds:detailBounds,visibleKey,columns:new WeakMap(),fine:spectrumMeshRows(fine,axis,py),coarse:spectrumMeshRows(bounds,axis,py)};
     }
-    const spec=flatFrequencyRows.data,pixels=flatPixels.data;
-    let cursor=0,hasData=false,previousPaintFrame;
+    const dst=new Uint32Array(flatPixels.data.buffer), columns=flatFrequencyRows.columns;
+    const readBand=(f,j,fine)=>{
+      if(!fine)return visibleCols[j]?spectrum2DColorIndex(f.v[j]):255;
+      if(j<upperFirstCol*3)return f.detail[j]??255;
+      const k=j-upperFirstCol*3,u=f.upper2D?.[k];
+      return u===255||u===64?u:Math.min(63,measuredColorIndex(f.upper[k]));
+    };
+    const column=f=>{
+      if(!f)return null;
+      let row=columns.get(f);
+      if(row)return row;
+      const fine=Boolean(f.detail&&f.upper), specs=fine?flatFrequencyRows.fine:flatFrequencyRows.coarse;
+      row=new Uint16Array(py);
+      for(let y=0;y<py;y++){
+        const [first,end,l,r,u,aggregate]=specs[y];
+        let raw=-1;
+        for(let j=first;j<end;j++){
+          const v=readBand(f,j,fine);
+          if(v<=64)raw=Math.max(raw,v);
+        }
+        if(raw<0){row[y]=257;continue;}
+        if(raw===64){row[y]=256;continue;}
+        const left=readBand(f,l,fine),right=readBand(f,r,fine);
+        if(left>=64||right>=64||aggregate){row[y]=4*raw;continue;}
+        // Colors are interpolated only within visible native data. Preserve
+        // isolated narrow harmonic cores instead of dimming their peak.
+        const v=left+(right-left)*u;
+        const preserve=raw-Math.min(left,right)>=12&&((raw===left&&u<=.22)||(raw===right&&u>=.78));
+        row[y]=Math.round(Math.min(63,preserve?Math.max(v,raw):v)*4);
+      }
+      columns.set(f,row);return row;
+    };
+    let cursor=0,hasData=false;
     for(let x=0;x<px;x++){
       const when=from+(x+.5)*(endTime-from)/px;
       while(cursor+1<frames.length&&frames[cursor+1].t<=when)cursor++;
       const a=frames[cursor],b=frames[cursor+1];
       const nearest=!a?null:b&&Math.abs(b.t-when)<Math.abs(a.t-when)?b:a;
-      const index=nearest===b?cursor+1:cursor, prev=frames[index-1],next=frames[index+1];
+      const index=nearest===b?cursor+1:cursor,prev=frames[index-1],next=frames[index+1];
       const measuredFrom=nearest?(prev&&nearest.t-prev.t<=.12?(nearest.t+prev.t)/2:nearest.t-frameGap*.5):Infinity;
       const measuredTo=nearest?(next&&next.t-nearest.t<=.12?(nearest.t+next.t)/2:nearest.t+frameGap*.5):-Infinity;
       const f=when>=measuredFrom&&when<=measuredTo?nearest:null;
-      hasData=hasData||Boolean(f);
-      // Adjacent pixels that represent one analysis frame share its same bins.
-      if(f!==previousPaintFrame){
-        previousPaintFrame=f;
-        for(let y=0;y<py;y++){
-        let level=-1;
-        if(f?.detail&&f.upper){
-          const [first,end]=spec[y].fine;
-          for(let j=first;j<end;j++){
-            const hi=j-upperFirstCol*3;
-            const upperInk=hi>=0?f.upper2D?.[hi]:undefined;
-            const v=hi<0?f.detail[j]:upperInk===255||upperInk===64?upperInk:
-              Math.min(63,measuredColorIndex(f.upper[hi]));
-            if(v>=0&&v<=64&&v>level)level=v;
-          }
-        }else if(f){
-          // Older/editor preview frames without finer bins are still real
-          // measurements. Never substitute an unedited high-resolution row.
-          const [first,end]=spec[y].coarse;
-          for(let j=first;j<end;j++)if(visibleCols[j])level=Math.max(level,spectrum2DColorIndex(f.v[j]));
-        }
-          flatMeasuredColumn[y]=level<0?255:level;
-        }
+      const n=column(f),blend=n&&a&&b&&when>=a.t&&when<=b.t&&b.t>a.t&&b.t-a.t<=.12;
+      const early=blend?column(a):null,late=blend?column(b):null,u=blend?(when-a.t)/(b.t-a.t):0;
+      hasData=hasData||Boolean(n);
+      for(let y=0,k=x;y<py;y++,k+=px){
+        let ink=n?n[y]:257;
+        if(blend&&ink<=252&&early[y]<=252&&late[y]<=252)ink=Math.round(early[y]+(late[y]-early[y])*u);
+        dst[k]=flatSoftRGBA[ink];
       }
-      for(let y=0,k=x;y<py;y++,k+=px)flatMeasuredInk[k]=flatMeasuredColumn[y];
     }
-    softenSpectrumInk(flatMeasuredInk,pixels,px,py);
     flatG.putImageData(flatPixels,0,0);
     c.save();c.imageSmoothingEnabled=false;c.drawImage(flatRaster,p.x,p.y,p.w,p.h);c.restore();
     paintFlatAxes(p,h,t,hasData,axis,from,endTime);
