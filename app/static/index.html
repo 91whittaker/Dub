@@ -1447,10 +1447,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const detailRows=108; // Three separately measured cells per standard band.
   let detailBounds=[];
   let detailRanges=[];
-  const detailRaster=document.createElement('canvas');
-  detailRaster.width=detailRows;detailRaster.height=180;
-  const detailG=detailRaster.getContext('2d',{alpha:false});
-  const detailPixels=detailG?.createImageData(detailRaster.width,detailRaster.height);
   let regionView=null,regionStart=null,regionEnd=null,regionPointer=null,regionCursor=null;
   const regionHint='Snapshot · Tap a measured cell or drag a box across time and frequency.';
   const liveFlatHint='Live 2D · Snapshot freezes the map for selection without pausing playback.';
@@ -1519,7 +1515,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
     if(flatMode&&!regionBounds()&&!detailMode&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Snapshot freezes the map without pausing playback.';
-    if(detailMode)regionInfo.textContent='108 divisions · Read-only · Choose 2D spectrum for Snapshot and gain.';
+    if(detailMode)regionInfo.textContent='Up to 130 measured frequency divisions · Read-only · Choose 2D spectrum for Snapshot and gain.';
   }
   function resetRegion(keepSnapshot=false){
     const pointer=regionPointer;
@@ -1562,10 +1558,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // Use identical colors for measured bins everywhere. Only unobserved time
   // or unavailable FFT cells get the graph's separate empty background.
   const measuredColorIndex=v=>Math.round(clip(v)*64);
-  function paintMeasuredCell(x0,y0,x1,y1){
-    const d=dpr(),left=Math.floor(x0*d)/d,top=Math.floor(y0*d)/d;
-    c.fillRect(left,top,Math.ceil(x1*d)/d-left,Math.ceil(y1*d)/d-top);
-  }
   // Read finer FFT bands precisely where the original upper blocks were wide.
   const upperCells=28,upperFirstCol=34;
   function measuredUpper(){
@@ -1578,22 +1570,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return clip((peak+83)/59);
     });
   }
-  function paintUpper2D(p,t,frames){
-    const X=time=>regionX(p,t,time);
-    const ys=upperEdges.map(f=>regionY(p,f));
-    for(let i=0;i<frames.length;i++){
-      const f=frames[i],prev=frames[i-1],next=frames[i+1];
-      if(!f.upper||f.t<t-span||f.t>t+.001)continue;
-      const before=prev&&f.t-prev.t>0&&f.t-prev.t<=.12?(f.t+prev.t)/2:f.t-frameGap*.5;
-      const after=next&&next.t-f.t>0&&next.t-f.t<=.12?(f.t+next.t)/2:f.t+frameGap*.5;
-      const x0=X(Math.max(t-span,before)),x1=X(Math.min(t,after));
-      if(x1<=x0)continue;
-      for(let j=0;j<upperCells;j++){
-        c.fillStyle=regionColors[measuredColorIndex(f.upper[j])];
-        paintMeasuredCell(x0,ys[j+1],x1,ys[j]);
-      }
-    }
-  }
   function measureDetail(){
     return Uint8Array.from(detailRanges,({low,first,last})=>{
       const data=low?bassBins:bins;
@@ -1603,34 +1579,65 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return Number.isFinite(peak)?measuredColorIndex((peak+83)/59):0;
     });
   }
-  const sidewaysRaster=document.createElement('canvas');
-  sidewaysRaster.width=180;sidewaysRaster.height=180;
-  const sidewaysG=sidewaysRaster.getContext('2d',{alpha:false});
-  const sidewaysPixels=sidewaysG?.createImageData(sidewaysRaster.width,sidewaysRaster.height);
-  function paintSideways(w,h,t,hasDetail,frames){
+  // Each display pixel covers a real Hz interval. Use its strongest valid
+  // native cell rather than stretching a coarse bucket or interpolating audio.
+  const flatRaster=document.createElement('canvas');
+  const flatG=flatRaster.getContext('2d',{alpha:false});
+  let flatPixels=null,flatFrequencyRows=null;
+  function intersectCells(edges,low,high){
+    let first=0,end=edges.length-1;
+    while(first<end&&edges[first+1]<=low)first++;
+    while(end>first&&edges[end-1]>=high)end--;
+    return [first,end];
+  }
+  function paintMeasuredFlat(w,h,t,frames){
     const p=regionRect(w,h);
-    const px=sidewaysRaster.width,py=sidewaysRaster.height,src=detailPixels.data,out=sidewaysPixels.data;
-
-    let band=detailRows-1;
-    for(let y=0;y<py;y++){
-      const high=regionMaxHz-y*regionHzSpan/py,low=regionMaxHz-(y+1)*regionHzSpan/py;
-      while(band>0&&high<=detailBounds[band])band--;
-      let first=band;
-      while(first>0&&low<detailBounds[first])first--;
-      for(let x=0;x<px;x++){
-        // Several genuine bands can share one raster pixel on the linear bass end.
-        // Show the strongest measured cell that intersects this interval; no interpolation.
-        const i=4*(y*px+x),base=4*x*detailRows;
-        let best=base+4*first;
-        for(let j=best+4;j<=base+4*band;j+=4)if(src[j+2]>src[best+2]||(src[j+2]===src[best+2]&&src[j+1]>src[best+1]))best=j;
-        out[i]=src[best];out[i+1]=src[best+1];out[i+2]=src[best+2];out[i+3]=255;
+    if(!flatG)return;
+    const px=Math.max(1,Math.min(480,Math.round(p.w*dpr())));
+    const py=Math.max(1,Math.min(600,Math.round(p.h*dpr())));
+    if(!flatPixels||flatRaster.width!==px||flatRaster.height!==py){
+      flatRaster.width=px;flatRaster.height=py;flatPixels=flatG.createImageData(px,py);
+    }
+    if(!flatFrequencyRows||flatFrequencyRows.height!==py){
+      const fine=[...detailBounds.slice(0,upperFirstCol*3),...upperEdges];
+      flatFrequencyRows={height:py,data:Array.from({length:py},(_,y)=>{
+        const high=regionMaxHz-y*regionHzSpan/py,low=regionMaxHz-(y+1)*regionHzSpan/py;
+        return {fine:intersectCells(fine,low,high),coarse:intersectCells(bounds,low,high)};
+      })};
+    }
+    const spec=flatFrequencyRows.data,pixels=flatPixels.data;
+    let cursor=0,hasData=false;
+    for(let x=0;x<px;x++){
+      const when=t-span+(x+.5)*span/px;
+      while(cursor+1<frames.length&&frames[cursor+1].t<=when)cursor++;
+      const a=frames[cursor],b=frames[cursor+1];
+      const nearest=!a?null:b&&Math.abs(b.t-when)<Math.abs(a.t-when)?b:a;
+      const index=nearest===b?cursor+1:cursor, prev=frames[index-1],next=frames[index+1];
+      const from=nearest?(prev&&nearest.t-prev.t<=.12?(nearest.t+prev.t)/2:nearest.t-frameGap*.5):Infinity;
+      const to=nearest?(next&&next.t-nearest.t<=.12?(nearest.t+next.t)/2:nearest.t+frameGap*.5):-Infinity;
+      const f=when>=from&&when<=to?nearest:null;
+      hasData=hasData||Boolean(f);
+      for(let y=0;y<py;y++){
+        let level=-1;
+        if(f?.detail&&f.upper){
+          const [first,end]=spec[y].fine;
+          for(let j=first;j<end;j++){
+            const v=j<upperFirstCol*3?f.detail[j]:measuredColorIndex(f.upper[j-upperFirstCol*3]);
+            if(v>=0&&v<=64&&v>level)level=v;
+          }
+        }else if(f){
+          // Older/editor preview frames without finer bins are still real
+          // measurements. Never substitute an unedited high-resolution row.
+          const [first,end]=spec[y].coarse;
+          for(let j=first;j<end;j++)if(visibleCols[j])level=Math.max(level,measuredColorIndex(f.v[j]));
+        }
+        const rgb=detailRGB[level],offset=4*(y*px+x);
+        pixels[offset]=rgb?.[0]??8;pixels[offset+1]=rgb?.[1]??15;pixels[offset+2]=rgb?.[2]??27;pixels[offset+3]=255;
       }
     }
-    sidewaysG.putImageData(sidewaysPixels,0,0);
-    c.save();c.imageSmoothingEnabled=false;
-    c.drawImage(sidewaysRaster,p.x,p.y,p.w,p.h);
-    c.beginPath();c.rect(p.x,p.y,p.w,p.h);c.clip();paintUpper2D(p,t,frames);c.restore();
-    paintFlatAxes(p,h,t,hasDetail);
+    flatG.putImageData(flatPixels,0,0);
+    c.save();c.imageSmoothingEnabled=false;c.drawImage(flatRaster,p.x,p.y,p.w,p.h);c.restore();
+    paintFlatAxes(p,h,t,hasData);
   }
   function paintFlatAxes(p,h,t,hasDetail){
     c.save();
@@ -1663,45 +1670,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     c.restore();
   }
-  function paintDetail(w,h,t,frames){
-    const p=regionRect(w,h), ph=detailRaster.height, pixels=detailPixels.data, dt=span/ph;
-    const Y=time=>p.y+p.h*(time-t+span)/span;
-    let cursor=0,hasDetail=false;
-    for(let row=0;row<ph;row++){
-      const when=t-span+(row+.5)*dt;
-      while(cursor+1<frames.length&&frames[cursor+1].t<=when)cursor++;
-      const a=frames[cursor],b=frames[cursor+1];
-      const frame=!a?null:b&&Math.abs(b.t-when)<Math.abs(a.t-when)?b:a;
-      const measured=frame?.detail&&Math.abs(frame.t-when)<=.03?frame.detail:null;
-      hasDetail=hasDetail||Boolean(measured);
-      for(let col=0;col<detailRows;col++){
-        const v=visibleCols[Math.floor(col/3)]?measured?.[col]:undefined, rgb=detailRGB[v];
-        const idx=4*(row*detailRows+col);
-        pixels[idx]=rgb?.[0]??8;pixels[idx+1]=rgb?.[1]??15;pixels[idx+2]=rgb?.[2]??27;pixels[idx+3]=255;
-      }
-    }
-    if(sidewaysG)paintSideways(w,h,t,hasDetail,frames);
-  }
+  function paintDetail(w,h,t,frames){paintMeasuredFlat(w,h,t,frames);}
   function paintRegion(w,h,{t,frames}){
     const p=regionRect(w,h),b=regionBounds();
     const Y=col=>regionY(p,bounds[col]), X=time=>regionX(p,t,time);
-    const ys=bounds.map((_,col)=>Y(col));
-    c.fillStyle='#080f1b';c.fillRect(p.x,p.y,p.w,p.h);
-    c.save();c.beginPath();c.rect(p.x,p.y,p.w,p.h);c.clip();
-    for(let row=0;row<frames.length;row++){
-      const f=frames[row],prev=frames[row-1],next=frames[row+1];
-      if(f.t<t-span||f.t>t+.001)continue;
-      const before=prev&&f.t-prev.t>0&&f.t-prev.t<=.12?(f.t+prev.t)/2:f.t-frameGap*.5;
-      const after=next&&next.t-f.t>0&&next.t-f.t<=.12?(f.t+next.t)/2:f.t+frameGap*.5;
-      const x0=X(Math.max(t-span,before)),x1=X(Math.min(t,after));
-      if(x1<=x0)continue;
-      for(let i=0;i<cols;i++){
-        if(!visibleCols[i]||(f.upper&&i>=upperFirstCol))continue;
-        c.fillStyle=regionColors[measuredColorIndex(f.v[i])];
-        paintMeasuredCell(x0,ys[i+1],x1,ys[i]);
-      }
-    }
-    paintUpper2D(p,t,frames);c.restore();paintFlatAxes(p,h,t,frames.length>0);
+    paintMeasuredFlat(w,h,t,frames);
     if(b){
       const x=X(b[2]),y=Y(b[1]),rw=Math.max(2,X(b[3])-x),rh=Math.max(1,Y(b[0])-y);
       c.fillStyle='rgba(174,242,255,.17)';c.fillRect(x,y,rw,rh);
@@ -2741,7 +2714,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function selectView(){
     const mode=views.value.split('+')[0];
     const nextFlat=mode==='2d'||mode==='detail';
-    const nextDetail=mode==='detail'&&Boolean(detailG);
+    const nextDetail=mode==='detail'&&Boolean(flatG);
     const nextSideways=mode==='sideways',nextLinear=mode==='depth-linear';
     const modeChanged=nextFlat!==flatMode||nextDetail!==detailMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;
@@ -2796,6 +2769,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         ranges=binRanges(ctx.sampleRate,analyser.fftSize,bassAnalyser.fftSize);
         detailBounds=Array.from({length:detailRows+1},(_,i)=>i===detailRows?bounds[cols]:
           bounds[Math.floor(i/3)]*(bounds[Math.floor(i/3)+1]/bounds[Math.floor(i/3)])**((i%3)/3));
+        flatFrequencyRows=null;
         detailRanges=detailBounds.slice(0,-1).map((f,i)=>{
           const low=f<320, fft=low?bassAnalyser:analyser, step=ctx.sampleRate/fft.fftSize;
           return {low,first:Math.max(1,Math.ceil(f/step)),
