@@ -310,9 +310,9 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <p class="dv-peaks"><span>Prominent frequencies</span><output id="dubViewerPeaks" aria-label="Prominent measured spectral frequencies">—</output></p>
     <div id="dubViewerLevelPanel" class="dv-level" hidden>
-      <div class="dv-level-head"><strong>Mix loudness over time</strong><output id="dubViewerLevelNow" aria-label="Current short-term level">— dBFS</output></div>
-      <canvas id="dubViewerLevel" role="img" aria-label="Short-window RMS audio level in dBFS over the last six seconds"></canvas>
-      <p class="dv-level-note"><span class="dv-heat" aria-hidden="true"></span> Blue → red: quieter → louder in each band. The line shows short-window RMS of the full mix, not LUFS.</p>
+      <div class="dv-level-head"><strong>Mix loudness over time</strong><output id="dubViewerLevelNow" aria-label="Current short-term level and highest sample peak shown">— dBFS</output></div>
+      <canvas id="dubViewerLevel" role="img" aria-label="Short-window RMS and full-scale peak markers over the last six seconds"></canvas>
+      <p class="dv-level-note"><span class="dv-heat" aria-hidden="true"></span> Spectrum color shows band level. The gold line is mix RMS. <span style="color:#ffab63">Orange</span>: sample peak within 1 dB of full scale. <span style="color:#ff4762">Red</span>: full scale reached (0 dBFS). These marks don’t prove the original recording clipped.</p>
     </div>
     <div class="dv-transport">
       <button type="button" id="dubViewerPlay" disabled>Play</button>
@@ -1081,7 +1081,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function remember(frame){
     const k=cacheIndex(frame.t);
     if(!played.has(k)&&played.size>=cacheMax)played.delete(played.keys().next().value);
-    played.set(k,frame);
+    const prev=played.get(k);
+    // Preserve brief peaks when two displayed samples share one history slot.
+    played.set(k,prev&&Number.isFinite(prev.peak)&&prev.peak>frame.peak
+      ?{...frame,peak:prev.peak,peakTime:prev.peakTime}
+      :frame);
   }
   function recordedAt(t){
     const out=[];
@@ -1157,7 +1161,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const label=fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {history.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';meter.textContent='— dBFS';peaks.textContent='—';}
+  function clear() {history.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -1223,19 +1227,24 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const n=top.length?top.map(p=>p.hz>=1000?(p.hz/1000).toFixed(2)+' kHz':Math.round(p.hz)+' Hz').join(' · '):'—';
     lastPeakLabel=n;
   }
-  function rmsLevel() {
-    if(!levelTaps.length)return null;
-    let energy=0, samples=0;
+  const FULL_SCALE_SAMPLE=32767/32768;
+  function meterStats(t) {
+    if(!levelTaps.length)return {level:null,peak:null,peakTime:t};
+    let energy=0,samples=0,max=0,peakTime=t;
     levelTaps.forEach((tap,i)=>{
       const frame=levelFrames[i];tap.getFloatTimeDomainData(frame);
-      for(const sample of frame)energy+=sample*sample;
+      for(let j=0;j<frame.length;j++){
+        const sample=frame[j],a=Math.abs(sample);energy+=sample*sample;
+        if(a>max){max=a;peakTime=t-(frame.length-1-j)/ctx.sampleRate;}
+      }
       samples+=frame.length;
     });
-    return 10*Math.log10(Math.max(1e-12,energy/samples));
+    return {level:10*Math.log10(Math.max(1e-12,energy/samples)),peakTime,
+      peak:max>=FULL_SCALE_SAMPLE?Math.max(0,20*Math.log10(max)):20*Math.log10(Math.max(1e-6,max))};
   }
   const clip = x => Math.max(0,Math.min(1,x));
   const palette=Array.from({length:17},(_,j)=>{
-    const v=j/16, stops=v<.5?[[61,138,255],[255,187,89]]:[[255,187,89],[255,86,111]], f=v<.5?v*2:(v-.5)*2;
+    const v=j/16, stops=v<.5?[[61,138,255],[255,187,89]]:[[255,187,89],[255,48,69]], f=v<.5?v*2:(v-.5)*2;
     const rgb=stops[0].map((q,i)=>Math.round(q+f*(stops[1][i]-q))).join(',');
     return Array.from({length:17},(_,a)=>'rgba('+rgb+','+(a/16)+')');
   });
@@ -1258,18 +1267,28 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const [x]=at(t-age,0);
       mc.fillStyle='#99afca';mc.fillText(age?'−'+age+'s':'now',Math.min(x,w-18),h-4);
     }
-    let lastPoint=null,latest=null;
+    let lastPoint=null,latest=null,peak=-Infinity;
     for(const frame of frames){
       if(frame.t<t-span||!Number.isFinite(frame.level))continue;
       const xy=at(frame.t,frame.level);
       if(lastPoint){
-        mc.strokeStyle=energyColor((frame.level+60)/60,.98);
+        mc.strokeStyle='#ffba68';
         mc.lineWidth=1.8;mc.beginPath();mc.moveTo(...lastPoint);mc.lineTo(...xy);mc.stroke();
       }
       lastPoint=xy;latest=frame.level;
+      if(!Number.isFinite(frame.peak)||frame.peakTime<t-span||frame.peakTime>t+.001)continue;
+      peak=Math.max(peak,frame.peak);
+      if(frame.peak>=-1){
+        const [x,y]=at(frame.peakTime,0);
+        mc.strokeStyle=frame.peak>=0?'#ff244b':'#ffab63';
+        mc.lineWidth=frame.peak>=0?3:2;
+        mc.beginPath();mc.moveTo(x,y);mc.lineTo(x,y+9);mc.stroke();
+      }
     }
-    const label=latest===null?'— dBFS':latest<=-90?'≤ −90 dBFS':Math.round(latest)+' dBFS';
+    const rms=latest===null?'— dBFS':latest<=-90?'≤ −90 dBFS':Math.round(latest)+' dBFS';
+    const label=latest===null?rms:rms+' RMS'+(Number.isFinite(peak)?' · '+(peak>=0?'≥ 0':peak.toFixed(1))+' peak': '');
     if(meter.textContent!==label)meter.textContent=label;
+    meter.style.color=peak>=0?'#ff4762':peak>=-1?'#ffab63':'';
   }
   function read(t) {
     analyser.getFloatFrequencyData(bins);bassAnalyser.getFloatFrequencyData(bassBins);
@@ -1356,7 +1375,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const t=audio.currentTime;
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     if(t-last>=frameGap-.003){
-      const frame={t,v:analyser?read(t):silent,level:rmsLevel(),peaks:lastPeakLabel};
+      const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel};
       history.push(frame);remember(frame);
       while(history.length && (t-history[0].t>span || history.length>200))history.shift();
       last=t;
@@ -1417,7 +1436,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const stereo=ctx.createGain(),split=ctx.createChannelSplitter(2),silentSink=ctx.createGain();
           stereo.channelCount=2;stereo.channelCountMode='explicit';stereo.channelInterpretation='speakers';
           silentSink.gain.value=0;input.connect(stereo);stereo.connect(split);silentSink.connect(ctx.destination);
-          levelTaps=[0,1].map(i=>{const tap=ctx.createAnalyser();tap.fftSize=2048;split.connect(tap,i);tap.connect(silentSink);return tap;});
+          levelTaps=[0,1].map(i=>{const tap=ctx.createAnalyser();tap.fftSize=ctx.sampleRate>56000?4096:2048;split.connect(tap,i);tap.connect(silentSink);return tap;});
           levelFrames=levelTaps.map(tap=>new Float32Array(tap.fftSize));
         }
         bins=new Float32Array(analyser.frequencyBinCount);
