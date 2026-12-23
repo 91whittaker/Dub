@@ -1261,6 +1261,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return Math.max(0,Math.min(1,(peak+83)/59));
     });
   }
+  // The canvas exaggerates faint FFT residue into separate ripples. A soft
+  // display floor keeps those bands level without modifying measured data.
+  function trailHeight(v){
+    const floor=13/59, full=25/59; // about -70 and -58 dB on the spectrum scale
+    if(v<=floor)return 0;
+    if(v>=full)return v;
+    const k=(v-floor)/(full-floor);
+    return v*k*k*(3-2*k);
+  }
   function paint() {
     if (!c) return;
     const r=canvas.getBoundingClientRect(), d=dpr();
@@ -1295,7 +1304,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
       for(let i=0;i<cols;i++){
         const v=lo[i]+(hi[i]-lo[i])*k;values[i]=v;
-        pts[2*i]=w*(.50+(i/(cols-1)-.50)*.87*scale+.045*a);pts[2*i+1]=y-v*dy;
+        pts[2*i]=w*(.50+(i/(cols-1)-.50)*.87*scale+.045*a);pts[2*i+1]=y-trailHeight(v)*dy;
       }
       if(prior){
         for(let i=0;i<cols-1;i+=cellStride){
