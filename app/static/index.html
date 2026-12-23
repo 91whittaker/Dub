@@ -502,7 +502,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <div id="dubDepthTools" class="dv-explore-tools" hidden>
       <button id="dubDepthReset" type="button">Reset view</button>
-      <small id="dubDepthHint">Swipe or drag left and right to rotate. Pinch or use +/− to zoom. Shift-drag to pan.</small>
+      <small id="dubDepthHint">Swipe to rotate. Tap the graph to reset. Pinch or use +/− to zoom.</small>
     </div>
     <section id="dubEditPopup" class="dv-preview" aria-labelledby="dubEditTitle" hidden>
       <div class="dv-preview-title"><strong id="dubEditTitle">Private gain preview</strong><span id="dubEditMode">One edit · no export</span></div>
@@ -1428,9 +1428,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
   let useSideways3D=false,useWireframe=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false;
   const depthTools=byId('dubDepthTools');
   const depthPoints=new Map();
-  let depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
+  const depthTapSlop=8,depthTapTime=420;
+  let depthTap=null,depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
   const depthClamp=(v,l,h)=>Math.min(h,Math.max(l,v));
   function clearDepthPointers(){
+    depthTap=null;
     for(const id of depthPoints.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
     depthPoints.clear();
   }
@@ -1462,12 +1464,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(e.pointerType!=='touch')e.preventDefault();
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
+    depthTap=depthPoints.size?null:{id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp};
     depthPoints.set(e.pointerId,[e.clientX,e.clientY]);
   });
   canvas.addEventListener('pointermove',e=>{
     const prev=depthPoints.get(e.pointerId);
     if(!canOrbitDepth()||!prev)return;
     const [x,y]=[e.clientX,e.clientY], dx=x-prev[0],dy=y-prev[1];
+    if(depthTap?.id===e.pointerId){
+      if(Math.hypot(x-depthTap.x,y-depthTap.y)<depthTapSlop)return;
+      depthTap=null;
+    }
     if(!depthExplore&&e.pointerType==='touch'&&depthPoints.size===1&&Math.abs(dy)>Math.abs(dx))return;
     if(!dx&&!dy)return;
     engageDepth();
@@ -1481,7 +1488,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
     else if(dx)orbitDepth(dx/Math.max(1,canvas.clientWidth));
     depthPoints.set(e.pointerId,[x,y]);showDraggedTrail();
   });
-  for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>depthPoints.delete(e.pointerId));
+  canvas.addEventListener('pointerup',e=>{
+    const tap=depthTap;
+    if(tap?.id===e.pointerId)depthTap=null;
+    const hadPointer=depthPoints.delete(e.pointerId);
+    if(!hadPointer||!canOrbitDepth()||!depthExplore||tap?.id!==e.pointerId||depthPoints.size)return;
+    if(e.timeStamp-tap.time<=depthTapTime&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<depthTapSlop){
+      resetDepth();paint();
+    }
+  });
+  for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
+    if(depthTap?.id===e.pointerId)depthTap=null;
+    depthPoints.delete(e.pointerId);
+  });
   canvas.addEventListener('keydown',e=>{
     if(!canOrbitDepth())return;
     const moves={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
