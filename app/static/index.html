@@ -285,6 +285,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-level-note{margin:4px 0 2px;color:#adc0d8;font-size:.7rem}
 .dub-viewer .dv-guide{margin-top:8px;border:1px solid #263451;border-radius:10px;background:#0c1627;color:#cdddf1;font-size:.78rem}
 .dub-viewer .dv-guide summary{padding:9px 10px;font-weight:650;cursor:pointer}
+.dub-viewer .dv-signal-controls{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;padding:1px 10px 5px}
+.dub-viewer .dv-signal-controls label{display:flex;gap:4px;align-items:center}
+.dub-viewer .dv-signal-controls select,.dub-viewer .dv-signal-controls input[type=number]{background:#14263e;border:1px solid #385674;border-radius:6px;color:#eaf3ff;font:inherit;padding:5px;max-width:100%}
+.dub-viewer .dv-signal-controls input[type=number]{width:5rem}
+.dub-viewer .dv-signal-status{color:#a8bdd4;margin:0;padding:1px 10px 8px}
 .dub-viewer .dv-guide dl{display:grid;grid-template-columns:auto 1fr;gap:7px 10px;margin:0;padding:0 10px 10px}
 .dub-viewer .dv-guide dt{color:#dceaf9;font-weight:650}
 .dub-viewer .dv-guide dd{margin:0;color:#adc0d8;line-height:1.4}
@@ -546,6 +551,27 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <input type="range" id="dubViewerSeek" aria-label="Seek in audio" min="0" max="0" step=".01" value="0" disabled>
       <span id="dubViewerClock">0:00 / 0:00</span>
     </div>
+    <details id="dubSignalGenerator" class="dv-guide dv-signal-generator">
+      <summary>Signal generator</summary>
+      <div class="dv-signal-controls">
+        <label for="dubSignalPreset">Signal
+          <select id="dubSignalPreset">
+            <option value="tone">Sine tone</option>
+            <option value="1000">1 kHz</option>
+            <option value="15000">15 kHz</option>
+            <option value="17500">17.5 kHz</option>
+            <option value="19500">19.5 kHz</option>
+            <option value="19900">19.9 kHz</option>
+            <option value="sweep">Sweep · 10–19.9 kHz</option>
+          </select>
+        </label>
+        <label for="dubSignalHz">Hz <input id="dubSignalHz" type="number" min="20" max="20000" step="1" value="1000" inputmode="numeric"></label>
+        <button id="dubSignalLoad" type="button">Load test signal</button>
+        <button id="dubSignalStop" type="button" disabled>Stop test</button>
+        <label class="dv-signal-monitor"><input id="dubSignalMonitor" type="checkbox" disabled> Listen quietly</label>
+      </div>
+      <p id="dubSignalStatus" class="dv-signal-status" role="status">Local only · −24 dBFS peak · Muted by default. Load a signal, then use Play.</p>
+    </details>
     <details class="dv-guide">
       <summary>How to read Dub</summary>
       <dl>
@@ -1366,6 +1392,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const play = byId('dubViewerPlay'), seek = byId('dubViewerSeek');
   const status = byId('dubViewerStatus'), clock = byId('dubViewerClock');
   const sourceFile = byId('sourceFile');
+  let activeSignal=null,signalBusy=false;
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
   const regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const spectrumAngleKey=byId('dub3DAngleKey');
@@ -1914,7 +1941,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const exactTime=t=>{const cs=Math.round(100*t),sec=Math.floor(cs/100);
     return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')+'.'+String(cs%100).padStart(2,'0');};
   async function beginSummary(){
-    if(!loudnessView()||summaryStarted||!localFile||!dur())return;
+    if(activeSignal||!loudnessView()||summaryStarted||!localFile||!dur())return;
     summaryStarted=true;const epoch=summaryEpoch,file=localFile;
     if(dur()>300||file.size>25*1024*1024){summaryStatus.textContent='Whole-track analysis is limited to 5 minutes and 25 MB. Live meters still work.';return;}
     const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
@@ -2623,6 +2650,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   const maxEditSeconds=180, maxEditBytes=25*1024*1024;
   function editSourceBlocked(){
+    if(activeSignal)return 'Stop the test signal to edit your track.';
     if(!localFile||!objectURL)return 'Choose an audio file above to preview gain.';
     if(dur()>maxEditSeconds+.05||localFile.size>maxEditBytes)return 'Gain preview supports local mono/stereo audio up to 3 minutes and 25 MB. You can still play this file unchanged.';
     return '';
@@ -2634,7 +2662,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     editGain.disabled=busy||!editSelection||blocked;editWhole.disabled=editGain.disabled;
     editApply.disabled=editGain.disabled;
     editApply.textContent=editRendering?'Rendering…':'Preview gain';
-    editAB.disabled=busy||!editPair;editUndo.disabled=editSwapping||(!editPair&&!editRendering);
+    editAB.disabled=Boolean(activeSignal)||busy||!editPair;editUndo.disabled=Boolean(activeSignal)||editSwapping||(!editPair&&!editRendering);
     editAB.textContent=editSide==='B'?'Listen to original (A)':'Listen to edit (B)';
     editMode.textContent=editPair?(editSide==='B'?'B · Edit':'A · Original')+(editPair.whole?' · Whole track':' · Selected time'):'One edit · no export';
   }
@@ -2760,7 +2788,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }catch(e){if(epoch===editEpoch){releaseEditWorker();renderFailed(e.message);}}
   });
   editAB.addEventListener('click',async()=>{
-    const p=editPair;if(!p||editRendering||editSwapping)return;
+    const p=editPair;if(activeSignal||!p||editRendering||editSwapping)return;
     const target=editSide==='B'?'A':'B',epoch=editEpoch;
     editSwapping=true;syncEditControls();
     try{
@@ -2770,7 +2798,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     finally{if(epoch===editEpoch){editSwapping=false;syncEditControls();}}
   });
   editUndo.addEventListener('click',async()=>{
-    if(editSwapping)return;
+    if(activeSignal||editSwapping)return;
     stopEditWork();
     const prior=editPair,epoch=editEpoch;
     editSwapping=true;syncEditControls();
@@ -2801,16 +2829,102 @@ $("#fileForm").addEventListener("submit", async (event) => {
     useLinearDepth=nextLinear;useWireframe=mode==='depth-mesh';useSurface=mode==='depth-surface';
     if(modeChanged)resetRegion();
     else flatControls();
-    levelPanel.hidden=trackSummary.hidden=!loudnessView();
+    levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||!loudnessView();
     beginSummary();paint();begin();
   }
   views.addEventListener('change',selectView);
+  const signalPanel=byId('dubSignalGenerator'),signalPreset=byId('dubSignalPreset'),signalHz=byId('dubSignalHz'),
+    signalLoad=byId('dubSignalLoad'),signalStop=byId('dubSignalStop'),signalMonitor=byId('dubSignalMonitor'),signalStatus=byId('dubSignalStatus');
+  const signalPlayerSubmit=byId('fileSubmit');
+  function setSignalMonitor(){
+    if(!monitorOut)return;
+    // Only the listener is muted. Spectrum and both meters tap the real PCM.
+    const gain=activeSignal?(signalMonitor.checked?.5:0):1;
+    monitorOut.gain.setValueAtTime(gain,ctx.currentTime);
+  }
+  function testSignalWav(hz,sweep){
+    const rate=48000,seconds=8,n=rate*seconds,wav=new ArrayBuffer(44+2*n),d=new DataView(wav);
+    const put=(i,s)=>{for(let c=0;c<s.length;c++)d.setUint8(i+c,s.charCodeAt(c));};
+    put(0,'RIFF');d.setUint32(4,36+2*n,true);put(8,'WAVE');put(12,'fmt ');d.setUint32(16,16,true);
+    d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,rate,true);d.setUint32(28,2*rate,true);
+    d.setUint16(32,2,true);d.setUint16(34,16,true);put(36,'data');d.setUint32(40,2*n,true);
+    const amp=10**(-24/20),k=Math.log(19900/10000)/seconds;
+    for(let i=0;i<n;i++){
+      const t=i/rate,cycles=sweep?10000*Math.expm1(k*t)/k:hz*t;
+      const fade=Math.min(1,t/.02,(seconds-t)/.02);
+      d.setInt16(44+2*i,Math.round(32767*amp*fade*Math.sin(2*Math.PI*cycles)),true);
+    }
+    return new Blob([wav],{type:'audio/wav'});
+  }
+  function signalControls(){
+    signalLoad.disabled=Boolean(activeSignal)||signalBusy;
+    signalStop.disabled=!activeSignal||signalBusy;
+    signalMonitor.disabled=!activeSignal||signalBusy;
+    signalPreset.disabled=Boolean(activeSignal)||signalBusy;
+    signalHz.disabled=Boolean(activeSignal)||signalBusy||signalPreset.value==='sweep';
+  }
+  signalPreset.addEventListener('change',()=>{
+    if(signalPreset.value!=='tone'&&signalPreset.value!=='sweep')signalHz.value=signalPreset.value;
+    signalControls();
+  });
+  signalHz.addEventListener('input',()=>{signalPreset.value='tone';});
+  signalMonitor.addEventListener('change',setSignalMonitor);
+  signalLoad.addEventListener('click',async()=>{
+    if(activeSignal||signalBusy)return;
+    if(switching||localBusy||editRendering||editSwapping){signalStatus.textContent='Finish the current file action before loading a test signal.';return;}
+    const sweep=signalPreset.value==='sweep',hz=signalHz.valueAsNumber;
+    if(!sweep&&(!Number.isInteger(hz)||hz<20||hz>20000)){
+      signalStatus.textContent='Enter a whole frequency from 20 to 20,000 Hz.';signalHz.focus();return;
+    }
+    const url=URL.createObjectURL(testSignalWav(hz,sweep));
+    activeSignal={url,src:audio.getAttribute('src'),pos:audio.currentTime,history:history.slice(),played:new Map(played),
+      regionView,regionStart,regionEnd,regionCursor,sourceDisabled:sourceFile.disabled,submitDisabled:signalPlayerSubmit.disabled};
+    signalBusy=true;signalMonitor.checked=false;signalControls();switching=true;
+    audio.pause();cancel();setSignalMonitor();resetSeek();resetRegion();played.clear();clear();syncLufs(true,false);
+    trackSummary.hidden=true;sourceFile.disabled=signalPlayerSubmit.disabled=true;syncEditControls();
+    try{
+      const loaded=mediaEvent('loadedmetadata');
+      audio.src=url;audio.load();await loaded;
+      signalStatus.textContent=(sweep?'10–19.9 kHz sweep':regionFreq(hz)+' sine')+' loaded. Press Play to view it; listening starts muted.';
+    }catch(e){signalStatus.textContent=e.message;}
+    finally{signalBusy=false;signalControls();if(!signalPanel.open)restoreSignal();}
+  });
+  async function restoreSignal(){
+    const saved=activeSignal;
+    if(!saved||signalBusy)return;
+    signalBusy=true;signalControls();switching=true;audio.pause();cancel();resetSeek();
+    clear();played.clear();for(const [k,v] of saved.played)played.set(k,v);
+    try{
+      if(saved.src){
+        const loaded=mediaEvent('loadedmetadata');
+        audio.src=saved.src;audio.load();await loaded;
+        if(saved.pos>.015){
+          const landed=mediaEvent('seeked');audio.currentTime=Math.min(saved.pos,dur());await landed;
+        }
+      }else{
+        audio.removeAttribute('src');audio.load();play.disabled=seek.disabled=true;
+      }
+      signalStatus.textContent=saved.src?'Test stopped. Your track is at its previous position.':'Test stopped.';
+    }catch(e){signalStatus.textContent=e.message;}
+    finally{
+      activeSignal=null;signalBusy=false;switching=false;signalMonitor.checked=false;setSignalMonitor();
+      URL.revokeObjectURL(saved.url);
+      history.splice(0,history.length,...saved.history);last=history.at(-1)?.t??-Infinity;
+      if(flatMode&&!detailMode){regionView=saved.regionView;regionStart=saved.regionStart;regionEnd=saved.regionEnd;regionCursor=saved.regionCursor;}
+      else resetRegion();
+      sourceFile.disabled=saved.sourceDisabled;signalPlayerSubmit.disabled=saved.submitDisabled;
+      trackSummary.hidden=!loudnessView();signalControls();flatControls();syncEditControls();timer();paint();
+    }
+  }
+  signalStop.addEventListener('click',restoreSignal);
+  signalPanel.addEventListener('toggle',()=>{if(!signalPanel.open)restoreSignal();});
+  window.addEventListener('pagehide',e=>{if(activeSignal&&!e.persisted)URL.revokeObjectURL(activeSignal.url);});
   const bpmMode=()=>document.querySelector('[data-mode="bpm"][aria-pressed="true"]')!==null;
   const form=byId('fileForm');
   if(sourceFile){
     sourceFile.addEventListener('change',()=>{
       const selected=sourceFile.files[0];
-      if(localBusy||!bpmMode()||!selected||!selected.size)return;
+      if(activeSignal||localBusy||!bpmMode()||!selected||!selected.size)return;
       load(selected);
       if(typeof form.requestSubmit==='function')form.requestSubmit();
       else byId('fileSubmit').click();
@@ -2834,6 +2948,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const input=ctx.createMediaElementSource(audio);input.connect(analyser);input.connect(bassAnalyser);
         monitorInput=input;monitorDry=ctx.createGain();monitorOut=ctx.createGain();
         monitorInput.connect(monitorDry);monitorDry.connect(monitorOut);monitorOut.connect(ctx.destination);
+        setSignalMonitor();
         syncMonitor(true);
         setupLufs(input);
         // Upmix mono to identical left/right for a true channel-mean RMS.
