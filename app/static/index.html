@@ -366,6 +366,22 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-stage.dv-linear-frequency-3d .dv-band-axis button{position:static;transform:none;min-height:44px;padding:3px 4px;border:1px solid #263b54}
 @media(max-width:460px){.dub-viewer .dv-stage.dv-linear-frequency-3d .dv-band-axis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}}
 </style>
+<style id="dub-sample-peak-rail-style">
+.dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 66px}
+.dub-viewer .dv-meter-pair{display:grid;grid-template-columns:minmax(0,1fr) 24px 24px;gap:2px;align-items:start}
+.dub-viewer .dv-meter-pair .dv-lufs-gauge{display:block;min-width:0}
+.dub-viewer .dv-meter-pair .dv-lufs-ticks{height:var(--dub-spectrum-height)}
+.dub-viewer .dv-meter-pair .dv-lufs-segments{height:100%;margin-inline:auto}
+.dub-viewer .dv-meter-pair .dv-lufs-number,.dub-viewer .dv-meter-pair .dv-lufs-caption{text-align:center}
+.dub-viewer .dv-meter-pair .dv-lufs-caption{white-space:normal}
+.dub-viewer [data-peak-heat="near"] .dv-lufs-segments b[data-lit],.dub-viewer .dv-peak-number[data-peak-heat="near"]{color:#ff244e;background-color:#ff244e}
+.dub-viewer [data-peak-heat="full"] .dv-lufs-segments b[data-lit],.dub-viewer .dv-peak-number[data-peak-heat="full"]{color:#ff4668;background-color:#ff4668}
+.dub-viewer .dv-peak-number[data-peak-heat]{background:none}
+@media(max-width:420px){
+  .dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 60px}
+  .dub-viewer .dv-meter-pair{grid-template-columns:minmax(0,1fr) 22px 22px}
+}
+</style>
 </head>
 <body>
 <main class="wrap">
@@ -466,14 +482,25 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <p id="dub3DAngleBands" class="dv-angle-controls-caption" hidden>Band filters · separate from the linear scale</p>
       <div id="dubBandAxis" class="dv-key dv-freq-axis dv-band-axis" role="group" aria-label="Frequency band display" aria-describedby="dubBandNote"></div>
     </div>
-      <aside class="dv-lufs-column">
+      <aside class="dv-lufs-column dv-meter-pair">
+        <div class="dv-lufs-ticks" aria-hidden="true"><span style="--rail-top:0%">0</span><span style="--rail-top:16.66667%">−10</span><span style="--rail-top:33.33333%">−20</span><span style="--rail-top:50%">−30</span><span style="--rail-top:66.66667%">−40</span><span style="--rail-top:83.33333%">−50</span><span style="--rail-top:100%">−60</span></div>
+        <div>
         <div id="dubMomentaryLufsRail" class="dv-lufs-gauge" role="meter" aria-label="Momentary loudness in LUFS"
              aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" aria-valuetext="No momentary LUFS reading">
-          <div class="dv-lufs-ticks" aria-hidden="true"><span style="--rail-top:0.00000%">0</span><span style="--rail-top:16.66667%">−10</span><span style="--rail-top:33.33333%">−20</span><span style="--rail-top:50.00000%">−30</span><span style="--rail-top:66.66667%">−40</span><span style="--rail-top:83.33333%">−50</span><span style="--rail-top:100.00000%">−60</span></div>
           <div class="dv-lufs-segments" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
         </div>
         <output id="dubMomentaryLufsRailValue" class="dv-lufs-number" aria-hidden="true">—</output>
-        <span class="dv-lufs-caption" title="Momentary loudness · 400 ms" aria-hidden="true">M · LUFS</span>
+        <span class="dv-lufs-caption" title="Momentary loudness · 400 ms" aria-hidden="true">M<br>LUFS</span>
+        </div>
+        <div>
+          <div id="dubSamplePeakRail" class="dv-lufs-gauge" role="meter" aria-label="Sample peak in dBFS"
+            aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" aria-valuetext="No sample peak reading"
+            title="Highest measured sample peak in the last 0.75 seconds of playback; holds on pause.">
+            <div class="dv-lufs-segments" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+          </div>
+          <output id="dubSamplePeakRailValue" class="dv-lufs-number dv-peak-number" aria-hidden="true">—</output>
+          <span class="dv-lufs-caption" aria-hidden="true">Peak<br>dBFS</span>
+        </div>
       </aside>
     </div>
     <p class="dv-peaks"><span>Prominent frequencies</span><output id="dubViewerPeaks" aria-label="Prominent measured spectral frequencies">—</output></p>
@@ -510,7 +537,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <dt>Frequency</dt><dd>Hz means cycles per second, not loudness. Bass is left, mids are in the center, and treble is right. Below 20 Hz, Dub can show activity you might not hear. The listed peaks are the strongest frequencies right now.</dd>
         <dt>Waterfall</dt><dd>Each line shows a moment in time. “Now” is nearest you; older sound recedes. Higher ridges show stronger measured frequency bands. Both spectrum views use blue to cyan to white, with white for the strongest levels, not clipping.</dd>
         <dt>RMS &amp; LUFS</dt><dd>The yellow RMS line shows short-window signal energy. LUFS weights frequencies to estimate perceived loudness: M is 0.4 seconds, S is 3 seconds, and Integrated summarizes the whole track.</dd>
-        <dt>Peaks &amp; clipping</dt><dd>In the separate loudness chart, short red dashes mark mix peaks within 1 dB of full scale; longer bright-core dashes mean 0 dBFS or higher. A brief peak can happen while the yellow line stays low. Red flags possible clipping; it doesn’t prove the recording clipped.</dd>
+        <dt>Peaks &amp; clipping</dt><dd>The side meter shows the highest measured sample peak over 0.75 seconds and holds when paused. In the separate loudness chart, short red dashes mark mix peaks within 1 dB of full scale; longer bright-core dashes mean 0 dBFS or higher. A brief peak can happen while the yellow line stays low. Red flags possible clipping; it doesn’t prove the recording clipped.</dd>
       </dl>
     </details>
     <p id="dubViewerStatus" class="dv-status" role="status"></p>
@@ -1263,6 +1290,43 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const levelPanel=byId('dubViewerLevelPanel'), meter=byId('dubViewerLevelNow'), lufsMeter=byId('dubViewerLufs');
   const momentaryLufsRail=byId('dubMomentaryLufsRail'), momentaryLufsRailValue=byId('dubMomentaryLufsRailValue');
   const momentaryLufsSegments=Array.from(momentaryLufsRail.querySelectorAll('b'));
+  const samplePeakRail=byId('dubSamplePeakRail'),samplePeakRailValue=byId('dubSamplePeakRailValue');
+  const samplePeakSegments=Array.from(samplePeakRail.querySelectorAll('b'));
+  let peakRailSince=null,lastPeakLit=0,lastPeakRailLabel='No sample peak reading';
+  function paintSamplePeakRail(value){
+    const measured=Number.isFinite(value),onScale=measured?Math.max(-60,Math.min(0,value)):-60;
+    const lit=Math.round((onScale+60)/60*samplePeakSegments.length);
+    if(lit!==lastPeakLit){
+      for(let i=Math.min(lit,lastPeakLit);i<Math.max(lit,lastPeakLit);i++)
+        samplePeakSegments[i].toggleAttribute('data-lit',i<lit);
+      lastPeakLit=lit;
+    }
+    const heat=measured&&value>=0?'full':measured&&value>=-1?'near':'';
+    const numeric=measured?((value>0?'+':'')+value.toFixed(1).replace('-', '−')):'—';
+    const label=measured?(value>0?'Above 0':numeric)+' dBFS sample peak · 0.75-second hold':'No sample peak reading';
+    if(samplePeakRail.dataset.peakHeat!==heat)samplePeakRail.dataset.peakHeat=samplePeakRailValue.dataset.peakHeat=heat;
+    if(label!==lastPeakRailLabel){
+      samplePeakRailValue.textContent=numeric;
+      samplePeakRail.setAttribute('aria-valuenow',String(Number(onScale.toFixed(1))));
+      samplePeakRail.setAttribute('aria-valuetext',label);
+      lastPeakRailLabel=label;
+    }
+  }
+  function clearSamplePeakRail(){
+    peakRailSince=null;paintSamplePeakRail(null);
+  }
+  function updateSamplePeakRail(t,frames){
+    if(seekPreview!==null)return;
+    peakRailSince??=t;
+    const from=Math.max(peakRailSince,t-.75);
+    let peak=-Infinity;
+    for(let i=frames.length-1;i>=0;i--){
+      const f=frames[i];
+      if(f.t<from)break;
+      if(f.t<=t&&Number.isFinite(f.peak))peak=Math.max(peak,f.peak);
+    }
+    paintSamplePeakRail(peak);
+  }
   let lastMomentaryLit=0,lastMomentaryLabel='No momentary LUFS reading';
   function paintMomentaryLufsRail(value){
     const measured=Number.isFinite(value);
@@ -1951,7 +2015,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const label=fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {history.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {clearSamplePeakRail();history.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -1981,7 +2045,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function scrub(final) {
     const t=Number(seek.value);
     if(!dur()||!Number.isFinite(t))return;
-    dragging=!final;seekPreview=t;seekJob={t,final};timer();showDraggedTrail();seekWork();
+    clearSamplePeakRail();dragging=!final;seekPreview=t;seekJob={t,final};timer();showDraggedTrail();seekWork();
   }
   function settleSeek() {
     const t=audio.currentTime, past=recordedAt(t);
@@ -2298,7 +2362,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(t-last>=frameGap-.003){
       const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
       if(detailMode&&analyser)frame.detail=measureDetail();
-      history.push(frame);remember(frame);
+      history.push(frame);remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200))history.shift();
       last=t;
     }
@@ -2589,7 +2653,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   audio.addEventListener('play',()=>{play.textContent='Pause';syncLufs();begin();});
   audio.addEventListener('pause',()=>{play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
   audio.addEventListener('ended',()=>{play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
-  audio.addEventListener('seeking',()=>{syncLufs(true,false);cancel();timer();});
+  audio.addEventListener('seeking',()=>{clearSamplePeakRail();syncLufs(true,false);cancel();timer();});
   audio.addEventListener('seeked',()=>{syncLufs();settleSeek();});
   seek.addEventListener('input',()=>scrub(false));
   seek.addEventListener('change',()=>scrub(true));
