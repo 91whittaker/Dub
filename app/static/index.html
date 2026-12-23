@@ -449,6 +449,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <optgroup label="Spectrum">
           <option value="depth" selected>3D waterfall</option>
           <option value="depth-linear">3D waterfall · Equal Hz</option>
+          <option value="depth-mesh">3D wireframe</option>
           <option value="sideways">3D sideways</option>
           <option value="2d">2D spectrum</option>
           <option value="detail">2D Detail</option>
@@ -456,6 +457,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <optgroup label="Spectrum + loudness">
           <option value="depth+loudness">3D waterfall + loudness</option>
           <option value="depth-linear+loudness">3D waterfall · Equal Hz + loudness</option>
+          <option value="depth-mesh+loudness">3D wireframe + loudness</option>
           <option value="sideways+loudness">3D sideways + loudness</option>
           <option value="2d+loudness">2D spectrum + loudness</option>
           <option value="detail+loudness">2D Detail + loudness</option>
@@ -1366,7 +1368,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
-  let useSideways3D=false,useLinearDepth=false;
+  let useSideways3D=false,useLinearDepth=false,useWireframe=false;
   const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools');
   const depthPoints=new Map();
   let depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
@@ -1510,7 +1512,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       :flatMode?'Live 2D spectrogram: time left to right, bass at bottom, treble at top.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :depthExplore?'Interactive frequency waterfall camera'
-      :useLinearDepth?'Frequency waterfall with equal hertz intervals: 20 hertz on the left, 20 kilohertz on the right.':regionAria);
+      :useLinearDepth?'Frequency waterfall with equal hertz intervals: 20 hertz on the left, 20 kilohertz on the right.'
+      :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.':regionAria);
     regionReadout();
     if(flatMode&&!regionBounds()&&!detailMode&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Snapshot freezes the map without pausing playback.';
     if(detailMode)regionInfo.textContent='108 divisions · Read-only · Choose 2D spectrum for Snapshot and gain.';
@@ -1764,20 +1767,23 @@ $("#fileForm").addEventListener("submit", async (event) => {
   renderAges.push(0);
   function visitStableRows(t,frames,visit){
     if(!frames.length)return;
-    let i=0;
+    let i=0,run=0;
     for(const age of renderAges){
       const want=t-age;
       if(want<frames[0].t-.05){visit(null);continue;}
-      while(i+1<frames.length && frames[i+1].t<=want)i++;
+      while(i+1<frames.length && frames[i+1].t<=want){
+        if(frames[i+1].t-frames[i].t>.18)run++;
+        i++;
+      }
       const p=frames[i],q=frames[i+1]||p;
       if(q.t-p.t>.18 && Math.abs(want-p.t)>.08 && Math.abs(q.t-want)>.08){visit(null);continue;}
       if(q===p && Math.abs(want-p.t)>.09){visit(null);continue;}
       if(q.t-p.t>.18){
         const n=Math.abs(want-p.t)<=Math.abs(q.t-want)?p:q;
-        visit(age,n.v,n.v,0,n.upper,n.upper);
+        visit(age,n.v,n.v,0,n.upper,n.upper,run+(n===q?1:0));
       }else{
         const k=q===p?0:Math.max(0,Math.min(1,(want-p.t)/(q.t-p.t)));
-        visit(age,p.v,q.v,k,p.upper,q.upper);
+        visit(age,p.v,q.v,k,p.upper,q.upper,run);
       }
     }
   }
@@ -2282,7 +2288,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       ...upperCenters.map((hz,j)=>[mappedHz(hz),hz<bounds[35]?34:35,j]),
       [edges[end],end-1,end===cols?-3:upperCells-1]
     ]);
-    let prior=null,priorValues=null,slot=0;
+    let prior=null,priorValues=null,slot=0,priorRun=-1,meshStarted=false;
     // At the rear, draw near rows last as in the front-facing default.
     const visitCameraRows=(visit)=>{
       if(!cameraMoved||cy>=0){visitStableRows(t,frames,visit);return;}
@@ -2290,8 +2296,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
       visitStableRows(t,frames,(...layer)=>layers.push(layer));
       for(let i=layers.length-1;i>=0;i--)visit(...layers[i]);
     };
-    visitCameraRows((age,lo,hi,k,loUpper,hiUpper)=>{
-      if(age===null){prior=null;priorValues=null;return;}
+    visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
+      if(age===null || (useWireframe&&priorRun!==run)){
+        prior=null;priorValues=null;meshStarted=false;
+        if(age===null)return;
+      }
       const alpha=(1-age/span)*.82+.12;
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
       let ix=0;
@@ -2302,6 +2311,29 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const low=j>=0&&loUpper?loUpper[j]:lo[i],high=j>=0&&hiUpper?hiUpper[j]:hi[i];
           const v=j<=-2?0:trailHeight(low+(high-low)*k,hz);
           values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
+        }
+        if(useWireframe){
+          if(prior){
+            // Build actual triangle edges between matching measured bins and
+            // adjacent measured rows. Batch strokes per time row.
+            const drawRow=row=>{
+              c.moveTo(row[2*from],row[2*from+1]);
+              for(let a=from+1;a<ix;a++)c.lineTo(row[2*a],row[2*a+1]);
+            };
+            c.strokeStyle='rgba(103,215,255,'+(alpha*.36)+')';c.lineWidth=.65;
+            c.beginPath();
+            for(let a=from;a<ix;a++){
+              const u=2*a;
+              c.moveTo(prior[u],prior[u+1]);c.lineTo(pts[u],pts[u+1]);
+              if(a<ix-1){c.moveTo(prior[u],prior[u+1]);c.lineTo(pts[u+2],pts[u+3]);}
+            }
+            c.stroke();
+            c.strokeStyle='rgba(103,215,255,'+(alpha*.78)+')';c.lineWidth=age<.1?1.45:.8;
+            c.beginPath();
+            if(!meshStarted)drawRow(prior);
+            drawRow(pts);c.stroke();
+          }
+          continue;
         }
         if(prior){
           // Use broader surface faces like the original waterfall wherever
@@ -2360,7 +2392,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
           c.stroke();
         }
       }
-      prior=pts;priorValues=values;
+      if(useWireframe&&prior)meshStarted=true;
+      prior=pts;priorValues=values;priorRun=run;
     });
     if(useSideways3D){
       c.font='10px ui-monospace, monospace';c.textAlign='center';
@@ -2639,7 +2672,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const nextDetail=mode==='detail'&&Boolean(detailG);
     const nextSideways=mode==='sideways',nextLinear=mode==='depth-linear';
     const modeChanged=nextFlat!==flatMode||nextDetail!==detailMode||nextSideways!==useSideways3D;
-    flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;useLinearDepth=nextLinear;
+    flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;
+    useLinearDepth=nextLinear;useWireframe=mode==='depth-mesh';
     if(modeChanged)resetRegion();
     else flatControls();
     levelPanel.hidden=trackSummary.hidden=!loudnessView();
