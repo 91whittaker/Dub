@@ -2024,13 +2024,65 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     c.restore();
   }
+  let flatWarpSource=null,flatWarpOutput=null,flatWarpOutputPixels=null,flatWarpFreq=null;
+  function paintUnwarpedCloth({t,frames,strips,plane,paletteRGB}){
+    const r=canvas.getBoundingClientRect(),w=r.width,h=r.height,p=plane.rect;
+    if(w<=0||h<=0||plane.end<=plane.from)return;
+    const d=dpr(),W=Math.max(1,Math.round(w*d)),H=Math.max(1,Math.round(h*d));
+    const px=Math.max(1,Math.min(480,Math.round(p.w*d))),py=Math.max(1,Math.min(600,Math.round(p.h*d)));
+    if(!flatWarpSource){
+      const node=document.createElement('canvas'),g=node.getContext('2d',{willReadFrequently:true});
+      const out=document.createElement('canvas'),dst=out.getContext('2d');
+      if(!g||!dst)return;
+      flatWarpSource={node,g};flatWarpOutput={node:out,g:dst};
+    }
+    const {node,g}=flatWarpSource;
+    if(node.width!==W||node.height!==H){node.width=W;node.height=H;}
+    if(flatWarpOutput.node.width!==px||flatWarpOutput.node.height!==py||!flatWarpOutputPixels){
+      flatWarpOutput.node.width=px;flatWarpOutput.node.height=py;
+      flatWarpOutputPixels=flatWarpOutput.g.createImageData(px,py);
+    }
+    g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+    // Draw the actual Flat Surface into its usual perspective first.
+    const shade=g.createLinearGradient(0,0,0,h);
+    shade.addColorStop(0,'#172840');shade.addColorStop(.52,'#101d2f');shade.addColorStop(1,'#0a1322');
+    g.fillStyle=shade;g.fillRect(0,0,w,h);
+    const project=(f,age)=>{
+      const a=age/span;
+      return [w*(.5+(f-.5)*.87*(1-.53*a)+.045*a),h*(.84-.58*a)];
+    };
+    paintCloth({t,frames,strips,axis:plane.axis,project,cameraMoved:false,cy:1,colorOnly:true,paletteRGB,target:g});
+    const src=new Uint32Array(g.getImageData(0,0,W,H).data.buffer);
+    const dst=new Uint32Array(flatWarpOutputPixels.data.buffer);
+    const to=plane.targetAxis??plane.axis;
+    if(!flatWarpFreq||flatWarpFreq.height!==py||flatWarpFreq.from!==plane.axis||flatWarpFreq.to!==to){
+      flatWarpFreq={height:py,from:plane.axis,to,data:Float32Array.from({length:py},(_,i)=>
+        frequencyPosition(frequencyAt(1-(i+.5)/py,to),plane.axis))};
+    }
+    const freqs=flatWarpFreq.data;
+    for(let x=0;x<px;x++){
+      const when=plane.from+(x+.5)*(plane.end-plane.from)/px,a=(t-when)/span;
+      if(a<0||a>1){
+        for(let y=0,k=x;y<py;y++,k+=px)dst[k]=0;
+        continue;
+      }
+      const iy=Math.floor(h*d*(.84-.58*a)),start=w*d*(.5+.045*a),spread=w*d*.87*(1-.53*a);
+      for(let y=0,k=x;y<py;y++,k+=px){
+        const f=freqs[y],ix=Math.floor(start+(f-.5)*spread);
+        dst[k]=f>=0&&f<=1&&ix>=0&&ix<W&&iy>=0&&iy<H ? src[iy*W+ix] : 0;
+      }
+    }
+    flatWarpOutput.g.putImageData(flatWarpOutputPixels,0,0);
+    c.save();c.imageSmoothingEnabled=false;c.drawImage(flatWarpOutput.node,p.x,p.y,p.w,p.h);c.restore();
+  }
   function paintRegion(w,h,{t,frames,axis=spectrumAxis(),from=t-span,end=t}){
     const p=regionRect(w,h),b=regionBounds();
     const Y=col=>regionY(p,regionClamp(bounds[col],axis.lo,axis.hi),axis), X=time=>regionX(p,t,time,from,end);
     if(frames.length&&end>from){
       const coarse=frames.some(f=>!f.surfaceFine);
-      const strips=visibleRuns.map(([first,last])=>surfaceStrip(first,last,axis,coarse));
-      const plane={axis,from,end,rect:p};
+      const sourceAxis=regionView?.baseAxis??baseSpectrumAxis();
+      const strips=visibleRuns.map(([first,last])=>surfaceStrip(first,last,sourceAxis,coarse));
+      const plane={axis:sourceAxis,targetAxis:axis,from,end,rect:p};
       const project=(f,age)=>[p.x+p.w*(t-age-from)/(end-from),p.y+(1-f)*p.h];
       const drawn=paintSurfaceGPU(p.w,p.h,t,frames,strips,project,false,1,0,true,plane);
       c.save();c.beginPath();c.rect(p.x,p.y,p.w,p.h);c.clip();
@@ -2040,7 +2092,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         spectrumStage.classList.add('dv-shared-plane');
         c.clearRect(p.x,p.y,p.w,p.h);
       }
-      else paintCloth({t,frames,strips,axis,project,cameraMoved:false,cy:1,colorOnly:true,paletteRGB:heat3D?heatRGB:spectralRGB});
+      else if(typeof paintUnwarpedCloth==='function')paintUnwarpedCloth({t,frames,strips,plane,paletteRGB:heat3D?heatRGB:spectralRGB});
+      else paintCloth({t,frames,strips:visibleRuns.map(([first,last])=>surfaceStrip(first,last,axis,coarse)),axis,project,cameraMoved:false,cy:1,colorOnly:true,paletteRGB:heat3D?heatRGB:spectralRGB});
       c.restore();
     }
     paintFlatAxes(p,h,t,frames.length>0,axis,from,end);
@@ -2209,7 +2262,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const refitButton=byId('dubRefitFrequencies');
   let surfaceTrackAxis=null,surfaceFitEvidence=[],surfaceCandidateRange;
   function usesHeldDepthRange(){
-    return useSurface||(!flatMode&&!useSideways3D);
+    return useSurface||flatMode||!useSideways3D;
   }
   function surfaceFitWaiting(){
     return usesHeldDepthRange()&&fitRequested&&!activeSignal&&!surfaceTrackAxis;
@@ -2265,7 +2318,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function baseSpectrumAxis(){
     if(activeSignal)return fixedSpectrumAxis;
     if(usesHeldDepthRange()){
-      const full=useSurface?fullSurfaceAxis:fixedSpectrumAxis;
+      const full=useSurface||flatMode?fullSurfaceAxis:fixedSpectrumAxis;
       if(!fitRequested||!surfaceTrackAxis||surfaceTrackAxis===fullSurfaceAxis||surfaceTrackAxis===fixedSpectrumAxis)return full;
       return surfaceTrackAxis;
     }
@@ -2999,7 +3052,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           surfaceGPU=null;if(useSurface||flatMode)paint();
         },{once:true});
         canvas.after(el);
-        surfaceGPU={el,r,G,attrs,index,scene,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
+        surfaceGPU={T,el,r,G,attrs,index,scene,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
         if(useSurface||flatMode)paint();
       }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface||flatMode)paint();}
     }).catch(()=>{surfaceUnavailable=true;if(useSurface||flatMode)paint();});
@@ -3015,8 +3068,54 @@ $("#fileForm").addEventListener("submit", async (event) => {
     // Immediate non-playback paints (seek, camera, resizing, view changes) still bypass it.
     if(!force&&now-g.lastPresent<(g.software?45:24))return;
     g.slide.value=Math.max(0,delta);
-    try{g.r.render(g.scene,g.camera);g.lastPresent=now;}
-    catch(_){g.el.hidden=true;surfaceUnavailable=true;surfaceGPU=null;g.r.dispose();}
+    try{
+      if(g.unwarpPlane)presentUnwarpedSurface(g,g.unwarpPlane,time);
+      else g.r.render(g.scene,g.camera);
+      g.lastPresent=now;
+    }catch(_){g.r.setRenderTarget(null);g.el.hidden=true;surfaceUnavailable=true;surfaceGPU=null;g.r.dispose();}
+  }
+  function presentUnwarpedSurface(g,p,time){
+    const {T,r}=g;
+    let u=g.unwarp;
+    if(!u){
+      const gl=r.getContext();
+      const samples=g.edgeAA?Math.min(gl.getParameter(gl.SAMPLES)||0,r.capabilities.maxSamples||0):0;
+      const target=new T.WebGLRenderTarget(1,1,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true,samples});
+      const uniforms={raster:{value:target.texture},sourceHz:{value:new T.Vector3()},outputHz:{value:new T.Vector3()},times:{value:new T.Vector2()}};
+      const m=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,vertexShader:`
+        varying vec2 uvPoint;
+        void main(){uvPoint=uv;gl_Position=vec4(position.xy,0.0,1.0);}
+      `,fragmentShader:`
+        uniform sampler2D raster;
+        uniform vec3 sourceHz,outputHz;
+        uniform vec2 times;
+        varying vec2 uvPoint;
+        void main(){
+          float age=times.x+(1.0-uvPoint.x)*times.y;
+          float frequency=outputHz.z>.5?mix(outputHz.x,outputHz.y,uvPoint.y)
+            :outputHz.x*pow(outputHz.y/outputHz.x,uvPoint.y);
+          float f=sourceHz.z>.5?(frequency-sourceHz.x)/(sourceHz.y-sourceHz.x)
+            :log(frequency/sourceHz.x)/log(sourceHz.y/sourceHz.x);
+          if(age<0.0||age>1.0||f<0.0||f>1.0){gl_FragColor=vec4(0.0);return;}
+          // Sample the already-rendered pixels at the normal Flat Surface camera.
+          vec2 angled=vec2(.50+(f-.50)*.87*(1.0-.53*age)+.045*age,.16+.58*age);
+          gl_FragColor=texture2D(raster,angled);
+        }
+      `});
+      const scene=new T.Scene(),camera=new T.Camera(),mesh=new T.Mesh(new T.PlaneGeometry(2,2),m);
+      mesh.frustumCulled=false;scene.add(mesh);
+      u=g.unwarp={target,uniforms,scene,camera};
+    }
+    const box=canvas.getBoundingClientRect(),w=box.width,h=box.height;
+    const d=Math.min(dpr(),g.software?Math.min(1,Math.sqrt(49500/(w*h))):g.edgeAA?Math.min(w<500?1.38:1.5,Math.sqrt(760000/(w*h))):w<500?1.38:1.6);
+    u.target.setSize(Math.max(1,Math.floor(w*d)),Math.max(1,Math.floor(h*d)));
+    const set=(o,a)=>o.set(a.lo,a.hi,a===fixedSpectrumAxis||a.linear?1:0);
+    set(u.uniforms.sourceHz.value,p.axis);set(u.uniforms.outputHz.value,p.targetAxis);
+    u.uniforms.times.value.set((time-p.end)/span,(p.end-p.from)/span);
+    r.setRenderTarget(u.target);
+    r.render(g.scene,g.camera);
+    r.setRenderTarget(null);
+    r.render(u.scene,u.camera);
   }
   const surfaceAttacks=new WeakMap(),surfaceCrests=new WeakMap();
   function measuredSurfaceCrest(previous,frame,next){
@@ -3187,7 +3286,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       surfaceGPU.view.value.set(cy,sy,fit*depthScale,cameraMoved?1:0);
       surfaceGPU.pan.value.set(depthX/w,depthY/h);
-      surfaceGPU.plane.value.set(plane?1:0,plane?(plane.end-t)/(plane.end-plane.from):0,plane?span/(plane.end-plane.from):1);
+      surfaceGPU.plane.value.set(0,0,1);
+      surfaceGPU.unwarpPlane=plane;
       const d=Math.min(dpr(),surfaceGPU.software?Math.min(1,Math.sqrt(49500/(w*h))):surfaceGPU.edgeAA?Math.min(w<500?1.38:1.5,Math.sqrt(760000/(w*h))):w<500?1.38:1.6);
       if(surfaceGPU.W!==w||surfaceGPU.H!==h||surfaceGPU.d!==d){
         if(!plane){el.style.left=canvas.offsetLeft+'px';el.style.top=canvas.offsetTop+'px';}
@@ -3196,7 +3296,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         Object.assign(surfaceGPU,{W:w,H:h,d});
       }else if(!plane&&(el.offsetTop!==canvas.offsetTop||el.offsetLeft!==canvas.offsetLeft)){el.style.top=canvas.offsetTop+'px';el.style.left=canvas.offsetLeft+'px';}
       const runs=[];let run=[],previousFrame=null,previousSlot=null;
-      const input=!plane&&frames===history&&surfaceHalo.length?surfaceHalo.concat(frames):frames;
+      const input=frames===history&&surfaceHalo.length?surfaceHalo.concat(frames):frames;
       const bucket=surfaceGPU.software?.096:.075; // Absolute audio-time phase, never age-based.
       for(let i=0;i<input.length;i++){const f=input[i];
         if(!Number.isFinite(f.t)||f.t<t-span-.235||f.t>t+.001)continue;
@@ -3412,7 +3512,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       strip.push([1,end-1,-3]);byBand.set(key,strip);
       return strip;
     }
-    function paintCloth({t,frames,strips,axis,project,cameraMoved,cy,colorOnly,paletteRGB}){
+    function paintCloth({t,frames,strips,axis,project,cameraMoved,cy,colorOnly,paletteRGB,target=c}){
+      const c=target;
       // Retain measured knots and split at discontinuities before evaluating any derivative.
       const runs=[];let run=[],previousTime=null,lastDrawn=-Infinity;
       const taperPreview=surfaceConePreview&&!colorOnly&&strips.length===1;
@@ -3887,7 +3988,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       history.push(frame);remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200)){
         const outgoing=history.shift();
-        if(useSurface&&surfaceGPU)surfaceHalo.push(outgoing);
+        if((useSurface||flatMode)&&surfaceGPU)surfaceHalo.push(outgoing);
       }
       // Keep the outgoing row's real neighbors through its short fade only.
       while(surfaceHalo.length&&(t-surfaceHalo[0].t>span+.25||surfaceHalo.length>14))surfaceHalo.shift();
