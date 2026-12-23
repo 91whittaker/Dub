@@ -490,6 +490,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </div>
       <span id="dubFitFrequencyStatus" class="fine">20 Hz–20 kHz · full range</span>
       <button id="dubRefitFrequencies" type="button" hidden aria-controls="dubViewerCanvas">Refit range</button>
+      <button id="dubInspectPeaks" type="button" hidden aria-controls="dubPeakInspector">Inspect peaks</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
       <output id="dubRegionInfo" aria-live="polite" hidden></output>
@@ -541,6 +542,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </aside>
     </div>
     <p class="dv-peaks"><span>Prominent frequencies</span><output id="dubViewerPeaks" aria-label="Prominent measured spectral frequencies">—</output></p>
+    <section id="dubPeakInspector" class="dv-preview" aria-label="Measured spectrum at a moment" hidden>
+      <div class="dv-preview-title"><strong id="dubPeakInspectorTitle">Measured spectrum</strong><button id="dubPeakInspectorClose" type="button">Close</button></div>
+      <p id="dubPeakInspectorData" class="dv-preview-help" role="status"></p>
+    </section>
     <div class="dv-transport">
       <button type="button" id="dubViewerPlay" disabled>Play</button>
       <input type="range" id="dubViewerSeek" aria-label="Seek in audio" min="0" max="0" step=".01" value="0" disabled>
@@ -1516,6 +1521,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
   });
 
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
+  const inspectPeaks=byId('dubInspectPeaks'),peakInspector=byId('dubPeakInspector');
+  byId('dubPeakInspectorClose').addEventListener('click',()=>{peakInspector.hidden=true;inspectPeaks.focus();});
+  inspectPeaks.addEventListener('click',()=>{
+    const f=snapshot().frames.at(-1),axis=spectrumAxis();
+    const peaks=(f?.frontExtrema??[]).filter(p=>p[3]&&p[0]>=axis.lo&&p[0]<=axis.hi)
+      .sort((a,b)=>b[2]-a[2]).slice(0,6);
+    byId('dubPeakInspectorTitle').textContent=peaks.length?'Measured spectrum at '+regionTime(f.t):'Measured spectrum';
+    byId('dubPeakInspectorData').textContent=peaks.length
+      ?peaks.map(([hz,,db])=>hz.toLocaleString('en-US',{maximumFractionDigits:1})+' Hz · '+db.toFixed(1)+' dB spectrum').join('  |  ')
+      :'No measured peaks in this slice. Play audio or scrub to a part you played.';
+    peakInspector.hidden=false;
+  });
   const fitToggle=byId('dubFitFrequencies'),fullToggle=byId('dubFullFrequencies'),fitStatus=byId('dubFitFrequencyStatus');
   let fitRequested=false;
   const cols = 36, history = [], surfaceHalo = [], span = 6, frameGap = 1/30;
@@ -1572,6 +1589,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
     regionSnapshot.textContent=frozen?'Resume live':'Snapshot';
     regionSnapshot.disabled=!frozen&&!snapshot().frames.length;
+    inspectPeaks.hidden=!useSurface||useColorSurface;
+    if(inspectPeaks.hidden)peakInspector.hidden=true;
     regionInfo.hidden=!flatMode;
     regionLegend.hidden=!flatMode&&!useColorSurface;
     regionLegend.classList.toggle('dv-heat-scale',useColorSurface&&heat3D);
@@ -2007,7 +2026,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   let detectedAxis=null,fitElapsed=0,fitLastFrame=null,fitSampleTime=null;
   const fitCounts=new Uint16Array(upperFirstCol*3+upperCells);
   function resetFrequencyFit(){
-    surfaceTrackAxis=null;surfaceFitEvidence=[];surfaceCandidateRange=undefined;
+    surfaceTrackAxis=null;surfaceFitEvidence=[];surfaceCandidateRange=undefined;peakInspector.hidden=true;
     detectedAxis=null;fitElapsed=0;fitLastFrame=fitSampleTime=null;fitCounts.fill(0);
   }
   function spectrumAxis(){
@@ -2770,9 +2789,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(a&&p.k-a.k>=3&&p.hz/a.hz<1.4){
           let m=a.k+1;for(let k=m+1;k<p.k;k++)if(data[k]<data[m])m=k;
           if(Math.min(p.db,a.db)-data[m]>=3&&m*step>a.hz&&m*step<p.hz)
-            out.push([m*step,trailHeight(clip((data[m]+83)/59),m*step)]);
+            out.push([m*step,trailHeight(clip((data[m]+83)/59),m*step),data[m],false]);
         }
-        out.push([p.hz,trailHeight(clip((p.db+83)/59),p.hz)]);
+        out.push([p.hz,trailHeight(clip((p.db+83)/59),p.hz),p.db,true]);
       }
     }
     scan(bassBins,ctx.sampleRate/bassAnalyser.fftSize,bassFloor,bassSplit);
@@ -2798,6 +2817,59 @@ $("#fileForm").addEventListener("submit", async (event) => {
     while(k<row.x.length){add(row.x[k],row.h[k]);k++;}
     return {x,h,t:row.t};
   }
+  // Keep a fixed history row budget, preferentially removing points that
+  // merely repeat the line between their neighbors. Compute this once per
+  // measured frame/axis, not as that row scrolls.
+  const surfaceHistoryCache=new WeakMap();
+  function surfaceHistoryProfile(row,axis){
+    if(!row.source?.frontExtrema?.length)return row;
+    const old=surfaceHistoryCache.get(row);if(old)return old;
+    const detail=frontWithExtrema(row,axis,1),x=detail.x,h=detail.h,n=x.length;
+    if(n<=row.x.length){surfaceHistoryCache.set(row,row);return row;}
+    const prev=new Int16Array(n),next=new Int16Array(n),cost=new Float32Array(n),weight=new Float32Array(n).fill(1);
+    for(const [hz] of row.source.frontExtrema){
+      const f=frequencyPosition(hz,axis);
+      if(f<=0||f>=1)continue;
+      let lo=0,hi=n-1;while(hi-lo>1){const k=(lo+hi)>>1;if(x[k]<=f)lo=k;else hi=k;}
+      if(Math.abs(x[lo]-f)<.000002)weight[lo]=4;
+      if(Math.abs(x[hi]-f)<.000002)weight[hi]=4;
+    }
+    for(let i=0;i<n;i++){prev[i]=i-1;next[i]=i+1;}
+    const score=i=>{
+      if(i<=0||i>=n-1)return;
+      const a=prev[i],b=next[i],span=x[b]-x[a],k=(x[i]-x[a])/Math.max(1e-7,span);
+      const error=Math.abs(h[i]-(h[a]+k*(h[b]-h[a])));
+      cost[i]=(error*weight[i]*(.65+8*span))+.004*span;
+    };
+    // Re-score only the two neighbors of a removed knot. An indexed heap
+    // avoids scanning every frequency cell again for each removal.
+    cost[0]=cost[n-1]=Infinity;
+    const heap=new Int16Array(n-2),slots=new Int16Array(n).fill(-1);
+    let heapSize=heap.length;
+    for(let i=1;i<n-1;i++){score(i);heap[i-1]=i;slots[i]=i-1;}
+    const before=(a,b)=>cost[a]<cost[b]||(cost[a]===cost[b]&&a<b);
+    const swap=(i,j)=>{const a=heap[i],b=heap[j];heap[i]=b;heap[j]=a;slots[a]=j;slots[b]=i;};
+    const down=i=>{
+      for(;;){let j=i*2+1;if(j>=heapSize)return;
+        if(j+1<heapSize&&before(heap[j+1],heap[j]))j++;
+        if(!before(heap[j],heap[i]))return;swap(i,j);i=j;
+      }
+    };
+    const rekey=k=>{
+      if(k<=0||k>=n-1)return;
+      score(k);let i=slots[k];
+      while(i>0&&before(heap[i],heap[(i-1)>>1])){const j=(i-1)>>1;swap(i,j);i=j;}
+      down(i);
+    };
+    for(let i=(heapSize>>1)-1;i>=0;i--)down(i);
+    for(let count=n;count>row.x.length;count--){
+      const v=heap[0];swap(0,--heapSize);slots[v]=-1;down(0);
+      const a=prev[v],b=next[v];next[a]=b;prev[b]=a;rekey(a);rekey(b);
+    }
+    const fx=[],fh=[];for(let i=0;i<n;i=next[i]){fx.push(x[i]);fh.push(h[i]);}
+    const result={t:row.t,source:row.source,x:fx,h:fh};
+    surfaceHistoryCache.set(row,result);return result;
+  }
   // Stitch unequal-frequency rows monotonically. Every triangle is between
   // adjacent audio times; no point from a different frequency is averaged.
   function stitchFront(indices,at,a,b){
@@ -2810,6 +2882,34 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
     }
     return at;
+  }
+  const surfaceMidpoints=new WeakMap(),surfaceRowAttributes=new WeakMap();
+  function surfaceMidpoint(a,b,p){
+    const old=surfaceMidpoints.get(b);
+    if(old?.a===a&&old.p===p)return old.row;
+    const dt=b.t-a.t,dp=p?a.t-p.t:0;
+    const h=a.h.map((v,j)=>{
+      const u=b.h[j],sec=(u-v)/dt;
+      const prev=dp>0&&dp<=.18?(v-p.h[j])/dp:0;
+      const slope=sec*prev>0?2*sec*prev/(sec+prev):0;
+      return Math.max(Math.min(v,u),Math.min(Math.max(v,u),(v+u)*.5+dt*slope*.125));
+    });
+    const row={t:(a.t+b.t)*.5,x:a.x.map((x,j)=>(x+b.x[j])*.5),h};
+    surfaceMidpoints.set(b,{a,p,row});return row;
+  }
+  function surfaceRowData(row,a,b,palette){
+    const saved=surfaceRowAttributes.get(row);
+    if(saved?.a===a&&saved.b===b&&saved.palette===palette)return saved;
+    const C=row.x.length,col=new Float32Array(C*3),normal=new Float32Array(C*3);
+    const dt=Math.max(.012,(b.t-a.t)/span);
+    for(let x=0;x<C;x++){
+      const l=Math.max(0,x-1),r=Math.min(C-1,x+1),k=x*3;
+      const dx=(row.h[r]-row.h[l])*.37/Math.max(.005,row.x[r]-row.x[l]);
+      const dz=(b.h[x]-a.h[x])*.37/dt,len=Math.sqrt(dx*dx+1+dz*dz);
+      normal[k]=-dx/len;normal[k+1]=1/len;normal[k+2]=-dz/len;
+      col.set(palette[Math.round(clip(.14+.86*row.h[x])*64)],k);
+    }
+    const result={a,b,palette,col,normal};surfaceRowAttributes.set(row,result);return result;
   }
   function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy,immediate=true){
     if(!surfaceGPU){startSurfaceGPU();return false;}
@@ -2866,14 +2966,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           // Densify real, steep edges only: one bounded row between two observed
           // times. Absolute-time knots and their neighbors never depend on age.
           if(dt>.038&&dt<=.12&&a.h.some((v,j)=>Math.abs(b.h[j]-v)>.10)){
-            const p=knots[i-2],dp=p?a.t-p.t:0;
-            const h=a.h.map((v,j)=>{
-              const u=b.h[j],sec=(u-v)/dt;
-              const prev=dp>0&&dp<=.18?(v-p.h[j])/dp:0;
-              const slope=sec*prev>0?2*sec*prev/(sec+prev):0;
-              return Math.max(Math.min(v,u),Math.min(Math.max(v,u),(v+u)*.5+dt*slope*.125));
-            });
-            profile.push({t:(a.t+b.t)*.5,x:a.x.map((x,j)=>(x+b.x[j])*.5),h});
+            profile.push(surfaceMidpoint(a,b,knots[i-2]));
           }
           profile.push(b);
         }
@@ -2891,23 +2984,21 @@ $("#fileForm").addEventListener("submit", async (event) => {
           else frontRows=[];
         }
         if(count+C*R>pos.length/3||faces+(C-1)*(R-1)*6>idx.length)continue;
-        const xxByRow=profile.map(v=>v.x),rows2=profile.map(v=>v.h),tt=profile.map(v=>v.t);
+        const trailRows=!colorOnly&&strips.length===1?profile.slice(0,R).map(row=>surfaceHistoryProfile(row,axis)):profile;
         topology.push(C,R,base);faces+=(C-1)*(R-1)*6;
-        for(let y=0;y<R;y++)for(let x=0;x<C;x++){
-          const xx=xxByRow[y],u=xx[x],age=Math.max(0,t-tt[y]),zz=age/span,hv=rows2[y][x];
-          const k=3*count++;
-          pos[k]=u;pos[k+1]=colorOnly?0:hv*.37;pos[k+2]=zz;
+        for(let y=0;y<R;y++){
+          const row=trailRows[y],zz=Math.max(0,t-row.t)/span;
           if(!colorOnly){
-          const dx0=Math.max(0,x-1),dx1=Math.min(C-1,x+1),dy0=Math.max(0,y-1),dy1=Math.min(R-1,y+1);
-          const dx=(rows2[y][dx1]-rows2[y][dx0])*.37/Math.max(.005,xx[dx1]-xx[dx0]);
-          const dz=(rows2[dy0][x]-rows2[dy1][x])*.37/Math.max(.012,(tt[dy1]-tt[dy0])/span);
-          const len=Math.sqrt(dx*dx+1+dz*dz);
-          nor[k]=-dx/len;nor[k+1]=1/len;nor[k+2]=-dz/len;
+            const attrs=surfaceRowData(row,trailRows[Math.max(0,y-1)],trailRows[Math.min(R-1,y+1)],pigmentRamp);
+            nor.set(attrs.normal,count*3);col.set(attrs.col,count*3);
           }
-          const rgb=pigmentRamp[Math.round(clip(colorOnly?hv:.14+.86*hv)*64)];
-          col.set(rgb,k);
+          for(let x=0;x<C;x++){
+            const k=3*count++,h=row.h[x];
+            pos[k]=row.x[x];pos[k+1]=colorOnly?0:h*.37;pos[k+2]=zz;
+            if(colorOnly)col.set(pigmentRamp[Math.round(clip(h)*64)],k);
+          }
         }
-        let prev={base:base+(R-1)*C,x:profile[R-1].x,h:profile[R-1].h,t:profile[R-1].t};
+        let prev={base:base+(R-1)*C,x:trailRows[R-1].x,h:trailRows[R-1].h,t:trailRows[R-1].t};
         for(const row of frontRows){
           row.base=count;
           let j=0;
