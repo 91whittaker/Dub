@@ -453,7 +453,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas dubViewerLevelPanel">
         <optgroup label="Spectrum">
           <option value="depth" selected>3D waterfall</option>
-          <option value="depth-linear">3D waterfall · Equal Hz</option>
           <option value="depth-mesh">3D wireframe</option>
           <option value="depth-surface">3D surface</option>
           <option value="sideways">3D sideways</option>
@@ -462,7 +461,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         </optgroup>
         <optgroup label="Spectrum + loudness">
           <option value="depth+loudness">3D waterfall + loudness</option>
-          <option value="depth-linear+loudness">3D waterfall · Equal Hz + loudness</option>
           <option value="depth-mesh+loudness">3D wireframe + loudness</option>
           <option value="depth-surface+loudness">3D surface + loudness</option>
           <option value="sideways+loudness">3D sideways + loudness</option>
@@ -1397,7 +1395,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
-  let useSideways3D=false,useLinearDepth=false,useWireframe=false,useSurface=false;
+  let useSideways3D=false,useWireframe=false,useSurface=false;
   const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools');
   const depthPoints=new Map();
   let depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
@@ -1517,7 +1515,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     depthTools.hidden=!depthExplore;
     canvas.classList.toggle('dv-explore',depthExplore);
     spectrumStage.classList.toggle('dv-sideways-stage',angled);
-    spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode&&(angled||useLinearDepth));
+    spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode);
     spectrumAngleKey.hidden=!angled;
     regionSnapshot.hidden=!flatMode||detailMode;
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
@@ -1537,7 +1535,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
       :flatMode?'Live 2D spectrogram: time left to right, bass at bottom, treble at top.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :depthExplore?'Interactive frequency waterfall camera'
-      :useLinearDepth?'Frequency waterfall with equal hertz intervals: 20 hertz on the left, 20 kilohertz on the right.'
       :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.'
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
@@ -1561,7 +1558,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   const regionMinHz=20,regionMaxHz=20000,regionHzSpan=regionMaxHz-regionMinHz;
   const regionRect=(w,h)=>({x:47,y:13,w:Math.max(1,w-59),h:Math.max(1,h-39)});
-  const regionY=(p,f)=>p.y+p.h*(regionMaxHz-f)/regionHzSpan;
+  const regionY=(p,f)=>p.y+p.h*(1-linearHz(f));
   const regionX=(p,t,time)=>p.x+p.w*regionClamp((time-t+span)/span,0,1);
   function regionPoint(e){
     const r=editDragRect??canvas.getBoundingClientRect(),p=regionRect(r.width,r.height);
@@ -1837,23 +1834,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
     :bassSplit*(trebleTop/bassSplit)**((i-bassCols)/(cols-bassCols)));
   // Use the actual support of each measured band, including 20 and 20,000 Hz.
   // The projection changes; analyser bins and filter boundaries do not.
-  const linear3DEdges=bounds.map(hz=>(hz-bassFloor)/(trebleTop-bassFloor));
+  // Keep measurement bandwidths. All spectrum views position Hz on the
+  // same arithmetic scale; measurement cells are never spread into slots.
+  const linearHz=hz=>(hz-bassFloor)/(trebleTop-bassFloor);
+  const linear3DEdges=bounds.map(linearHz);
   const linear3DCenters=linear3DEdges.slice(0,-1).map((f,i)=>(f+linear3DEdges[i+1])*.5);
-  const measured3DEdges=bounds.map((_,i)=>i/cols);
-  const measured3DCenters=measured3DEdges.slice(0,-1).map((f,i)=>(f+measured3DEdges[i+1])*.5);
-  const linear3DTicks=['20 Hz','5,015','10,010','15,005','20 kHz'].map((label,i)=>[i/4,label]);
+  const linear3DTicks=['20 Hz','5,015','10,010','15,005','20,000'].map((label,i)=>[i/4,label]);
   // The original waterfall gave each measured band equal display width.
   // Place labels at their true fractional positions within those same bands.
   const upperEdges=Array.from({length:upperCells+1},(_,i)=>bounds[upperFirstCol]+(trebleTop-bounds[upperFirstCol])*i/upperCells);
   const upperCenters=upperEdges.slice(0,-1).map((v,i)=>(v+upperEdges[i+1])*.5);
-  function measured3DPosition(hz){
-    const j=bounds.findIndex(h=>h>=hz);
-    if(j<=0)return 0;
-    const fraction=Math.log(hz/bounds[j-1])/Math.log(bounds[j]/bounds[j-1]);
-    return (j-1+fraction)/cols;
-  }
-  const measured3DTicks=[[20,'20 Hz'],[63,'63'],[125,'125'],[500,'500'],[2000,'2k'],[8000,'8k'],[20000,'20 kHz']]
-    .map(([hz,label])=>[measured3DPosition(hz),label]);
   // Frequencies are display-only; the whole mix always reaches the analyser.
   const bandTicks=[{hz:20,label:'20 Hz',kind:'Sub bass'},{hz:63,label:'63',kind:'Bass'},{hz:125,label:'125',kind:'Low mids'},
     {hz:500,label:'500',kind:'Mids'},{hz:2000,label:'2k',kind:'Upper mids'},{hz:8000,label:'8k',kind:'Treble'},{hz:20000,label:'20k',kind:'Air'}];
@@ -2299,9 +2289,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.strokeStyle='#29435d';path([A,B]);c.stroke();
       if(!useSideways3D){c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);}
     }
-    const equalHz=useSideways3D||useLinearDepth;
-    const ticks=equalHz?linear3DTicks:measured3DTicks;
-    const edges=equalHz?linear3DEdges:measured3DEdges,centers=equalHz?linear3DCenters:measured3DCenters;
+    const ticks=linear3DTicks,edges=linear3DEdges,centers=linear3DCenters;
     for(const [f] of ticks){c.strokeStyle='#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
     c.strokeStyle='#486783';
     path([project(0,0,0),project(0,span,0),project(1,span,0),project(1,0,0),project(0,0,0)]);c.stroke();
@@ -2314,13 +2302,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     // Keep the original band grid, but shape its upper territory from real
     // narrower bins instead of filling a whole multi-kHz band from its peak.
-    const mappedHz=hz=>equalHz?(hz-bassFloor)/(trebleTop-bassFloor):measured3DPosition(hz);
     const strips=visibleRuns.map(([first,end])=>[
       ...(useSurface?surfaceStrip(first,end):[]),
       ...(!useSurface?[
       // A ground anchor is a geometric endpoint, not an FFT measurement.
       [edges[first],first,first===0?-2:-1],...Array.from({length:Math.min(end,upperFirstCol)-first},(_,j)=>[centers[first+j],first+j,-1]),
-      ...upperCenters.map((hz,j)=>[mappedHz(hz),hz<bounds[35]?34:35,j]),
+      ...upperCenters.map((hz,j)=>[linearHz(hz),hz<bounds[35]?34:35,j]),
       [edges[end],end-1,end===cols?-3:upperCells-1]
       ]:[])
     ]);
@@ -2329,7 +2316,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       for(let i=first;i<Math.min(end,upperFirstCol);i++)strip.push([centers[i],i,-1]);
       for(let j=0;j<upperCenters.length;j++){
         const hz=upperCenters[j],i=hz<bounds[35]?34:35;
-        if(i>=first&&i<end)strip.push([mappedHz(hz),i,j]);
+        if(i>=first&&i<end)strip.push([linearHz(hz),i,j]);
       }
       strip.push([edges[end],end-1,end===cols?-3:strip.at(-1)[2]]);
       return strip;
@@ -2823,10 +2810,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const mode=views.value.split('+')[0];
     const nextFlat=mode==='2d'||mode==='detail';
     const nextDetail=mode==='detail'&&Boolean(flatG);
-    const nextSideways=mode==='sideways',nextLinear=mode==='depth-linear';
+    const nextSideways=mode==='sideways';
     const modeChanged=nextFlat!==flatMode||nextDetail!==detailMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;
-    useLinearDepth=nextLinear;useWireframe=mode==='depth-mesh';useSurface=mode==='depth-surface';
+    useWireframe=mode==='depth-mesh';useSurface=mode==='depth-surface';
     if(modeChanged)resetRegion();
     else flatControls();
     levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||!loudnessView();
@@ -2880,7 +2867,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     activeSignal={url,src:audio.getAttribute('src'),pos:audio.currentTime,history:history.slice(),played:new Map(played),
       regionView,regionStart,regionEnd,regionCursor,sourceDisabled:sourceFile.disabled,submitDisabled:signalPlayerSubmit.disabled};
     signalBusy=true;signalMonitor.checked=false;signalControls();switching=true;
-    audio.pause();cancel();setSignalMonitor();resetSeek();resetRegion();played.clear();clear();syncLufs(true,false);
+    audio.pause();play.textContent="Play";cancel();setSignalMonitor();resetSeek();resetRegion();played.clear();clear();syncLufs(true,false);
     trackSummary.hidden=true;sourceFile.disabled=signalPlayerSubmit.disabled=true;syncEditControls();
     try{
       const loaded=mediaEvent('loadedmetadata');
@@ -2892,7 +2879,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   async function restoreSignal(){
     const saved=activeSignal;
     if(!saved||signalBusy)return;
-    signalBusy=true;signalControls();switching=true;audio.pause();cancel();resetSeek();
+    signalBusy=true;signalControls();switching=true;audio.pause();play.textContent="Play";cancel();resetSeek();
     clear();played.clear();for(const [k,v] of saved.played)played.set(k,v);
     try{
       if(saved.src){
