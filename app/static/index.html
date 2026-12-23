@@ -2533,15 +2533,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
             void main(){
               clothNormal=normal;clothPigment=pigment;clothPosition=position;
               clothPosition.z+=surfaceSlide/6.0;
-              // Deform only the exit of the displayed surface; the spectrum
-              // values, main wave and time/frequency axes are unchanged.
+              // At the rear, lower each band onto its own frequency baseline.
+              // Never compress X: that would move the ridges to the wrong Hz.
               if(clothPosition.z>${surfaceTailStart}){
                 float tailU=clamp((clothPosition.z-${surfaceTailStart})/(${surfaceTailEnd}-${surfaceTailStart}),0.0,1.0);
                 float taper=1.0-tailU*tailU*(3.0-2.0*tailU);
                 float slope=-6.0*tailU*(1.0-tailU)/(${surfaceTailEnd}-${surfaceTailStart});
-                clothPosition.x=0.5+(position.x-0.5)*taper;
                 clothPosition.y=position.y*taper;
-                clothNormal=taper>0.001?vec3(normal.xy,taper*normal.z-slope*((position.x-0.5)*normal.x+position.y*normal.y)):vec3(0.0,1.0,0.0);
+                clothNormal=vec3(taper*normal.x,normal.y,taper*normal.z-slope*position.y*normal.y);
               }
               clothRay=normalize(vec3(surfaceCamera.w>0.0?surfaceCamera.y*.80:0.0,.59,
                 surfaceCamera.w>0.0?-surfaceCamera.x*.80:-.80));
@@ -2890,14 +2889,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       if(run.length>1)runs.push(run);
       const oldest=runs[0]?.[0];
-      // Add a zero-height drawing endpoint only when measured history has
-      // actually reached the rear. A seek gap still stays open.
+      // Add a zero-height drawing edge only when measured history reaches
+      // the rear. Each frequency closes in place; a seek gap stays open.
       if(oldest&&oldest.age>=span-.18&&oldest.age<span)
         runs[0].unshift({f:oldest.f,age:span});
       const front=cameraMoved&&cy<0;
       const clothPoint=(x,age,y)=>{
         const scale=surfaceTailScale(age/span);
-        return project(.5+(x-.5)*scale,age,y*scale);
+        return project(x,age,y*scale);
       };
       function tangent(a,b,da,db){
         // Weighted harmonic derivative: zero at peaks/dips; shared on adjoining faces.
