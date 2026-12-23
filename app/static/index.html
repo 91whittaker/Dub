@@ -1560,14 +1560,31 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const measuredColorIndex=v=>Math.round(clip(v)*64);
   // Read finer FFT bands precisely where the original upper blocks were wide.
   const upperCells=28,upperFirstCol=34;
-  function measuredUpper(){
+  function measuredUpper(fineInk){
     const hz=ctx.sampleRate/analyser.fftSize;
     return Float32Array.from({length:upperCells},(_,i)=>{
       const start=Math.ceil(upperEdges[i]/hz),end=Math.min(bins.length,Math.ceil(upperEdges[i+1]/hz));
-      if(end<=start)return 0;
-      let peak=-Infinity;
-      for(let k=start;k<end;k++)peak=Math.max(peak,bins[k]);
-      return clip((peak+83)/59);
+      if(end<=start){fineInk[i]=255;return 0;} // No native bins: not measured.
+      let peak=-Infinity,best=start;
+      for(let k=start;k<end;k++)if(bins[k]>peak){peak=bins[k];best=k;}
+      const level=clip((peak+83)/59);
+      let visible=level;
+      // 2D display only: a coherent quiet peak can be measured even below
+      // the old -83 analyzer-dB display floor. Do not raise ordinary noise
+      // or any upper band with insufficient evidence.
+      if(upperEdges[i]>=14800 && peak>-93 && peak<-67){
+        let backgroundPower=0,n=0;
+        for(let k=start;k<end;k++)if(Math.abs(k-best)>3){
+          backgroundPower+=10**(Math.max(-170,bins[k])*.1);n++;
+        }
+        const shoulder=Math.max(bins[best-1]??-Infinity,bins[best+1]??-Infinity);
+        const background=n?10*Math.log10(backgroundPower/n):-Infinity;
+        if(n>=5&&shoulder>=peak-11&&peak-background>=15){
+          visible=clip(level+.18*Math.sin(Math.PI*(peak+93)/26));
+        }
+      }
+      fineInk[i]=measuredColorIndex(visible);
+      return level; // Original measured scale for 3D and wireframe, unchanged.
     });
   }
   function measureDetail(){
@@ -1622,7 +1639,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(f?.detail&&f.upper){
           const [first,end]=spec[y].fine;
           for(let j=first;j<end;j++){
-            const v=j<upperFirstCol*3?f.detail[j]:measuredColorIndex(f.upper[j-upperFirstCol*3]);
+            const hi=j-upperFirstCol*3;
+            const v=hi<0?f.detail[j]:(f.upper2D?.[hi]??measuredColorIndex(f.upper[hi]));
             if(v>=0&&v<=64&&v>level)level=v;
           }
         }else if(f){
@@ -2536,7 +2554,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     if(t-last>=frameGap-.003){
       const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
-      if(analyser){frame.detail=measureDetail();frame.upper=measuredUpper();}
+      if(analyser){frame.detail=measureDetail();frame.upper2D=new Uint8Array(upperCells);frame.upper=measuredUpper(frame.upper2D);}
       history.push(frame);remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200))history.shift();
       last=t;
