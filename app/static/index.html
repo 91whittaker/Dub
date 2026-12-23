@@ -261,6 +261,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-view-label{font-size:.77rem;font-weight:650;color:#b7cbe1}
 .dub-viewer .dv-view{width:auto;max-width:100%;border:1px solid #385674;border-radius:8px;background:#14263e;color:#eaf3ff;font:inherit;font-size:.86rem;padding:7px 26px 7px 9px;min-height:36px}
 .dub-viewer .dv-view:focus-visible {outline:2px solid #8ee2e5;outline-offset:2px}
+.dub-viewer .dv-surface-shape{border:1px solid #385674;border-radius:8px;background:#14263e;color:#eaf3ff;font:inherit;font-size:.84rem;padding:7px 10px;min-height:36px;white-space:nowrap}
+.dub-viewer .dv-surface-shape[aria-pressed=true]{border-color:#67bdd4;background:#1d3854;color:#e4f9ff}
+.dub-viewer .dv-surface-shape:focus-visible{outline:2px solid #8ee2e5;outline-offset:2px}
+.dub-viewer .dv-surface-shape[hidden]{display:none}
 .dub-viewer .dv-level[hidden]{display:none}
 .dub-viewer .dv-level{margin-top:8px;padding:10px 10px 6px;background:#0c1627;border:1px solid #263451;border-radius:10px}
 .dub-viewer .dv-level-head{display:flex;justify-content:space-between;gap:8px;align-items:center;color:#dceaf9;font-size:.82rem}
@@ -555,11 +559,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <option value="depth">3D waterfall</option>
           <option value="depth-mesh">3D wireframe</option>
           <option value="depth-surface" selected>3D surface</option>
-          <option value="depth-color">3D flat surface</option>
           <option value="2d">2D spectrum</option>
           <option value="detail">2D Detail</option>
         </optgroup>
       </select>
+      <button id="dubSurfaceShape" class="dv-surface-shape" type="button" aria-label="Flat Surface" aria-pressed="false" aria-controls="dubViewerCanvas">Surface: 3D</button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
           <option value="blue">Blue</option><option value="heat">Heat</option>
@@ -1382,7 +1386,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
-  const audio = byId('dubViewerAudio'), views = byId('dubViewerView');
+  const audio = byId('dubViewerAudio'), views = byId('dubViewerView'), surfaceShape=byId('dubSurfaceShape');
+  let surfaceFlatMode=false;
   const levelPanel=byId('dubViewerLevelPanel'), meter=byId('dubViewerLevelNow'), lufsMeter=byId('dubViewerLufs');
   const momentaryLufsRail=byId('dubMomentaryLufsRail'), momentaryLufsRailValue=byId('dubMomentaryLufsRailValue');
   const momentaryLufsSegments=Array.from(momentaryLufsRail.querySelectorAll('b'));
@@ -2912,9 +2917,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const result={a,b,palette,col,normal};surfaceRowAttributes.set(row,result);return result;
   }
   const surfacePreviewQuery=new URLSearchParams(location.search);
-  const surfaceConePreview=surfacePreviewQuery.get("front")==="taper";
-  const surfaceBevelPreview=!surfaceConePreview&&surfacePreviewQuery.get("bevel")==="1";
+  const requestedSurfaceFront=surfacePreviewQuery.get("front");
+  const surfaceBevelPreview=requestedSurfaceFront!=="taper"&&surfacePreviewQuery.get("bevel")==="1";
+  const surfaceConePreview=!surfaceBevelPreview&&requestedSurfaceFront!=="plain";
   const surfaceConeProfile=[.33,.66,1].map(u=>[u,1-u*u*(3-2*u),6*u*(1-u)*.37/.028]);
+  function taperBands(heights){
+    const bands=[];
+    for(let i=0;i<heights.length-1;i++)if(Math.max(heights[i],heights[i+1])>1e-5)bands.push(i);
+    return bands;
+  }
   function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy,immediate=true){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const {el,r,G,attrs,index,scene,camera}=surfaceGPU;
@@ -2961,8 +2972,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
       surfaceGPU.flat.value=colorOnly?1:0;
       const cone=surfaceConePreview&&!colorOnly&&strips.length===1;
       function drawCone(front){
-        const n=front.x.length,added=4*n,indices=24*(n-1);
-        if(count+added>pos.length/3||faces+indices>idx.length)return;
+        const n=front.x.length,bands=taperBands(front.h);
+        const added=4*n,indices=24*bands.length;
+        // The shell and floor would overlap at exactly the same depth in an
+        // unenergized band. Do not draw that cosmetic strip in either layer.
+        if(!bands.length||count+added>pos.length/3||faces+indices>idx.length)return;
         let prev=front;
         for(const [u,taper,dydz] of surfaceConeProfile){
           const rim={base:count,x:front.x};
@@ -2974,7 +2988,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             const ramp=pigmentRamp[Math.round(clip(.14+.86*h*taper)*64)];
             col[k]=ramp[0]*.85;col[k+1]=ramp[1]*.9;col[k+2]=ramp[2]*.95;
           }
-          stitches.push([prev,rim]);faces+=6*(n-1);prev=rim;
+          stitches.push([prev,rim,bands]);faces+=6*bands.length;prev=rim;
         }
         // Floor only under the visual taper, never under skipped audio.
         const floor={base:count,x:front.x};
@@ -2984,7 +2998,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           nor[k]=0;nor[k+1]=-1;nor[k+2]=0;
           col[k]=.024;col[k+1]=.055;col[k+2]=.111;
         }
-        stitches.push([prev,floor]);faces+=6*(n-1);
+        stitches.push([prev,floor,bands]);faces+=6*bands.length;
       }
       for(const rows of runs)for(const strip of strips){
         const C=strip.length,base=count;
@@ -3107,7 +3121,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
           }
         }
         const indexStart=coarseChanged?0:at;
-        for(const [a,b] of stitches)at=stitchFront(idx,at,a,b);
+        for(const [a,b,bands] of stitches){
+          if(!bands){at=stitchFront(idx,at,a,b);continue;}
+          for(const i of bands){
+            idx[at++]=a.base+i;idx[at++]=b.base+i;idx[at++]=a.base+i+1;
+            idx[at++]=a.base+i+1;idx[at++]=b.base+i;idx[at++]=b.base+i+1;
+          }
+        }
         surfaceGPU.topology=topology;
         if(at>indexStart){index.clearUpdateRanges();index.addUpdateRange(indexStart,at-indexStart);index.needsUpdate=true;}
       }
@@ -3305,7 +3325,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const newestRow=rows.at(-1)?.f===latestFrame?m-1:-1;
         const paintTaper=()=>{
           if(!taperPreview||newestRow<0)return;
-          const xs=xsByRow[newestRow],live=H[newestRow],tip=-.028*span;
+          const xs=xsByRow[newestRow],live=H[newestRow],tip=-.028*span,bands=taperBands(live);
+          if(!bands.length)return;
           const tint=heat3D?heatRGB:spectralRGB;
           const projectStrip=(a,scale)=>xs.map((x,i)=>clothPoint(x,a,live[i]*scale));
           const quad=(a,b,c0,d,ink)=>{
@@ -3314,18 +3335,23 @@ $("#fileForm").addEventListener("submit", async (event) => {
           };
           c.save();
           const cover=(a,b,ink)=>{
-            c.fillStyle=ink;c.beginPath();c.moveTo(...a[0]);
-            for(let i=1;i<a.length;i++)c.lineTo(...a[i]);
-            for(let i=b.length-1;i>=0;i--)c.lineTo(...b[i]);
-            c.closePath();c.fill();
+            c.fillStyle=ink;
+            for(let i=0;i<bands.length;){
+              let j=i+1;while(j<bands.length&&bands[j]===bands[j-1]+1)j++;
+              const lo=bands[i],hi=bands[j-1]+1;
+              c.beginPath();c.moveTo(...a[lo]);
+              for(let k=lo+1;k<=hi;k++)c.lineTo(...a[k]);
+              for(let k=hi;k>=lo;k--)c.lineTo(...b[k]);
+              c.closePath();c.fill();i=j;
+            }
           };
           const floorA=projectStrip(0,0),floorB=projectStrip(tip,0);
-          for(let i=0;i<n-1;i++)quad(floorA[i],floorA[i+1],floorB[i+1],floorB[i],'#102039');
+          cover(floorA,floorB,'#102039');
           let prior=P[newestRow];
           for(const [u,taper] of surfaceConeProfile){
             const next=projectStrip(tip*u,taper);
             cover(prior,next,heat3D?'#284522':'#193153');
-            for(let i=0;i<n-1;i++){
+            for(const i of bands){
               const p=prior[i],q=next[i],height=(live[i]+live[i+1])*.5;
               const k0=Math.round(clip(.14+.76*height*(taper+.24))*64),k1=Math.round(clip(.14+.72*height*taper)*64);
               let ink='rgb('+tint[k0]+')';
@@ -3869,14 +3895,23 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const modeChanged=nextFlat!==flatMode||nextDetail!==detailMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;
     paletteGroup3D.hidden=nextFlat;
-    useWireframe=mode==='depth-mesh';useColorSurface=mode==='depth-color';
-    useSurface=mode==='depth-surface'||useColorSurface;
+    useWireframe=mode==='depth-mesh';
+    useSurface=mode==='depth-surface';
+    useColorSurface=useSurface&&surfaceFlatMode;
+    surfaceShape.hidden=!useSurface;
     if(modeChanged)resetRegion();
     else flatControls();
     levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||!loudnessView();
     beginSummary();paint();begin();
   }
   views.addEventListener('change',selectView);
+  surfaceShape.addEventListener('click',()=>{
+    if(!useSurface)return;
+    surfaceFlatMode=!surfaceFlatMode;useColorSurface=surfaceFlatMode;
+    surfaceShape.setAttribute('aria-pressed',String(useColorSurface));
+    surfaceShape.textContent=useColorSurface?'Surface: Flat':'Surface: 3D';
+    flatControls();fitUi();paint();
+  });
   palette3D.addEventListener('change',()=>{
     heat3D=palette3D.value==='heat';paletteMeaning3D.hidden=!heat3D;
     regionLegend.classList.toggle('dv-heat-scale',useColorSurface&&heat3D);
