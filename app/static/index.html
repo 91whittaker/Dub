@@ -1602,13 +1602,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const measuredColorIndex=v=>Math.round(clip(v)*64);
   // Read finer FFT bands precisely where the original upper blocks were wide.
   const upperCells=28,upperFirstCol=34;
-  function measuredUpper(fineInk,evidenceInk){
+  function measuredUpper(fineInk,evidenceInk,surfaceHz){
     const hz=ctx.sampleRate/analyser.fftSize;
     return Float32Array.from({length:upperCells},(_,i)=>{
       const start=Math.ceil(upperEdges[i]/hz),end=Math.min(bins.length,Math.ceil(upperEdges[i+1]/hz));
       if(end<=start){fineInk[i]=255;return 0;} // No native bins: not measured.
       let peak=-Infinity,best=start;
       for(let k=start;k<end;k++)if(bins[k]>peak){peak=bins[k];best=k;}
+      surfaceHz[upperFirstCol+i]=surfacePeakHz(bins,best,hz,upperEdges[i],upperEdges[i+1]);
       const level=clip((peak+83)/59);
       let visible=level;
       // 2D display only: a coherent quiet peak can be measured even below
@@ -2290,14 +2291,32 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(meter.textContent!==label)meter.textContent=label;
     meter.style.color=peak>=0?'#ff4762':peak>=-1?'#ffab63':'';
   }
-  function read(t) {
+  // Move a Surface knot to the measured local FFT crest, not the center
+  // of its display band. Heights and every other analyser view stay unchanged.
+  function surfacePeakHz(data,k,binHz,lo,hi){
+    const y=data[k],l=data[k-1],r=data[k+1];
+    if(!(y>-83&&y>=l&&y>=r&&Number.isFinite(l)&&Number.isFinite(r)))return NaN;
+    const d=l-2*y+r;
+    if(!(d<-.02))return NaN;
+    const f=(k+Math.max(-.5,Math.min(.5,.5*(l-r)/d)))*binHz;
+    const margin=Math.min(.001,(hi-lo)*.001);
+    return Math.max(lo+margin,Math.min(hi-margin,f));
+  }
+  function surfaceX(frame,[x,i,j],axis){
+    if(j<=-2)return x; // Cosmetic floor anchors are not observations.
+    const hz=frame.surfaceHz?.[j>=0?upperFirstCol+j:i];
+    return hz>axis.lo&&hz<axis.hi?frequencyPosition(hz,axis):x;
+  }
+  function read(t,surfaceHz) {
     analyser.getFloatFrequencyData(bins);bassAnalyser.getFloatFrequencyData(bassBins);
     frequencyPeaks(t);
     return Float32Array.from(ranges, ([a,b],col)=>{
       const data=col<bassCols?bassBins:bins;
       if(a>=data.length||b<=a)return 0;
-      let peak=-Infinity;
-      for(let i=a;i<b;i++)peak=Math.max(peak,data[i]);
+      let peak=-Infinity,best=a;
+      for(let i=a;i<b;i++)if(data[i]>peak){peak=data[i];best=i;}
+      if(col<upperFirstCol)surfaceHz[col]=surfacePeakHz(data,best,
+        ctx.sampleRate/(col<bassCols?bassAnalyser.fftSize:analyser.fftSize),bounds[col],bounds[col+1]);
       return Math.max(0,Math.min(1,(peak+83)/59));
     });
   }
@@ -2557,10 +2576,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(n<2)continue;
         const subF=surfaceGPU.software?1:2,C=subF*(n-1)+1,subT=1,R=subT*(m-1)+1,base=count;
         if(count+C*R>pos.length/3||faces+(C-1)*(R-1)*6>idx.length)continue;
-        const xs=strip.map(s=>s[0]),ts=rows.map(f=>f.t);
-        const xx=subF===1?xs:Array.from({length:C},(_,i)=>i%2?(xs[i>>1]+xs[(i>>1)+1])*.5:xs[i>>1]);
+        const axis=spectrumAxis(),ts=rows.map(f=>f.t);
+        const rowXs=rows.map(f=>strip.map(v=>surfaceX(f,v,axis)));
+        const xxByRow=subF===1?rowXs:rowXs.map(xs=>Array.from({length:C},(_,i)=>i%2?(xs[i>>1]+xs[(i>>1)+1])*.5:xs[i>>1]));
         const tt=subT===1?ts:Array.from({length:R},(_,i)=>i%2?(ts[i>>1]+ts[(i>>1)+1])*.5:ts[i>>1]);
-        const freq=rows.map(f=>{
+        const freq=rows.map((f,y)=>{
+          const xs=rowXs[y];
           const raw=strip.map(([,i,j])=>{
             const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
             return j<=-2?0:trailHeight(j>=0&&f.upper?f.upper[j]:f.v[i],hz);
@@ -2578,7 +2599,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           });
         });
         for(let y=0;y<R;y++)for(let x=0;x<C;x++){
-          const u=xx[x],age=Math.max(0,t-tt[y]),zz=age/span,hv=rows2[y][x];
+          const xx=xxByRow[y],u=xx[x],age=Math.max(0,t-tt[y]),zz=age/span,hv=rows2[y][x];
           const k=3*count++;
           pos[k]=u;pos[k+1]=hv*.37;pos[k+2]=zz;
           const dx0=Math.max(0,x-1),dx1=Math.min(C-1,x+1),dy0=Math.max(0,y-1),dy1=Math.min(R-1,y+1);
@@ -2720,14 +2741,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
       for(const rows of front?runs.reverse():runs)for(const strip of strips){
         const n=strip.length,m=rows.length;
         if(n<2)continue;
-        const xs=strip.map(a=>a[0]),ts=rows.map(a=>1-a.age/span);
+        const xsByRow=rows.map(({f})=>strip.map(v=>surfaceX(f,v,axis)));
+        const ts=rows.map(a=>1-a.age/span);
         const H=rows.map(({f})=>Float32Array.from(strip,([,i,j])=>{
           const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
           return j<=-2?0:trailHeight(j>=0&&f.upper?f.upper[j]:f.v[i],hz);
         }));
         const at=(r,i)=>H[r][i];
         function slope(r,i,axis){
-          const dim=axis?m:n,k=axis?r:i,coords=axis?ts:xs;
+          const dim=axis?m:n,k=axis?r:i,coords=axis?ts:xsByRow[r];
           const V=index=>axis?H[index][i]:H[r][index];
           const left=Math.max(0,k-1),right=Math.min(dim-1,k+1);
           const da=coords[k]-coords[left],db=coords[right]-coords[k];
@@ -2736,7 +2758,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         }
         const P=[],FX=[],light=[];
         for(let r=0;r<m;r++){
-          const track=[],dx=[],sh=[];
+          const track=[],dx=[],sh=[],xs=xsByRow[r];
           for(let i=0;i<n;i++){
             track.push(project(xs[i],rows[r].age,H[r][i]));
             dx.push(slope(r,i,0));
@@ -2750,7 +2772,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const curves=P.map((points,r)=>points.slice(0,-1).map((_,i)=>{
           const j=i+1,lo=H[r][i],hi=H[r][j];
           if(lo===hi)return null;
-          const d=(xs[j]-xs[i])/3;
+          const xs=xsByRow[r],d=(xs[j]-xs[i])/3;
           const limit=v=>Math.max(Math.min(lo,hi),Math.min(Math.max(lo,hi),v));
           return [project(xs[i]+d,rows[r].age,limit(lo+FX[r][i]*d)),
             project(xs[j]-d,rows[r].age,limit(hi-FX[r][j]*d))];
@@ -2938,11 +2960,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const t=audio.currentTime;
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     if(t-last>=frameGap-.003){
-      const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
+      const surfaceHz=analyser?new Float32Array(upperFirstCol+upperCells):null;
+      const frame={t,surfaceHz,v:analyser?read(t,surfaceHz):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
       if(analyser){
         frame.detail=measureDetail();frame.upper2D=new Uint8Array(upperCells);
         const weak=new Uint8Array(upperCells);
-        frame.upper=measuredUpper(frame.upper2D,weak);
+        frame.upper=measuredUpper(frame.upper2D,weak,surfaceHz);
         observeFrequencyRange(frame,weak);
       }
       if(useSurface&&surfaceGPU&&risingSurfaceFrame(history.at(-1),frame))surfaceKickPending=true;
