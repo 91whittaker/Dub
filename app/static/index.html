@@ -217,7 +217,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-region-tools [aria-pressed=true]{background:#18485a;border-color:#62cfe7}
 .dub-viewer .dv-region-tools output{flex:1 1 12rem;color:#bce9f5;font-size:.82rem;font-variant-numeric:tabular-nums}
 .dub-viewer #dubViewerCanvas.dv-region-on{touch-action:none;cursor:crosshair}
-.dub-viewer #dubViewerCanvas.dv-explore{touch-action:none;cursor:grab}
+.dub-viewer #dubViewerCanvas.dv-explore{touch-action:pan-y;cursor:grab}
 .dub-viewer #dubViewerCanvas.dv-explore:active{cursor:grabbing}
 .dub-viewer #dubViewerCanvas.dv-explore:focus-visible{outline:2px solid #9ae9ff;outline-offset:-2px}
 .dub-viewer .dv-explore-tools:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .65rem;margin:.35rem 0}
@@ -496,14 +496,13 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <button id="dubFitFrequencies" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">Fit frequencies</button>
       <span id="dubFitFrequencyStatus" class="fine">20 Hz–20 kHz · full range</span>
       <button id="dubRefitFrequencies" type="button" hidden aria-controls="dubViewerCanvas">Refit range</button>
-      <button id="dubDepthExplore" type="button" aria-pressed="false" aria-controls="dubViewerCanvas dubDepthTools">Explore</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
       <output id="dubRegionInfo" aria-live="polite" hidden></output>
     </div>
     <div id="dubDepthTools" class="dv-explore-tools" hidden>
       <button id="dubDepthReset" type="button">Reset view</button>
-      <small id="dubDepthHint">Drag left or right to rotate 360°. Scroll, pinch or use +/− to zoom. Shift-drag to pan. Esc exits.</small>
+      <small id="dubDepthHint">Swipe or drag left and right to rotate. Pinch or use +/− to zoom. Shift-drag to pan.</small>
     </div>
     <section id="dubEditPopup" class="dv-preview" aria-labelledby="dubEditTitle" hidden>
       <div class="dv-preview-title"><strong id="dubEditTitle">Private gain preview</strong><span id="dubEditMode">One edit · no export</span></div>
@@ -1427,7 +1426,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumStage=canvas.closest('.dv-stage');
   const palette3D=byId('dub3DColors'),paletteGroup3D=byId('dub3DColorGroup'),paletteMeaning3D=byId('dub3DColorMeaning');
   let useSideways3D=false,useWireframe=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false;
-  const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools');
+  const depthTools=byId('dubDepthTools');
   const depthPoints=new Map();
   let depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
   const depthClamp=(v,l,h)=>Math.min(h,Math.max(l,v));
@@ -1435,17 +1434,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const id of depthPoints.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
     depthPoints.clear();
   }
+  const canOrbitDepth=()=>!flatMode&&!useSideways3D;
   function resetDepth(){
     clearDepthPointers();
-    depthYaw=depthX=depthY=0;depthScale=1;
+    depthExplore=false;depthYaw=depthX=depthY=0;depthScale=1;
   }
-  function toggleDepth(){
-    if(flatMode||useSideways3D)return;
-    depthExplore=!depthExplore;
-    resetDepth();flatControls();paint();
-    (depthExplore?canvas:depthToggle).focus({preventScroll:true});
-  }
-  depthToggle.addEventListener('click',toggleDepth);
+  function engageDepth(){depthExplore=true;}
   byId('dubDepthReset').addEventListener('click',()=>{resetDepth();paint();});
   // One complete turn per full canvas width, with no pitch change.
   function orbitDepth(turns){
@@ -1458,21 +1452,25 @@ $("#fileForm").addEventListener("submit", async (event) => {
     depthY=depthClamp(depthY+dy,-canvas.clientHeight*.6,canvas.clientHeight*.6);
   }
   canvas.addEventListener('wheel',e=>{
-    if(!depthExplore||e.ctrlKey)return;
-    e.preventDefault();
+    if(!canOrbitDepth()||!e.shiftKey||e.ctrlKey)return;
+    e.preventDefault();engageDepth();
     zoomDepth(Math.exp(-depthClamp(e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1),-120,120)*.0025));
     showDraggedTrail();
   },{passive:false});
   canvas.addEventListener('pointerdown',e=>{
-    if(!depthExplore||e.button!==0||depthPoints.size>=2)return;
-    e.preventDefault();canvas.focus({preventScroll:true});
+    if(!canOrbitDepth()||e.button!==0||depthPoints.size>=2)return;
+    if(e.pointerType!=='touch')e.preventDefault();
+    canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
     depthPoints.set(e.pointerId,[e.clientX,e.clientY]);
   });
   canvas.addEventListener('pointermove',e=>{
     const prev=depthPoints.get(e.pointerId);
-    if(!depthExplore||!prev)return;
+    if(!canOrbitDepth()||!prev)return;
     const [x,y]=[e.clientX,e.clientY], dx=x-prev[0],dy=y-prev[1];
+    if(!depthExplore&&e.pointerType==='touch'&&depthPoints.size===1&&Math.abs(dy)>Math.abs(dx))return;
+    if(!dx&&!dy)return;
+    engageDepth();
     const other=Array.from(depthPoints.entries()).find(([key])=>key!==e.pointerId)?.[1];
     if(other){
       const oldLength=Math.hypot(prev[0]-other[0],prev[1]-other[1]);
@@ -1485,16 +1483,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
   });
   for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>depthPoints.delete(e.pointerId));
   canvas.addEventListener('keydown',e=>{
-    if(!depthExplore)return;
+    if(!canOrbitDepth())return;
     const moves={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
     if(e.shiftKey&&moves[e.key])panDepth(...moves[e.key]);
     else if(e.key==='ArrowLeft'||e.key==='ArrowRight')orbitDepth((e.key==='ArrowLeft'?-1:1)/360);
     else if(e.key==='+'||e.key==='=')zoomDepth(1.1);
     else if(e.key==='-'||e.key==='−')zoomDepth(1/1.1);
-    else if(e.key==='0')resetDepth();
-    else if(e.key==='Escape'){e.preventDefault();toggleDepth();return;}
+    else if(e.key==='0'||e.key==='Escape'){e.preventDefault();resetDepth();paint();return;}
     else return;
-    e.preventDefault();paint();
+    engageDepth();e.preventDefault();paint();
   });
 
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
@@ -1542,12 +1539,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function flatControls(){
     const frozen=Boolean(regionView);
     const angled=!flatMode&&useSideways3D;
-    if((flatMode||angled)&&depthExplore){depthExplore=false;resetDepth();}
-    depthToggle.hidden=flatMode||angled;
-    depthToggle.textContent=depthExplore?'Exit Explore':'Explore';
-    depthToggle.setAttribute('aria-pressed',String(depthExplore));
-    depthTools.hidden=!depthExplore;
-    canvas.classList.toggle('dv-explore',depthExplore);
+    const canRotate=canOrbitDepth();
+    if(!canRotate&&depthExplore)resetDepth();
+    depthTools.hidden=!canRotate;
+    canvas.classList.toggle('dv-explore',canRotate);
     spectrumStage.classList.toggle('dv-sideways-stage',angled);
     spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode);
     spectrumStage.classList.toggle('dv-polished-surface',useSurface);
@@ -1562,9 +1557,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.classList.toggle('dv-region-on',frozen);
     if(flatMode||angled)canvas.setAttribute('aria-describedby',flatMode?'dubRegionLegend':'dub3DAngleKey');
     else canvas.removeAttribute('aria-describedby');
-    if(depthExplore)canvas.setAttribute('aria-describedby','dubDepthHint');
-    if(frozen||depthExplore)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
-    canvas.setAttribute('role',frozen||depthExplore?'group':'img');
+    if(canRotate)canvas.setAttribute('aria-describedby','dubDepthHint');
+    if(frozen||canRotate)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
+    canvas.setAttribute('role',frozen||canRotate?'group':'img');
     canvas.setAttribute('aria-label',detailMode
       ?'Live Detail spectrogram, time left to right, bass at bottom, treble at top. Read-only.'
       :frozen
