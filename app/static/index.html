@@ -252,7 +252,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-chart-key .dv-heat{width:29px;height:6px;margin:0}
 .dub-viewer .dv-key-gold{background:#ffba68}
 .dub-viewer .dv-key-orange{background:#ffab63}
-.dub-viewer .dv-key-red{background:#ff4762}
+.dub-viewer .dv-key-red{background:#ff1846;box-shadow:0 0 5px #ff355a}
 .dub-viewer .dv-peak-detail{color:#cbd9ed;line-height:1.4;margin:5px 0 1px;font-size:.72rem;min-height:1em}
 .dub-viewer .dv-peak-detail strong{color:#fff}
 .dub-viewer #dubViewerLevel:focus-visible{outline:2px solid #8edcf1;outline-offset:2px}
@@ -1438,16 +1438,28 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(frame.peak>=-1){
         const [x,y]=at(frame.peakTime,0);
         visiblePeakMarks.push({x,t:frame.peakTime,db:frame.peak});
-        mc.strokeStyle=frame.peak>=0?'#ff244b':'#ffab63';
-        mc.lineWidth=frame.peak>=0?3:2;
-        mc.beginPath();mc.moveTo(x,y);mc.lineTo(x,y+9);mc.stroke();
+        if(frame.peak<0){
+          mc.strokeStyle='#ffab63';mc.lineWidth=2;
+          mc.beginPath();mc.moveTo(x,y);mc.lineTo(x,y+9);mc.stroke();
+        }
       }
     }
     visiblePeakMarks.sort((a,b)=>a.t-b.t);
     visiblePeakMarks=visiblePeakMarks.filter((m,i,v)=>!i||m.t!==v[i-1].t);
+    // Batch all full-scale marks so a dense master does not add a draw call per peak.
+    if(visiblePeakMarks.some(mark=>mark.db>=0)){
+      const [,topY]=at(t,0);
+      mc.beginPath();
+      for(const mark of visiblePeakMarks)if(mark.db>=0){
+        mc.moveTo(mark.x,topY+1);mc.lineTo(mark.x,topY+15);
+      }
+      mc.strokeStyle='rgba(255,30,65,.38)';mc.lineWidth=7;mc.stroke();
+      mc.strokeStyle='#ff1846';mc.lineWidth=3.6;mc.stroke();
+      mc.strokeStyle='#ffb2bc';mc.lineWidth=1;mc.stroke();
+    }
     if(selectedPeak&&selectedPeak.t>=t-span&&selectedPeak.t<=t){
       const [x,y]=at(selectedPeak.t,0);mc.strokeStyle='#f4fbff';mc.lineWidth=1;
-      mc.beginPath();mc.moveTo(x-4,y+12);mc.lineTo(x+4,y+12);mc.stroke();
+      mc.beginPath();mc.moveTo(x-4,y+18);mc.lineTo(x+4,y+18);mc.stroke();
     }
     if(audio.ended&&seekPreview===null&&lastPoint&&frames.length&&t-frames[frames.length-1].t<=.10){
       const [endX]=at(t,0);mc.strokeStyle='#ffba68';mc.beginPath();mc.moveTo(...lastPoint);mc.lineTo(endX,lastPoint[1]);mc.stroke();
