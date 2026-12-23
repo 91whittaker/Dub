@@ -204,6 +204,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-files:focus-within .dv-pick {outline:2px solid #8ee2e5;outline-offset:2px}
 .dub-viewer .dv-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .dub-viewer .dv-region-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 9px}
+.dub-viewer .dv-range-choices{display:inline-flex;gap:4px;align-items:center}
 .dub-viewer .dv-band-note{margin:0 0 5px;color:#a5bfd4;font-size:.76rem}
 .dub-viewer .dv-band-note output{color:#cae8f6;font-variant-numeric:tabular-nums}
 .dub-viewer .dv-freq-axis.dv-band-axis{height:47px}
@@ -465,7 +466,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <div class="dv-files">
       <label class="dv-view-label" for="dubViewerView">View</label>
-      <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas dubViewerLevelPanel">
+      <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas">
         <optgroup label="Spectrum">
           <option value="depth">3D waterfall</option>
           <option value="depth-mesh">3D wireframe</option>
@@ -474,15 +475,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <option value="sideways">3D sideways</option>
           <option value="2d">2D spectrum</option>
           <option value="detail">2D Detail</option>
-        </optgroup>
-        <optgroup label="Spectrum + loudness">
-          <option value="depth+loudness">3D waterfall + loudness</option>
-          <option value="depth-mesh+loudness">3D wireframe + loudness</option>
-          <option value="depth-surface+loudness">3D surface + loudness</option>
-          <option value="depth-color+loudness">3D flat surface + loudness</option>
-          <option value="sideways+loudness">3D sideways + loudness</option>
-          <option value="2d+loudness">2D spectrum + loudness</option>
-          <option value="detail+loudness">2D Detail + loudness</option>
         </optgroup>
       </select>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
@@ -493,7 +485,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </label>
     </div>
     <div class="dv-region-tools">
-      <button id="dubFitFrequencies" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">Fit frequencies</button>
+      <div class="dv-range-choices" role="group" aria-label="Frequency range">
+        <button id="dubFullFrequencies" type="button" aria-pressed="true" aria-controls="dubViewerCanvas">Full range</button>
+        <button id="dubFitFrequencies" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">Fit frequencies</button>
+      </div>
       <span id="dubFitFrequencyStatus" class="fine">20 Hz–20 kHz · full range</span>
       <button id="dubRefitFrequencies" type="button" hidden aria-controls="dubViewerCanvas">Refit range</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
@@ -604,8 +599,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <dl>
         <dt>Frequency</dt><dd>Hz means cycles per second, not loudness. Bass is left, mids are in the center, and treble is right. Below 20 Hz, Dub can show activity you might not hear. The listed peaks are the strongest frequencies right now.</dd>
         <dt>Waterfall</dt><dd>Each line shows a moment in time. “Now” is nearest you; older sound recedes. Higher ridges show stronger measured frequency bands. Both spectrum views use blue to cyan to white, with white for the strongest levels, not clipping.</dd>
-        <dt>RMS &amp; LUFS</dt><dd>The yellow RMS line shows short-window signal energy. LUFS weights frequencies to estimate perceived loudness: M is 0.4 seconds, S is 3 seconds, and Integrated summarizes the whole track.</dd>
-        <dt>Peaks &amp; clipping</dt><dd>The side meter shows the highest measured sample peak over 0.75 seconds and holds when paused. In the separate loudness chart, short red dashes mark mix peaks within 1 dB of full scale; longer bright-core dashes mean 0 dBFS or higher. A brief peak can happen while the yellow line stays low. Red flags possible clipping; it doesn’t prove the recording clipped.</dd>
+        <dt>Momentary LUFS</dt><dd>The side meter estimates perceived loudness over the last 0.4 seconds.</dd>
+        <dt>Peaks &amp; clipping</dt><dd>Peak dBFS shows the highest measured sample peak over 0.75 seconds and holds when paused. Yellow means near full scale; red means the samples reached full scale. That alone does not prove the recording clipped.</dd>
       </dl>
     </details>
     <p id="dubViewerStatus" class="dv-status" role="status"></p>
@@ -1514,7 +1509,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   });
 
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
-  const fitToggle=byId('dubFitFrequencies'),fitStatus=byId('dubFitFrequencyStatus');
+  const fitToggle=byId('dubFitFrequencies'),fullToggle=byId('dubFullFrequencies'),fitStatus=byId('dubFitFrequencyStatus');
   let fitRequested=false;
   const cols = 36, history = [], surfaceHalo = [], span = 6, frameGap = 1/30;
   let flatMode=false,detailMode=false,lastFlatPaint=-Infinity,editDragRect=null;
@@ -2029,9 +2024,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     return [axis.lo,...[.25,.5,.75].map(f=>Math.round(frequencyAt(f,axis))),axis.hi].map(hz=>[hz,hz.toLocaleString('en-US')]);
   }
   function fitUi(){
-    fitToggle.disabled=Boolean(regionView)||Boolean(activeSignal);
-    fitToggle.setAttribute('aria-pressed',String(fitRequested));
-    fitToggle.textContent=fitRequested?'Full frequency range':'Fit frequencies';
+    fitToggle.disabled=fullToggle.disabled=Boolean(regionView)||Boolean(activeSignal);
+    fitToggle.setAttribute('aria-pressed',String(fitRequested&&!activeSignal));
+    fullToggle.setAttribute('aria-pressed',String(!fitRequested||Boolean(activeSignal)));
     fitStatus.hidden=!fitRequested&&!useSurface;
     const shown=regionView?.axis??(usesHeldDepthRange()?surfaceTrackAxis:detectedAxis);
     const refit=hasMoreFrequencies();
@@ -2040,12 +2035,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
       shown===fullSurfaceAxis?'Track spans the full range':shown===fixedSpectrumAxis?'Full range · held':regionFreq(shown.lo)+' – '+regionFreq(shown.hi)+(usesHeldDepthRange()?' · held':' · octave scale');
     if(fitStatus.textContent!==text)fitStatus.textContent=text;
   }
-  fitToggle.addEventListener('click',()=>{
-    if(regionView||activeSignal)return;
-    fitRequested=!fitRequested;
+  function chooseFrequencyRange(fit){
+    if(regionView||activeSignal||fitRequested===fit)return;
+    fitRequested=fit;
     if(usesHeldDepthRange()&&fitRequested)surfaceTrackAxis=measuredSurfaceRange();
     fitUi();paint();
-  });
+  }
+  fitToggle.addEventListener('click',()=>chooseFrequencyRange(true));
+  fullToggle.addEventListener('click',()=>chooseFrequencyRange(false));
   function observeFrequencyRange(f,weak){
     if(activeSignal)return;
     const dt=fitLastFrame===null?0:f.t-fitLastFrame;
