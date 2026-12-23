@@ -1484,7 +1484,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
   const fitToggle=byId('dubFitFrequencies'),fitStatus=byId('dubFitFrequencyStatus');
   let fitRequested=false;
-  const cols = 36, history = [], span = 6, frameGap = 1/30;
+  const cols = 36, history = [], surfaceHalo = [], span = 6, frameGap = 1/30;
   let flatMode=false,detailMode=false,lastFlatPaint=-Infinity,editDragRect=null;
   const detailRows=108; // Three separately measured cells per standard band.
   let detailBounds=[];
@@ -2095,7 +2095,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const label=fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {clearSamplePeakRail();history.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -2128,6 +2128,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     clearSamplePeakRail();dragging=!final;seekPreview=t;seekJob={t,final};timer();showDraggedTrail();seekWork();
   }
   function settleSeek() {
+    surfaceHalo.length=0;
     const t=audio.currentTime, past=recordedAt(t);
     history.splice(0,history.length,...past);
     last=past.length?past[past.length-1].t:-Infinity;
@@ -2378,7 +2379,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             }
         `;
         const material=new T.ShaderMaterial({
-          side:T.DoubleSide,depthWrite:true,depthTest:true,defines:software?{LOW_SURFACE_GPU:1}:{},
+          side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:software?{LOW_SURFACE_GPU:1}:{},
           uniforms:{surfaceSlide:{value:0},
             surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()}},
 
@@ -2432,15 +2433,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
             varying vec3 clothLighting;
             #endif
             void main(){
-              if(clothPosition.z>1.0)discard;
+              if(clothPosition.z>=1.0)discard;
+              float exitFade=1.0-smoothstep(0.970,1.0,clothPosition.z);
               #ifdef LOW_SURFACE_GPU
-              gl_FragColor=vec4(clothLighting,1.0);
+              gl_FragColor=vec4(clothLighting,exitFade);
               #else
               vec3 cloth=satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z);
               vec2 thread=vec2(clothPosition.x*1150.0,clothPosition.z*850.0);
               float visible=1.0-smoothstep(0.8,2.1,max(fwidth(thread.x),fwidth(thread.y)));
               float weave=1.0+0.016*visible*sin(thread.x)*sin(thread.y);
-              gl_FragColor=vec4(clamp(cloth*weave,0.0,1.0),1.0);
+              gl_FragColor=vec4(clamp(cloth*weave,0.0,1.0),exitFade);
               #endif
             }
           `
@@ -2468,18 +2470,34 @@ $("#fileForm").addEventListener("submit", async (event) => {
     try{g.r.render(g.scene,g.camera);g.lastPresent=now;}
     catch(_){g.el.hidden=true;surfaceUnavailable=true;surfaceGPU=null;g.r.dispose();}
   }
-  const surfaceAttacks=new WeakMap();
+  const surfaceAttacks=new WeakMap(),surfaceCrests=new WeakMap();
+  function measuredSurfaceCrest(previous,frame,next){
+    if(!previous||!next||frame.t-previous.t>.18||next.t-frame.t>.18)return false;
+    const cached=surfaceCrests.get(frame);
+    if(cached?.previous===previous.t&&cached?.next===next.t)return cached.crest;
+    let crest=false;
+    for(const key of ['v','upper']){
+      const a=previous[key],b=frame[key],d=next[key];
+      if(!a||!b||!d)continue;
+      for(let i=0;i<Math.min(a.length,b.length,d.length);i++){
+        if(b[i]>.48&&b[i]>=a[i]&&b[i]>=d[i]&&b[i]-Math.min(a[i],d[i])>.034){crest=true;break;}
+      }
+      if(crest)break;
+    }
+    surfaceCrests.set(frame,{previous:previous.t,next:next.t,crest});
+    return crest;
+  }
   function risingSurfaceFrame(a,b){
     if(!a)return false;
-    const cached=surfaceAttacks.get(b);if(cached?.previous===a)return cached.rising;
+    const cached=surfaceAttacks.get(b);if(cached?.previous===a.t)return cached.rising;
     for(const key of ['v','upper']){
       const current=b[key],previous=a[key];
       if(!current||!previous)continue;
       for(let i=0;i<Math.min(current.length,previous.length);i++){
-        if(current[i]>.38 && current[i]-previous[i]>.11){surfaceAttacks.set(b,{previous:a,rising:true});return true;}
+        if(current[i]>.38 && current[i]-previous[i]>.11){surfaceAttacks.set(b,{previous:a.t,rising:true});return true;}
       }
     }
-    surfaceAttacks.set(b,{previous:a,rising:false});return false;
+    surfaceAttacks.set(b,{previous:a.t,rising:false});return false;
   }
   function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy){
     if(!surfaceGPU){startSurfaceGPU();return false;}
@@ -2505,17 +2523,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
         r.setPixelRatio(d);r.setSize(w,h,false);
         Object.assign(surfaceGPU,{W:w,H:h,d});
       }else if(el.offsetTop!==canvas.offsetTop){el.style.top=canvas.offsetTop+'px';}
-      const runs=[];let run=[],previous=null,previousFrame=null,lastDrawn=-Infinity;
-      for(const f of frames){
-        if(!Number.isFinite(f.t)||f.t<t-span||f.t>t+.001)continue;
-        if(previous!==null&&f.t-previous>.18){
-          if(run.length>1)runs.push(run);run=[];lastDrawn=-Infinity;
-        }
-        previous=f.t;
-        const age=t-f.t,step=age>3?.235:age>1.5?.145:age>.72?.074:.018;
-        const attack=age<=2.5&&risingSurfaceFrame(previousFrame,f);
-        previousFrame=f;
-        if(f.t-lastDrawn>=step||attack||f===frames.at(-1)){run.push(f);lastDrawn=f.t;}
+      const runs=[];let run=[],previousFrame=null,previousSlot=null;
+      const input=frames===history&&surfaceHalo.length?surfaceHalo.concat(frames):frames;
+      const bucket=surfaceGPU.software?.096:.075; // Absolute audio-time phase, never age-based.
+      for(let i=0;i<input.length;i++){const f=input[i];
+        if(!Number.isFinite(f.t)||f.t<t-span-.235||f.t>t+.001)continue;
+        const gap=previousFrame&&f.t-previousFrame.t>.18;
+        if(gap){if(run.length>1)runs.push(run);run=[];previousSlot=null;previousFrame=null;}
+        const slot=Math.floor(f.t/bucket+1e-6);
+        const attack=risingSurfaceFrame(previousFrame,f);
+        // Preserve the first observation in each fixed bucket, every real rise,
+        // and the forming live tip. Older rows never change neighbors by age.
+        if(slot!==previousSlot||attack||measuredSurfaceCrest(previousFrame,f,input[i+1])||f===frames.at(-1))run.push(f);
+        previousFrame=f;previousSlot=slot;
       }
       if(run.length>1)runs.push(run);
       const pos=attrs.position.array,col=attrs.pigment.array,nor=attrs.normal.array,idx=index.array;
@@ -2927,7 +2947,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       if(useSurface&&surfaceGPU&&risingSurfaceFrame(history.at(-1),frame))surfaceKickPending=true;
       history.push(frame);remember(frame);updateSamplePeakRail(t,history);
-      while(history.length && (t-history[0].t>span || history.length>200))history.shift();
+      while(history.length && (t-history[0].t>span || history.length>200)){
+        const outgoing=history.shift();
+        if(useSurface&&surfaceGPU)surfaceHalo.push(outgoing);
+      }
+      // Keep the outgoing row's real neighbors through its short fade only.
+      while(surfaceHalo.length&&(t-surfaceHalo[0].t>span+.25||surfaceHalo.length>14))surfaceHalo.shift();
       last=t;
     }
     const liveGpu=useSurface&&surfaceGPU&&seekPreview===null;
