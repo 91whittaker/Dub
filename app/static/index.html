@@ -2457,13 +2457,30 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function startSurfaceGPU(){
     if(surfaceGPU||surfaceBoot||surfaceUnavailable)return;
     surfaceBoot=import('./three-r184.module.min.js').then(T=>{
-      const el=document.createElement('canvas');
-      el.className='dv-surface-webgl';el.setAttribute('aria-hidden','true');el.hidden=true;
-      let r;
+      const makeCanvas=()=>{
+        const node=document.createElement('canvas');
+        node.className='dv-surface-webgl';node.setAttribute('aria-hidden','true');node.hidden=true;
+        return node;
+      };
+      const isSoftware=gl=>{
+        const info=gl.getExtension('WEBGL_debug_renderer_info');
+        return Boolean(info&&/swiftshader|llvmpipe|software/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
+      };
+      let el=makeCanvas(),r,context=null;
       try{
-        r=new T.WebGLRenderer({canvas:el,alpha:true,antialias:false,powerPreference:'low-power'});
-        const gl=r.getContext(),gpuHint=gl.getExtension('WEBGL_debug_renderer_info');
-        const software=Boolean(gpuHint&&/swiftshader|llvmpipe|software/i.test(gl.getParameter(gpuHint.UNMASKED_RENDERER_WEBGL)));
+        // Smooth the rendered boundaries, not the source values or mesh.
+        // Prefer multisampling on graphics hardware; retain the lighter
+        // software path so cleaner edges cannot cost multiple samples per pixel.
+        try{context=el.getContext('webgl2',{alpha:true,antialias:true,depth:true,stencil:false,
+          powerPreference:'low-power',failIfMajorPerformanceCaveat:true});}catch(_){context=null;}
+        if(context&&isSoftware(context)){
+          context.getExtension('WEBGL_lose_context')?.loseContext();
+          el=makeCanvas();context=null;
+        }
+        r=new T.WebGLRenderer({canvas:el,context:context??undefined,alpha:true,
+          antialias:Boolean(context),powerPreference:'low-power'});
+        const gl=r.getContext(),software=isSoftware(gl);
+        const edgeAA=Boolean(gl.getContextAttributes()?.antialias);
         r.setClearColor(0,0);
         const maxV=36000,maxI=216000,G=new T.BufferGeometry(), attrs={};
         for(const name of ['position','normal','pigment']){
@@ -2563,7 +2580,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           surfaceGPU=null;if(useSurface)paint();
         },{once:true});
         canvas.after(el);
-        surfaceGPU={el,r,G,attrs,index,scene,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
+        surfaceGPU={el,r,G,attrs,index,scene,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
         if(useSurface)paint();
       }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface)paint();}
     }).catch(()=>{surfaceUnavailable=true;if(useSurface)paint();});
@@ -2640,7 +2657,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       surfaceGPU.view.value.set(cy,sy,fit*depthScale,cameraMoved?1:0);
       surfaceGPU.pan.value.set(depthX/w,depthY/h);
-      const d=Math.min(dpr(),surfaceGPU.software?Math.min(1,Math.sqrt(35000/(w*h))):w<500?1.20:1.5);
+      const d=Math.min(dpr(),surfaceGPU.software?Math.min(1,Math.sqrt(49500/(w*h))):surfaceGPU.edgeAA?Math.min(w<500?1.38:1.5,Math.sqrt(760000/(w*h))):w<500?1.38:1.6);
       if(surfaceGPU.W!==w||surfaceGPU.H!==h||surfaceGPU.d!==d){
         el.style.left=canvas.offsetLeft+'px';el.style.top=canvas.offsetTop+'px';
         el.style.width=w+'px';el.style.height=h+'px';
