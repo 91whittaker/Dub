@@ -218,8 +218,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer #dubViewerCanvas.dv-explore:active{cursor:grabbing}
 .dub-viewer #dubViewerCanvas.dv-explore:focus-visible{outline:2px solid #9ae9ff;outline-offset:-2px}
 .dub-viewer .dv-explore-tools:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .65rem;margin:.35rem 0}
-.dub-viewer .dv-explore-tools label{display:flex;align-items:center;gap:.4rem;font-size:.85rem}
-.dub-viewer .dv-explore-tools input{min-width:4rem;width:clamp(5rem,26vw,14rem)}
 .dub-viewer .dv-explore-tools small{width:100%;color:#a8bdd4}
 .dub-viewer .dv-region-legend[hidden]{display:none}
 .dub-viewer .dv-region-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px;padding:6px 9px;background:#0c1729;border-bottom:1px solid #25364d;color:#cee3f4;font-size:.68rem;line-height:1.35}
@@ -368,18 +366,30 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 </style>
 <style id="dub-sample-peak-rail-style">
 .dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 96px}
-.dub-viewer .dv-meter-pair{display:grid;grid-template-columns:minmax(0,1fr) 33px 33px;gap:9px;align-items:start}
-.dub-viewer .dv-meter-pair .dv-lufs-gauge{display:block;min-width:0}
-.dub-viewer .dv-meter-pair .dv-lufs-ticks{height:var(--dub-spectrum-height)}
+.dub-viewer .dv-stage-meter .dv-meter-pair{
+  display:grid;grid-template-columns:minmax(0,1fr) 33px 33px;
+  grid-template-rows:minmax(0,1fr) auto auto;column-gap:9px;row-gap:0;align-items:start;
+  box-sizing:border-box;height:calc(var(--dub-spectrum-height) + 1px + var(--dub-spectrum-legend-space));
+}
+.dub-viewer .dv-meter-pair>div:not(.dv-lufs-ticks){display:contents}
+.dub-viewer .dv-meter-pair>div:nth-child(2)>*{grid-column:2}
+.dub-viewer .dv-meter-pair>div:nth-child(3)>*{grid-column:3}
+.dub-viewer .dv-stage-meter .dv-meter-pair .dv-lufs-gauge,.dub-viewer .dv-meter-pair .dv-lufs-ticks{
+  display:block;min-width:0;height:auto;grid-row:1;align-self:stretch
+}
+.dub-viewer .dv-meter-pair .dv-lufs-ticks{grid-column:1}
+.dub-viewer .dv-meter-pair .dv-lufs-ticks span:first-child{transform:none}
+.dub-viewer .dv-meter-pair .dv-lufs-ticks span:last-child{transform:translateY(-100%)}
 .dub-viewer .dv-meter-pair .dv-lufs-segments{height:100%;margin-inline:auto}
-.dub-viewer .dv-meter-pair .dv-lufs-number,.dub-viewer .dv-meter-pair .dv-lufs-caption{text-align:center}
+.dub-viewer .dv-meter-pair .dv-lufs-number{grid-row:2;text-align:center}
+.dub-viewer .dv-meter-pair .dv-lufs-caption{grid-row:3;text-align:center}
 .dub-viewer .dv-meter-pair .dv-lufs-caption{white-space:normal}
 .dub-viewer [data-peak-heat="near"] .dv-lufs-segments b[data-lit],.dub-viewer .dv-peak-number[data-peak-heat="near"]{color:#ff244e;background-color:#ff244e}
 .dub-viewer [data-peak-heat="full"] .dv-lufs-segments b[data-lit],.dub-viewer .dv-peak-number[data-peak-heat="full"]{color:#ff4668;background-color:#ff4668}
 .dub-viewer .dv-peak-number[data-peak-heat]{background:none}
 @media(max-width:420px){
   .dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 92px}
-  .dub-viewer .dv-meter-pair{grid-template-columns:minmax(0,1fr) 32px 32px}
+  .dub-viewer .dv-stage-meter .dv-meter-pair{grid-template-columns:minmax(0,1fr) 32px 32px}
 }
 </style>
 </head>
@@ -460,9 +470,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <div id="dubDepthTools" class="dv-explore-tools" hidden>
       <button id="dubDepthReset" type="button">Reset view</button>
-      <button id="dubDepthLive" type="button" disabled>Resume live</button>
-      <label>Trail time <input id="dubDepthHistory" type="range" min="0" max="0" value="0" step=".05" disabled aria-describedby="dubDepthHint"><output id="dubDepthTime">Live</output></label>
-      <small id="dubDepthHint">Drag left or right to rotate 360°. Scroll, pinch or use +/− to zoom. Shift-drag to pan. Trail time only shows audio already played. Esc exits.</small>
+      <small id="dubDepthHint">Drag left or right to rotate 360°. Scroll, pinch or use +/− to zoom. Shift-drag to pan. Esc exits.</small>
     </div>
     <section id="dubEditPopup" class="dv-preview" aria-labelledby="dubEditTitle" hidden>
       <div class="dv-preview-title"><strong id="dubEditTitle">Private gain preview</strong><span id="dubEditMode">One edit · no export</span></div>
@@ -1359,10 +1367,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
   let useSideways3D=false,useLinearDepth=false;
-  const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools'),depthHistory=byId('dubDepthHistory'),
-    depthTime=byId('dubDepthTime'),depthLive=byId('dubDepthLive');
+  const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools');
   const depthPoints=new Map();
-  let depthExplore=false,depthAnchor=null,depthYaw=0,depthScale=1,depthX=0,depthY=0;
+  let depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
   const depthClamp=(v,l,h)=>Math.min(h,Math.max(l,v));
   function clearDepthPointers(){
     for(const id of depthPoints.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
@@ -1370,19 +1377,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function resetDepth(){
     clearDepthPointers();
-    depthYaw=depthX=depthY=0;depthScale=1;depthAnchor=null;
-  }
-  function syncDepthTools(t){
-    if(!depthExplore)return;
-    const hasHistory=Boolean(played.size&&dur());
-    depthHistory.disabled=!hasHistory;
-    depthLive.disabled=depthAnchor===null;
-    const max=hasHistory?dur():0;
-    if(+depthHistory.max!==max)depthHistory.max=String(max);
-    const shown=depthClamp(depthAnchor??t,0,max);
-    if(Math.abs(Number(depthHistory.value)-shown)>.026)depthHistory.value=String(shown);
-    const label=depthAnchor===null?'Live':regionTime(shown).slice(0,-2);
-    if(depthTime.textContent!==label)depthTime.textContent=label;
+    depthYaw=depthX=depthY=0;depthScale=1;
   }
   function toggleDepth(){
     if(flatMode||useSideways3D)return;
@@ -1392,8 +1387,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   depthToggle.addEventListener('click',toggleDepth);
   byId('dubDepthReset').addEventListener('click',()=>{resetDepth();paint();});
-  depthLive.addEventListener('click',()=>{depthAnchor=null;paint();});
-  depthHistory.addEventListener('input',()=>{if(depthExplore){depthAnchor=+depthHistory.value;paint();}});
   // One complete turn per full canvas width, with no pitch change.
   function orbitDepth(turns){
     depthYaw=((depthYaw+turns)%1+1)%1;
@@ -2249,9 +2242,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(flatMode){
       paintRegion(w,h,regionView??{t,frames});paintLevel(t,frames);return;
     }
-    syncDepthTools(t);
-    const trailTime=depthExplore&&depthAnchor!==null?depthAnchor:t;
-    const trailFrames=depthExplore&&depthAnchor!==null?recordedAt(trailTime):frames;
     const cameraMoved=depthExplore;
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
     const project=useSideways3D?(frequency,age,level)=>{
@@ -2268,7 +2258,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const age of [6,4,2,0]){
       const A=project(0,age,0),B=project(1,age,0);
       c.strokeStyle='#29435d';path([A,B]);c.stroke();
-      if(!useSideways3D){c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':depthExplore&&depthAnchor!==null?'Trail':'Now',Math.max(4,A[0]-27),A[1]+3);}
+      if(!useSideways3D){c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);}
     }
     const equalHz=useSideways3D||useLinearDepth;
     const ticks=equalHz?linear3DTicks:measured3DTicks;
@@ -2290,14 +2280,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
       // A ground anchor is a geometric endpoint, not an FFT measurement.
       [edges[first],first,first===0?-2:-1],...Array.from({length:Math.min(end,upperFirstCol)-first},(_,j)=>[centers[first+j],first+j,-1]),
       ...upperCenters.map((hz,j)=>[mappedHz(hz),hz<bounds[35]?34:35,j]),
-      [edges[end],end-1,upperCells-1]
+      [edges[end],end-1,end===cols?-3:upperCells-1]
     ]);
     let prior=null,priorValues=null,slot=0;
     // At the rear, draw near rows last as in the front-facing default.
     const visitCameraRows=(visit)=>{
-      if(!cameraMoved||cy>=0){visitStableRows(trailTime,trailFrames,visit);return;}
+      if(!cameraMoved||cy>=0){visitStableRows(t,frames,visit);return;}
       const layers=[];
-      visitStableRows(trailTime,trailFrames,(...layer)=>layers.push(layer));
+      visitStableRows(t,frames,(...layer)=>layers.push(layer));
       for(let i=layers.length-1;i>=0;i--)visit(...layers[i]);
     };
     visitCameraRows((age,lo,hi,k,loUpper,hiUpper)=>{
@@ -2310,7 +2300,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         for(const [f,i,j] of strip){
           const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
           const low=j>=0&&loUpper?loUpper[j]:lo[i],high=j>=0&&hiUpper?hiUpper[j]:hi[i];
-          const v=j===-2?0:trailHeight(low+(high-low)*k,hz);
+          const v=j<=-2?0:trailHeight(low+(high-low)*k,hz);
           values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
         }
         if(prior){
@@ -2362,7 +2352,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         while(left<ix&&!values[left])left++;
         while(right>=from&&!values[right])right--;
         if(left<=right){
-          left=strip[0][2]===-2?from:Math.max(from,left-1);right=Math.min(ix-1,right+1);
+          left=strip[0][2]===-2?from:Math.max(from,left-1);
+          right=strip.at(-1)[2]===-3?ix-1:Math.min(ix-1,right+1);
           c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
           c.beginPath();c.moveTo(pts[2*left],pts[2*left+1]);
           for(let a=left+1;a<=right;a++)c.lineTo(pts[2*a],pts[2*a+1]);
@@ -2395,9 +2386,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
     }
     c.textAlign='left';
-    if(!trailFrames.length){
+    if(!frames.length){
       c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
-      c.fillText(depthExplore&&depthAnchor!==null?'Play this part to see its trail':!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
+      c.fillText(!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
       c.textAlign='left';
     }
     paintLevel(t,frames);
