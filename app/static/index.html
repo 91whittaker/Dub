@@ -2716,7 +2716,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // Same-origin Three.js is warmed off the critical path for the visible Surface.
   let surfaceGPU=null,surfaceBoot=null,surfaceUnavailable=false,surfaceKickPending=false,surfaceLayout=null;
   const surfaceTailStart=.77,surfaceTailEnd=.99;
-  const surfaceSnowStart=.875,surfaceSnowFrost=.976,surfaceSnowWhite=.9995;
+  const surfaceSnowStart=.875,surfaceSnowFrost=.976,surfaceSnowWhite=1;
   function surfaceTailScale(age){
     const q=clip((age-surfaceTailStart)/(surfaceTailEnd-surfaceTailStart));
     return 1-q*q*(3-2*q);
@@ -2818,7 +2818,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
               float age=min(clothPosition.z,1.0);
               float x=clothPosition.x;
               float height=clothPosition.y/0.37;
-              clothCeiling=step(${surfaceSnowWhite},height);
+              // Compare in mesh coordinates so a float division cannot round
+              // a near-ceiling vertex up to the exact ceiling.
+              clothCeiling=step(0.37,clothPosition.y);
               vec2 screen;
               float z;
               if(surfaceCamera.w>0.0){
@@ -2863,7 +2865,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
                 cloth=mix(cloth,vec3(0.84,0.93,1.0),frost);
                 // Antialias the tiny core around ceiling-touching vertices
                 // without giving a merely near-ceiling crest a white core.
-                float core=smoothstep(0.40,0.67,clothCeiling)*smoothstep(0.93,0.965,height);
+                float core=smoothstep(0.55,0.83,clothCeiling)*smoothstep(0.96,0.985,height);
                 cloth=mix(cloth,vec3(1.0),core);
               }
               gl_FragColor=vec4(cloth,exitFade);
@@ -3467,7 +3469,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             for(const i of bands){
               const p=prior[i],q=next[i],height=(live[i]+live[i+1])*.5;
               const k0=Math.round(clip(.14+.76*height*(taper+.24))*64),k1=Math.round(clip(.14+.72*height*taper)*64);
-              let ink='rgb('+tint[k0]+')';
+              let ink='rgb('+tint[heat3D?k0:Math.min(k0,63)]+')';
               if(Math.hypot(p[0]-q[0],p[1]-q[1])>.7){
                 const g=c.createLinearGradient(p[0],p[1],q[0],q[1]);
                 g.addColorStop(0,ink);g.addColorStop(1,'rgb('+tint[k1]+')');ink=g;
@@ -3515,7 +3517,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           }
           if(cameraMoved&&sy<0)groups.reverse();
           for(const [i,j,shade] of groups){
-            c.fillStyle='rgba('+paletteRGB[shade]+','+(useColorSurface?1:.86+.12*depth)+')';
+            c.fillStyle='rgba('+paletteRGB[heat3D||useColorSurface?shade:Math.min(shade,63)]+','+(useColorSurface?1:.86+.12*depth)+')';
             c.beginPath();c.moveTo(P[r][i][0],P[r][i][1]);
             const trace=(row,from,end)=>{
               const dir=end>from?1:-1;
@@ -3539,7 +3541,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
               const [x,y]=P[edge][i],atCap=height>=surfaceSnowWhite;
               c.fillStyle='#d6edff';
               c.globalAlpha=frost*frost*(3-2*frost);
-              c.beginPath();c.arc(x,y,atCap?2.15:1.35,0,2*Math.PI);c.fill();
+              c.beginPath();c.arc(x,y,1.35,0,2*Math.PI);c.fill();
               if(atCap){
                 c.globalAlpha=1;
                 c.fillStyle='#fff';c.beginPath();c.arc(x,y,1.48,0,2*Math.PI);c.fill();
