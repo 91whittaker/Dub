@@ -2817,59 +2817,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     while(k<row.x.length){add(row.x[k],row.h[k]);k++;}
     return {x,h,t:row.t};
   }
-  // Keep a fixed history row budget, preferentially removing points that
-  // merely repeat the line between their neighbors. Compute this once per
-  // measured frame/axis, not as that row scrolls.
-  const surfaceHistoryCache=new WeakMap();
-  function surfaceHistoryProfile(row,axis){
-    if(!row.source?.frontExtrema?.length)return row;
-    const old=surfaceHistoryCache.get(row);if(old)return old;
-    const detail=frontWithExtrema(row,axis,1),x=detail.x,h=detail.h,n=x.length;
-    if(n<=row.x.length){surfaceHistoryCache.set(row,row);return row;}
-    const prev=new Int16Array(n),next=new Int16Array(n),cost=new Float32Array(n),weight=new Float32Array(n).fill(1);
-    for(const [hz] of row.source.frontExtrema){
-      const f=frequencyPosition(hz,axis);
-      if(f<=0||f>=1)continue;
-      let lo=0,hi=n-1;while(hi-lo>1){const k=(lo+hi)>>1;if(x[k]<=f)lo=k;else hi=k;}
-      if(Math.abs(x[lo]-f)<.000002)weight[lo]=4;
-      if(Math.abs(x[hi]-f)<.000002)weight[hi]=4;
-    }
-    for(let i=0;i<n;i++){prev[i]=i-1;next[i]=i+1;}
-    const score=i=>{
-      if(i<=0||i>=n-1)return;
-      const a=prev[i],b=next[i],span=x[b]-x[a],k=(x[i]-x[a])/Math.max(1e-7,span);
-      const error=Math.abs(h[i]-(h[a]+k*(h[b]-h[a])));
-      cost[i]=(error*weight[i]*(.65+8*span))+.004*span;
-    };
-    // Re-score only the two neighbors of a removed knot. An indexed heap
-    // avoids scanning every frequency cell again for each removal.
-    cost[0]=cost[n-1]=Infinity;
-    const heap=new Int16Array(n-2),slots=new Int16Array(n).fill(-1);
-    let heapSize=heap.length;
-    for(let i=1;i<n-1;i++){score(i);heap[i-1]=i;slots[i]=i-1;}
-    const before=(a,b)=>cost[a]<cost[b]||(cost[a]===cost[b]&&a<b);
-    const swap=(i,j)=>{const a=heap[i],b=heap[j];heap[i]=b;heap[j]=a;slots[a]=j;slots[b]=i;};
-    const down=i=>{
-      for(;;){let j=i*2+1;if(j>=heapSize)return;
-        if(j+1<heapSize&&before(heap[j+1],heap[j]))j++;
-        if(!before(heap[j],heap[i]))return;swap(i,j);i=j;
-      }
-    };
-    const rekey=k=>{
-      if(k<=0||k>=n-1)return;
-      score(k);let i=slots[k];
-      while(i>0&&before(heap[i],heap[(i-1)>>1])){const j=(i-1)>>1;swap(i,j);i=j;}
-      down(i);
-    };
-    for(let i=(heapSize>>1)-1;i>=0;i--)down(i);
-    for(let count=n;count>row.x.length;count--){
-      const v=heap[0];swap(0,--heapSize);slots[v]=-1;down(0);
-      const a=prev[v],b=next[v];next[a]=b;prev[b]=a;rekey(a);rekey(b);
-    }
-    const fx=[],fh=[];for(let i=0;i<n;i=next[i]){fx.push(x[i]);fh.push(h[i]);}
-    const result={t:row.t,source:row.source,x:fx,h:fh};
-    surfaceHistoryCache.set(row,result);return result;
-  }
   // Stitch unequal-frequency rows monotonically. Every triangle is between
   // adjacent audio times; no point from a different frequency is averaged.
   function stitchFront(indices,at,a,b){
@@ -2984,7 +2931,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           else frontRows=[];
         }
         if(count+C*R>pos.length/3||faces+(C-1)*(R-1)*6>idx.length)continue;
-        const trailRows=!colorOnly&&strips.length===1?profile.slice(0,R).map(row=>surfaceHistoryProfile(row,axis)):profile;
+        const trailRows=profile;
         topology.push(C,R,base);faces+=(C-1)*(R-1)*6;
         for(let y=0;y<R;y++){
           const row=trailRows[y],zz=Math.max(0,t-row.t)/span;
