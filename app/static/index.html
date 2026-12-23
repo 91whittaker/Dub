@@ -219,6 +219,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-region-tools output{flex:1 1 12rem;color:#bce9f5;font-size:.82rem;font-variant-numeric:tabular-nums}
 .dub-viewer #dubViewerCanvas.dv-region-on{touch-action:none;cursor:crosshair}
 .dub-viewer #dubViewerCanvas.dv-explore{touch-action:pan-y;cursor:grab}
+.dub-viewer #dubViewerCanvas.dv-flat-swipe{touch-action:pan-y pinch-zoom;cursor:ew-resize}
 .dub-viewer #dubViewerCanvas.dv-explore:active{cursor:grabbing}
 .dub-viewer #dubViewerCanvas.dv-explore:focus-visible{outline:2px solid #9ae9ff;outline-offset:-2px}
 .dub-viewer .dv-explore-tools:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .65rem;margin:.35rem 0}
@@ -559,8 +560,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <option value="depth">3D waterfall</option>
           <option value="depth-mesh">3D wireframe</option>
           <option value="depth-surface" selected>3D surface</option>
-          <option value="2d">2D spectrum</option>
-          <option value="detail">2D Detail</option>
+          <option value="2d">2D Spectrum</option>
         </optgroup>
       </select>
       <button id="dubSurfaceShape" class="dv-surface-shape" type="button" aria-label="Flat Surface" aria-pressed="false" aria-controls="dubViewerCanvas">Surface: 3D</button>
@@ -596,7 +596,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <button id="dubEditAB" type="button" disabled>Listen to original (A)</button>
         <button id="dubEditUndo" type="button" disabled>Undo preview</button>
       </div>
-      <p id="dubEditStatus" class="dv-preview-help" role="status" aria-live="polite">Tap a measured cell or drag a box in a snapshot.</p>
+      <p id="dubEditStatus" class="dv-preview-help" role="status" aria-live="polite">In a snapshot, tap or drag to choose gain bands.</p>
       <p class="dv-preview-help">Change the dB, then tap Preview gain. Gain preview stays on this device and does not upload the file again.</p>
     </section>
     <div class="dv-stage-meter">
@@ -1469,7 +1469,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const id of depthPoints.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
     depthPoints.clear();
   }
-  const canOrbitDepth=()=>!flatMode;
+  const canOrbitDepth=()=>!flatMode&&!useColorSurface;
+  let flatSwipe=null;
+  function openSpectrumFromFlat(){
+    if(!useColorSurface)return;
+    views.value='2d';
+    selectView();
+  }
   function resetDepth(){
     clearDepthPointers();
     depthExplore=false;depthYaw=depthX=depthY=0;depthScale=1;
@@ -1498,6 +1504,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
     showDraggedTrail();
   },{passive:false});
   canvas.addEventListener('pointerdown',e=>{
+    if(useColorSurface){
+      if(!e.isPrimary){flatSwipe=null;return;}
+      if(e.button!==0)return;
+      flatSwipe={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp,moved:false};
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     if(!canOrbitDepth()||e.button!==0||depthPoints.size>=2)return;
     if(e.pointerType!=='touch')e.preventDefault();
     canvas.focus({preventScroll:true});
@@ -1506,6 +1519,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
     depthPoints.set(e.pointerId,[e.clientX,e.clientY]);
   });
   canvas.addEventListener('pointermove',e=>{
+    if(flatSwipe?.id===e.pointerId){
+      if(Math.hypot(e.clientX-flatSwipe.x,e.clientY-flatSwipe.y)>=depthTapSlop)flatSwipe.moved=true;
+      return;
+    }
     const prev=depthPoints.get(e.pointerId);
     if(!canOrbitDepth()||!prev)return;
     const [x,y]=[e.clientX,e.clientY], dx=x-prev[0],dy=y-prev[1];
@@ -1527,6 +1544,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
     depthPoints.set(e.pointerId,[x,y]);showDraggedTrail();
   });
   canvas.addEventListener('pointerup',e=>{
+    if(flatSwipe?.id===e.pointerId){
+      const start=flatSwipe;flatSwipe=null;
+      if(!useColorSurface)return;
+      const dx=Math.abs(e.clientX-start.x),dy=Math.abs(e.clientY-start.y);
+      if(dx>=40&&dx>=1.5*dy)openSpectrumFromFlat();
+      else if(!start.moved&&e.timeStamp-start.t<=depthTapTime&&Math.hypot(dx,dy)<depthTapSlop)toggleSurfaceShape();
+      return;
+    }
     const tap=depthTap;
     if(tap?.id===e.pointerId)depthTap=null;
     const hadPointer=depthPoints.delete(e.pointerId);
@@ -1538,9 +1563,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
   });
   for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
     if(depthTap?.id===e.pointerId)depthTap=null;
+    if(flatSwipe?.id===e.pointerId)flatSwipe=null;
     depthPoints.delete(e.pointerId);
   });
   canvas.addEventListener('keydown',e=>{
+    if(useColorSurface){
+      if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+        e.preventDefault();openSpectrumFromFlat();views.focus({preventScroll:true});
+      }else if((e.key==='Enter'||e.key===' ')&&!e.repeat){e.preventDefault();toggleSurfaceShape();}
+      return;
+    }
     if(!canOrbitDepth())return;
     const moves={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
     if(e.shiftKey&&moves[e.key])panDepth(...moves[e.key]);
@@ -1574,12 +1606,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const fitToggle=byId('dubFitFrequencies'),fullToggle=byId('dubFullFrequencies'),fitStatus=byId('dubFitFrequencyStatus');
   let fitRequested=false;
   const cols = 36, history = [], surfaceHalo = [], span = 6, frameGap = 1/30;
-  let flatMode=false,detailMode=false,lastFlatPaint=-Infinity,editDragRect=null;
+  let flatMode=false,lastFlatPaint=-Infinity,editDragRect=null;
   const detailRows=108; // Three separately measured cells per standard band.
   let detailBounds=[];
   let detailRanges=[];
   let regionView=null,regionStart=null,regionEnd=null,regionPointer=null,regionCursor=null;
-  const regionHint='Snapshot · Tap a measured cell or drag a box across time and frequency.';
+  const regionHint='Snapshot · Tap or drag to select gain bands. The spectrum shows finer detail than the gain selection.';
   const liveFlatHint='Live 2D · Snapshot freezes the map for selection without pausing playback.';
   const regionAria='Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance';
   const regionClamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
@@ -1617,17 +1649,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const angled=!flatMode&&useSideways3D;
     const canRotate=canOrbitDepth();
     if(!canRotate&&depthExplore)resetDepth();
-    depthTools.hidden=!canRotate;
-    const gestureHint=useSurface
+    depthTools.hidden=!canRotate&&!useColorSurface;
+    const gestureHint=useColorSurface
+      ?'Swipe sideways (or press Left or Right) for 2D Spectrum. Tap to return to raised.'
+      :useSurface
       ?'Swipe to rotate. Two fingers to pan or zoom. Tap to reset, or switch raised/flat at the default angle.'
       :'Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.';
     if(depthHint.textContent!==gestureHint)depthHint.textContent=gestureHint;
     canvas.classList.toggle('dv-explore',canRotate);
+    canvas.classList.toggle('dv-flat-swipe',useColorSurface);
     spectrumStage.classList.toggle('dv-sideways-stage',angled);
     spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode);
     spectrumStage.classList.toggle('dv-polished-surface',useSurface);
     spectrumAngleKey.hidden=!angled;
-    regionSnapshot.hidden=!flatMode||detailMode;
+    regionSnapshot.hidden=!flatMode;
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
     regionSnapshot.textContent=frozen?'Resume live':'Snapshot';
     regionSnapshot.disabled=!frozen&&!snapshot().frames.length;
@@ -1639,22 +1674,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.classList.toggle('dv-region-on',frozen);
     if(flatMode||angled)canvas.setAttribute('aria-describedby',flatMode?'dubRegionLegend':'dub3DAngleKey');
     else canvas.removeAttribute('aria-describedby');
-    if(canRotate)canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
-    if(frozen||canRotate)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
-    canvas.setAttribute('role',frozen||canRotate?'group':'img');
-    canvas.setAttribute('aria-label',detailMode
-      ?'Live Detail spectrogram, time left to right, bass at bottom, treble at top. Read-only.'
-      :frozen
+    if(canRotate||useColorSurface)canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
+    if(frozen||canRotate||useColorSurface)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
+    canvas.setAttribute('role',frozen||canRotate||useColorSurface?'group':'img');
+    canvas.setAttribute('aria-label',frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
-      :flatMode?'Live 2D spectrogram: time left to right, bass at bottom, treble at top.'
+      :flatMode?'Detailed live 2D spectrogram: time left to right, bass at bottom, treble at top.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :useColorSurface?'Flat 3D spectrogram: bass to treble, six seconds of scrolling time; color shows measured band energy, not height.'
       :depthExplore?'Interactive frequency waterfall camera'
       :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.'
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
-    if(flatMode&&!regionBounds()&&!detailMode&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Snapshot freezes the map without pausing playback.';
-    if(detailMode)regionInfo.textContent='Up to 130 measured frequency divisions · Read-only · Choose 2D spectrum for Snapshot and gain.';
+    if(flatMode&&!regionBounds()&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Snapshot freezes the detailed map without pausing playback.';
   }
   function resetRegion(keepSnapshot=false){
     const pointer=regionPointer;
@@ -1664,7 +1696,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     lastFlatPaint=-Infinity;flatControls();
   }
   function toggleSnapshot(){
-    if(!flatMode||detailMode)return;
+    if(!flatMode)return;
     if(regionView){resetRegion();paint();return;}
     const {t,frames}=snapshot();
     if(!frames.length)return;
@@ -1861,7 +1893,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     c.restore();
   }
-  function paintDetail(w,h,t,frames){paintMeasuredFlat(w,h,t,frames);}
   function paintRegion(w,h,{t,frames,axis=spectrumAxis()}){
     const p=regionRect(w,h),b=regionBounds();
     const Y=col=>regionY(p,regionClamp(bounds[col],axis.lo,axis.hi),axis), X=time=>regionX(p,t,time);
@@ -3165,9 +3196,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(flatMode)regionSnapshot.disabled=!regionView&&!frames.length;
     const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
-    if(detailMode){
-      paintDetail(w,h,t,frames);paintLevel(t,frames);return;
-    }
     if(flatMode){
       paintRegion(w,h,regionView??{t,frames});paintLevel(t,frames);return;
     }
@@ -3861,7 +3889,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const range=regionFreq(region.lowHz)+'–'+regionFreq(region.highHz);
           const gain=(region.gainDb>0?'+':'')+region.gainDb.toFixed(1)+' dB';
           editStatus.textContent=(whole?'Whole track · ':'Selected time · ')+range+' · '+gain+
-            '. Heatmap remeasured at the same level scale.'+
+            '. Preview remeasured at the same level scale using gain bands.'+
             (data.headroom<-.02?' Both A/B versions lowered '+Math.abs(data.headroom).toFixed(1)+' dB to prevent output clipping.':'');
         }catch(e){
           disposePair(next);if(epoch===editEpoch)renderFailed(e.message);
@@ -3904,12 +3932,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
   window.addEventListener('pagehide',event=>{if(!event.persisted){stopEditWork();disposePair(editPair);}});
 
   function selectView(){
+    flatSwipe=null;
     const mode=views.value.split('+')[0];
-    const nextFlat=mode==='2d'||mode==='detail';
-    const nextDetail=mode==='detail'&&Boolean(flatG);
+    const nextFlat=mode==='2d';
     const nextSideways=mode==='sideways';
-    const modeChanged=nextFlat!==flatMode||nextDetail!==detailMode||nextSideways!==useSideways3D;
-    flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;
+    const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
+    flatMode=nextFlat;useSideways3D=nextSideways;
     paletteGroup3D.hidden=nextFlat;
     useWireframe=mode==='depth-mesh';
     useSurface=mode==='depth-surface';
@@ -4074,7 +4102,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       activeSignal=null;signalBusy=false;switching=false;signalMonitor.checked=false;setSignalMonitor();
       URL.revokeObjectURL(saved.url);
       history.splice(0,history.length,...saved.history);last=history.at(-1)?.t??-Infinity;
-      if(flatMode&&!detailMode){regionView=saved.regionView;regionStart=saved.regionStart;regionEnd=saved.regionEnd;regionCursor=saved.regionCursor;}
+      if(flatMode){regionView=saved.regionView;regionStart=saved.regionStart;regionEnd=saved.regionEnd;regionCursor=saved.regionCursor;}
       else resetRegion();
       sourceFile.disabled=saved.sourceDisabled;signalPlayerSubmit.disabled=saved.submitDisabled;
       trackSummary.hidden=!loudnessView();signalControls();flatControls();syncEditControls();timer();paint();
