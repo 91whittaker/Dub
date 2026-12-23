@@ -1923,14 +1923,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const visibleKey=visibleCols.join("");
     if(!flatFrequencyRows||flatFrequencyRows.height!==py||flatFrequencyRows.axis!==axis||flatFrequencyRows.bounds!==detailBounds||flatFrequencyRows.visibleKey!==visibleKey){
       const fine=[...detailBounds.slice(0,upperFirstCol*3),...upperEdges];
-      flatFrequencyRows={height:py,axis,bounds:detailBounds,visibleKey,columns:new WeakMap(),fine:spectrumMeshRows(fine,axis,py),coarse:spectrumMeshRows(bounds,axis,py)};
+      flatFrequencyRows={height:py,axis,bounds:detailBounds,visibleKey,columns:new WeakMap(),finePlotBand:fine.slice(0,-1).map((lo,i)=>bounds.findIndex(hi=>hi>(lo+fine[i+1])*.5)-1),fine:spectrumMeshRows(fine,axis,py),coarse:spectrumMeshRows(bounds,axis,py)};
     }
     const dst=new Uint32Array(flatPixels.data.buffer), columns=flatFrequencyRows.columns;
+    const finePlotBand=flatFrequencyRows.finePlotBand;
     const readBand=(f,j,fine)=>{
       if(!fine)return visibleCols[j]?spectrum2DColorIndex(f.v[j]):255;
-      if(j<upperFirstCol*3)return f.detail[j]??255;
-      const k=j-upperFirstCol*3,u=f.upper2D?.[k];
-      return u===255||u===64?u:Math.min(63,measuredColorIndex(f.upper[k]));
+      const attack=visibleCols[finePlotBand[j]]?(f.attackCells?.get(j)?.ink??0):0;
+      let measured;
+      if(j<upperFirstCol*3)measured=f.detail[j]??255;
+      else{
+        const k=j-upperFirstCol*3,u=f.upper2D?.[k];
+        measured=u===255||u===64?u:Math.min(63,measuredColorIndex(f.upper[k]));
+      }
+      return measured===255?(attack||255):Math.max(attack,measured);
     };
     const column=f=>{
       if(!f)return null;
@@ -2391,7 +2397,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     });
   }
   const silent = new Float32Array(cols);
-  let ctx, analyser, bassAnalyser, bins, bassBins, ranges, objectURL, raf = 0, last = -Infinity, switching = false;
+  let ctx, analyser, bassAnalyser, bins, bassBins, ranges, onsetAnalyser, onsetBins, objectURL, raf = 0, last = -Infinity, switching = false;
   let levelTaps=[], levelFrames=[], lastPeaks=-Infinity;
   const loudnessDetails=byId('dubLoudnessDetails');
   const loudnessView=()=>loudnessDetails.open;
@@ -2486,7 +2492,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const label=fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -2694,20 +2700,57 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function surfaceX(frame,[x,i,j,fine],axis){
     if(j===-2||j===-3)return x; // Cosmetic floor anchors are not observations.
-    const hz=fine===undefined?frame.surfaceHz?.[j>=0?upperFirstCol+j:i]:frame.surfaceFineHz?.[fine];
+    const original=fine===undefined?frame.surfaceHz?.[j>=0?upperFirstCol+j:i]:frame.surfaceFineHz?.[fine];
+    const hz=shownAttack(frame,i,j,fine)?.hz??original;
     return hz>axis.lo&&hz<axis.hi?frequencyPosition(hz,axis):x;
   }
   function surfaceKnotHeight(frame,[,i,j,fine],colorOnly=useColorSurface){
     if(j===-2||j===-3)return 0;
     if(fine!==undefined){
       const k=fine+bassCols*3;
-      const level=frame.surfaceFine?.[fine]??0;
+      const level=Math.max(frame.surfaceFine?.[fine]??0,shownAttack(frame,i,j,fine)?.level??0);
       return colorOnly?level:trailHeight(level,(detailBounds[k]+detailBounds[k+1])*.5);
     }
     const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
-    const level=j>=0&&frame.upper?frame.upper[j]:frame.v[i];
+    const level=Math.max(j>=0&&frame.upper?frame.upper[j]:frame.v[i],shownAttack(frame,i,j,fine)?.level??0);
     return colorOnly?level:trailHeight(level,hz);
   }
+  const onsetPrevious=new Float32Array(cols),onsetLevel=new Float32Array(cols),onsetFrequency=new Float32Array(cols),
+    onsetTimes=new Float64Array(cols).fill(-Infinity);
+  function measureLiveAttacks(frame){
+    if(!onsetAnalyser)return;
+    onsetAnalyser.getFloatFrequencyData(onsetBins);
+    const hz=ctx.sampleRate/onsetAnalyser.fftSize;
+    onsetLevel.fill(0);
+    // A short, independent observation helps the front respond before the
+    // longer pitch-resolution window. It never substitutes for saved data.
+    for(let k=Math.max(2,Math.ceil(bassFloor/hz));k<Math.min(onsetBins.length-2,trebleTop/hz);k++){
+      const db=onsetBins[k];
+      if(db< -57||db<onsetBins[k-1]||db<=onsetBins[k+1]||db-Math.min(onsetBins[k-2],onsetBins[k+2])<4)continue;
+      const f=surfacePeakHz(onsetBins,k,hz,Math.max(bassFloor,(k-.5)*hz),Math.min(trebleTop,(k+.5)*hz));
+      if(!Number.isFinite(f))continue;
+      const i=bounds.findIndex(v=>v>f)-1;
+      if(i<0||i>=cols)continue;
+      const v=Math.min(.82,spectrumLevel(db));
+      if(v>onsetLevel[i]){onsetLevel[i]=v;onsetFrequency[i]=f;}
+    }
+    for(let i=0;i<cols;i++){
+      const v=onsetLevel[i],f=onsetFrequency[i],t=frame.t;
+      if(v>=.42&&v-onsetPrevious[i]>=.115&&v-frame.v[i]>=.095)onsetTimes[i]=t;
+      onsetPrevious[i]=v;
+      const age=t-onsetTimes[i];
+      if(age<0||age>.105||v-frame.v[i]<.065)continue;
+      const q=clip((.105-age)/.035),level=frame.v[i]+q*(v-frame.v[i]);
+      if(level-frame.v[i]<.035)continue;
+      const ink=spectrum2DColorIndex(level),fine=f<upperEdges[0],edges=fine?detailBounds:upperEdges;
+      const j=edges.findIndex(hi=>hi>f)-1;
+      if(j<0||j>=edges.length-1)continue;
+      const band=fine?j:upperFirstCol*3+j;
+      (frame.attackCells??=new Map()).set(band,{level,ink,hz:f});
+      (frame.attackBands??=new Map()).set(i,{level,ink,hz:f});
+    }
+  }
+  const shownAttack=(frame,i,j,fine)=>fine!==undefined?frame.attackCells?.get(fine+bassCols*3):j>=0?frame.attackCells?.get(upperFirstCol*3+j):frame.attackBands?.get(i);
   function read(t,surfaceHz) {
     analyser.getFloatFrequencyData(bins);bassAnalyser.getFloatFrequencyData(bassBins);
     frequencyPeaks(t);
@@ -3788,6 +3831,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(audio.paused||audio.ended||audio.seeking||document.hidden||!visible) return;
     const t=audio.currentTime;
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
+    let attackNow=false;
     if(t-last>=frameGap-.003){
       const surfaceHz=analyser?new Float32Array(upperFirstCol+upperCells):null;
       const frame={t,surfaceHz,v:analyser?read(t,surfaceHz):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
@@ -3799,8 +3843,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const weak=new Uint8Array(upperCells);
         frame.upper=measuredUpper(frame.upper2D,weak,surfaceHz);
         observeFrequencyRange(t,weak);
+        if(seekPreview===null)measureLiveAttacks(frame);
+        attackNow=Boolean(frame.attackBands?.size);
       }
-      if(useSurface&&surfaceGPU&&risingSurfaceFrame(history.at(-1),frame))surfaceKickPending=true;
+      if(useSurface&&surfaceGPU&&(frame.attackBands?.size||risingSurfaceFrame(history.at(-1),frame)))surfaceKickPending=true;
       history.push(frame);remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200)){
         const outgoing=history.shift();
@@ -3814,7 +3860,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const liveGpu=useSurface&&surfaceGPU&&seekPreview===null;
     const buildGap=liveGpu?(surfaceKickPending?(surfaceGPU.software?.035:.022):(surfaceGPU.software?.062:.039)):Infinity;
     const buildSurface=liveGpu&&(t-lastClothPaint>=buildGap||t<lastClothPaint);
-    if(t-lastPaint>=1/30-.002 || t<lastPaint){
+    if(t-lastPaint>=1/30-.002 || t<lastPaint || flatMode&&attackNow){
       lastPaint=t;
       syncVisibleLufsRail(t,history);
       if(regionView){if(loudnessView())paintLevel(t,history);}
@@ -3822,19 +3868,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(!surfaceGPU&&(t-lastClothPaint>=.048||t<lastClothPaint)){lastClothPaint=t;paint();}
         else if(!buildSurface&&loudnessView())paintLevel(t,history);
       }
-      else if(!flatMode||t-lastFlatPaint>=1/15-.002||t<lastFlatPaint){
+      else if(!flatMode||attackNow||t-lastFlatPaint>=1/15-.002||t<lastFlatPaint){
         if(flatMode)lastFlatPaint=t;
         paint();
       }else if(loudnessView())paintLevel(t,history);
       timer();
     }
     if(buildSurface){
-      surfaceKickPending=false;lastClothPaint=t;
+      const urgent=surfaceKickPending;surfaceKickPending=false;lastClothPaint=t;
       const g=surfaceLayout;
       if(g&&g.hasFrames&&g.axis===spectrumAxis()){
         const currentPeaks=displayedPeaks(history.at(-1));
         if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
-        if(!paintSurfaceGPU(g.w,g.h,t,history,g.strips,g.project,g.cameraMoved,g.cy,g.sy,false))paint();
+        if(!paintSurfaceGPU(g.w,g.h,t,history,g.strips,g.project,g.cameraMoved,g.cy,g.sy,urgent))paint();
         if(loudnessView())paintLevel(t,history);
       }else paint();
     }
@@ -4366,6 +4412,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         bassAnalyser=ctx.createAnalyser();bassAnalyser.fftSize=ctx.sampleRate>56000?32768:16384;bassAnalyser.smoothingTimeConstant=.54;
         const mediaInput=ctx.createMediaElementSource(audio),input=ctx.createGain();mediaInput.connect(input);
         input.connect(analyser);input.connect(bassAnalyser);
+        onsetAnalyser=ctx.createAnalyser();onsetAnalyser.fftSize=4096;onsetAnalyser.smoothingTimeConstant=0;
+        input.connect(onsetAnalyser);onsetBins=new Float32Array(onsetAnalyser.frequencyBinCount);
         monitorInput=input;monitorDry=ctx.createGain();monitorOut=ctx.createGain();
         monitorInput.connect(monitorDry);monitorDry.connect(monitorOut);monitorOut.connect(ctx.destination);
         setSignalMonitor();
