@@ -289,6 +289,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-signal-controls label{display:flex;gap:4px;align-items:center}
 .dub-viewer .dv-signal-controls select,.dub-viewer .dv-signal-controls input[type=number]{background:#14263e;border:1px solid #385674;border-radius:6px;color:#eaf3ff;font:inherit;padding:5px;max-width:100%}
 .dub-viewer .dv-signal-controls input[type=number]{width:5rem}
+.dub-viewer .dv-signal-controls .dv-signal-swipe{flex:1 1 100%;min-width:0;gap:8px}
+.dub-viewer .dv-signal-controls .dv-signal-swipe[hidden]{display:none}
+.dub-viewer .dv-signal-swipe input{flex:1;min-width:36px;touch-action:pan-y}
+.dub-viewer .dv-signal-swipe output{min-width:5.2em;text-align:right;font-variant-numeric:tabular-nums}
 .dub-viewer .dv-signal-status{color:#a8bdd4;margin:0;padding:1px 10px 8px}
 .dub-viewer .dv-guide dl{display:grid;grid-template-columns:auto 1fr;gap:7px 10px;margin:0;padding:0 10px 10px}
 .dub-viewer .dv-guide dt{color:#dceaf9;font-weight:650}
@@ -556,7 +560,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <div class="dv-signal-controls">
         <label for="dubSignalPreset">Signal
           <select id="dubSignalPreset">
-            <option value="tone">Sine tone</option>
+            <option value="tone">Live sine tone</option>
             <option value="1000">1 kHz</option>
             <option value="15000">15 kHz</option>
             <option value="17500">17.5 kHz</option>
@@ -566,6 +570,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           </select>
         </label>
         <label for="dubSignalHz">Hz <input id="dubSignalHz" type="number" min="20" max="20000" step="1" value="1000" inputmode="numeric"></label>
+        <label id="dubSignalSwipeRow" class="dv-signal-swipe" for="dubSignalSwipe">Swipe frequency
+          <input id="dubSignalSwipe" type="range" min="0" max="2000" step="1" value="1133" aria-valuetext="1,000 hertz" aria-label="Live signal frequency">
+          <output id="dubSignalSwipeValue" for="dubSignalSwipe">1,000 Hz</output>
+        </label>
         <button id="dubSignalLoad" type="button">Load test signal</button>
         <button id="dubSignalStop" type="button" disabled>Stop test</button>
         <label class="dv-signal-monitor"><input id="dubSignalMonitor" type="checkbox" disabled> Listen quietly</label>
@@ -2921,24 +2929,76 @@ $("#fileForm").addEventListener("submit", async (event) => {
   views.addEventListener('change',selectView);
   const signalPanel=byId('dubSignalGenerator'),signalPreset=byId('dubSignalPreset'),signalHz=byId('dubSignalHz'),
     signalLoad=byId('dubSignalLoad'),signalStop=byId('dubSignalStop'),signalMonitor=byId('dubSignalMonitor'),signalStatus=byId('dubSignalStatus');
+  const signalSwipe=byId('dubSignalSwipe'),signalSwipeRow=byId('dubSignalSwipeRow'),signalSwipeValue=byId('dubSignalSwipeValue');
   const signalPlayerSubmit=byId('fileSubmit');
+  const signalAmp=10**(-24/20),signalMax=20000,signalMin=20,signalSteps=2000;
+  const signalLog=Math.log(signalMax/signalMin);
+  let signalOscillator=null,signalEnvelope=null;
+  function signalLabel(hz){
+    const value=hz.toLocaleString('en-US');
+    signalSwipeValue.textContent=value+' Hz';
+    signalSwipe.setAttribute('aria-valuetext',value+' hertz');
+  }
+  function updateSignalFrequency(hz,keepThumb=false){
+    if(!Number.isInteger(hz)||hz<signalMin||hz>signalMax)return;
+    signalHz.value=String(hz);
+    if(!keepThumb)signalSwipe.value=String(Math.round(signalSteps*Math.log(hz/signalMin)/signalLog));
+    signalLabel(hz);
+    if(activeSignal?.live){
+      activeSignal.hz=hz;
+      if(signalOscillator){
+        const f=signalOscillator.frequency,now=ctx.currentTime;
+        if(typeof f.cancelAndHoldAtTime==='function')f.cancelAndHoldAtTime(now);
+        else f.cancelScheduledValues(now);
+        f.setTargetAtTime(hz,now,.018);
+      }
+    }
+  }
+  function runSignalTone(on){
+    if(!activeSignal?.live||!ctx||!monitorInput)return;
+    const now=ctx.currentTime;
+    if(!signalOscillator){
+      if(!on)return;
+      signalOscillator=ctx.createOscillator();signalOscillator.type='sine';
+      signalEnvelope=ctx.createGain();signalEnvelope.gain.value=0;
+      signalOscillator.frequency.value=activeSignal.hz;
+      signalOscillator.connect(signalEnvelope);signalEnvelope.connect(monitorInput);
+      signalOscillator.start(now);
+    }
+    const gain=signalEnvelope.gain;
+    if(typeof gain.cancelAndHoldAtTime==='function')gain.cancelAndHoldAtTime(now);
+    else gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(on?signalAmp:0,now,.008);
+  }
+  function disposeSignalTone(){
+    if(!signalOscillator)return;
+    const osc=signalOscillator,env=signalEnvelope;
+    runSignalTone(false);signalOscillator=signalEnvelope=null;
+    osc.onended=()=>{osc.disconnect();env.disconnect();};
+    osc.stop(ctx.currentTime+.045);
+    if(signalMonitor.checked&&ctx.state==='running')return env;
+    env.disconnect();
+  }
   function setSignalMonitor(){
     if(!monitorOut)return;
     // Only the listener is muted. Spectrum and both meters tap the real PCM.
     const gain=activeSignal?(signalMonitor.checked?.5:0):1;
     monitorOut.gain.setValueAtTime(gain,ctx.currentTime);
   }
-  function testSignalWav(hz,sweep){
-    const rate=48000,seconds=8,n=rate*seconds,wav=new ArrayBuffer(44+2*n),d=new DataView(wav);
+  function testSignalWav(sweep){
+    // A silent local transport clock lets the native live oscillator change
+    // frequency without reloading/seeking the playing media or resetting plots.
+    const rate=sweep?48000:8000,seconds=sweep?8:120,n=rate*seconds,wav=new ArrayBuffer(44+2*n),d=new DataView(wav);
     const put=(i,s)=>{for(let c=0;c<s.length;c++)d.setUint8(i+c,s.charCodeAt(c));};
     put(0,'RIFF');d.setUint32(4,36+2*n,true);put(8,'WAVE');put(12,'fmt ');d.setUint32(16,16,true);
     d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,rate,true);d.setUint32(28,2*rate,true);
     d.setUint16(32,2,true);d.setUint16(34,16,true);put(36,'data');d.setUint32(40,2*n,true);
-    const amp=10**(-24/20),k=Math.log(19900/10000)/seconds;
-    for(let i=0;i<n;i++){
-      const t=i/rate,cycles=sweep?10000*Math.expm1(k*t)/k:hz*t;
-      const fade=Math.min(1,t/.02,(seconds-t)/.02);
-      d.setInt16(44+2*i,Math.round(32767*amp*fade*Math.sin(2*Math.PI*cycles)),true);
+    if(sweep){
+      const k=Math.log(19900/10000)/seconds;
+      for(let i=0;i<n;i++){
+        const t=i/rate,cycles=10000*Math.expm1(k*t)/k,fade=Math.min(1,t/.02,(seconds-t)/.02);
+        d.setInt16(44+2*i,Math.round(32767*signalAmp*fade*Math.sin(2*Math.PI*cycles)),true);
+      }
     }
     return new Blob([wav],{type:'audio/wav'});
   }
@@ -2946,14 +3006,25 @@ $("#fileForm").addEventListener("submit", async (event) => {
     signalLoad.disabled=Boolean(activeSignal)||signalBusy;
     signalStop.disabled=!activeSignal||signalBusy;
     signalMonitor.disabled=!activeSignal||signalBusy;
+    const sweep=activeSignal?!activeSignal.live:signalPreset.value==='sweep';
     signalPreset.disabled=Boolean(activeSignal)||signalBusy;
-    signalHz.disabled=Boolean(activeSignal)||signalBusy||signalPreset.value==='sweep';
+    signalHz.disabled=signalBusy||sweep;
+    signalSwipe.disabled=signalHz.disabled;
+    signalSwipeRow.hidden=sweep;
   }
   signalPreset.addEventListener('change',()=>{
-    if(signalPreset.value!=='tone'&&signalPreset.value!=='sweep')signalHz.value=signalPreset.value;
+    if(signalPreset.value!=='tone'&&signalPreset.value!=='sweep')updateSignalFrequency(Number(signalPreset.value));
     signalControls();
   });
-  signalHz.addEventListener('input',()=>{signalPreset.value='tone';});
+  signalHz.addEventListener('input',()=>{
+    if(!activeSignal)signalPreset.value='tone';
+    updateSignalFrequency(signalHz.valueAsNumber);
+  });
+  signalSwipe.addEventListener('input',()=>{
+    if(!activeSignal)signalPreset.value='tone';
+    updateSignalFrequency(Math.round(signalMin*Math.exp(Number(signalSwipe.value)*signalLog/signalSteps)),true);
+  });
+  updateSignalFrequency(signalHz.valueAsNumber);
   signalMonitor.addEventListener('change',setSignalMonitor);
   signalLoad.addEventListener('click',async()=>{
     if(activeSignal||signalBusy)return;
@@ -2962,23 +3033,23 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!sweep&&(!Number.isInteger(hz)||hz<20||hz>20000)){
       signalStatus.textContent='Enter a whole frequency from 20 to 20,000 Hz.';signalHz.focus();return;
     }
-    const url=URL.createObjectURL(testSignalWav(hz,sweep));
-    activeSignal={url,src:audio.getAttribute('src'),pos:audio.currentTime,history:history.slice(),played:new Map(played),
+    const url=URL.createObjectURL(testSignalWav(sweep));
+    activeSignal={url,live:!sweep,hz,loop:audio.loop,src:audio.getAttribute('src'),pos:audio.currentTime,history:history.slice(),played:new Map(played),
       regionView,regionStart,regionEnd,regionCursor,sourceDisabled:sourceFile.disabled,submitDisabled:signalPlayerSubmit.disabled};
     signalBusy=true;signalMonitor.checked=false;signalControls();switching=true;
-    audio.pause();play.textContent="Play";cancel();setSignalMonitor();resetSeek();resetRegion();played.clear();clear();syncLufs(true,false);
+    audio.pause();audio.loop=!sweep;play.textContent="Play";cancel();setSignalMonitor();resetSeek();resetRegion();played.clear();clear();syncLufs(true,false);
     trackSummary.hidden=true;sourceFile.disabled=signalPlayerSubmit.disabled=true;syncEditControls();
     try{
       const loaded=mediaEvent('loadedmetadata');
       audio.src=url;audio.load();await loaded;
-      signalStatus.textContent=(sweep?'10–19.9 kHz sweep':regionFreq(hz)+' sine')+' loaded. Press Play to view it; listening starts muted.';
+      signalStatus.textContent=sweep?'Sweep loaded. Press Play; listening starts muted.':'Live tone loaded. Press Play, then swipe to sweep by hand. Listening starts muted.';
     }catch(e){signalStatus.textContent=e.message;}
     finally{signalBusy=false;signalControls();if(!signalPanel.open)restoreSignal();}
   });
   async function restoreSignal(){
     const saved=activeSignal;
     if(!saved||signalBusy)return;
-    signalBusy=true;signalControls();switching=true;audio.pause();play.textContent="Play";cancel();resetSeek();
+    signalBusy=true;signalControls();switching=true;audio.pause();const fadeOut=disposeSignalTone();audio.loop=saved.loop;play.textContent="Play";cancel();resetSeek();
     clear();played.clear();for(const [k,v] of saved.played)played.set(k,v);
     try{
       if(saved.src){
@@ -3004,7 +3075,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   signalStop.addEventListener('click',restoreSignal);
   signalPanel.addEventListener('toggle',()=>{if(!signalPanel.open)restoreSignal();});
-  window.addEventListener('pagehide',e=>{if(activeSignal&&!e.persisted)URL.revokeObjectURL(activeSignal.url);});
+  window.addEventListener('pagehide',e=>{if(activeSignal&&!e.persisted){disposeSignalTone();URL.revokeObjectURL(activeSignal.url);}});
   const bpmMode=()=>document.querySelector('[data-mode="bpm"][aria-pressed="true"]')!==null;
   const form=byId('fileForm');
   if(sourceFile){
@@ -3031,7 +3102,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(!Audio)throw Error('Audio visualization is not available in this browser.');
         ctx=new Audio();analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.54;
         bassAnalyser=ctx.createAnalyser();bassAnalyser.fftSize=ctx.sampleRate>56000?32768:16384;bassAnalyser.smoothingTimeConstant=.54;
-        const input=ctx.createMediaElementSource(audio);input.connect(analyser);input.connect(bassAnalyser);
+        const mediaInput=ctx.createMediaElementSource(audio),input=ctx.createGain();mediaInput.connect(input);
+        input.connect(analyser);input.connect(bassAnalyser);
         monitorInput=input;monitorDry=ctx.createGain();monitorOut=ctx.createGain();
         monitorInput.connect(monitorDry);monitorDry.connect(monitorOut);monitorOut.connect(ctx.destination);
         setSignalMonitor();
@@ -3062,8 +3134,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       status.textContent='';beginSummary();begin();
     }catch(e){status.textContent=e.message||'Could not start playback.';}
   });
-  audio.addEventListener('play',()=>{play.textContent='Pause';syncLufs();begin();});
-  audio.addEventListener('pause',()=>{play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
+  audio.addEventListener('play',()=>{play.textContent='Pause';runSignalTone(true);syncLufs();begin();});
+  audio.addEventListener('pause',()=>{runSignalTone(false);play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
   audio.addEventListener('ended',()=>{play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
   audio.addEventListener('seeking',()=>{clearSamplePeakRail();syncLufs(true,false);cancel();timer();});
   audio.addEventListener('seeked',()=>{syncLufs();settleSeek();});
