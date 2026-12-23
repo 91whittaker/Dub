@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .tempo import detect_bpm_details
+from .tempo import detect_bpm_readings
 from . import frequency, local_files
 from .youtube import (
     Downloader, LIMITED, REFUSED, QuietLog, SourceStopped, check_available,
@@ -279,13 +279,14 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
 
         media = files[0]
         update(job_id, status="analyzing", progress=89)
-        bpm, alternate, bar_bpm = detect_bpm_details(media, info.get("duration") or 0) or (None, None, None)
+        stock, consensus = detect_bpm_readings(media, info.get("duration") or 0)
+        bpm, alternate, bar_bpm = stock or (None, None, None)
         try:
             frequency_data = frequency.analyze_source(media, info.get("duration") or 0, (bpm, alternate, bar_bpm))
         except Exception as exc:
             logging.getLogger("uvicorn.error").info("dub frequency analysis failure=%s", type(exc).__name__)
             frequency_data = None
-        update(job_id, bpm=bpm, alternate_bpm=alternate, bar_bpm=bar_bpm,
+        update(job_id, bpm=bpm if stock is not None else consensus, alternate_bpm=alternate, bar_bpm=bar_bpm,
                frequency_analysis=frequency_data, status="converting", progress=91)
         filename = f"{title}.{fmt}"
         final = folder / f"output.{fmt}"
