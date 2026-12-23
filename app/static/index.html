@@ -306,7 +306,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <div class="dv-stage">
       <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
-      <div class="dv-key dv-freq-axis" aria-label="Log frequency scale, hertz"><span style="left:16.4%">63 Hz</span><span class=dv-midtick style="left:25.6%">125</span><span style="left:34.9%">250</span><span class=dv-midtick style="left:44.1%">500</span><span style="left:53.4%">1k</span><span class=dv-midtick style="left:62.7%">2k</span><span style="left:72.0%">4k</span><span class=dv-midtick style="left:81.2%">8k</span><span style="left:90.5%">16k</span></div>
+      <div class="dv-key dv-freq-axis" aria-label="Expanded bass frequency scale, 20 hertz to 20 kilohertz"><span style="left:6.50%">20 Hz</span><span class="dv-midtick" style="left:13.74%">32</span><span style="left:24.17%">63</span><span style="left:34.72%">125</span><span class="dv-midtick" style="left:44.04%">250</span><span style="left:51.86%">500</span><span class="dv-midtick" style="left:59.69%">1k</span><span style="left:67.51%">2k</span><span class="dv-midtick" style="left:75.33%">4k</span><span style="left:83.16%">8k</span><span style="left:93.50%">20k</span></div>
     </div>
     <p class="dv-peaks"><span>Prominent frequencies</span><output id="dubViewerPeaks" aria-label="Prominent measured spectral frequencies">—</output></p>
     <div id="dubViewerLevelPanel" class="dv-level" hidden>
@@ -1130,9 +1130,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
   let seekPreview=null, seekJob=null, seekDelay=0, seekStamp=-Infinity, dragging=false, refreshAfterSeek=false;
   const scrubGap=85;
   const dpr=()=>Math.min(devicePixelRatio||1,1.6);
-  const bounds = Array.from({length:cols+1}, (_,i)=>30*(20000/30)**(i/cols));
+  // Give the 20–180 Hz band its own detailed bins and more screen width.
+  const bassCols=14, bassFloor=20, bassSplit=180, trebleTop=20000;
+  const bounds=Array.from({length:cols+1},(_,i)=>i<=bassCols
+    ?bassFloor*(bassSplit/bassFloor)**(i/bassCols)
+    :bassSplit*(trebleTop/bassSplit)**((i-bassCols)/(cols-bassCols)));
+  function binRanges(rate,wideSize,bassSize){
+    return bounds.slice(0,-1).map((f,i)=>{
+      const size=i<bassCols?bassSize:wideSize, hz=rate/size;
+      const a=Math.ceil(f/hz), b=Math.min(size/2,Math.max(a+1,Math.ceil(bounds[i+1]/hz)));
+      return [a,b];
+    });
+  }
   const silent = new Float32Array(cols);
-  let ctx, analyser, bins, ranges, objectURL, raf = 0, last = -Infinity, switching = false;
+  let ctx, analyser, bassAnalyser, bins, bassBins, ranges, objectURL, raf = 0, last = -Infinity, switching = false;
   let levelTaps=[], levelFrames=[], lastPeaks=-Infinity;
   const loudnessView=()=>views.value==='loudness';
   const dur = () => Number.isFinite(audio.duration) ? audio.duration : 0;
@@ -1187,19 +1198,24 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function frequencyPeaks(t) {
     if(t-lastPeaks<.2)return;
     lastPeaks=t;
-    const step=ctx.sampleRate/analyser.fftSize,top=[];
-    for(let i=Math.max(2,Math.ceil(30/step));i<Math.min(bins.length-1,Math.floor(20000/step));i++){
-      const y=bins[i],a=bins[i-1],b=bins[i+1];
+    const top=[];
+    const scan=(data,step,min,max)=>{
+    for(let i=Math.max(2,Math.ceil(min/step));i<Math.min(data.length-1,Math.ceil(max/step));i++){
+      const y=data[i],a=data[i-1],b=data[i+1];
       if(y<-71||y<a||y<=b||!Number.isFinite(y))continue;
-      const j=top.findIndex(p=>Math.abs(p.i-i)<5);
+      const denom=a-2*y+b;
+      const fraction=denom<0 && Number.isFinite(denom)?Math.max(-.5,Math.min(.5,.5*(a-b)/denom)):0;
+      const hz=(i+fraction)*step;
+      if(hz<min||hz>=max)continue;
+      const j=top.findIndex(p=>Math.abs(p.hz-hz)<Math.max(10,step*4));
       if(j>=0 && top[j].y>=y)continue;
       if(j>=0)top.splice(j,1);
       if(top.length===3 && top[2].y>=y)continue;
-      const denom=a-2*y+b;
-      const fraction=denom<0 && Number.isFinite(denom)?Math.max(-.5,Math.min(.5,.5*(a-b)/denom)):0;
-      top.push({i,y,hz:(i+fraction)*step});top.sort((l,r)=>r.y-l.y);
+      top.push({y,hz});top.sort((l,r)=>r.y-l.y);
       if(top.length>3)top.pop();
-    }
+    }};
+    scan(bassBins,ctx.sampleRate/bassAnalyser.fftSize,bassFloor,bassSplit);
+    scan(bins,ctx.sampleRate/analyser.fftSize,bassSplit,trebleTop);
     const n=top.length?top.map(p=>p.hz>=1000?(p.hz/1000).toFixed(2)+' kHz':Math.round(p.hz)+' Hz').join(' · '):'—';
     lastPeakLabel=n;
   }
@@ -1252,12 +1268,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(meter.textContent!==label)meter.textContent=label;
   }
   function read(t) {
-    analyser.getFloatFrequencyData(bins);
+    analyser.getFloatFrequencyData(bins);bassAnalyser.getFloatFrequencyData(bassBins);
     frequencyPeaks(t);
-    return Float32Array.from(ranges, ([a,b])=>{
-      if (a>=bins.length || b<=a) return 0;
+    return Float32Array.from(ranges, ([a,b],col)=>{
+      const data=col<bassCols?bassBins:bins;
+      if(a>=data.length||b<=a)return 0;
       let peak=-Infinity;
-      for(let i=a;i<b;i++) peak=Math.max(peak,bins[i]);
+      for(let i=a;i<b;i++)peak=Math.max(peak,data[i]);
       return Math.max(0,Math.min(1,(peak+83)/59));
     });
   }
@@ -1304,7 +1321,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
       for(let i=0;i<cols;i++){
         const v=lo[i]+(hi[i]-lo[i])*k, drawn=trailHeight(v);values[i]=drawn;
-        pts[2*i]=w*(.50+(i/(cols-1)-.50)*.87*scale+.045*a);pts[2*i+1]=y-drawn*dy;
+        pts[2*i]=w*(.50+((i+.5)/cols-.50)*.87*scale+.045*a);pts[2*i+1]=y-drawn*dy;
       }
       if(prior){
         for(let i=0;i<cols-1;i+=cellStride){
@@ -1384,7 +1401,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const Audio=window.AudioContext||window.webkitAudioContext;
         if(!Audio)throw Error('Audio visualization is not available in this browser.');
         ctx=new Audio();analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.54;
-        const input=ctx.createMediaElementSource(audio);input.connect(analyser);analyser.connect(ctx.destination);
+        bassAnalyser=ctx.createAnalyser();bassAnalyser.fftSize=ctx.sampleRate>56000?32768:16384;bassAnalyser.smoothingTimeConstant=.54;
+        const input=ctx.createMediaElementSource(audio);input.connect(analyser);input.connect(bassAnalyser);analyser.connect(ctx.destination);
         // Upmix mono to identical left/right for a true channel-mean RMS.
         if(typeof ctx.createChannelSplitter==='function'&&typeof analyser.getFloatTimeDomainData==='function'){
           const stereo=ctx.createGain(),split=ctx.createChannelSplitter(2),silentSink=ctx.createGain();
@@ -1394,8 +1412,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
           levelFrames=levelTaps.map(tap=>new Float32Array(tap.fftSize));
         }
         bins=new Float32Array(analyser.frequencyBinCount);
-        const hz=ctx.sampleRate/analyser.fftSize;
-        ranges=bounds.slice(0,-1).map((a,i)=>[Math.ceil(a/hz),Math.min(bins.length,Math.max(Math.ceil(a/hz)+1,Math.ceil(bounds[i+1]/hz)))]);
+        bassBins=new Float32Array(bassAnalyser.frequencyBinCount);
+        ranges=binRanges(ctx.sampleRate,analyser.fftSize,bassAnalyser.fftSize);
       }
       if(audio.ended || (dur() && audio.currentTime>=dur()-.05)){resetSeek();clear();audio.currentTime=0;seek.value='0';timer();paint();}
       const unlock=ctx.resume(), start=audio.play();await Promise.all([unlock,start]);
