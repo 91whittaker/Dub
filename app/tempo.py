@@ -1,5 +1,6 @@
 """Estimate a steady musical tempo from a bounded mono excerpt."""
 import logging
+import os
 import subprocess
 from pathlib import Path
 
@@ -222,8 +223,50 @@ def estimate_bpm(pcm: bytes) -> float | None:
     return estimate[0] if estimate else None
 
 
-def detect_bpm_details(source: Path, duration: float) -> tuple[float, float | None, float | None] | None:
-    """BPM is optional. A failed analysis must never cost a user their file."""
+def _consensus_blank(pcm: bytes) -> float | None:
+    """Frozen Anchor + Golden + accent consensus for stock abstentions only."""
+    from .anchor_r7 import predict as predict_anchor
+    from .golden_tempo_preview import predict as predict_golden
+    from scipy.signal import butter, sosfilt
+
+    samples = np.frombuffer(pcm, dtype="<i2")[:RATE * 30]
+    if len(samples) < RATE * 4:
+        return None
+    g = predict_golden(samples[:RATE * 24])
+    if g is None:
+        return None
+    a = predict_anchor(samples)["bpm"]
+    if not (a and np.isfinite(a) and np.isfinite(g) and g > 0 and abs(a / g - 1) <= .04):
+        return None
+
+    x = samples.astype(float)
+    env = []
+    for low, high in [(35, 150), (150, 1200), (1200, 3500)]:
+        y = sosfilt(butter(3, (low, high), fs=RATE, btype="bandpass", output="sos"), x)
+        rms = np.sqrt(np.mean(y[:len(y) // HOP * HOP].reshape(-1, HOP) ** 2, axis=1))
+        rise = np.maximum(0, np.diff(np.log1p(rms), prepend=0))
+        env.append(np.minimum(rise / (np.percentile(rise, 97) + 1e-9), 1.6))
+    z = .42 * env[0] + .43 * env[1] + .15 * env[2]
+    hit = _max_window(z, 5)
+    period = 60 * FRAMES_PER_SECOND / a
+    best_score, best_floor = -1., 0.
+    for phase in np.linspace(0, period, 48, endpoint=False):
+        slots = np.rint(np.arange(phase, len(z) - 6, period)).astype(int)
+        values = hit[slots[slots >= 6]]
+        if len(values) < 12:
+            continue
+        thirds = np.array_split(values, 3)
+        floor = min(float(np.mean(part >= .36)) for part in thirds)
+        score = .65 * float(np.clip(values, 0, 1).mean()) + .35 * floor
+        if score > best_score:
+            best_score, best_floor = score, floor
+    return float(a) if best_floor >= .50 else None
+
+
+def detect_bpm_readings(
+    source: Path, duration: float, *, allow_consensus: bool = True,
+) -> tuple[tuple[float, float | None, float | None] | None, float | None]:
+    """Keep the stock result separate so experimental BPM cannot infer meter."""
     try:
         start = min(30, max(0, (duration - 60) / 2))
         result = subprocess.run(
@@ -232,11 +275,18 @@ def detect_bpm_details(source: Path, duration: float) -> tuple[float, float | No
              "-ar", str(RATE), "-f", "s16le", "pipe:1"],
             capture_output=True, timeout=20, check=True,
         )
-        return estimate_bpm_details(result.stdout)
+        measured = estimate_bpm_details(result.stdout)
+        if measured is not None or not allow_consensus or os.environ.get("DUB_TEMPO_CONSENSUS") == "0":
+            return measured, None
+        return None, _consensus_blank(result.stdout)
     except Exception as exc:
         logging.getLogger("uvicorn.error").info("dub tempo failure=%s", type(exc).__name__)
-        return None
+        return None, None
 
+
+def detect_bpm_details(source: Path, duration: float) -> tuple[float, float | None, float | None] | None:
+    """The unmodified stock detector for internal callers."""
+    return detect_bpm_readings(source, duration, allow_consensus=False)[0]
 
 
 def detect_bpm_pair(source: Path, duration: float) -> tuple[float, float | None] | None:
