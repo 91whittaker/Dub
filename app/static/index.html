@@ -2517,7 +2517,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!g||g.el.hidden||g.builtAt===null)return;
     const delta=time-g.builtAt,now=performance.now();
     if(delta<-.001||delta>.130)return; // Do not carry the mesh across a playback jump.
-    if(!force&&now-g.lastPresent<(g.software?28:13))return;
+    // Apply the playback pacing limit to fresh meshes as well as sliding meshes.
+    // Immediate non-playback paints (seek, camera, resizing, view changes) still bypass it.
+    if(!force&&now-g.lastPresent<(g.software?45:24))return;
     g.slide.value=Math.max(0,delta);
     try{g.r.render(g.scene,g.camera);g.lastPresent=now;}
     catch(_){g.el.hidden=true;surfaceUnavailable=true;surfaceGPU=null;g.r.dispose();}
@@ -2563,7 +2565,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     return profile;
   }
-  function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy){
+  function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy,immediate=true){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const {el,r,G,attrs,index,scene,camera}=surfaceGPU;
     el.hidden=false;
@@ -2650,7 +2652,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(count)for(const a of Object.values(attrs)){a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;}
       if(faces){index.clearUpdateRanges();index.addUpdateRange(0,faces);index.needsUpdate=true;}
       G.setDrawRange(0,faces);
-      surfaceGPU.builtAt=t;presentSurfaceGPU(t,true);
+      surfaceGPU.builtAt=t;presentSurfaceGPU(t,immediate);
       return true;
     }catch(e){surfaceUnavailable=true;el.hidden=true;r.dispose();surfaceGPU=null;return false;}
   }
@@ -3069,7 +3071,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(g&&g.hasFrames&&g.axis===spectrumAxis()){
         const currentPeaks=displayedPeaks(history.at(-1));
         if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
-        if(!paintSurfaceGPU(g.w,g.h,t,history,g.strips,g.project,g.cameraMoved,g.cy,g.sy))paint();
+        if(!paintSurfaceGPU(g.w,g.h,t,history,g.strips,g.project,g.cameraMoved,g.cy,g.sy,false))paint();
         if(loudnessView())paintLevel(t,history);
       }else paint();
     }
