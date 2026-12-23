@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from .frequency import analyze_source
 from .beat_bars import estimate as estimate_bars
-from .tempo import detect_bpm_details
+from .tempo import detect_bpm_readings
 
 BYTE_CAP = 25 * 1024**2
 TIME_CAP = 300
@@ -64,7 +64,8 @@ def analyze_path(src, duration, has_audio, preview=False):
     ffmpeg([*INPUT,"-ss",str(start),"-i",str(src),"-t","60","-map","0:a:0",
             "-vn","-ac","1","-ar","48000","-map_metadata","-1","-c:a","pcm_s16le",str(wav)], 14)
     seconds = min(60,max(0,duration-start))
-    tempos = detect_bpm_details(wav, seconds) or (None, None, None)
+    stock, consensus = detect_bpm_readings(wav, seconds)
+    tempos = stock or (None, None, None)
     try:
         bands = analyze_source(wav, seconds, tempos)
     except Exception:
@@ -73,7 +74,7 @@ def analyze_path(src, duration, has_audio, preview=False):
         beats_per_bar = estimate_bars(wav, tempos)
     except Exception:
         beats_per_bar = None
-    result = dict(zip(("bpm","alternate_bpm","bar_bpm"),tempos),
+    result = dict(zip(("bpm","alternate_bpm","bar_bpm"),stock or (consensus, None, None)),
                   frequency_analysis=bands, beats_per_bar=beats_per_bar)
     if preview:
         from .meter_preview import analyze
