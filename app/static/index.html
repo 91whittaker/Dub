@@ -220,7 +220,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer #sourceFile::file-selector-button {border:0;border-radius:5px;background:#2d5276;color:#fff;padding:7px 8px;margin-right:7px;font:inherit;font-weight:600}
 .dub-viewer #fileLimit,.dub-viewer #fileStatus {color:#adbed5;margin:7px 0;font-size:.76rem}
 .dub-viewer #fileStatus:empty {display:none}
-.dub-viewer #dubViewerReuse {display:none}
 .dub-viewer .dv-metrics {display:flex;flex-wrap:wrap;gap:8px}
 .dub-viewer .dv-metric {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-width:116px;min-height:55px;padding:7px 12px;margin:3px 0 6px;border-radius:9px;border:1px solid #355571;background:#162942;color:#ecf6ff}
 .dub-viewer .dv-metric .unit {font-size:.66rem;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:#9dd4e2;margin:0}
@@ -228,6 +227,23 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-metric small:empty {display:none}
 .dub-viewer .dv-files {margin-top:3px}
 @media (max-width:480px){.dub-viewer #fileForm{gap:7px}.dub-viewer #sourceFile{flex-basis:170px}.dub-viewer .dv-metric {min-width:99px}}
+
+.dub-viewer .dv-view-label{font-size:.77rem;font-weight:650;color:#b7cbe1}
+.dub-viewer .dv-view{width:auto;max-width:100%;border:1px solid #385674;border-radius:8px;background:#14263e;color:#eaf3ff;font:inherit;font-size:.86rem;padding:7px 26px 7px 9px;min-height:36px}
+.dub-viewer .dv-view:focus-visible {outline:2px solid #8ee2e5;outline-offset:2px}
+.dub-viewer .dv-level[hidden]{display:none}
+.dub-viewer .dv-level{margin-top:8px;padding:10px 10px 6px;background:#0c1627;border:1px solid #263451;border-radius:10px}
+.dub-viewer .dv-level-head{display:flex;justify-content:space-between;gap:8px;align-items:center;color:#dceaf9;font-size:.82rem}
+.dub-viewer .dv-level-head output{color:#ffcf88;font:.78rem ui-monospace,monospace;white-space:nowrap}
+.dub-viewer #dubViewerLevel{display:block;width:100%;height:86px}
+.dub-viewer .dv-level-note{margin:4px 0 2px;color:#adc0d8;font-size:.7rem}
+.dub-viewer .dv-heat{display:inline-block;width:42px;height:5px;border-radius:4px;margin:0 5px 1px 0;background:linear-gradient(90deg,#3d8aff,#ffbb59,#ff566f)}
+
+.dub-viewer .dv-freq-axis{position:relative;height:24px;display:block;padding:0;letter-spacing:0}
+.dub-viewer .dv-freq-axis span{position:absolute;top:6px;transform:translateX(-50%);white-space:nowrap;font-size:.65rem}
+.dub-viewer .dv-peaks{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:3px 10px;margin:6px 0;color:#adbed5;font-size:.74rem}
+.dub-viewer .dv-peaks output{color:#90deed;font:.73rem ui-monospace,monospace;white-space:nowrap}
+@media(max-width:480px){.dub-viewer .dv-freq-axis .dv-midtick{display:none}.dub-viewer .dv-freq-axis span{font-size:.59rem}}
 </style>
 <style>.dub-feedback[hidden],.dub-feedback [hidden]{display:none!important}.dub-feedback{margin-top:16px;padding:12px 0;border-top:1px solid #343d48}.dub-feedback strong{font-size:.92rem}.dub-feedback .fine{margin:6px 0}.dub-feedback-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.dub-feedback button{padding:6px 10px;font-size:.8rem}.dub-feedback form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}.dub-feedback label{display:grid;gap:4px;font-size:.8rem}.dub-feedback input{max-width:155px;min-height:36px}.dub-feedback #dubFeedbackStatus{color:#61e0e8}</style></head>
 <body>
@@ -264,7 +280,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 
       <button type="submit" id="fileSubmit">Analyze BPM & Meter</button>
     </form>
-    <p id="fileLimit" class="fine">Analysis sends your file to Dub and removes it when finished (25 MB, 5 min). Viewer only stays on your device.</p>
+    <p id="fileLimit" class="fine">Analysis sends the selected file to Dub and removes it when finished (25 MB, 5 min). Playback stays on this device.</p>
     <p id="fileStatus" class="message" role="status" aria-live="polite"></p>
     <div class="deck-meter" id="fileMeter" role="progressbar" aria-label="File progress" hidden></div>
     <div class="dv-metrics" aria-live="polite">
@@ -281,14 +297,22 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </div>
     </div>
     <div class="dv-files">
-      <label class="dv-pick" for="dubViewerFile">Viewer only</label>
-      <input class="dv-file" id="dubViewerFile" type="file" accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.aac,.flac,.ogg,.opus,.webm,.mp4">
-      <button class="dv-use" id="dubViewerReuse" type="button" hidden>Use selected file</button>
+      <label class="dv-view-label" for="dubViewerView">View</label>
+      <select id="dubViewerView" class="dv-view">
+        <option value="spectrum">3D spectrum</option>
+        <option value="loudness">Spectrum + loudness</option>
+      </select>
       <span class="dv-name" id="dubViewerName">No audio selected</span>
     </div>
     <div class="dv-stage">
       <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
-      <div class="dv-key" aria-hidden="true"><span>30 Hz · BASS</span><span>1 kHz · MID</span><span>20 kHz · HIGH</span></div>
+      <div class="dv-key dv-freq-axis" aria-label="Log frequency scale, hertz"><span style="left:16.4%">63 Hz</span><span class=dv-midtick style="left:25.6%">125</span><span style="left:34.9%">250</span><span class=dv-midtick style="left:44.1%">500</span><span style="left:53.4%">1k</span><span class=dv-midtick style="left:62.7%">2k</span><span style="left:72.0%">4k</span><span class=dv-midtick style="left:81.2%">8k</span><span style="left:90.5%">16k</span></div>
+    </div>
+    <p class="dv-peaks"><span>Prominent frequencies</span><output id="dubViewerPeaks" aria-label="Prominent measured spectral frequencies">—</output></p>
+    <div id="dubViewerLevelPanel" class="dv-level" hidden>
+      <div class="dv-level-head"><strong>Mix loudness over time</strong><output id="dubViewerLevelNow" aria-label="Current short-term level">— dBFS</output></div>
+      <canvas id="dubViewerLevel" role="img" aria-label="Short-window RMS audio level in dBFS over the last six seconds"></canvas>
+      <p class="dv-level-note"><span class="dv-heat" aria-hidden="true"></span> Blue → red: quieter → louder in each band. The line shows short-window RMS of the full mix, not LUFS.</p>
     </div>
     <div class="dv-transport">
       <button type="button" id="dubViewerPlay" disabled>Play</button>
@@ -953,7 +977,7 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     $("#dubSourceLabel").textContent = localMode === "convert" ? "Choose a file to convert" : "Choose audio or video";
     $("#fileLimit").textContent = localMode === "convert"
       ? "Up to 25 MB and five minutes. Your file is sent to Dub when you press Convert and removed when processing finishes."
-      : "Analysis sends your file to Dub and removes it when finished (25 MB, 5 min). Viewer only stays on your device.";
+      : "Analysis sends the selected file to Dub and removes it when finished (25 MB, 5 min). Playback stays on this device.";
     $("#fileSubmit").textContent = localMode === "convert" ? "Convert file" : "Analyze BPM & Meter";
     clearLocalResult();
   });
@@ -1041,15 +1065,22 @@ $("#fileForm").addEventListener("submit", async (event) => {
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
-  const audio = byId('dubViewerAudio'), file = byId('dubViewerFile');
+  const audio = byId('dubViewerAudio'), views = byId('dubViewerView');
+  const levelPanel=byId('dubViewerLevelPanel'), meter=byId('dubViewerLevelNow');
+  const meterCanvas=byId('dubViewerLevel'), mc=meterCanvas.getContext('2d'), peaks=byId('dubViewerPeaks');
   const play = byId('dubViewerPlay'), seek = byId('dubViewerSeek');
   const status = byId('dubViewerStatus'), name = byId('dubViewerName'), clock = byId('dubViewerClock');
-  const sourceFile = byId('sourceFile'), reuse = byId('dubViewerReuse');
+  const sourceFile = byId('sourceFile');
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
-  const cols = 36, history = [], span = 6, frameGap = .05;
+  const cols = 36, history = [], span = 6, frameGap = 1/30;
+  const xyz=[new Float32Array(cols*2),new Float32Array(cols*2)];
+  let visible=true, lastPaint=-Infinity;
+  const dpr=()=>Math.min(devicePixelRatio||1,1.6);
   const bounds = Array.from({length:cols+1}, (_,i)=>30*(20000/30)**(i/cols));
   const silent = new Float32Array(cols);
   let ctx, analyser, bins, ranges, objectURL, raf = 0, last = -Infinity, switching = false;
+  let levelTaps=[], levelFrames=[], lastPeaks=-Infinity;
+  const loudnessView=()=>views.value==='loudness';
   const dur = () => Number.isFinite(audio.duration) ? audio.duration : 0;
   const fmt = t => { const n = Math.floor(Math.max(0, t || 0)); return Math.floor(n/60)+':'+String(n%60).padStart(2,'0'); };
   function timer() {
@@ -1057,9 +1088,77 @@ $("#fileForm").addEventListener("submit", async (event) => {
     seek.value = String(t);
     clock.textContent = fmt(t)+' / '+fmt(dur());
   }
-  function clear() {history.length=0;last=-Infinity;}
-  function read() {
+  function clear() {history.length=0;last=-Infinity;lastPeaks=-Infinity;meter.textContent='— dBFS';peaks.textContent='—';}
+  function frequencyPeaks(t) {
+    if(t-lastPeaks<.2)return;
+    lastPeaks=t;
+    const step=ctx.sampleRate/analyser.fftSize,top=[];
+    for(let i=Math.max(2,Math.ceil(30/step));i<Math.min(bins.length-1,Math.floor(20000/step));i++){
+      const y=bins[i],a=bins[i-1],b=bins[i+1];
+      if(y<-71||y<a||y<=b||!Number.isFinite(y))continue;
+      const j=top.findIndex(p=>Math.abs(p.i-i)<5);
+      if(j>=0 && top[j].y>=y)continue;
+      if(j>=0)top.splice(j,1);
+      if(top.length===3 && top[2].y>=y)continue;
+      const denom=a-2*y+b;
+      const fraction=denom<0 && Number.isFinite(denom)?Math.max(-.5,Math.min(.5,.5*(a-b)/denom)):0;
+      top.push({i,y,hz:(i+fraction)*step});top.sort((l,r)=>r.y-l.y);
+      if(top.length>3)top.pop();
+    }
+    const n=top.length?top.map(p=>p.hz>=1000?(p.hz/1000).toFixed(2)+' kHz':Math.round(p.hz)+' Hz').join(' · '):'—';
+    if(peaks.textContent!==n)peaks.textContent=n;
+  }
+  function rmsLevel() {
+    if(!levelTaps.length)return null;
+    let energy=0, samples=0;
+    levelTaps.forEach((tap,i)=>{
+      const frame=levelFrames[i];tap.getFloatTimeDomainData(frame);
+      for(const sample of frame)energy+=sample*sample;
+      samples+=frame.length;
+    });
+    return 10*Math.log10(Math.max(1e-12,energy/samples));
+  }
+  const clip = x => Math.max(0,Math.min(1,x));
+  const palette=Array.from({length:17},(_,j)=>{
+    const v=j/16, stops=v<.5?[[61,138,255],[255,187,89]]:[[255,187,89],[255,86,111]], f=v<.5?v*2:(v-.5)*2;
+    const rgb=stops[0].map((q,i)=>Math.round(q+f*(stops[1][i]-q))).join(',');
+    return Array.from({length:17},(_,a)=>'rgba('+rgb+','+(a/16)+')');
+  });
+  function energyColor(x,alpha) {return palette[Math.round(clip(x)*16)][Math.round(clip(alpha)*16)];}
+  function paintLevel() {
+    if(!mc||!loudnessView())return;
+    const r=meterCanvas.getBoundingClientRect(),d=dpr(),w=r.width,h=r.height;
+    if(w<1||h<1)return;
+    if(meterCanvas.width!==Math.round(w*d)||meterCanvas.height!==Math.round(h*d)){meterCanvas.width=Math.round(w*d);meterCanvas.height=Math.round(h*d);}
+    mc.setTransform(d,0,0,d,0,0);
+    mc.clearRect(0,0,w,h);
+    const t=audio.currentTime, left=34,right=w-12,top=9,bottom=h-17;
+    const at=(x,v)=>[left+(x-(t-span))/span*(right-left),bottom-clip((v+60)/60)*(bottom-top)];
+    mc.font='9px ui-monospace,monospace';mc.lineWidth=1;mc.textAlign='left';
+    for(const val of [-60,-40,-20,0]){
+      const [x,y]=at(t-span,val);mc.strokeStyle='#263b54';mc.beginPath();mc.moveTo(x,y);mc.lineTo(right,y);mc.stroke();
+      mc.fillStyle='#99afca';mc.fillText(String(val),2,y+3);
+    }
+    for(const age of [6,4,2,0]){
+      const [x]=at(t-age,0);
+      mc.fillStyle='#99afca';mc.fillText(age?'−'+age+'s':'now',Math.min(x,w-18),h-4);
+    }
+    let lastPoint=null,latest=null;
+    for(const frame of history){
+      if(frame.t<t-span||!Number.isFinite(frame.level))continue;
+      const xy=at(frame.t,frame.level);
+      if(lastPoint){
+        mc.strokeStyle=energyColor((frame.level+60)/60,.98);
+        mc.lineWidth=1.8;mc.beginPath();mc.moveTo(...lastPoint);mc.lineTo(...xy);mc.stroke();
+      }
+      lastPoint=xy;latest=frame.level;
+    }
+    const label=latest===null?'— dBFS':latest<=-90?'≤ −90 dBFS':Math.round(latest)+' dBFS';
+    if(meter.textContent!==label)meter.textContent=label;
+  }
+  function read(t) {
     analyser.getFloatFrequencyData(bins);
+    frequencyPeaks(t);
     return Float32Array.from(ranges, ([a,b])=>{
       if (a>=bins.length || b<=a) return 0;
       let peak=-Infinity;
@@ -1069,7 +1168,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function paint() {
     if (!c) return;
-    const r=canvas.getBoundingClientRect(), d=Math.min(devicePixelRatio||1,2);
+    const r=canvas.getBoundingClientRect(), d=dpr();
     const w=r.width,h=r.height;
     if (w<1 || h<1) return;
     const W=Math.round(w*d), H=Math.round(h*d);
@@ -1091,40 +1190,56 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);
     }
     for(let col=0;col<=6;col++){c.strokeStyle='#213750';path([project(col/6,6,0),project(col/6,0,0)]);c.stroke();}
-    let prev=null;
-    for(const frame of history){
-      const age=Math.max(0,t-frame.t);
+    let prior=null,priorFrame=null,slot=0,previousAge=Infinity;
+    const hot=loudnessView(), cellStride=w<540?3:2;
+    for(let k=0;k<history.length;k++){
+      const frame=history[k],age=Math.max(0,t-frame.t);
       if(age>span)continue;
-      const alpha=(1-age/span)*.82+.12, pts=Array.from(frame.v,(v,i)=>project(i/(cols-1),age,v));
-      if(prev){
-        for(let i=0;i<cols-1;i+=2){
-          const j=Math.min(i+2,cols-1);
-          c.fillStyle='hsla('+(187+i*1.08)+',88%,'+(28+frame.v[i]*24)+'%,'+(alpha*.39)+')';
-          path([prev[i],prev[j],pts[j],pts[i]]);c.fill();
+      // Preserve real timestamps. Draw fresh frames densely, older ones at lower detail.
+      const sliceGap=age<.40?.043:age<1.5?.092:age<3?.145:.23;
+      if(k!==history.length-1&&previousAge-age<sliceGap)continue;
+      previousAge=age;
+      const alpha=(1-age/span)*.82+.12, a=age/span, scale=1-.53*a, y=h*(.84-.58*a), dy=h*(.38-.15*a);
+      const pts=xyz[slot];slot=1-slot;
+      for(let i=0;i<cols;i++){pts[2*i]=w*(.50+(i/(cols-1)-.50)*.87*scale+.045*a);pts[2*i+1]=y-frame.v[i]*dy;}
+      if(prior){
+        for(let i=0;i<cols-1;i+=cellStride){
+          const j=Math.min(i+cellStride,cols-1), u=2*i, v=2*j;
+          c.fillStyle=hot
+            ?energyColor((frame.v[i]+frame.v[j]+priorFrame.v[i]+priorFrame.v[j])*.25,alpha*.58)
+            :'hsla('+(187+i*1.08)+',88%,'+(28+frame.v[i]*24)+'%,'+(alpha*.39)+')';
+          c.beginPath();c.moveTo(prior[u],prior[u+1]);c.lineTo(prior[v],prior[v+1]);
+          c.lineTo(pts[v],pts[v+1]);c.lineTo(pts[u],pts[u+1]);c.fill();
         }
       }
       c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
-      path(pts);c.stroke();prev=pts;
+      c.beginPath();c.moveTo(pts[0],pts[1]);
+      for(let i=2;i<pts.length;i+=2)c.lineTo(pts[i],pts[i+1]);
+      c.stroke();prior=pts;priorFrame=frame;
     }
     if(!history.length){
       c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
       c.fillText(audio.getAttribute('src')?'Press Play to see frequency trails':'Choose audio to begin',w/2,h*.51);
       c.textAlign='left';
     }
+    paintLevel();
   }
   function draw() {
     raf=0;
-    if(audio.paused||audio.ended||audio.seeking||document.hidden) return;
+    if(audio.paused||audio.ended||audio.seeking||document.hidden||!visible) return;
     const t=audio.currentTime;
-    if(t<last) clear();
-    if(t-last>=frameGap){
-      history.push({t,v:analyser?read():silent});
-      while(history.length && (t-history[0].t>span || history.length>124))history.shift();
-      last=t;paint();timer();
+    if(t<last)clear();
+    if(t-last>=frameGap-.003){
+      history.push({t,v:analyser?read(t):silent,level:rmsLevel()});
+      while(history.length && (t-history[0].t>span || history.length>200))history.shift();
+      last=t;
+    }
+    if(t-lastPaint>=1/30-.002 || t<lastPaint){
+      lastPaint=t;paint();timer();
     }
     raf=requestAnimationFrame(draw);
   }
-  function begin() {if(!raf && !audio.paused && !document.hidden)raf=requestAnimationFrame(draw);}
+  function begin() {if(!raf && !audio.paused && !document.hidden && visible)raf=requestAnimationFrame(draw);}
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
   function load(newFile) {
     if(!newFile)return;
@@ -1138,21 +1253,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
     status.textContent='Loading audio…';play.textContent='Play';
     audio.src=objectURL;audio.load();paint();
   }
-  file.addEventListener('change',()=>{load(file.files[0]);file.value='';});
-  function reuseReady(){reuse.hidden=!(sourceFile && sourceFile.files.length);}
+  views.addEventListener('change',()=>{levelPanel.hidden=!loudnessView();paint();});
   const bpmMode=()=>document.querySelector('[data-mode="bpm"][aria-pressed="true"]')!==null;
   const form=byId('fileForm');
   if(sourceFile){
     sourceFile.addEventListener('change',()=>{
-      reuseReady();
       const selected=sourceFile.files[0];
       if(!bpmMode()||!selected||!selected.size)return;
       load(selected);
       if(typeof form.requestSubmit==='function')form.requestSubmit();
       else byId('fileSubmit').click();
     });
-    reuse.addEventListener('click',()=>load(sourceFile.files[0]));
-    reuseReady();
   }
   byId('dubViewerLink').addEventListener('click',()=>{
     if(byId('filePanel').hidden || byId('audioViewer').hidden)document.querySelector('[data-mode="bpm"]').click();
@@ -1169,6 +1280,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(!Audio)throw Error('Audio visualization is not available in this browser.');
         ctx=new Audio();analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.54;
         const input=ctx.createMediaElementSource(audio);input.connect(analyser);analyser.connect(ctx.destination);
+        // Upmix mono to identical left/right for a true channel-mean RMS.
+        if(typeof ctx.createChannelSplitter==='function'&&typeof analyser.getFloatTimeDomainData==='function'){
+          const stereo=ctx.createGain(),split=ctx.createChannelSplitter(2),silentSink=ctx.createGain();
+          stereo.channelCount=2;stereo.channelCountMode='explicit';stereo.channelInterpretation='speakers';
+          silentSink.gain.value=0;input.connect(stereo);stereo.connect(split);silentSink.connect(ctx.destination);
+          levelTaps=[0,1].map(i=>{const tap=ctx.createAnalyser();tap.fftSize=2048;split.connect(tap,i);tap.connect(silentSink);return tap;});
+          levelFrames=levelTaps.map(tap=>new Float32Array(tap.fftSize));
+        }
         bins=new Float32Array(analyser.frequencyBinCount);
         const hz=ctx.sampleRate/analyser.fftSize;
         ranges=bounds.slice(0,-1).map((a,i)=>[Math.ceil(a/hz),Math.min(bins.length,Math.max(Math.ceil(a/hz)+1,Math.ceil(bounds[i+1]/hz)))]);
@@ -1187,7 +1306,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const t=Number(seek.value);
     if(Number.isFinite(t) && dur()){if(t>=dur()-.05)audio.pause();audio.currentTime=Math.min(t,dur());timer();}
   });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else{paint();begin();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else{if(audio.currentTime-last>.35)clear();paint();begin();}});
+  if('IntersectionObserver' in window)new IntersectionObserver(entries=>{
+    visible=entries.some(e=>e.isIntersecting);
+    if(!visible)cancel();
+    else{if(audio.currentTime-last>.35)clear();paint();begin();}
+  },{rootMargin:'80px 0px'}).observe(byId('audioViewer'));
   if('ResizeObserver' in window)new ResizeObserver(paint).observe(canvas);
   else window.addEventListener('resize',paint);
   window.addEventListener('pagehide',event=>{if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
