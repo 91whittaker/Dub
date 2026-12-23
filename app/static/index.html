@@ -497,7 +497,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <div id="dubDepthTools" class="dv-explore-tools" hidden>
       <button id="dubDepthReset" type="button">Reset view</button>
-      <small id="dubDepthHint">Swipe to rotate. Tap the graph to reset. Pinch or use +/− to zoom.</small>
+      <small id="dubDepthHint">Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.</small>
     </div>
     <section id="dubEditPopup" class="dv-preview" aria-labelledby="dubEditTitle" hidden>
       <div class="dv-preview-title"><strong id="dubEditTitle">Private gain preview</strong><span id="dubEditMode">One edit · no export</span></div>
@@ -1431,7 +1431,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const id of depthPoints.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
     depthPoints.clear();
   }
-  const canOrbitDepth=()=>!flatMode&&!useSideways3D;
+  const canOrbitDepth=()=>!flatMode;
   function resetDepth(){
     clearDepthPointers();
     depthExplore=false;depthYaw=depthX=depthY=0;depthScale=1;
@@ -1448,6 +1448,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     depthX=depthClamp(depthX+dx,-canvas.clientWidth*.6,canvas.clientWidth*.6);
     depthY=depthClamp(depthY+dy,-canvas.clientHeight*.6,canvas.clientHeight*.6);
   }
+  // Keep ordinary one-finger page scroll. Two-finger chart gestures belong
+  // to the camera, including pure vertical pans that would otherwise scroll.
+  for(const name of ['touchstart','touchmove'])canvas.addEventListener(name,e=>{
+    if(canOrbitDepth()&&e.touches.length>=2&&e.cancelable)e.preventDefault();
+  },{passive:false});
   canvas.addEventListener('wheel',e=>{
     if(!canOrbitDepth()||!e.shiftKey||e.ctrlKey)return;
     e.preventDefault();engageDepth();
@@ -1571,7 +1576,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.classList.toggle('dv-region-on',frozen);
     if(flatMode||angled)canvas.setAttribute('aria-describedby',flatMode?'dubRegionLegend':'dub3DAngleKey');
     else canvas.removeAttribute('aria-describedby');
-    if(canRotate)canvas.setAttribute('aria-describedby','dubDepthHint');
+    if(canRotate)canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
     if(frozen||canRotate)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen||canRotate?'group':'img');
     canvas.setAttribute('aria-label',detailMode
@@ -2870,10 +2875,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const cameraMoved=depthExplore;
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
     const project=useSideways3D?(frequency,age,level)=>{
-      // Rotate the waterfall's footprint without rotating the measured height.
-      const a=age/span, time=1-a, scale=1/(1+.16*frequency+.09*a);
-      return [w*(.50+(.085+.73*time+.14*frequency-.50)*scale),
-        h*(.86-.43*frequency-.09*a-level*(.36-.09*frequency))];
+      // Use the familiar Sideways projection at reset. Orbit rotates only
+      // its floor coordinates; pan and zoom affect the camera, never the data.
+      const f=frequency-.5,z=age/span-.5;
+      const x=.5+f*cy+z*sy,a=.5+z*cy-f*sy,time=1-a,scale=1/(1+.16*x+.09*a);
+      const zoom=cameraMoved?depthScale:1;
+      return [w*(.50+(.085+.73*time+.14*x-.50)*scale*zoom)+(cameraMoved?depthX:0),
+        h*(.50+(.36-.43*x-.09*a-level*(.36-.09*x))*zoom)+(cameraMoved?depthY:0)];
     }:cameraMoved?exploreProjection(w,h,cy,sy):(x,age,y)=>{
       const a=age/span, width=1-.53*a;
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
