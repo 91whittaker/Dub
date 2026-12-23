@@ -2287,7 +2287,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     // narrower bins instead of filling a whole multi-kHz band from its peak.
     const mappedHz=hz=>equalHz?(hz-bassFloor)/(trebleTop-bassFloor):measured3DPosition(hz);
     const strips=visibleRuns.map(([first,end])=>[
-      [edges[first],first,-1],...Array.from({length:Math.min(end,upperFirstCol)-first},(_,j)=>[centers[first+j],first+j,-1]),
+      // A ground anchor is a geometric endpoint, not an FFT measurement.
+      [edges[first],first,first===0?-2:-1],...Array.from({length:Math.min(end,upperFirstCol)-first},(_,j)=>[centers[first+j],first+j,-1]),
       ...upperCenters.map((hz,j)=>[mappedHz(hz),hz<bounds[35]?34:35,j]),
       [edges[end],end-1,upperCells-1]
     ]);
@@ -2309,7 +2310,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         for(const [f,i,j] of strip){
           const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
           const low=j>=0&&loUpper?loUpper[j]:lo[i],high=j>=0&&hiUpper?hiUpper[j]:hi[i];
-          const v=trailHeight(low+(high-low)*k,hz);
+          const v=j===-2?0:trailHeight(low+(high-low)*k,hz);
           values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
         }
         if(prior){
@@ -2361,7 +2362,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         while(left<ix&&!values[left])left++;
         while(right>=from&&!values[right])right--;
         if(left<=right){
-          left=Math.max(from,left-1);right=Math.min(ix-1,right+1);
+          left=strip[0][2]===-2?from:Math.max(from,left-1);right=Math.min(ix-1,right+1);
           c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
           c.beginPath();c.moveTo(pts[2*left],pts[2*left+1]);
           for(let a=left+1;a<=right;a++)c.lineTo(pts[2*a],pts[2*a+1]);
