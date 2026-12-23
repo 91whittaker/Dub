@@ -319,14 +319,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-preview-help{margin:0;color:#bed1e4;line-height:1.3;font-size:.7rem}
 </style>
 <style id="dub-responsive-viewer-layout">
-/* Enlarge the visualizer only in BPM/viewer mode; keep reading and tool sections compact. */
-.wrap:has(> #filePanel[data-tool="bpm"]:not([hidden])) { max-width: 1000px; }
-.wrap:has(> #filePanel[data-tool="bpm"]:not([hidden])) #bpmBenchmark { max-width: 650px; }
 /* The visually hidden local picker must not inherit the generic full-width file input. */
 .dub-viewer #dubLocalAudio.dv-file { width: 1px; max-width: 1px; height: 1px; padding: 0; }
 
 .dub-viewer .dv-stage-meter {
-  --dub-spectrum-height: clamp(250px, 43vw, 355px);
+  --dub-spectrum-height: clamp(196px, 36vw, 300px);
   --dub-spectrum-legend-height: 28px;
   --dub-spectrum-legend-space: 0px;
   gap: 9px;
