@@ -2899,6 +2899,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     const result={a,b,palette,col,normal};surfaceRowAttributes.set(row,result);return result;
   }
+  const surfaceBevelPreview=new URLSearchParams(location.search).get("bevel")==="1";
   function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy,immediate=true){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const {el,r,G,attrs,index,scene,camera}=surfaceGPU;
@@ -3009,6 +3010,25 @@ $("#fileForm").addEventListener("submit", async (event) => {
             col.set(pigmentRamp[Math.round(clip(.14+.86*v)*64)],k);
           }
           stitches.push([prev,row]);faces+=3*(prev.x.length+row.x.length-2);prev=row;
+        }
+        // A cosmetic beveled lip in front of Now. It isn't another spectrum
+        // reading: keep the real front row and every history row unchanged.
+        const n=prev.x.length;
+        if(surfaceBevelPreview&&!colorOnly&&strips.length===1&&newest.source===frames.at(-1)&&
+            count+2*n<=pos.length/3&&faces+12*(n-1)<=idx.length){
+          const front=prev,frontDepth=pos[front.base*3+2];
+          for(const [reach,drop,slope] of [[.014,.88,5.6],[.025,.51,12.0]]){
+            const rim={base:count,x:front.x};
+            for(let i=0;i<n;i++){
+              const k=3*count++,from=(front.base+i)*3,amplitude=front.h[i];
+              pos[k]=pos[from];pos[k+1]=pos[from+1]*drop;pos[k+2]=frontDepth-reach;
+              const nx=nor[from]*drop,nz=-slope*amplitude,nn=Math.hypot(nx,1,nz);
+              nor[k]=nx/nn;nor[k+1]=1/nn;nor[k+2]=nz/nn;
+              const ramp=pigmentRamp[Math.round(clip(.14+.86*amplitude*drop)*64)];
+              col[k]=ramp[0]*.78;col[k+1]=ramp[1]*.83;col[k+2]=ramp[2]*.88;
+            }
+            stitches.push([prev,rim]);faces+=6*(n-1);prev=rim;
+          }
         }
       }
       if(count)for(const a of Object.values(attrs)){
