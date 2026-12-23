@@ -3294,7 +3294,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
           }
         }
         surfaceGPU.topology=topology;
-        if(at>indexStart){index.clearUpdateRanges();index.addUpdateRange(indexStart,at-indexStart);index.needsUpdate=true;}
+        if(at>indexStart){
+          // Rebuilds may be queued while presentation is rate-limited.
+          // Never drop a coarse-index upload that WebGL has not consumed.
+          let first=indexStart,last=at;
+          for(const pending of index.updateRanges){
+            first=Math.min(first,pending.start);last=Math.max(last,pending.start+pending.count);
+          }
+          index.clearUpdateRanges();index.addUpdateRange(first,last-first);index.needsUpdate=true;
+        }
       }
       G.setDrawRange(0,faces);
       surfaceGPU.builtAt=t;presentSurfaceGPU(t,immediate);
