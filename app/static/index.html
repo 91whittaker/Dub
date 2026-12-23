@@ -2595,7 +2595,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // Lazy, same-origin Three.js. Only Surface with measured audio requests it.
   let surfaceGPU=null,surfaceBoot=null,surfaceUnavailable=false,surfaceKickPending=false,surfaceLayout=null;
   const surfaceTailStart=.77,surfaceTailEnd=.99;
-  const surfaceSnowStart=.94,surfaceSnowWhite=.995;
+  const surfaceSnowStart=.875,surfaceSnowFrost=.976,surfaceSnowWhite=.9995;
   function surfaceTailScale(age){
     const q=clip((age-surfaceTailStart)/(surfaceTailEnd-surfaceTailStart));
     return 1-q*q*(3-2*q);
@@ -2669,6 +2669,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             varying vec3 clothPigment;
             varying vec3 clothPosition;
             varying vec3 clothRay;
+            varying float clothCeiling;
             #ifdef LOW_SURFACE_GPU
             varying vec3 clothLighting;
             #endif
@@ -2692,6 +2693,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
               float age=min(clothPosition.z,1.0);
               float x=clothPosition.x;
               float height=clothPosition.y/0.37;
+              clothCeiling=step(${surfaceSnowWhite},height);
               vec2 screen;
               float z;
               if(surfaceCamera.w>0.0){
@@ -2714,6 +2716,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             varying vec3 clothPigment;
             varying vec3 clothPosition;
             varying vec3 clothRay;
+            varying float clothCeiling;
             #ifdef LOW_SURFACE_GPU
             varying vec3 clothLighting;
             #endif
@@ -2730,8 +2733,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
               #endif
               // A height-based snowcap sits above the lighting, not in the FFT or level meters.
               if(surfaceBlue>0.5){
-                float cap=smoothstep(${surfaceSnowStart},${surfaceSnowWhite},clothPosition.y/0.37);
-                cloth=mix(cloth,vec3(1.0),cap);
+                float height=clothPosition.y/0.37;
+                float frost=smoothstep(${surfaceSnowStart},${surfaceSnowFrost},height);
+                cloth=mix(cloth,vec3(0.84,0.93,1.0),frost);
+                // Antialias the tiny core around ceiling-touching vertices
+                // without giving a merely near-ceiling crest a white core.
+                float core=smoothstep(0.50,0.84,clothCeiling)*smoothstep(0.94,0.978,height);
+                cloth=mix(cloth,vec3(1.0),core);
               }
               gl_FragColor=vec4(cloth,exitFade);
             }
@@ -3297,13 +3305,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
           // Match the GPU snowcap in the fallback without whitening entire faces.
           if(!heat3D&&!useColorSurface){
             const edge=front?r:rr, taper=surfaceTailScale(rows[edge].age/span);
-            c.fillStyle='#fff';
             for(let i=0;i<n;i++){
-              const cap=clip((H[edge][i]*taper-surfaceSnowStart)/(surfaceSnowWhite-surfaceSnowStart));
-              if(!cap)continue;
-              const [x,y]=P[edge][i];
-              c.globalAlpha=cap*cap*(3-2*cap);
-              c.beginPath();c.arc(x,y,1.35,0,2*Math.PI);c.fill();
+              const height=H[edge][i]*taper;
+              const frost=clip((height-surfaceSnowStart)/(surfaceSnowFrost-surfaceSnowStart));
+              if(!frost)continue;
+              const [x,y]=P[edge][i],atCap=height>=surfaceSnowWhite;
+              c.fillStyle='#d6edff';
+              c.globalAlpha=frost*frost*(3-2*frost);
+              c.beginPath();c.arc(x,y,atCap?2.05:1.35,0,2*Math.PI);c.fill();
+              if(atCap){
+                c.fillStyle='#fff';c.globalAlpha=1;
+                c.beginPath();c.arc(x,y,1.12,0,2*Math.PI);c.fill();
+              }
             }
             c.globalAlpha=1;
           }
