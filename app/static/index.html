@@ -1781,7 +1781,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // Enough vertices for one center per band and two edges per visible run.
   const xyz=[new Float32Array((cols+upperCells)*6),new Float32Array((cols+upperCells)*6)];
   const magnitudes=[new Float32Array((cols+upperCells)*3),new Float32Array((cols+upperCells)*3)];
-  let visible=true, lastPaint=-Infinity;
+  let visible=true, lastPaint=-Infinity,lastClothPaint=-Infinity;
   let seekPreview=null, seekJob=null, seekDelay=0, seekStamp=-Infinity, dragging=false, refreshAfterSeek=false;
   const scrubGap=85;
   const dpr=()=>Math.min(devicePixelRatio||1,1.6);
@@ -2248,12 +2248,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
     };
     const path=(arr)=>{c.beginPath();arr.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));};
-    function triangle(ax,ay,bx,by,cx,cy){
-      c.moveTo(ax,ay);
-      if((bx-ax)*(cy-ay)-(by-ay)*(cx-ax)>=0){c.lineTo(bx,by);c.lineTo(cx,cy);}
-      else{c.lineTo(cx,cy);c.lineTo(bx,by);}
-      c.closePath();
-    }
     c.lineWidth=1;c.font='10px ui-monospace, monospace';
     for(const age of [6,4,2,0]){
       const A=project(0,age,0),B=project(1,age,0);
@@ -2295,33 +2289,118 @@ $("#fileForm").addEventListener("submit", async (event) => {
       strip.push([edges[end],end-1,end===cols?-3:strip.at(-1)[2]]);
       return strip;
     }
-    let prior=null,priorValues=null,slot=0,priorRun=-1,priorAge=span,meshStarted=false;
+    let prior=null,priorValues=null,slot=0,priorRun=-1,meshStarted=false;
     // At the rear, draw near rows last as in the front-facing default.
     const visitCameraRows=(visit)=>{
-      if(useSurface){
-        // Downsample to real measured frames for the canvas; no inferred rows.
-        const rows=[];let run=0,previousTime=null,lastDrawn=-Infinity;
-        for(const f of frames){
-          if(!Number.isFinite(f.t)||f.t<t-span||f.t>t+.001)continue;
-          if(previousTime!==null&&f.t-previousTime>.18){run++;lastDrawn=-Infinity;}
-          previousTime=f.t;
-          const age=Math.max(0,t-f.t);
-          const minStep=age>3?.135:age>1.5?.095:.060;
-          if(f.t-lastDrawn>=minStep||f===frames.at(-1)){
-            rows.push([age,f.v,f.v,0,f.upper,f.upper,run]);lastDrawn=f.t;
-          }
-        }
-        if(cameraMoved&&cy<0)rows.reverse();
-        for(const row of rows)visit(...row);
-        return;
-      }
       if(!cameraMoved||cy>=0){visitStableRows(t,frames,visit);return;}
       const layers=[];
       visitStableRows(t,frames,(...layer)=>layers.push(layer));
       for(let i=layers.length-1;i>=0;i--)visit(...layers[i]);
     };
-    visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
-      if(age===null || ((useWireframe||useSurface)&&priorRun!==run)){
+    function paintCloth(){
+      // Retain measured knots and split at discontinuities before evaluating any derivative.
+      const runs=[];let run=[],previousTime=null,lastDrawn=-Infinity;
+      for(const f of frames){
+        if(!Number.isFinite(f.t)||f.t<t-span||f.t>t+.001)continue;
+        if(previousTime!==null&&f.t-previousTime>.18){
+          if(run.length>1)runs.push(run);run=[];lastDrawn=-Infinity;
+        }
+        previousTime=f.t;
+        const age=Math.max(0,t-f.t),step=age>3?.180:age>1.5?.120:.060;
+        if(f.t-lastDrawn>=step||f===frames.at(-1)){run.push({f,age});lastDrawn=f.t;}
+      }
+      if(run.length>1)runs.push(run);
+      const front=cameraMoved&&cy<0;
+      function tangent(a,b,da,db){
+        // Weighted harmonic derivative: zero at peaks/dips; shared on adjoining faces.
+        if(!da||!db||a*b<=0)return 0;
+        return (3*(da+db))/((2*db+da)/a+(db+2*da)/b);
+      }
+      c.save();
+      for(const rows of front?runs.reverse():runs)for(const strip of strips){
+        const n=strip.length,m=rows.length;
+        if(n<2)continue;
+        const xs=strip.map(a=>a[0]),ts=rows.map(a=>1-a.age/span);
+        const H=rows.map(({f})=>Float32Array.from(strip,([,i,j])=>{
+          const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
+          return j<=-2?0:trailHeight(j>=0&&f.upper?f.upper[j]:f.v[i],hz);
+        }));
+        const at=(r,i)=>H[r][i];
+        function slope(r,i,axis){
+          const dim=axis?m:n,k=axis?r:i,coords=axis?ts:xs;
+          const V=index=>axis?H[index][i]:H[r][index];
+          const left=Math.max(0,k-1),right=Math.min(dim-1,k+1);
+          const da=coords[k]-coords[left],db=coords[right]-coords[k];
+          const a=da?(V(k)-V(left))/da:0,b=db?(V(right)-V(k))/db:0;
+          return left===k||right===k?0:tangent(a,b,da,db);
+        }
+        const P=[],FX=[],light=[];
+        for(let r=0;r<m;r++){
+          const track=[],dx=[],sh=[];
+          for(let i=0;i<n;i++){
+            track.push(project(xs[i],rows[r].age,H[r][i]));
+            dx.push(slope(r,i,0));
+            const l=Math.max(0,i-2),u=Math.min(n-1,i+2),a=Math.max(0,r-2),b=Math.min(m-1,r+2);
+            const fz=(at(r,u)-at(r,l))*.10/Math.max(.018,xs[u]-xs[l]);
+            const tz=(at(b,i)-at(a,i))*.14/Math.max(.025,ts[b]-ts[a]);
+            sh.push((.83-.28*fz-.31*tz)/Math.hypot(1,fz,tz));
+          }
+          P.push(track);FX.push(dx);light.push(sh);
+        }
+        const curves=P.map((points,r)=>points.slice(0,-1).map((_,i)=>{
+          const j=i+1,lo=H[r][i],hi=H[r][j];
+          if(lo===hi)return null;
+          const d=(xs[j]-xs[i])/3;
+          const limit=v=>Math.max(Math.min(lo,hi),Math.min(Math.max(lo,hi),v));
+          return [project(xs[i]+d,rows[r].age,limit(lo+FX[r][i]*d)),
+            project(xs[j]-d,rows[r].age,limit(hi-FX[r][j]*d))];
+        }));
+        function freqEdge(r,i,j){
+          const f=j>i,pair=curves[r][Math.min(i,j)],end=P[r][j];
+          if(!pair){c.lineTo(end[0],end[1]);return;}
+          const [a,b]=pair,p1=f?a:b,p2=f?b:a;
+          c.bezierCurveTo(p1[0],p1[1],p2[0],p2[1],end[0],end[1]);
+        }
+        for(let step=0;step<m-1;step++){
+          const r=front?m-2-step:step,rr=r+1;
+          const age=(rows[r].age+rows[rr].age)*.5,depth=1-age/span;
+          const colorAt=i=>{
+            const j=i+1,h1=H[r][i],h2=H[r][j],h3=H[rr][i],h4=H[rr][j];
+            const average=(h1+h2+h3+h4)*.25,high=Math.max(h1,h2,h3,h4);
+            const sheen=(light[r][i]+light[r][j]+light[rr][i]+light[rr][j])*.25;
+            return 2*Math.round(clip(.14+average*.60+high*.26+(sheen-.83)*.18)*32);
+          };
+          // Merge neighboring same-shade faces without replacing any measured
+          // profile knot. Shared cubic borders stay smooth; quiet cloth batches.
+          const groups=[];
+          for(let i=0;i<n-1;){
+            const shade=colorAt(i);let j=i+1;
+            while(j<n-1&&colorAt(j)===shade)j++;
+            groups.push([i,j,shade]);i=j;
+          }
+          if(cameraMoved&&sy<0)groups.reverse();
+          for(const [i,j,shade] of groups){
+            c.fillStyle='rgba('+spectralRGB[shade]+','+(.86+.12*depth)+')';
+            c.beginPath();c.moveTo(P[r][i][0],P[r][i][1]);
+            const trace=(row,from,end)=>{
+              const dir=end>from?1:-1;
+              for(let q=from;q!==end;){
+                if(!curves[row][Math.min(q,q+dir)]){
+                  do{q+=dir;}while(q!==end&&!curves[row][Math.min(q,q+dir)]);
+                  c.lineTo(P[row][q][0],P[row][q][1]);
+                }else{freqEdge(row,q,q+dir);q+=dir;}
+              }
+            };
+            trace(r,i,j);c.lineTo(P[rr][j][0],P[rr][j][1]);trace(rr,j,i);
+            c.closePath();c.fill();
+          }
+        }
+      }
+      c.restore();
+    }
+    if(useSurface)paintCloth();
+    else visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
+      if(age===null || (useWireframe&&priorRun!==run)){
         prior=null;priorValues=null;meshStarted=false;
         if(age===null)return;
       }
@@ -2335,27 +2414,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const low=j>=0&&loUpper?loUpper[j]:lo[i],high=j>=0&&hiUpper?hiUpper[j]:hi[i];
           const v=j<=-2?0:trailHeight(low+(high-low)*k,hz);
           values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
-        }
-        if(useSurface){
-          if(prior)for(let a=from;a<ix-1;a++){
-            const b=a+1,u=2*a,v=2*b;
-            const h00=priorValues[a],h01=priorValues[b],h10=values[a],h11=values[b];
-            const freqWidth=Math.max(.009,strip[b-from][0]-strip[a-from][0]);
-            const dt=(priorAge-age)/span;
-            const fx=(h01+h11-h00-h10)*.065/freqWidth;
-            const ft=(h00+h01-h10-h11)*.08/(Math.abs(dt)<.004?.004:dt);
-            const norm=Math.hypot(1,fx,ft);
-            const light=(.72-.25*fx+.37*ft)/norm;
-            const energy=Math.max(h00,h01,h10,h11);
-            const shade=Math.round(clip(.12+.88*energy+(light-.72)*.13)*64);
-            const opacity=.74+.23*alpha;
-            c.fillStyle='rgba('+spectralRGB[shade]+','+opacity+')';
-            c.beginPath();
-            triangle(prior[u],prior[u+1],prior[v],prior[v+1],pts[v],pts[v+1]);
-            triangle(prior[u],prior[u+1],pts[v],pts[v+1],pts[u],pts[u+1]);
-            c.fill();
-          }
-          continue;
         }
         if(useWireframe){
           if(prior){
@@ -2438,7 +2496,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         }
       }
       if(useWireframe&&prior)meshStarted=true;
-      prior=pts;priorValues=values;priorRun=run;priorAge=age;
+      prior=pts;priorValues=values;priorRun=run;
     });
     if(useSideways3D){
       c.font='10px ui-monospace, monospace';c.textAlign='center';
@@ -2487,6 +2545,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
       lastPaint=t;
       syncVisibleLufsRail(t,history);
       if(regionView){if(loudnessView())paintLevel(t,history);}
+      else if(useSurface){
+        if(t-lastClothPaint>=.048||t<lastClothPaint){lastClothPaint=t;paint();}
+        else if(loudnessView())paintLevel(t,history);
+      }
       else if(!flatMode||t-lastFlatPaint>=1/15-.002||t<lastFlatPaint){
         if(flatMode)lastFlatPaint=t;
         paint();
