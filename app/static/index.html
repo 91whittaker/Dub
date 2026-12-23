@@ -489,7 +489,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <div class="dv-region-tools">
       <button id="dubFitFrequencies" type="button" aria-pressed="true" aria-controls="dubViewerCanvas">Full frequency range</button>
-      <span id="dubFitFrequencyStatus" class="fine">Waiting for enough audio evidence</span>
+      <span id="dubFitFrequencyStatus" class="fine">Waiting for audio</span>
+      <button id="dubRefitFrequencies" type="button" hidden aria-controls="dubViewerCanvas">Refit range</button>
       <button id="dubDepthExplore" type="button" aria-pressed="false" aria-controls="dubViewerCanvas dubDepthTools">Explore</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
@@ -1896,13 +1897,34 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumTicksHz=[[20,'20 Hz'],[5000,'5,000'],[10000,'10,000'],[15000,'15,000'],[20000,'20,000']];
   const linear3DTicks=spectrumTicksHz.map(([hz,label])=>[linearHz(hz),label]);
   const fixedSpectrumAxis=Object.freeze({lo:20,hi:20000});
+  const refitButton=byId('dubRefitFrequencies');
+  let surfaceTrackAxis=null,earlyFrequencyAxis=null;
+  function surfaceFitWaiting(){
+    return useSurface&&fitRequested&&!activeSignal&&!surfaceTrackAxis;
+  }
+  function liveSurfaceAxis(){
+    if(!surfaceFitWaiting())return;
+    if((earlyFrequencyAxis&&audio.currentTime>=.23)||audio.currentTime>=.72)
+      surfaceTrackAxis=detectedAxis??(earlyFrequencyAxis?Object.freeze({lo:Math.min(45,earlyFrequencyAxis.lo),hi:Math.max(10000,earlyFrequencyAxis.hi)}):fixedSpectrumAxis);
+  }
+  function hasMoreFrequencies(){
+    return useSurface&&fitRequested&&!activeSignal&&surfaceTrackAxis&&detectedAxis&&
+      (surfaceTrackAxis===fixedSpectrumAxis ? (detectedAxis.lo>20||detectedAxis.hi<20000) : (detectedAxis.lo<surfaceTrackAxis.lo||detectedAxis.hi>surfaceTrackAxis.hi));
+  }
+  refitButton.addEventListener('click',()=>{
+    if(!hasMoreFrequencies())return;
+    surfaceTrackAxis=surfaceTrackAxis===fixedSpectrumAxis?detectedAxis:Object.freeze({lo:Math.min(detectedAxis.lo,surfaceTrackAxis.lo),hi:Math.max(detectedAxis.hi,surfaceTrackAxis.hi)});
+    fitUi();paint();
+  });
   let detectedAxis=null,fitElapsed=0,fitLastFrame=null,fitSampleTime=null;
   const fitCounts=new Uint16Array(upperFirstCol*3+upperCells);
   function resetFrequencyFit(){
+    surfaceTrackAxis=null;earlyFrequencyAxis=null;
     detectedAxis=null;fitElapsed=0;fitLastFrame=fitSampleTime=null;fitCounts.fill(0);
   }
   function spectrumAxis(){
-    return fitRequested&&!activeSignal&&detectedAxis?detectedAxis:fixedSpectrumAxis;
+    if(!fitRequested||activeSignal)return fixedSpectrumAxis;
+    return useSurface?(surfaceTrackAxis??fixedSpectrumAxis):(detectedAxis??fixedSpectrumAxis);
   }
   function frequencyPosition(hz,axis){
     return axis===fixedSpectrumAxis?linearHz(hz):Math.log(hz/axis.lo)/Math.log(axis.hi/axis.lo);
@@ -1919,13 +1941,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
     fitToggle.setAttribute('aria-pressed',String(fitRequested));
     fitToggle.textContent=fitRequested?'Full frequency range':'Fit frequencies';
     fitStatus.hidden=!fitRequested;
-    const shown=regionView?.axis??detectedAxis;
-    const text=activeSignal?'Test signal · full range':!shown||shown===fixedSpectrumAxis?'Waiting for enough audio evidence':regionFreq(shown.lo)+' – '+regionFreq(shown.hi)+' · octave scale';
+    const shown=regionView?.axis??(useSurface?surfaceTrackAxis:detectedAxis);
+    const refit=hasMoreFrequencies();
+    refitButton.hidden=!refit||Boolean(regionView);
+    const text=activeSignal?'Test signal · full range':!shown?'Finding track range…':
+      shown===fixedSpectrumAxis?'Full range · held':regionFreq(shown.lo)+' – '+regionFreq(shown.hi)+(useSurface?' · held':' · octave scale');
     if(fitStatus.textContent!==text)fitStatus.textContent=text;
   }
   fitToggle.addEventListener('click',()=>{
     if(regionView||activeSignal)return;
-    fitRequested=!fitRequested;fitUi();paint();
+    fitRequested=!fitRequested;
+    if(useSurface&&fitRequested&&(history.length||audio.paused&&audio.currentTime>0))
+      surfaceTrackAxis=detectedAxis??earlyFrequencyAxis??surfaceTrackAxis??fixedSpectrumAxis;
+    fitUi();paint();
   });
   function observeFrequencyRange(f,weak){
     if(activeSignal)return;
@@ -1934,6 +1962,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
     fitLastFrame=f.t;
     if(fitSampleTime!==null&&f.t>=fitSampleTime&&f.t-fitSampleTime<.115)return;
     fitSampleTime=f.t;
+    if(surfaceFitWaiting()){
+      // The same live FFT frames feeding the picture, with a conservative
+      // margin around their strongest supported frequency bands.
+      let floor=Infinity,ceiling=0;
+      for(let i=0;i<upperFirstCol;i++)if(f.v[i]>=.24){floor=Math.min(floor,bounds[i]);ceiling=Math.max(ceiling,bounds[i+1]);}
+      for(let i=0;i<upperCells;i++)if(measuredColorIndex(f.upper[i])>=16&&measuredColorIndex(f.upper[i])<=64){
+        floor=Math.min(floor,upperEdges[i]);ceiling=Math.max(ceiling,upperEdges[i+1]);
+      }
+      if(Number.isFinite(floor)&&ceiling>floor){
+        const lo=Math.max(20,Math.floor(floor/2)),hi=Math.min(20000,Math.ceil(ceiling*2));
+        earlyFrequencyAxis=Object.freeze({lo:Math.min(lo,earlyFrequencyAxis?.lo??Infinity),
+          hi:Math.max(hi,earlyFrequencyAxis?.hi??0)});
+      }
+    }
     let lo=Infinity,hi=-Infinity;
     const split=upperFirstCol*3;
     for(let j=0;j<fitCounts.length;j++){
@@ -1945,14 +1987,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const edges=j<split?detailBounds:upperEdges,k=j<split?j:j-split;
       lo=Math.min(lo,edges[k]);hi=Math.max(hi,edges[k+1]);
     }
-    if(fitElapsed<2.5||!Number.isFinite(lo)||!(hi>lo))return;
+    if(!Number.isFinite(lo)||!(hi>lo))return;
     // Stable quarter-octave padding; require at least an octave around a lone tone.
     const step=2**.25;
     if(hi/lo<2){const mid=Math.sqrt(lo*hi);lo=mid/Math.sqrt(2);hi=mid*Math.sqrt(2);}
     const low=Math.max(20,Math.floor(20*step**Math.floor(Math.log(lo/20)/Math.log(step)-1)));
     const high=Math.min(20000,Math.ceil(20*step**Math.ceil(Math.log(hi/20)/Math.log(step)+1)));
+    if(surfaceFitWaiting()){
+      // Slight extra headroom while opening: low-energy later observations
+      // can be added by request, never by shifting a view under the listener.
+      earlyFrequencyAxis=Object.freeze({lo:Math.min(earlyFrequencyAxis?.lo??Infinity,Math.max(20,Math.floor(low/Math.sqrt(2)))),hi:Math.max(earlyFrequencyAxis?.hi??0,Math.min(20000,Math.ceil(high*Math.sqrt(2))))});
+    }
+    if(fitElapsed<2.5)return;
     const nextLo=Math.min(low,detectedAxis?.lo??Infinity),nextHi=Math.max(high,detectedAxis?.hi??-Infinity);
-    if(nextLo!==detectedAxis?.lo||nextHi!==detectedAxis?.hi)detectedAxis=Object.freeze({lo:nextLo,hi:nextHi});
+    if(nextLo!==detectedAxis?.lo||nextHi!==detectedAxis?.hi){detectedAxis=Object.freeze({lo:nextLo,hi:nextHi});if(useSurface)fitUi();}
   }
   // The original waterfall gave each measured band equal display width.
   // Place labels at their true fractional positions within those same bands.
@@ -2873,8 +2921,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.restore();
     }
     if(useSurface){
-      surfaceLayout={w,h,strips,project,cameraMoved,cy,sy,axis,hasFrames:frames.length>0};
-      if((surfaceGPU||frames.length)&&!paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy))paintCloth();
+      const waiting=surfaceFitWaiting();
+      surfaceLayout={w,h,strips,project,cameraMoved,cy,sy,axis,hasFrames:!waiting&&frames.length>0};
+      if((surfaceGPU||frames.length)&&!paintSurfaceGPU(w,h,t,waiting?[]:frames,strips,project,cameraMoved,cy,sy)&&!waiting)paintCloth();
     }
     else visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
       if(age===null || (useWireframe&&priorRun!==run)){
@@ -3048,9 +3097,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
       while(surfaceHalo.length&&(t-surfaceHalo[0].t>span+.25||surfaceHalo.length>14))surfaceHalo.shift();
       last=t;
     }
+    if(surfaceFitWaiting())liveSurfaceAxis();
     const liveGpu=useSurface&&surfaceGPU&&seekPreview===null;
     const buildGap=liveGpu?(surfaceKickPending?(surfaceGPU.software?.035:.022):(surfaceGPU.software?.062:.039)):Infinity;
-    const buildSurface=liveGpu&&(t-lastClothPaint>=buildGap||t<lastClothPaint);
+    const buildSurface=liveGpu&&!surfaceFitWaiting()&&(t-lastClothPaint>=buildGap||t<lastClothPaint);
     if(t-lastPaint>=1/30-.002 || t<lastPaint){
       lastPaint=t;
       syncVisibleLufsRail(t,history);
@@ -3542,6 +3592,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     void startViewerPlayback();
   });
   audio.addEventListener('play',()=>{play.textContent='Pause';runSignalTone(true);syncLufs();begin();});
+  audio.addEventListener('pause',()=>{
+    if(audio.paused&&!switching&&surfaceFitWaiting()&&audio.currentTime>0){surfaceTrackAxis=detectedAxis??(earlyFrequencyAxis?Object.freeze({lo:Math.min(45,earlyFrequencyAxis.lo),hi:Math.max(10000,earlyFrequencyAxis.hi)}):fixedSpectrumAxis);paint();}
+  });
   audio.addEventListener('pause',()=>{runSignalTone(false);play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
   audio.addEventListener('ended',()=>{play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
   audio.addEventListener('seeking',()=>{clearSamplePeakRail();syncLufs(true,false);cancel();timer();});
