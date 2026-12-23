@@ -596,7 +596,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <output id="dubRegionInfo" aria-live="polite" hidden></output>
     </div>
     <div id="dubDepthTools" class="dv-explore-tools" hidden>
-      <button id="dubDepthReset" type="button">Reset view</button>
       <small id="dubDepthHint">Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.</small>
     </div>
     <section id="dubEditPopup" class="dv-preview" aria-labelledby="dubEditTitle" hidden>
@@ -1502,7 +1501,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     depthExplore=false;depthYaw=depthX=depthY=0;depthScale=1;
   }
   function engageDepth(){depthExplore=true;}
-  byId('dubDepthReset').addEventListener('click',()=>{resetDepth();paint();});
   // One complete turn per full canvas width, with no pitch change.
   function orbitDepth(turns){
     depthYaw=((depthYaw+turns)%1+1)%1;
