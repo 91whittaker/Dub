@@ -347,6 +347,13 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   .dub-viewer .dv-stage-meter .dv-band-axis small { font-size: .50rem; }
 }
 </style>
+<style id="dub-3d-sideways-layout">
+.dub-viewer .dv-angle-key{margin:0;padding:6px 9px;background:#0c1627;border-top:1px solid #25364d;color:#b7cbe1;font-size:.68rem;line-height:1.35}
+.dub-viewer .dv-angle-key strong{color:#d3eaf7}
+.dub-viewer .dv-angle-controls-caption{margin:0;padding:3px 9px 0;background:#0c1627;color:#9ab7ce;font:600 .63rem/1.25 ui-monospace,monospace}
+.dub-viewer .dv-stage.dv-sideways-stage .dv-band-axis{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:2px 5px;height:auto;padding:1px 7px 4px;letter-spacing:.01em}
+.dub-viewer .dv-stage.dv-sideways-stage .dv-band-axis button{position:static;transform:none;min-height:44px;padding:3px 4px;border:1px solid #263b54}
+</style>
 </head>
 <body>
 <main class="wrap">
@@ -407,8 +414,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <div class="dv-region-tools">
       <button id="dubRegionToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">2D view</button>
+      <button id="dub3DAngleToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">Time sideways</button>
       <button id="dubDetailToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden>Detail view</button>
-      <button id="dubDetailAxes" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden>Time sideways</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
       <button id="dubBandSolo" type="button" aria-pressed="false" aria-controls="dubBandAxis dubViewerCanvas">Solo</button>
@@ -436,6 +443,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <span class="dv-region-scale">Quiet <i aria-hidden="true"></i> Strongest</span>
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
+      <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
+      <p id="dub3DAngleBands" class="dv-angle-controls-caption" hidden>Band filters · low to high</p>
       <div id="dubBandAxis" class="dv-key dv-freq-axis dv-band-axis" role="group" aria-label="Frequency band display" aria-describedby="dubBandNote"></div>
     </div>
       <aside class="dv-lufs-column">
@@ -1261,10 +1270,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const sourceFile = byId('sourceFile');
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
   const regionToggle=byId('dubRegionToggle'),regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
+  const spectrumAngleToggle=byId('dub3DAngleToggle'),spectrumAngleKey=byId('dub3DAngleKey'),spectrumAngleBands=byId('dub3DAngleBands');
+  const spectrumStage=canvas.closest('.dv-stage');
+  let useSideways3D=false;
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
   const cols = 36, history = [], span = 6, frameGap = 1/30;
-  const detailToggle=byId('dubDetailToggle'), detailAxes=byId('dubDetailAxes');
-  let sideways=false;
+  const detailToggle=byId('dubDetailToggle');
   let flatMode=false,detailMode=false,lastFlatPaint=-Infinity,editDragRect=null;
   const detailRows=108; // Three separately measured cells per standard band.
   let detailBounds=[];
@@ -1310,35 +1321,37 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const frozen=Boolean(regionView);
     regionToggle.setAttribute('aria-pressed',String(flatMode));
     regionToggle.textContent=flatMode?'Back to 3D':'2D view';
+    const angled=!flatMode&&useSideways3D;
+    spectrumAngleToggle.hidden=flatMode;
+    spectrumAngleToggle.setAttribute('aria-pressed',String(angled));
+    spectrumAngleToggle.textContent=angled?'Time depth':'Time sideways';
+    spectrumStage.classList.toggle('dv-sideways-stage',angled);
+    spectrumAngleKey.hidden=spectrumAngleBands.hidden=!angled;
     detailToggle.hidden=!flatMode;
     detailToggle.disabled=frozen;
     detailToggle.title=frozen?'Resume live to open Detail view':'';
     detailToggle.setAttribute('aria-pressed',String(detailMode));
     detailToggle.textContent=detailMode?'Back to standard 2D':'Detail view';
-    detailAxes.hidden=!detailMode;
-    detailAxes.setAttribute('aria-pressed',String(detailMode&&sideways));
-    detailAxes.textContent=sideways?'Time vertical':'Time sideways';
     regionSnapshot.hidden=!flatMode||detailMode;
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
     regionSnapshot.textContent=frozen?'Resume live':'Snapshot';
     regionSnapshot.disabled=!frozen&&!snapshot().frames.length;
     regionInfo.hidden=regionLegend.hidden=!flatMode;
     canvas.classList.toggle('dv-region-on',frozen);
-    if(flatMode)canvas.setAttribute('aria-describedby','dubRegionLegend');
+    if(flatMode||angled)canvas.setAttribute('aria-describedby',flatMode?'dubRegionLegend':'dub3DAngleKey');
     else canvas.removeAttribute('aria-describedby');
     if(frozen)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen?'group':'img');
     canvas.setAttribute('aria-label',detailMode
-      ?sideways?'Live Detail spectrogram, time left to right, bass at bottom, treble at top. Read-only.'
-        :'Live Detail spectrogram, bass on the left, treble on the right, newest sound at the bottom, read-only.'
+      ?'Live Detail spectrogram, time left to right, bass at bottom, treble at top. Read-only.'
       :frozen
-      ?'Select a region in the snapshot. Drag, or use arrow keys then Enter to set each corner. Escape clears the box.'
-      :flatMode?'Live 2D spectrogram: bass on the left, treble on the right, newest sound at the bottom.'
+      ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
+      :flatMode?'Live 2D spectrogram: time left to right, bass at bottom, treble at top.'
+      :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :regionAria);
     regionReadout();
-    if(detailMode)regionInfo.textContent=sideways
-      ?'Time → · Frequency ↑ · The numbers below still control which bands are shown. Read-only.'
-      :'108 frequency divisions · Read-only · Back to standard 2D for Snapshot and gain.';
+    if(flatMode&&!regionBounds()&&!detailMode&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Numbered band controls below. Snapshot freezes the map without pausing playback.';
+    if(detailMode)regionInfo.textContent='108 divisions · Read-only · Back to standard 2D for Snapshot and gain.';
   }
   function resetRegion(keepSnapshot=false){
     const pointer=regionPointer;
@@ -1351,6 +1364,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     flatMode=!flatMode;detailMode=false;
     resetRegion();paint();
   }
+  spectrumAngleToggle.addEventListener('click',()=>{
+    if(flatMode)return;
+    useSideways3D=!useSideways3D;
+    flatControls();paint();
+  });
   function toggleSnapshot(){
     if(!flatMode||detailMode)return;
     if(regionView){resetRegion();paint();return;}
@@ -1359,12 +1377,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
     regionView={t,frames:frames.slice()};
     flatControls();paint();canvas.focus({preventScroll:true});
   }
-  const regionRect=(w,h)=>({x:w*.065,y:12,w:w*.87,h:h-35});
+  const regionRect=(w,h)=>({x:40,y:13,w:Math.max(1,w-52),h:Math.max(1,h-39)});
+  const regionY=(p,f)=>p.y+p.h*(1-Math.log(f/20)/Math.log(1000));
+  const regionX=(p,t,time)=>p.x+p.w*regionClamp((time-t+span)/span,0,1);
   function regionPoint(e){
     const r=editDragRect??canvas.getBoundingClientRect(),p=regionRect(r.width,r.height);
-    const x=regionClamp((e.clientX-r.left-p.x)/p.w,0,.999999);
-    const age=span*(1-regionClamp((e.clientY-r.top-p.y)/p.h,0,1));
-    return {col:Math.floor(x*cols),t:Math.max(0,regionView.t-age)};
+    const x=regionClamp((e.clientX-r.left-p.x)/p.w,0,1);
+    const y=regionClamp((e.clientY-r.top-p.y)/p.h,0,1);
+    const frequency=20000*(1000**(-y));
+    const edge=bounds.findIndex(f=>f>frequency);
+    const col=edge<0?cols-1:Math.max(0,edge-1);
+    return {col,t:Math.max(0,regionView.t-span+span*x)};
   }
   // Shared fixed measured-level scale, independent of the loudness peak warnings.
   const spectralRGB=Array.from({length:65},(_,i)=>{
@@ -1390,11 +1413,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const sidewaysG=sidewaysRaster.getContext('2d',{alpha:false});
   const sidewaysPixels=sidewaysG?.createImageData(sidewaysRaster.width,sidewaysRaster.height);
   function paintSideways(w,h,t,hasDetail){
-    const p={x:40,y:13,w:Math.max(1,w-52),h:Math.max(1,h-39)};
+    const p=regionRect(w,h);
     const px=sidewaysRaster.width,py=sidewaysRaster.height,src=detailPixels.data,out=sidewaysPixels.data;
     const topHz=20000,lowHz=20, ratio=topHz/lowHz;
-    const Y=f=>p.y+p.h*(1-Math.log(f/lowHz)/Math.log(ratio));
-    const X=time=>p.x+p.w*regionClamp((time-t+span)/span,0,1);
     let band=detailRows-1;
     for(let y=0;y<py;y++){
       const f=topHz*ratio**(-(y+.5)/py);
@@ -1407,7 +1428,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     sidewaysG.putImageData(sidewaysPixels,0,0);
     c.save();c.imageSmoothingEnabled=false;
-    c.drawImage(sidewaysRaster,p.x,p.y,p.w,p.h);
+    c.drawImage(sidewaysRaster,p.x,p.y,p.w,p.h);c.restore();
+    paintFlatAxes(p,h,t,hasDetail);
+  }
+  function paintFlatAxes(p,h,t,hasDetail){
+    c.save();
+    const Y=f=>regionY(p,f),X=time=>regionX(p,t,time);
     c.font='10px ui-monospace, monospace';c.fillStyle='#d3e5f5';c.strokeStyle='rgba(153,188,223,.24)';
     c.lineWidth=1;c.textAlign='right';
     for(const [freq,label] of [[20,'20 Hz'],[63,'63'],[125,'125'],[500,'500'],[2000,'2k'],[8000,'8k'],[20000,'20k']]){
@@ -1445,78 +1471,36 @@ $("#fileForm").addEventListener("submit", async (event) => {
         pixels[idx]=rgb?.[0]??8;pixels[idx+1]=rgb?.[1]??15;pixels[idx+2]=rgb?.[2]??27;pixels[idx+3]=255;
       }
     }
-    if(sideways&&sidewaysG){paintSideways(w,h,t,hasDetail);return;}
-    detailG.putImageData(detailPixels,0,0);
-    c.save();c.imageSmoothingEnabled=false;c.drawImage(detailRaster,p.x,p.y,p.w,p.h);
-    c.font='10px ui-monospace, monospace';
-    c.strokeStyle='rgba(153,188,223,.26)';c.lineWidth=1;c.textAlign='left';
-    const timeChip=(time,y)=>{
-      const label=fmt(time), width=c.measureText(label).width+10;
-      c.fillStyle='#142238';c.fillRect(p.x+3,y,width,13);
-      c.fillStyle='#e9f5ff';c.fillText(label,p.x+8,y+10);
-    };
-    for(let mark=Math.max(0,Math.ceil((t-span)/2)*2);mark<t-.4;mark+=2){
-      const y=Y(mark);if(y<p.y+10)continue;
-      c.beginPath();c.moveTo(p.x,y);c.lineTo(p.x+p.w,y);c.stroke();
-      timeChip(mark,y+2);
-    }
-    timeChip(t,p.y+p.h+3);
-    if(!hasDetail){
-      c.fillStyle='#d6e5f2';c.textAlign='center';c.font='13px system-ui,sans-serif';
-      c.fillText('Play to measure detail here',p.x+p.w/2,p.y+p.h*.54);
-    }
-    c.restore();
+    if(sidewaysG)paintSideways(w,h,t,hasDetail);
   }
   function paintRegion(w,h,{t,frames}){
     const p=regionRect(w,h),b=regionBounds();
-    const Y=time=>p.y+p.h*(time-t+span)/span, X=col=>p.x+p.w*col/cols;
+    const Y=col=>regionY(p,bounds[col]), X=time=>regionX(p,t,time);
+    const ys=bounds.map((_,col)=>Y(col));
     c.fillStyle='#080f1b';c.fillRect(p.x,p.y,p.w,p.h);
-    // Paint the recorded frames directly. Each cell keeps its measured band and
-    // sample time; adjacent records share a midpoint, while recording gaps stay blank.
     c.save();c.beginPath();c.rect(p.x,p.y,p.w,p.h);c.clip();
     for(let row=0;row<frames.length;row++){
       const f=frames[row],prev=frames[row-1],next=frames[row+1];
       if(f.t<t-span||f.t>t+.001)continue;
       const before=prev&&f.t-prev.t>0&&f.t-prev.t<=.12?(f.t+prev.t)/2:f.t-frameGap*.5;
       const after=next&&next.t-f.t>0&&next.t-f.t<=.12?(f.t+next.t)/2:f.t+frameGap*.5;
-      const y0=Y(Math.max(t-span,before)),y1=Y(Math.min(t,after));
-      if(y1<=y0)continue;
+      const x0=X(Math.max(t-span,before)),x1=X(Math.min(t,after));
+      if(x1<=x0)continue;
       for(let i=0;i<cols;i++){
         if(!visibleCols[i])continue;
         c.fillStyle=regionColors[Math.round(regionClamp(f.v[i],0,1)*64)];
-        c.fillRect(X(i),y0,p.w/cols+.14,y1-y0+.18);
+        c.fillRect(x0,ys[i+1],x1-x0+.14,ys[i]-ys[i+1]+.14);
       }
     }
-    // Same frequency locations as the existing labeled axis below the canvas.
-    c.lineWidth=.7;c.strokeStyle='rgba(211,230,248,.17)';c.beginPath();
-    for(const {hz} of bandTicks.slice(1,-1)){
-      const x=w*axisPosition(hz)/100;
-      c.moveTo(x,p.y);c.lineTo(x,p.y+p.h);
-    }
-    c.stroke();
-    c.restore();
-    c.lineWidth=1;c.font='600 10px ui-monospace, monospace';c.textAlign='left';
-    for(const age of [6,4,2,0]){
-      if(t-age<0)continue;
-      const y=Y(t-age),label=regionTime(t-age).slice(0,-1);
-      c.strokeStyle='rgba(220,237,252,.44)';
-      c.beginPath();c.moveTo(p.x,y);c.lineTo(p.x+p.w,y);c.stroke();
-      const width=c.measureText(label).width+10,labelTop=age===0?y+3:y+2;
-      c.fillStyle='#142238';c.fillRect(p.x+3,labelTop,width,13);
-      c.fillStyle='#e9f5ff';c.fillText(label,p.x+8,labelTop+10);
-    }
-    if(!frames.length){
-      c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
-      c.fillText('Play audio to see the live frequency history.',p.x+p.w/2,p.y+p.h*.5);
-      c.textAlign='left';
-    }
+    c.restore();paintFlatAxes(p,h,t,frames.length>0);
     if(b){
-      const x=X(b[0]),y=Y(b[2]),rw=X(b[1])-x,rh=Math.max(2,Y(b[3])-y);
+      const x=X(b[2]),y=Y(b[1]),rw=Math.max(2,X(b[3])-x),rh=Math.max(1,Y(b[0])-y);
       c.fillStyle='rgba(174,242,255,.17)';c.fillRect(x,y,rw,rh);
       c.strokeStyle='#dcfbff';c.lineWidth=2;c.strokeRect(x,y,rw,rh);
     }
     if(regionCursor){
-      c.strokeStyle='#fff';c.lineWidth=2;c.strokeRect(X(regionCursor.col),Y(regionCursor.t)-3,p.w/cols,6);
+      const col=regionCursor.col,x=X(regionCursor.t),y=Y(col+1);
+      c.strokeStyle='#fff';c.lineWidth=2;c.strokeRect(x-3,y,6,Y(col)-y);
     }
   }
   regionToggle.addEventListener('click',toggleFlat);
@@ -1524,11 +1508,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!flatMode||regionView||!detailG)return;
     detailMode=!detailMode;
     flatControls();lastFlatPaint=-Infinity;paint();begin();
-  });
-  detailAxes.addEventListener('click',()=>{
-    if(!detailMode)return;
-    sideways=!sideways;
-    flatControls();lastFlatPaint=-Infinity;paint();
   });
   regionSnapshot.addEventListener('click',toggleSnapshot);
   regionClear.addEventListener('click',()=>{resetRegion(true);paint();canvas.focus();});
@@ -1557,8 +1536,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     e.preventDefault();
     if(e.key==='Escape'){resetRegion(true);paint();return;}
     const t=regionView.t, p=regionCursor??{col:Math.floor(cols/2),t:Math.max(0,t-span/2)};
-    regionCursor={col:regionClamp(p.col+(e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0),0,cols-1),
-                  t:regionClamp(p.t+(e.key==='ArrowUp'?-.1:e.key==='ArrowDown'?.1:0),Math.max(0,t-span),t)};
+    regionCursor={col:regionClamp(p.col+(e.key==='ArrowDown'?-1:e.key==='ArrowUp'?1:0),0,cols-1),
+                  t:regionClamp(p.t+(e.key==='ArrowLeft'?-.1:e.key==='ArrowRight'?.1:0),Math.max(0,t-span),t)};
     if(e.key==='Enter'){
       if(!regionStart||regionEnd){regionStart=regionCursor;regionEnd=null;}
       else regionEnd=regionCursor;
@@ -2086,7 +2065,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(flatMode){
       paintRegion(w,h,regionView??{t,frames});paintLevel(t,frames);return;
     }
-    const project=(x,age,y)=>{
+    const project=useSideways3D?(frequency,age,level)=>{
+      // Rotate the waterfall's footprint without rotating the measured height.
+      const a=age/span, time=1-a, scale=1/(1+.16*frequency+.09*a);
+      return [w*(.50+(.085+.73*time+.14*frequency-.50)*scale),
+        h*(.86-.43*frequency-.09*a-level*(.36-.09*frequency))];
+    }:(x,age,y)=>{
       const a=age/span, width=1-.53*a;
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
     };
@@ -2095,9 +2079,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const age of [6,4,2,0]){
       const A=project(0,age,0),B=project(1,age,0);
       c.strokeStyle='#29435d';path([A,B]);c.stroke();
-      c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);
+      if(!useSideways3D){c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);}
     }
     for(let col=0;col<=6;col++){c.strokeStyle='#213750';path([project(col/6,6,0),project(col/6,0,0)]);c.stroke();}
+    if(useSideways3D){
+      c.strokeStyle='#728da9';
+      path([project(1,6,0),project(0,6,0),project(0,0,0)]);c.stroke();
+    }
     let prior=null,priorValues=null,slot=0;
     const cellStride=w<540?3:2;
     visitStableRows(t,frames,(age,lo,hi,k)=>{
@@ -2106,7 +2094,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
       for(let i=0;i<cols;i++){
         const v=lo[i]+(hi[i]-lo[i])*k, drawn=trailHeight(v);values[i]=v;
+        if(useSideways3D){
+          const f=(i+.5)/cols,z=1/(1+.16*f+.09*a);
+          pts[2*i]=w*(.50+(.085+.73*(1-a)+.14*f-.50)*z);
+          pts[2*i+1]=h*(.86-.43*f-.09*a-drawn*(.36-.09*f));
+        }else{
         pts[2*i]=w*(.50+((i+.5)/cols-.50)*.87*scale+.045*a);pts[2*i+1]=y-drawn*dy;
+        }
       }
       if(prior){
         for(const [first,end] of visibleRuns)for(let i=first;i<end-1;i+=cellStride){
@@ -2130,6 +2124,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       c.stroke();prior=pts;priorValues=values;
     });
+    if(useSideways3D){
+      c.font='10px ui-monospace, monospace';c.textAlign='center';
+      c.fillStyle='#caddef';
+      for(const age of [6,4,2,0]){
+        const [px,py]=project(0,age,0);
+        c.fillText(age?'−'+age+'s':'Now',px,py+14);
+      }
+      c.textAlign='left';
+      const [fx,fy]=project(1,6,0),[bx,by]=project(0,6,0);
+      c.fillText('20 kHz',Math.max(4,fx-39),fy-7);
+      c.fillText('20 Hz',Math.max(4,bx-22),by-7);
+    }
     if(!frames.length){
       c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
       c.fillText(!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
