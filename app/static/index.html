@@ -2950,7 +2950,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
           let start=R-1;
           while(start>min&&newest.t-profile[start-1].t<=.16)start--;
           frontRows=profile.slice(start).filter(row=>row.source?.frontExtrema?.length)
-            .map(row=>frontWithExtrema(row,axis,clip((.22-(newest.t-row.t))/.13)));
+            .map(row=>{
+              // Carry the exact measured front into the established terrain
+              // with a soft time-domain roll-off, not a frequency blur.
+              const u=clip(1-(newest.t-row.t)/.16);
+              return frontWithExtrema(row,axis,u*u*(3-2*u));
+            });
           let extraV=0,extraI=0,prevC=C;
           for(const row of frontRows){extraV+=row.x.length;extraI+=3*(prevC+row.x.length-2);prevC=row.x.length;}
           if(frontRows.length&&count+C*start+extraV<=pos.length/3&&faces+(C-1)*(start-1)*6+extraI<=idx.length)R=start;
