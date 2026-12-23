@@ -201,6 +201,19 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-files:focus-within .dv-pick {outline:2px solid #8ee2e5;outline-offset:2px}
 .dub-viewer .dv-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .dub-viewer .dv-region-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 9px}
+.dub-viewer .dv-band-menu{margin:0 0 9px;color:#bce9f5}
+.dub-viewer .dv-band-menu summary{display:inline-flex;gap:8px;align-items:center;cursor:pointer;padding:6px 10px;border:1px solid #36556a;border-radius:8px;font-size:.84rem}
+.dub-viewer .dv-band-menu summary::before{content:'▸'}
+.dub-viewer .dv-band-menu[open] summary::before{content:'▾'}
+.dub-viewer .dv-band-panel{background:#101d2d;border:1px solid #294156;border-radius:10px;padding:9px;margin-top:6px}
+.dub-viewer .dv-band-header,.dub-viewer .dv-band-row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.dub-viewer .dv-band-header{font-size:.78rem;margin-bottom:7px}
+.dub-viewer .dv-band-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:5px 10px}
+.dub-viewer .dv-band-row label{display:flex;gap:6px;align-items:center;min-height:33px;font-size:.78rem;cursor:pointer}
+.dub-viewer .dv-band-row label span{min-width:0}
+.dub-viewer .dv-band-row input{accent-color:#62cfe7}
+.dub-viewer .dv-band-row button,.dub-viewer .dv-band-header button{min-height:32px;padding:4px 8px;font-size:.75rem;white-space:nowrap}
+.dub-viewer .dv-band-row button[aria-pressed=true]{background:#18485a;border-color:#62cfe7}
 .dub-viewer .dv-region-tools [aria-pressed=true]{background:#18485a;border-color:#62cfe7}
 .dub-viewer .dv-region-tools output{flex:1 1 12rem;color:#bce9f5;font-size:.82rem;font-variant-numeric:tabular-nums}
 .dub-viewer #dubViewerCanvas.dv-region-on{touch-action:none;cursor:crosshair}
@@ -338,6 +351,13 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
       <output id="dubRegionInfo" aria-live="polite" hidden></output>
     </div>
+    <details class="dv-band-menu" id="dubBandMenu">
+      <summary>Frequency bands <output id="dubBandCount">All bands</output></summary>
+      <div class="dv-band-panel">
+        <div class="dv-band-header"><span>Hide or solo bands in the display. Audio stays unchanged.</span><button id="dubBandReset" type="button">Show all</button></div>
+        <div class="dv-band-grid" id="dubBandGrid"></div>
+      </div>
+    </details>
     <div class="dv-stage">
       <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
       <div class="dv-key dv-freq-axis" aria-label="Frequency scale, 5 hertz to 20 kilohertz"><span style="left:6.50%">5 Hz</span><span class="dv-midtick" style="left:9.76%">10</span><span style="left:15.20%">20</span><span class="dv-midtick" style="left:21.71%">32</span><span style="left:31.10%">63</span><span style="left:40.60%">125</span><span class="dv-midtick" style="left:48.99%">250</span><span style="left:56.03%">500</span><span class="dv-midtick" style="left:63.07%">1k</span><span style="left:70.11%">2k</span><span class="dv-midtick" style="left:77.15%">4k</span><span style="left:84.19%">8k</span><span style="left:93.50%">20k</span></div>
@@ -1155,13 +1175,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
     let msg=b?regionTime(b[2])+' – '+regionTime(b[3])+' · '+regionFreq(bounds[b[0]])+' – '+regionFreq(bounds[b[1]]):regionHint;
     if(b&&regionPointer===null){
       let best=null,count=0;
+      const hasVisible=visibleCols.slice(b[0],b[1]).some(Boolean);
       for(const f of regionView.frames){
         if(f.t<b[2]||f.t>b[3])continue;
         count++;
-        for(let i=b[0];i<b[1];i++)if(f.v[i]>0&&(!best||f.v[i]>best.v))best={i,v:f.v[i],t:f.t};
+        for(let i=b[0];i<b[1];i++)if(visibleCols[i]&&f.v[i]>0&&(!best||f.v[i]>best.v))best={i,v:f.v[i],t:f.t};
       }
       if(best)msg+=' · Strongest band: '+regionFreq(bounds[best.i])+'–'+regionFreq(bounds[best.i+1])+' at '+regionTime(best.t);
-      else msg+=count?' · Below the spectrum display floor':' · No measured frames in this box';
+      else msg+=!hasVisible?' · Bands hidden in this selection':count?' · Below the spectrum display floor':' · No measured frames in this box';
     }
     if(regionInfo.textContent!==msg)regionInfo.textContent=msg;
     regionClear.hidden=!b;
@@ -1206,6 +1227,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(age===null){previous=null;return;}
       const y=Y(t-age),top=previous===null?y:previous;
       for(let i=0;i<cols;i++){
+        if(!visibleCols[i])continue;
         const v=lo[i]+(hi[i]-lo[i])*k;
         c.fillStyle=energyColor(v,.83);
         c.fillRect(X(i),top,p.w/cols+.25,Math.max(1,y-top));
@@ -1261,7 +1283,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // Retain measured samples separately from the visible six-second window.
   // This cache belongs only to the playing file and never leaves the browser.
   const played = new Map(), cacheHz=15, cacheMax=9000;
-  let previewFrame=0, lastPeakLabel='—';
+  let previewFrame=0, lastPeakLabel='—',lastBandPeaks=[];
   const cacheIndex=t=>Math.floor(Math.max(0,t)*cacheHz+1e-7);
   function remember(frame){
     const k=cacheIndex(frame.t);
@@ -1327,6 +1349,53 @@ $("#fileForm").addEventListener("submit", async (event) => {
     return i<=bassCols?bassFloor*(bassSplit/bassFloor)**(j/(bassCols-subCols))
       :bassSplit*(trebleTop/bassSplit)**((i-bassCols)/(cols-bassCols));
   }));
+  const bandGrid=byId('dubBandGrid'),bandCount=byId('dubBandCount'),bandReset=byId('dubBandReset');
+  const bandCuts=[0,4,11,18,23,27,31,35,40];
+  const bandNames=['Sub-low','Low bass','Bass','Low mids','Mids','Upper mids','Presence','Treble'];
+  const bandMask=bandNames.map(()=>true),visibleCols=new Uint8Array(cols).fill(1);
+  const bandForCol=Uint8Array.from({length:cols},(_,i)=>bandCuts.findIndex((cut,j)=>j>0&&i<cut)-1);
+  let visibleRuns=[[0,cols]],soloBand=-1,preSoloMask=null,shownBands=bandNames.length;
+  const bandControls=bandNames.map((label,j)=>{
+    const row=document.createElement('div'),wrap=document.createElement('label'),check=document.createElement('input');
+    const name=document.createElement('span'),solo=document.createElement('button');
+    row.className='dv-band-row';check.type='checkbox';check.checked=true;
+    const title=label+' ('+regionFreq(bounds[bandCuts[j]])+'–'+regionFreq(bounds[bandCuts[j+1]])+')';
+    name.textContent=title;solo.type='button';solo.textContent='Solo';
+    check.setAttribute('aria-controls','dubViewerCanvas');
+    solo.setAttribute('aria-label','Solo '+title);solo.setAttribute('aria-pressed','false');
+    solo.setAttribute('aria-controls','dubViewerCanvas');
+    check.addEventListener('change',()=>{bandMask[j]=check.checked;soloBand=-1;preSoloMask=null;applyBandMask();});
+    solo.addEventListener('click',()=>{
+      if(soloBand===j){bandMask.splice(0,bandMask.length,...preSoloMask);soloBand=-1;preSoloMask=null;}
+      else{if(soloBand<0)preSoloMask=bandMask.slice();soloBand=j;bandMask.forEach((_,k)=>{bandMask[k]=k===j;});}
+      applyBandMask();
+    });
+    wrap.append(check,name);row.append(wrap,solo);bandGrid.append(row);
+    return {check,solo};
+  });
+  bandReset.addEventListener('click',()=>{bandMask.fill(true);soloBand=-1;preSoloMask=null;applyBandMask();});
+  function applyBandMask(){
+    shownBands=bandMask.filter(Boolean).length;
+    bandCount.textContent=shownBands===bandMask.length?'All bands':shownBands===0?'None shown':shownBands+' of '+bandMask.length;
+    bandControls.forEach(({check,solo},j)=>{check.checked=bandMask[j];solo.setAttribute('aria-pressed',String(soloBand===j));});
+    visibleRuns=[];
+    for(let i=0;i<cols;i++){
+      visibleCols[i]=bandMask[bandForCol[i]]?1:0;
+      if(visibleCols[i]){
+        if(i&&visibleCols[i-1])visibleRuns[visibleRuns.length-1][1]=i+1;
+        else visibleRuns.push([i,i+1]);
+      }
+    }
+    if(regionView)regionReadout();
+    paint();
+  }
+  const formatPeakList=items=>items.length?items.map(({hz})=>hz>=1000?(hz/1000).toFixed(2)+' kHz':Math.round(hz)+' Hz').join(' · '):'—';
+  function displayedPeaks(frame){
+    if(!shownBands)return 'All bands hidden';
+    if(!frame)return '—';
+    if(shownBands===bandMask.length)return frame.peaks;
+    return formatPeakList((frame.bandPeaks??[]).filter((_,j)=>bandMask[j]).flat().sort((a,b)=>b.y-a.y).slice(0,3));
+  }
   function binRanges(rate,wideSize,bassSize,subSize){
     return bounds.slice(0,-1).map((f,i)=>{
       const size=i<subCols?subSize:i<bassCols?bassSize:wideSize, hz=rate/size;
@@ -1423,7 +1492,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const label=fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {history.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {history.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -1460,6 +1529,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     history.splice(0,history.length,...past);
     last=past.length?past[past.length-1].t:-Infinity;
     lastPeakLabel=past.length?past[past.length-1].peaks:'—';
+    lastBandPeaks=past.length?past[past.length-1].bandPeaks:[];
     lastPeaks=-Infinity;refreshAfterSeek=false;
     if(!dragging&&!seekJob)seekPreview=null;
     timer();paint();seekWork();begin();
@@ -1467,7 +1537,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function frequencyPeaks(t) {
     if(t-lastPeaks<.2)return;
     lastPeaks=t;
-    const top=[];
+    const top=[],byBand=bandNames.map(()=>[]);
+    function addPeak(list,y,hz,step){
+      const j=list.findIndex(p=>Math.abs(p.hz-hz)<(hz<bassFloor?step*2:Math.max(10,step*4)));
+      if(j>=0&&list[j].y>=y)return;
+      if(j>=0)list.splice(j,1);
+      if(list.length===3&&list[2].y>=y)return;
+      list.push({y,hz});list.sort((a,b)=>b.y-a.y);
+      if(list.length>3)list.pop();
+    }
     const scan=(data,step,min,max)=>{
     for(let i=Math.max(2,Math.ceil(min/step));i<Math.min(data.length-1,Math.ceil(max/step));i++){
       const y=data[i],a=data[i-1],b=data[i+1];
@@ -1476,18 +1554,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const fraction=denom<0 && Number.isFinite(denom)?Math.max(-.5,Math.min(.5,.5*(a-b)/denom)):0;
       const hz=(i+fraction)*step;
       if(hz<min||hz>=max)continue;
-      const j=top.findIndex(p=>Math.abs(p.hz-hz)<(hz<bassFloor?step*2:Math.max(10,step*4)));
-      if(j>=0 && top[j].y>=y)continue;
-      if(j>=0)top.splice(j,1);
-      if(top.length===3 && top[2].y>=y)continue;
-      top.push({y,hz});top.sort((l,r)=>r.y-l.y);
-      if(top.length>3)top.pop();
+      addPeak(top,y,hz,step);
+      const group=bandCuts.findIndex((cut,j)=>j>0&&hz<bounds[cut])-1;
+      if(group>=0)addPeak(byBand[group],y,hz,step);
     }};
     scan(subBins,ctx.sampleRate/subAnalyser.fftSize,subFloor,bassFloor);
     scan(bassBins,ctx.sampleRate/bassAnalyser.fftSize,bassFloor,bassSplit);
     scan(bins,ctx.sampleRate/analyser.fftSize,bassSplit,trebleTop);
-    const n=top.length?top.map(p=>p.hz>=1000?(p.hz/1000).toFixed(2)+' kHz':Math.round(p.hz)+' Hz').join(' · '):'—';
-    lastPeakLabel=n;
+    lastPeakLabel=formatPeakList(top);lastBandPeaks=byBand;
   }
   const FULL_SCALE_SAMPLE=32767/32768;
   function meterStats(t) {
@@ -1637,11 +1711,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     c.fillStyle=shade;c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
     regionToggle.disabled=!regionView&&!frames.length;
+    const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
+    if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
     if(regionView){
       paintRegion(w,h);paintLevel(t,frames);return;
     }
-    const currentPeaks=frames.length?frames[frames.length-1].peaks:'—';
-    if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
     const project=(x,age,y)=>{
       const a=age/span, width=1-.53*a;
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
@@ -1665,8 +1739,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         pts[2*i]=w*(.50+((i+.5)/cols-.50)*.87*scale+.045*a);pts[2*i+1]=y-drawn*dy;
       }
       if(prior){
-        for(let i=0;i<cols-1;i+=cellStride){
-          const j=Math.min(i+cellStride,cols-1), u=2*i, v=2*j;
+        for(const [first,end] of visibleRuns)for(let i=first;i<end-1;i+=cellStride){
+          const j=Math.min(i+cellStride,end-1), u=2*i, v=2*j;
           c.fillStyle=hot
             ?energyColor((values[i]+values[j]+priorValues[i]+priorValues[j])*.25,alpha*.58)
             :'hsla('+(187+i*1.08)+',88%,'+(28+values[i]*24)+'%,'+(alpha*.39)+')';
@@ -1675,8 +1749,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
         }
       }
       c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
-      c.beginPath();c.moveTo(pts[0],pts[1]);
-      for(let i=2;i<pts.length;i+=2)c.lineTo(pts[i],pts[i+1]);
+      c.beginPath();
+      for(const [first,end] of visibleRuns){
+        c.moveTo(pts[2*first],pts[2*first+1]);
+        for(let i=first+1;i<end;i++)c.lineTo(pts[2*i],pts[2*i+1]);
+      }
       c.stroke();prior=pts;priorValues=values;
     });
     if(!frames.length){
@@ -1692,7 +1769,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const t=audio.currentTime;
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     if(t-last>=frameGap-.003){
-      const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel,lufs:lufsValue};
+      const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
       history.push(frame);remember(frame);
       while(history.length && (t-history[0].t>span || history.length>200))history.shift();
       last=t;
