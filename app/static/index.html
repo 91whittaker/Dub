@@ -450,6 +450,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <option value="depth" selected>3D waterfall</option>
           <option value="depth-linear">3D waterfall · Equal Hz</option>
           <option value="depth-mesh">3D wireframe</option>
+          <option value="depth-surface">3D surface</option>
           <option value="sideways">3D sideways</option>
           <option value="2d">2D spectrum</option>
           <option value="detail">2D Detail</option>
@@ -458,6 +459,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <option value="depth+loudness">3D waterfall + loudness</option>
           <option value="depth-linear+loudness">3D waterfall · Equal Hz + loudness</option>
           <option value="depth-mesh+loudness">3D wireframe + loudness</option>
+          <option value="depth-surface+loudness">3D surface + loudness</option>
           <option value="sideways+loudness">3D sideways + loudness</option>
           <option value="2d+loudness">2D spectrum + loudness</option>
           <option value="detail+loudness">2D Detail + loudness</option>
@@ -1368,7 +1370,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
-  let useSideways3D=false,useLinearDepth=false,useWireframe=false;
+  let useSideways3D=false,useLinearDepth=false,useWireframe=false,useSurface=false;
   const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools');
   const depthPoints=new Map();
   let depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
@@ -1513,7 +1515,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :depthExplore?'Interactive frequency waterfall camera'
       :useLinearDepth?'Frequency waterfall with equal hertz intervals: 20 hertz on the left, 20 kilohertz on the right.'
-      :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.':regionAria);
+      :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.'
+      :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
     if(flatMode&&!regionBounds()&&!detailMode&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Snapshot freezes the map without pausing playback.';
     if(detailMode)regionInfo.textContent='108 divisions · Read-only · Choose 2D spectrum for Snapshot and gain.';
@@ -1556,6 +1559,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
   });
   const regionColors=spectralRGB.map(rgb=>'rgb('+rgb+')');
   const detailRGB=spectralRGB.map(rgb=>rgb.split(',').map(Number));
+  // Use identical colors for measured bins everywhere. Only unobserved time
+  // or unavailable FFT cells get the graph's separate empty background.
+  const measuredColorIndex=v=>Math.round(clip(v)*64);
+  function paintMeasuredCell(x0,y0,x1,y1){
+    const d=dpr(),left=Math.floor(x0*d)/d,top=Math.floor(y0*d)/d;
+    c.fillRect(left,top,Math.ceil(x1*d)/d-left,Math.ceil(y1*d)/d-top);
+  }
   // Read finer FFT bands precisely where the original upper blocks were wide.
   const upperCells=28,upperFirstCol=34;
   function measuredUpper(){
@@ -1568,7 +1578,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return clip((peak+83)/59);
     });
   }
-  const upperInk=v=>v<=2/59?'#080f1b':regionColors[Math.max(3,Math.round(v*64))];
   function paintUpper2D(p,t,frames){
     const X=time=>regionX(p,t,time);
     const ys=upperEdges.map(f=>regionY(p,f));
@@ -1580,8 +1589,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const x0=X(Math.max(t-span,before)),x1=X(Math.min(t,after));
       if(x1<=x0)continue;
       for(let j=0;j<upperCells;j++){
-        c.fillStyle=upperInk(f.upper[j]);
-        c.fillRect(x0,ys[j+1],x1-x0+.06,ys[j]-ys[j+1]+.06);
+        c.fillStyle=regionColors[measuredColorIndex(f.upper[j])];
+        paintMeasuredCell(x0,ys[j+1],x1,ys[j]);
       }
     }
   }
@@ -1591,7 +1600,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(last<=first)return 255; // No native bin; leave the cell empty.
       let peak=-Infinity;
       for(let bin=first;bin<last;bin++)peak=Math.max(peak,data[bin]);
-      return Number.isFinite(peak)?Math.round(regionClamp((peak+83)/59,0,1)*64):0;
+      return Number.isFinite(peak)?measuredColorIndex((peak+83)/59):0;
     });
   }
   const sidewaysRaster=document.createElement('canvas');
@@ -1634,14 +1643,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.fillText(label,p.x-4,Math.min(h-23,Math.max(12,y+3)));
     }
     c.textAlign='center';
+    const endLabel=fmt(t),endLeft=p.x+p.w-c.measureText(endLabel).width;
+    const labelGap=5;
+    let previousRight=-Infinity;
     for(let mark=Math.max(0,Math.ceil((t-span)/2)*2);mark<t-.65;mark+=2){
-      const x=X(mark);
+      const x=X(mark),label=fmt(mark),half=c.measureText(label).width/2;
       c.beginPath();c.moveTo(x,p.y);c.lineTo(x,p.y+p.h);c.stroke();
-      c.fillText(fmt(mark),x,p.y+p.h+15);
+      // The matching whole-second guide and right edge can share an
+      // identical label. Keep the playhead label and reserve its width.
+      if(label===endLabel||x-half<previousRight+labelGap||x+half>endLeft-labelGap)continue;
+      c.fillText(label,x,p.y+p.h+15);previousRight=x+half;
     }
     c.strokeStyle='rgba(153,188,223,.36)';
     c.strokeRect(p.x,p.y,p.w,p.h);
-    c.textAlign='right';c.fillText(fmt(t),p.x+p.w,p.y+p.h+15);
+    c.textAlign='right';c.fillText(endLabel,p.x+p.w,p.y+p.h+15);
     if(!hasDetail){
       c.fillStyle='#d6e5f2';c.textAlign='center';c.font='13px system-ui,sans-serif';
       c.fillText('Play to measure detail here',p.x+p.w/2,p.y+p.h*.54);
@@ -1681,9 +1696,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const x0=X(Math.max(t-span,before)),x1=X(Math.min(t,after));
       if(x1<=x0)continue;
       for(let i=0;i<cols;i++){
-        if(!visibleCols[i])continue;
-        c.fillStyle=regionColors[Math.round(regionClamp(f.v[i],0,1)*64)];
-        c.fillRect(x0,ys[i+1],x1-x0+.14,ys[i]-ys[i+1]+.14);
+        if(!visibleCols[i]||(f.upper&&i>=upperFirstCol))continue;
+        c.fillStyle=regionColors[measuredColorIndex(f.v[i])];
+        paintMeasuredCell(x0,ys[i+1],x1,ys[i]);
       }
     }
     paintUpper2D(p,t,frames);c.restore();paintFlatAxes(p,h,t,frames.length>0);
@@ -2260,6 +2275,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
     };
     const path=(arr)=>{c.beginPath();arr.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));};
+    function triangle(ax,ay,bx,by,cx,cy){
+      c.moveTo(ax,ay);
+      if((bx-ax)*(cy-ay)-(by-ay)*(cx-ax)>=0){c.lineTo(bx,by);c.lineTo(cx,cy);}
+      else{c.lineTo(cx,cy);c.lineTo(bx,by);}
+      c.closePath();
+    }
     c.lineWidth=1;c.font='10px ui-monospace, monospace';
     for(const age of [6,4,2,0]){
       const A=project(0,age,0),B=project(1,age,0);
@@ -2283,21 +2304,51 @@ $("#fileForm").addEventListener("submit", async (event) => {
     // narrower bins instead of filling a whole multi-kHz band from its peak.
     const mappedHz=hz=>equalHz?(hz-bassFloor)/(trebleTop-bassFloor):measured3DPosition(hz);
     const strips=visibleRuns.map(([first,end])=>[
+      ...(useSurface?surfaceStrip(first,end):[]),
+      ...(!useSurface?[
       // A ground anchor is a geometric endpoint, not an FFT measurement.
       [edges[first],first,first===0?-2:-1],...Array.from({length:Math.min(end,upperFirstCol)-first},(_,j)=>[centers[first+j],first+j,-1]),
       ...upperCenters.map((hz,j)=>[mappedHz(hz),hz<bounds[35]?34:35,j]),
       [edges[end],end-1,end===cols?-3:upperCells-1]
+      ]:[])
     ]);
-    let prior=null,priorValues=null,slot=0,priorRun=-1,meshStarted=false;
+    function surfaceStrip(first,end){
+      const strip=[[edges[first],first,first===0?-2:-1]];
+      for(let i=first;i<Math.min(end,upperFirstCol);i++)strip.push([centers[i],i,-1]);
+      for(let j=0;j<upperCenters.length;j++){
+        const hz=upperCenters[j],i=hz<bounds[35]?34:35;
+        if(i>=first&&i<end)strip.push([mappedHz(hz),i,j]);
+      }
+      strip.push([edges[end],end-1,end===cols?-3:strip.at(-1)[2]]);
+      return strip;
+    }
+    let prior=null,priorValues=null,slot=0,priorRun=-1,priorAge=span,meshStarted=false;
     // At the rear, draw near rows last as in the front-facing default.
     const visitCameraRows=(visit)=>{
+      if(useSurface){
+        // Downsample to real measured frames for the canvas; no inferred rows.
+        const rows=[];let run=0,previousTime=null,lastDrawn=-Infinity;
+        for(const f of frames){
+          if(!Number.isFinite(f.t)||f.t<t-span||f.t>t+.001)continue;
+          if(previousTime!==null&&f.t-previousTime>.18){run++;lastDrawn=-Infinity;}
+          previousTime=f.t;
+          const age=Math.max(0,t-f.t);
+          const minStep=age>3?.135:age>1.5?.095:.060;
+          if(f.t-lastDrawn>=minStep||f===frames.at(-1)){
+            rows.push([age,f.v,f.v,0,f.upper,f.upper,run]);lastDrawn=f.t;
+          }
+        }
+        if(cameraMoved&&cy<0)rows.reverse();
+        for(const row of rows)visit(...row);
+        return;
+      }
       if(!cameraMoved||cy>=0){visitStableRows(t,frames,visit);return;}
       const layers=[];
       visitStableRows(t,frames,(...layer)=>layers.push(layer));
       for(let i=layers.length-1;i>=0;i--)visit(...layers[i]);
     };
     visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
-      if(age===null || (useWireframe&&priorRun!==run)){
+      if(age===null || ((useWireframe||useSurface)&&priorRun!==run)){
         prior=null;priorValues=null;meshStarted=false;
         if(age===null)return;
       }
@@ -2311,6 +2362,27 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const low=j>=0&&loUpper?loUpper[j]:lo[i],high=j>=0&&hiUpper?hiUpper[j]:hi[i];
           const v=j<=-2?0:trailHeight(low+(high-low)*k,hz);
           values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
+        }
+        if(useSurface){
+          if(prior)for(let a=from;a<ix-1;a++){
+            const b=a+1,u=2*a,v=2*b;
+            const h00=priorValues[a],h01=priorValues[b],h10=values[a],h11=values[b];
+            const freqWidth=Math.max(.009,strip[b-from][0]-strip[a-from][0]);
+            const dt=(priorAge-age)/span;
+            const fx=(h01+h11-h00-h10)*.065/freqWidth;
+            const ft=(h00+h01-h10-h11)*.08/(Math.abs(dt)<.004?.004:dt);
+            const norm=Math.hypot(1,fx,ft);
+            const light=(.72-.25*fx+.37*ft)/norm;
+            const energy=Math.max(h00,h01,h10,h11);
+            const shade=Math.round(clip(.12+.88*energy+(light-.72)*.13)*64);
+            const opacity=.74+.23*alpha;
+            c.fillStyle='rgba('+spectralRGB[shade]+','+opacity+')';
+            c.beginPath();
+            triangle(prior[u],prior[u+1],prior[v],prior[v+1],pts[v],pts[v+1]);
+            triangle(prior[u],prior[u+1],pts[v],pts[v+1],pts[u],pts[u+1]);
+            c.fill();
+          }
+          continue;
         }
         if(useWireframe){
           if(prior){
@@ -2393,7 +2465,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         }
       }
       if(useWireframe&&prior)meshStarted=true;
-      prior=pts;priorValues=values;priorRun=run;
+      prior=pts;priorValues=values;priorRun=run;priorAge=age;
     });
     if(useSideways3D){
       c.font='10px ui-monospace, monospace';c.textAlign='center';
@@ -2673,7 +2745,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const nextSideways=mode==='sideways',nextLinear=mode==='depth-linear';
     const modeChanged=nextFlat!==flatMode||nextDetail!==detailMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;
-    useLinearDepth=nextLinear;useWireframe=mode==='depth-mesh';
+    useLinearDepth=nextLinear;useWireframe=mode==='depth-mesh';useSurface=mode==='depth-surface';
     if(modeChanged)resetRegion();
     else flatControls();
     levelPanel.hidden=trackSummary.hidden=!loudnessView();
