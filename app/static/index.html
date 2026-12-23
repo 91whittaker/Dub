@@ -214,6 +214,12 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-region-tools [aria-pressed=true]{background:#18485a;border-color:#62cfe7}
 .dub-viewer .dv-region-tools output{flex:1 1 12rem;color:#bce9f5;font-size:.82rem;font-variant-numeric:tabular-nums}
 .dub-viewer #dubViewerCanvas.dv-region-on{touch-action:none;cursor:crosshair}
+.dub-viewer .dv-region-legend[hidden]{display:none}
+.dub-viewer .dv-region-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px;padding:6px 9px;background:#0c1729;border-bottom:1px solid #25364d;color:#cee3f4;font-size:.68rem;line-height:1.35}
+.dub-viewer .dv-region-scale{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:#c7d9ec}
+.dub-viewer .dv-region-scale i{display:inline-block;width:76px;height:6px;border-radius:4px;background:linear-gradient(90deg,#172d58,#205fb5 38%,#20b5ae 62%,#f5ae56 82%,#ff2740)}
+@media(max-width:430px){.dub-viewer .dv-region-on + .dv-band-axis small{display:none}.dub-viewer .dv-region-on + .dv-band-axis{height:35px}.dub-viewer .dv-region-on + .dv-band-axis button{min-height:35px}}
+
 .dub-viewer .dv-stage {border-radius:12px;background:#080f1b;border:1px solid #263451;overflow:hidden}
 .dub-viewer canvas {display:block;width:100%;height:clamp(196px,36vw,300px)}
 .dub-viewer .dv-key{padding:7px 12px;background:#0c1627;font-size:clamp(.48rem,1.7vw,.67rem)}
@@ -354,6 +360,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <p class="dv-band-note" id="dubBandNote"><span id="dubBandHint">Tap a frequency number to hide its band. Audio stays unchanged.</span> <output id="dubBandCount" aria-live="polite"></output></p>
     <div class="dv-stage">
+      <div id="dubRegionLegend" class="dv-region-legend" hidden>
+        <span>Band level</span>
+        <span class="dv-region-scale">Quiet <i aria-hidden="true"></i> Strongest</span>
+      </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
       <div id="dubBandAxis" class="dv-key dv-freq-axis dv-band-axis" role="group" aria-label="Frequency band display" aria-describedby="dubBandNote"></div>
     </div>
@@ -391,7 +401,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <dt>Frequency</dt><dd>Hz means cycles per second, not loudness. Bass is left, mids are in the center, and treble is right. Below 20 Hz, Dub can show activity you might not hear. The listed peaks are the strongest frequencies right now.</dd>
         <dt>Waterfall</dt><dd>Each line shows a moment in time. “Now” is nearest you; older sound recedes. Higher ridges and bright red areas show stronger measured frequency bands, not clipping.</dd>
         <dt>RMS &amp; LUFS</dt><dd>The yellow RMS line shows short-window signal energy. LUFS weights frequencies to estimate perceived loudness: M is 0.4 seconds, S is 3 seconds, and Integrated summarizes the whole track.</dd>
-        <dt>Peaks &amp; clipping</dt><dd>In the separate loudness chart, short red dashes mark mix peaks within 1 dB of full scale; longer bright-core dashes mean 0 dBFS or higher. A brief peak can happen while the yellow line stays low. Red flags possible clipping; it doesn’t prove the recording clipped.</dd>
+        <dt>Peaks &amp; clipping</dt><dd>Flat-view colors show measured band level, not clipping. In the separate loudness chart, short red dashes mark mix peaks within 1 dB of full scale; longer bright-core dashes mean 0 dBFS or higher. A brief peak can happen while the yellow line stays low. Red flags possible clipping; it doesn’t prove the recording clipped.</dd>
       </dl>
     </details>
     <p id="dubViewerStatus" class="dv-status" role="status"></p>
@@ -1150,6 +1160,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const sourceFile = byId('sourceFile');
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
   const regionToggle=byId('dubRegionToggle'),regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
+  const regionLegend=byId('dubRegionLegend');
   const cols = 36, history = [], span = 6, frameGap = 1/30;
   let regionView=null,regionStart=null,regionEnd=null,regionPointer=null,regionCursor=null;
   const regionHint='Drag a box across time and frequency. Read-only; playback is unchanged.';
@@ -1189,6 +1200,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       regionView=null;
       regionToggle.setAttribute('aria-pressed','false');
       regionToggle.textContent='Select region';regionInfo.hidden=true;regionClear.hidden=true;
+      regionLegend.hidden=true;canvas.removeAttribute('aria-describedby');
       canvas.classList.remove('dv-region-on');
       canvas.removeAttribute('tabindex');canvas.setAttribute('role','img');
       canvas.setAttribute('aria-label',regionAria);
@@ -1200,7 +1212,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!frames.length)return;
     regionView={t,frames:frames.slice()};
     regionToggle.setAttribute('aria-pressed','true');regionToggle.textContent='Back to 3D';
-    regionInfo.hidden=false;canvas.classList.add('dv-region-on');canvas.tabIndex=0;
+    regionInfo.hidden=false;regionLegend.hidden=false;canvas.classList.add('dv-region-on');canvas.tabIndex=0;
+    canvas.setAttribute('aria-describedby','dubRegionLegend');
     canvas.setAttribute('role','group');
     canvas.setAttribute('aria-label','Select a region. Drag, or use arrow keys then Enter to set each corner. Escape clears the box.');
     regionReadout();paint();
@@ -1212,29 +1225,51 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const age=span*(1-regionClamp((e.clientY-r.top-p.y)/p.h,0,1));
     return {col:Math.floor(x*cols),t:Math.max(0,regionView.t-age)};
   }
+  // Region-only colors. The 3D waterfall retains its original energy palette.
+  const regionColors=Array.from({length:65},(_,i)=>{
+    const stops=[[0,12,23,42],[.18,23,45,88],[.38,32,95,181],
+      [.62,32,181,174],[.82,245,174,86],[.90,250,127,62],[1,255,39,64]];
+    const v=i/64,j=stops.findIndex(x=>x[0]>=v),a=stops[Math.max(0,j-1)],b=stops[j];
+    const blend=j?(v-a[0])/(b[0]-a[0]):0;
+    return 'rgb('+a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',')+')';
+  });
   function paintRegion(w,h){
     const p=regionRect(w,h),{t,frames}=regionView,b=regionBounds();
     const Y=time=>p.y+p.h*(time-t+span)/span, X=col=>p.x+p.w*col/cols;
-    c.fillStyle='#0b1525';c.fillRect(p.x,p.y,p.w,p.h);
-    // Reuse the measured waterfall values; the flat view removes height/perspective from hit testing.
-    let previous=null;
-    visitStableRows(t,frames,(age,lo,hi,k)=>{
-      if(age===null){previous=null;return;}
-      const y=Y(t-age),top=previous===null?y:previous;
+    c.fillStyle='#080f1b';c.fillRect(p.x,p.y,p.w,p.h);
+    // Paint the recorded frames directly. Each cell keeps its measured band and
+    // sample time; adjacent records share a midpoint, while recording gaps stay blank.
+    c.save();c.beginPath();c.rect(p.x,p.y,p.w,p.h);c.clip();
+    for(let row=0;row<frames.length;row++){
+      const f=frames[row],prev=frames[row-1],next=frames[row+1];
+      if(f.t<t-span||f.t>t+.001)continue;
+      const before=prev&&f.t-prev.t>0&&f.t-prev.t<=.12?(f.t+prev.t)/2:f.t-frameGap*.5;
+      const after=next&&next.t-f.t>0&&next.t-f.t<=.12?(f.t+next.t)/2:f.t+frameGap*.5;
+      const y0=Y(Math.max(t-span,before)),y1=Y(Math.min(t,after));
+      if(y1<=y0)continue;
       for(let i=0;i<cols;i++){
         if(!visibleCols[i])continue;
-        const v=lo[i]+(hi[i]-lo[i])*k;
-        c.fillStyle=energyColor(v,.83);
-        c.fillRect(X(i),top,p.w/cols+.25,Math.max(1,y-top));
+        c.fillStyle=regionColors[Math.round(regionClamp(f.v[i],0,1)*64)];
+        c.fillRect(X(i),y0,p.w/cols+.14,y1-y0+.18);
       }
-      previous=y;
-    });
-    c.lineWidth=1;c.strokeStyle='#486479';c.font='10px ui-monospace, monospace';
+    }
+    // Same frequency locations as the existing labeled axis below the canvas.
+    c.lineWidth=.7;c.strokeStyle='rgba(211,230,248,.17)';c.beginPath();
+    for(const {hz} of bandTicks.slice(1,-1)){
+      const x=w*axisPosition(hz)/100;
+      c.moveTo(x,p.y);c.lineTo(x,p.y+p.h);
+    }
+    c.stroke();
+    c.restore();
+    c.lineWidth=1;c.font='600 10px ui-monospace, monospace';c.textAlign='left';
     for(const age of [6,4,2,0]){
       if(t-age<0)continue;
-      const y=Y(t-age);
+      const y=Y(t-age),label=regionTime(t-age).slice(0,-1);
+      c.strokeStyle='rgba(220,237,252,.44)';
       c.beginPath();c.moveTo(p.x,y);c.lineTo(p.x+p.w,y);c.stroke();
-      c.fillStyle='#c3d6e7';c.fillText(age===0?regionTime(t).split('.')[0]+' snapshot':regionTime(t-age).split('.')[0],p.x+4,Math.min(h-6,y+12));
+      const width=c.measureText(label).width+10,labelTop=age===0?y+3:y+2;
+      c.fillStyle='#142238';c.fillRect(p.x+3,labelTop,width,13);
+      c.fillStyle='#e9f5ff';c.fillText(label,p.x+8,labelTop+10);
     }
     if(b){
       const x=X(b[0]),y=Y(b[2]),rw=X(b[1])-x,rh=Math.max(2,Y(b[3])-y);
