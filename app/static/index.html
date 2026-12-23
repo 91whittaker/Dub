@@ -260,6 +260,23 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-level-readouts #dubViewerLufs{color:#91e3ed}
 .dub-viewer .dv-level-readouts #dubViewerLufs[data-unavailable="true"]{color:#adc0d8}
 .dub-viewer #dubViewerLevel{display:block;width:100%;height:86px}
+.dub-viewer .dv-stage-meter{display:grid;grid-template-columns:minmax(0,1fr) 43px;align-items:start;gap:7px}
+.dub-viewer .dv-stage-meter .dv-stage{min-width:0}
+.dub-viewer .dv-lufs-column{min-width:0;padding-top:10px;color:#a8bed5}
+.dub-viewer .dv-lufs-gauge{display:grid;grid-template-columns:minmax(0,1fr) 12px;column-gap:3px;height:clamp(125px,23vw,180px)}
+.dub-viewer .dv-lufs-ticks{position:relative;font:9px/1 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.dub-viewer .dv-lufs-ticks span{position:absolute;right:0;top:var(--rail-top);transform:translateY(-50%);white-space:nowrap}
+.dub-viewer .dv-lufs-segments{display:flex;flex-direction:column-reverse;gap:2px;background:#0a1422;border-radius:3px;width:12px}
+.dub-viewer .dv-lufs-segments b{flex:1 1 0;min-height:0;background:#213b54;border-radius:1px}
+.dub-viewer .dv-lufs-segments b[data-lit]{background:#5adcf1}
+.dub-viewer .dv-lufs-caption,.dub-viewer .dv-lufs-number{display:block;text-align:right;white-space:nowrap;color:#91e3ed;font:8px/1.15 ui-monospace,monospace}
+.dub-viewer .dv-lufs-number{margin-top:6px;font-size:10px}
+.dub-viewer .dv-lufs-caption{margin-top:3px}
+@media(max-width:420px){
+  .dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 37px;gap:5px}
+  .dub-viewer .dv-lufs-gauge{grid-template-columns:minmax(0,1fr) 10px}
+  .dub-viewer .dv-lufs-segments{width:10px}
+}
 .dub-viewer .dv-level-note{margin:4px 0 2px;color:#adc0d8;font-size:.7rem}
 .dub-viewer .dv-guide{margin-top:8px;border:1px solid #263451;border-radius:10px;background:#0c1627;color:#cdddf1;font-size:.78rem}
 .dub-viewer .dv-guide summary{padding:9px 10px;font-weight:650;cursor:pointer}
@@ -291,7 +308,16 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-peaks output{color:#90deed;font:.73rem ui-monospace,monospace;white-space:nowrap}
 @media(max-width:480px){.dub-viewer .dv-freq-axis .dv-midtick{display:none}.dub-viewer .dv-freq-axis span{font-size:.59rem}}
 </style>
-<style>.dub-feedback[hidden],.dub-feedback [hidden]{display:none!important}.dub-feedback{margin-top:16px;padding:12px 0;border-top:1px solid #343d48}.dub-feedback strong{font-size:.92rem}.dub-feedback .fine{margin:6px 0}.dub-feedback-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.dub-feedback button{padding:6px 10px;font-size:.8rem}.dub-feedback form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}.dub-feedback label{display:grid;gap:4px;font-size:.8rem}.dub-feedback input{max-width:155px;min-height:36px}.dub-feedback #dubFeedbackStatus{color:#61e0e8}</style></head>
+<style>.dub-feedback[hidden],.dub-feedback [hidden]{display:none!important}.dub-feedback{margin-top:16px;padding:12px 0;border-top:1px solid #343d48}.dub-feedback strong{font-size:.92rem}.dub-feedback .fine{margin:6px 0}.dub-feedback-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.dub-feedback button{padding:6px 10px;font-size:.8rem}.dub-feedback form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}.dub-feedback label{display:grid;gap:4px;font-size:.8rem}.dub-feedback input{max-width:155px;min-height:36px}.dub-feedback #dubFeedbackStatus{color:#61e0e8}</style>
+<style>
+.dub-viewer .dv-preview[hidden]{display:none}
+.dub-viewer .dv-preview{display:grid;gap:6px;padding:9px 11px;margin:6px 0;background:#102138;border:1px solid #375775;border-radius:9px;color:#e0edf8;font-size:.8rem}
+.dub-viewer .dv-preview-title{display:flex;justify-content:space-between;flex-wrap:wrap;gap:5px;color:#a2eeee}
+.dub-viewer .dv-preview label,.dub-viewer .dv-preview-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.dub-viewer .dv-preview label input[type=range]{width:100px;min-width:80px;max-width:180px}
+.dub-viewer .dv-preview button{font-size:.73rem;padding:4px 8px;min-height:33px}
+.dub-viewer .dv-preview-help{margin:0;color:#bed1e4;line-height:1.3;font-size:.7rem}
+</style></head>
 <body>
 <main class="wrap">
   <p class="brand">Dub</p>
@@ -348,6 +374,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <option value="spectrum">3D spectrum</option>
         <option value="loudness">Spectrum + loudness</option>
       </select>
+      <button id="dubOpenLocally" type="button" title="Keep the file on this device; skip BPM upload">Open locally</button>
+      <input class="dv-file" id="dubLocalAudio" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.aif,.aiff" aria-label="Choose audio without uploading" tabindex="-1">
       <span class="dv-name" id="dubViewerName">No audio selected</span>
     </div>
     <div class="dv-region-tools">
@@ -359,7 +387,20 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <button id="dubBandReset" type="button" aria-controls="dubBandAxis dubViewerCanvas">Show all</button>
       <output id="dubRegionInfo" aria-live="polite" hidden></output>
     </div>
+    <section id="dubEditPopup" class="dv-preview" aria-labelledby="dubEditTitle" hidden>
+      <div class="dv-preview-title"><strong id="dubEditTitle">Private gain preview</strong><span id="dubEditMode">One edit · no export</span></div>
+      <label for="dubEditGain">Gain <input id="dubEditGain" type="range" min="-12" max="12" value="0" step=".5"><output id="dubEditGainRead">0 dB</output></label>
+      <label for="dubEditWhole"><input id="dubEditWhole" type="checkbox"> Whole track (same frequency range)</label>
+      <div class="dv-preview-actions">
+        <button id="dubEditApply" type="button" disabled>Preview gain</button>
+        <button id="dubEditAB" type="button" disabled>Listen to original (A)</button>
+        <button id="dubEditUndo" type="button" disabled>Undo preview</button>
+      </div>
+      <p id="dubEditStatus" class="dv-preview-help" role="status" aria-live="polite">Tap a measured cell or drag a box in a snapshot.</p>
+      <p class="dv-preview-help">Gain preview renders only on this device. Standard BPM analysis and conversion are separate.</p>
+    </section>
     <p class="dv-band-note" id="dubBandNote"><span id="dubBandHint">Tap a frequency number to hide its band. Audio stays unchanged.</span> <output id="dubBandCount" aria-live="polite"></output></p>
+    <div class="dv-stage-meter">
     <div class="dv-stage">
       <div id="dubRegionLegend" class="dv-region-legend" hidden>
         <span>Band level</span>
@@ -367,6 +408,16 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
       <div id="dubBandAxis" class="dv-key dv-freq-axis dv-band-axis" role="group" aria-label="Frequency band display" aria-describedby="dubBandNote"></div>
+    </div>
+      <aside class="dv-lufs-column">
+        <div id="dubMomentaryLufsRail" class="dv-lufs-gauge" role="meter" aria-label="Momentary loudness in LUFS"
+             aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" aria-valuetext="No momentary LUFS reading">
+          <div class="dv-lufs-ticks" aria-hidden="true"><span style="--rail-top:0.00000%">0</span><span style="--rail-top:16.66667%">−10</span><span style="--rail-top:33.33333%">−20</span><span style="--rail-top:50.00000%">−30</span><span style="--rail-top:66.66667%">−40</span><span style="--rail-top:83.33333%">−50</span><span style="--rail-top:100.00000%">−60</span></div>
+          <div class="dv-lufs-segments" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+        </div>
+        <output id="dubMomentaryLufsRailValue" class="dv-lufs-number" aria-hidden="true">—</output>
+        <span class="dv-lufs-caption" title="Momentary loudness · 400 ms" aria-hidden="true">M · LUFS</span>
+      </aside>
     </div>
     <p class="dv-peaks"><span>Prominent frequencies</span><output id="dubViewerPeaks" aria-label="Prominent measured spectral frequencies">—</output></p>
     <div id="dubViewerLevelPanel" class="dv-level" hidden>
@@ -1153,6 +1204,26 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const byId = id => document.getElementById(id);
   const audio = byId('dubViewerAudio'), views = byId('dubViewerView');
   const levelPanel=byId('dubViewerLevelPanel'), meter=byId('dubViewerLevelNow'), lufsMeter=byId('dubViewerLufs');
+  const momentaryLufsRail=byId('dubMomentaryLufsRail'), momentaryLufsRailValue=byId('dubMomentaryLufsRailValue');
+  const momentaryLufsSegments=Array.from(momentaryLufsRail.querySelectorAll('b'));
+  let lastMomentaryLit=0,lastMomentaryLabel='No momentary LUFS reading';
+  function paintMomentaryLufsRail(value){
+    const measured=Number.isFinite(value);
+    const onScale=measured?Math.max(-60,Math.min(0,value)):-60;
+    const lit=Math.round((onScale+60)/60*momentaryLufsSegments.length);
+    if(lit!==lastMomentaryLit){
+      const first=Math.min(lit,lastMomentaryLit),last=Math.max(lit,lastMomentaryLit);
+      for(let i=first;i<last;i++)momentaryLufsSegments[i].toggleAttribute('data-lit',i<lit);
+      lastMomentaryLit=lit;
+    }
+    const label=measured?value.toFixed(1)+' LUFS momentary':'No momentary LUFS reading';
+    if(label!==lastMomentaryLabel){
+      momentaryLufsRailValue.textContent=measured?value.toFixed(1).replace('-', '−'):'—';
+      momentaryLufsRail.setAttribute('aria-valuenow',measured?String(Number(onScale.toFixed(1))):'-60');
+      momentaryLufsRail.setAttribute('aria-valuetext',label);
+      lastMomentaryLabel=label;
+    }
+  }
   const summaryStatus=byId('dubTrackSummaryStatus'),summaryValues=byId('dubTrackSummaryValues');
   const summaryI=byId('dubTrackIntegrated'),summaryM=byId('dubTrackFinalM'),summaryS=byId('dubTrackFinalS'),summaryPeak=byId('dubTrackPeak');
   const meterCanvas=byId('dubViewerLevel'), mc=meterCanvas.getContext('2d'), peaks=byId('dubViewerPeaks'), peakDetail=byId('dubPeakDetail');
@@ -1163,9 +1234,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const regionToggle=byId('dubRegionToggle'),regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
   const cols = 36, history = [], span = 6, frameGap = 1/30;
-  let flatMode=false,lastFlatPaint=-Infinity;
+  let flatMode=false,lastFlatPaint=-Infinity,editDragRect=null;
   let regionView=null,regionStart=null,regionEnd=null,regionPointer=null,regionCursor=null;
-  const regionHint='Snapshot · Drag a box across time and frequency. Playback is unchanged.';
+  const regionHint='Snapshot · Tap a measured cell or drag a box across time and frequency.';
   const liveFlatHint='Live 2D · Snapshot freezes the map for selection without pausing playback.';
   const regionAria='Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance';
   const regionClamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
@@ -1195,6 +1266,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     if(regionInfo.textContent!==msg)regionInfo.textContent=msg;
     regionClear.hidden=!b;
+    editSelectionChanged(b);
   }
   function flatControls(){
     const frozen=Boolean(regionView);
@@ -1218,7 +1290,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function resetRegion(keepSnapshot=false){
     const pointer=regionPointer;
-    regionPointer=null;regionStart=null;regionEnd=null;regionCursor=null;
+    regionPointer=null;regionStart=null;regionEnd=null;regionCursor=null;editDragRect=null;
     if(pointer!==null&&canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);
     if(!keepSnapshot)regionView=null;
     lastFlatPaint=-Infinity;flatControls();
@@ -1237,7 +1309,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   const regionRect=(w,h)=>({x:w*.065,y:12,w:w*.87,h:h-35});
   function regionPoint(e){
-    const r=canvas.getBoundingClientRect(),p=regionRect(r.width,r.height);
+    const r=editDragRect??canvas.getBoundingClientRect(),p=regionRect(r.width,r.height);
     const x=regionClamp((e.clientX-r.left-p.x)/p.w,0,.999999);
     const age=span*(1-regionClamp((e.clientY-r.top-p.y)/p.h,0,1));
     return {col:Math.floor(x*cols),t:Math.max(0,regionView.t-age)};
@@ -1307,7 +1379,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   regionClear.addEventListener('click',()=>{resetRegion(true);paint();canvas.focus();});
   canvas.addEventListener('pointerdown',e=>{
     if(!regionView||regionPointer!==null||e.button!==0)return;
-    e.preventDefault();regionCursor=null;regionPointer=e.pointerId;canvas.setPointerCapture(e.pointerId);
+    e.preventDefault();regionCursor=null;regionPointer=e.pointerId;editDragRect=canvas.getBoundingClientRect();canvas.setPointerCapture(e.pointerId);
     regionStart=regionEnd=regionPoint(e);regionReadout();paint();
   });
   canvas.addEventListener('pointermove',e=>{
@@ -1316,7 +1388,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
   });
   canvas.addEventListener('pointerup',e=>{
     if(!regionView||e.pointerId!==regionPointer)return;
-    regionEnd=regionPoint(e);regionPointer=null;regionReadout();paint();
+    regionEnd=regionPoint(e);regionPointer=null;editDragRect=null;
+    if(regionStart.col===regionEnd.col&&Math.abs(regionEnd.t-regionStart.t)<.025){
+      const cell=measuredEditCell(regionStart.t);
+      if(cell){regionStart={col:regionStart.col,t:cell[0]};regionEnd={col:regionEnd.col,t:cell[1]};}
+    }
+    regionReadout();paint();
   });
   canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===regionPointer){resetRegion(true);paint();}});
   canvas.addEventListener('pointercancel',e=>{if(e.pointerId===regionPointer){resetRegion(true);paint();}});
@@ -1609,6 +1686,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const unavailable=(lufsBroken||lufsUnsupported)&&!v;
     const label=unavailable?'LUFS unavailable':'M '+f(v?.m)+' · S '+f(v?.s)+' LUFS';
     if(lufsMeter.textContent!==label)lufsMeter.textContent=label;
+    paintMomentaryLufsRail(v?.m);
   }
   const dur = () => Number.isFinite(audio.duration) ? audio.duration : 0;
   const fmt = t => { const n = Math.floor(Math.max(0, t || 0)); return Math.floor(n/60)+':'+String(n%60).padStart(2,'0'); };
@@ -1765,6 +1843,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
       pickPeak(visiblePeakMarks[i]);
     });
   }
+  function syncVisibleLufsRail(t,frames){
+    const finalWindows=!editPair&&audio.ended&&seekPreview===null&&summaryResult?{m:summaryResult.finalM,s:summaryResult.finalS}:null;
+    const measuredFrame=frames.at(-1);
+    const recent=measuredFrame&&measuredFrame.t<=t+.001&&t-measuredFrame.t<=.24;
+    showLufs(finalWindows??(recent?measuredFrame.lufs:null));
+  }
   function paintLevel(t,frames,marks=measuredPeakMarks(t,frames)) {
     if(!mc||!loudnessView())return;
     const r=meterCanvas.getBoundingClientRect(),d=dpr(),w=r.width,h=r.height;
@@ -1810,8 +1894,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const label=latest===null?rms:rms+' RMS'+(Number.isFinite(peak)?' · '+(peak>=0?'≥ 0':peak.toFixed(1))+' peak': '');
     if(meter.textContent!==label)meter.textContent=label;
     meter.style.color=peak>=0?'#ff4762':peak>=-1?'#ffab63':'';
-    const finalWindows=audio.ended&&seekPreview===null&&summaryResult?{m:summaryResult.finalM,s:summaryResult.finalS}:null;
-    showLufs(finalWindows??(frames.length?frames[frames.length-1].lufs:null));
   }
   function read(t) {
     analyser.getFloatFrequencyData(bins);bassAnalyser.getFloatFrequencyData(bassBins);
@@ -1845,6 +1927,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');
     c.fillStyle=shade;c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
+    syncVisibleLufsRail(t,frames);
     if(flatMode)regionSnapshot.disabled=!regionView&&!frames.length;
     const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
@@ -1917,6 +2000,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     if(t-lastPaint>=1/30-.002 || t<lastPaint){
       lastPaint=t;
+      syncVisibleLufsRail(t,history);
       if(regionView){if(loudnessView())paintLevel(t,history);}
       else if(!flatMode||t-lastFlatPaint>=1/15-.002||t<lastFlatPaint){
         if(flatMode)lastFlatPaint=t;
@@ -1928,8 +2012,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function begin() {if(!raf && !audio.paused && !document.hidden && visible)raf=requestAnimationFrame(draw);}
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
-  function load(newFile) {
+  let editOpenedLocally=false;
+  function load(newFile,openedLocally=false) {
     if(!newFile)return;
+    endEditFile();
+    editOpenedLocally=openedLocally;
     switching=true;resetSeek();resetRegion();played.clear();syncLufs(true,false);resetSummary(newFile);
     selectedPeak=null;visiblePeakMarks=[];peakDetail.textContent='Tap a peak mark to see its time and level.';
     audio.pause();cancel();clear();
@@ -1941,6 +2028,202 @@ $("#fileForm").addEventListener("submit", async (event) => {
     status.textContent='Loading audio…';play.textContent='Play';
     audio.src=objectURL;audio.load();paint();
   }
+    const editPopup=byId('dubEditPopup'),editGain=byId('dubEditGain'),editGainRead=byId('dubEditGainRead'),
+    editApply=byId('dubEditApply'),editAB=byId('dubEditAB'),editUndo=byId('dubEditUndo'),editStatus=byId('dubEditStatus'),
+    editMode=byId('dubEditMode'),editWhole=byId('dubEditWhole');
+  const editWorkerSource="/* Dub Spectral \u00b7 local mono/stereo 2D analysis and non-destructive audition. */\n(function (scope) {\n  'use strict';\n  const TAU = Math.PI * 2;\n  const FLOOR = -120;\n  const MAX_ROWS = 900;\n  const MAX_PREVIEW_SECONDS = 18;\n  const MAX_TRACK_SECONDS = 300;\n  const MAX_TRACK_FLOATS = 36000000;\n  const plans = new Map();\n  const bounds = Float64Array.from({length:37}, (_, i) => i <= 14\n    ? 20*Math.pow(180/20,i/14) : 180*Math.pow(20000/180,(i-14)/22));\n\n  const clip = (x,a,b) => Math.max(a,Math.min(b,x));\n  const eased = x => x*x*(3-2*x);\n  function invalidRange(message, code) {\n    const x = new RangeError(message);\n    x.code = code;\n    return x;\n  }\n  function shape(channels, rate) {\n    if (!Array.isArray(channels) || channels.length < 1 || channels.length > 2\n        || !Number.isFinite(rate) || rate < 8000 || rate > 384000\n        || !Number.isInteger(rate))\n      throw new TypeError('Expected one or two PCM channels and a supported integer sample rate.');\n    const n = channels[0] && channels[0].length;\n    if (!Number.isSafeInteger(n) || n <= 0 || channels.some(c => !(c instanceof Float32Array) || c.length !== n))\n      throw new TypeError('Expected equal-length, non-empty Float32Array PCM channels.');\n    return n;\n  }\n  function sizeAt(rate, opts) {\n    const n = opts && opts.fftSize !== undefined ? Number(opts.fftSize) : (rate > 52000 ? 32768 : 16384);\n    if (!Number.isInteger(n) || n < 1024 || n > 32768 || (n & (n-1)))\n      throw invalidRange('FFT size must be a power of two from 1024 through 32768.', 'fft-size');\n    return n;\n  }\n  function getPlan(n) {\n    if (plans.has(n)) return plans.get(n);\n    const reverse = new Uint32Array(n), cos = new Float64Array(n/2), sin = new Float64Array(n/2);\n    const win = new Float64Array(n);\n    let sum = 0;\n    for (let i=1;i<n;i++) reverse[i] = (reverse[i>>1]>>1) | ((i & 1) ? n/2 : 0);\n    for (let i=0;i<n/2;i++) { cos[i]=Math.cos(TAU*i/n); sin[i]=Math.sin(TAU*i/n); }\n    for (let i=0;i<n;i++) { win[i]=Math.sin(Math.PI*(i+0.5)/n); sum+=win[i]; }\n    const p = {n, reverse, cos, sin, win, sum};\n    if (plans.size >= 4) plans.delete(plans.keys().next().value);\n    plans.set(n,p);\n    return p;\n  }\n  function fft(re, im, p, inverse) {\n    const n=p.n;\n    for(let i=0;i<n;i++) {\n      const j=p.reverse[i];\n      if(j>i) { const r=re[i],q=im[i];re[i]=re[j];im[i]=im[j];re[j]=r;im[j]=q; }\n    }\n    const sign = inverse ? 1 : -1;\n    for(let size=2;size<=n;size*=2) {\n      const half=size/2, skip=n/size;\n      for(let base=0;base<n;base+=size) {\n        for(let j=0;j<half;j++) {\n          const a=base+j,b=a+half,k=j*skip, w=p.cos[k],v=sign*p.sin[k];\n          const tr=w*re[b]-v*im[b], ti=w*im[b]+v*re[b];\n          const r=re[a], q=im[a];\n          re[b]=r-tr;im[b]=q-ti;re[a]=r+tr;im[a]=q+ti;\n        }\n      }\n    }\n    if(inverse) for(let i=0;i<n;i++){re[i]/=n;im[i]/=n;}\n  }\n  function centerWindow(ch, center, p, re, im) {\n    const origin=center-p.n/2, a=Math.max(0,-origin), b=Math.min(p.n,ch.length-origin);\n    re.fill(0);im.fill(0);\n    for(let j=a;j<b;j++) re[j]=ch[origin+j]*p.win[j];\n  }\n  function powerToDb(p) {\n    return Math.max(FLOOR,10*Math.log10(Math.max(1e-12,p)));\n  }\n  function allPeak(channels) {\n    let peak=0;\n    for(const ch of channels) for(let i=0;i<ch.length;i++){\n      const sample=ch[i];\n      if(!Number.isFinite(sample)) throw new TypeError('Non-finite PCM in decoded audio.');\n      const a=Math.abs(sample);\n      if(a>peak) peak=a;\n    }\n    return peak;\n  }\n  function analyze(channels, sampleRate, opts={}) {\n    const length=shape(channels,sampleRate), n=sizeAt(sampleRate,opts), p=getPlan(n), hz=sampleRate/n;\n    const limited = Number(opts.maxRows === undefined ? MAX_ROWS : opts.maxRows);\n    const maxRows = Number.isFinite(limited) ? clip(Math.floor(limited),1,2400) : MAX_ROWS;\n    const requested = Number(opts.hop === undefined ? Math.max(256,n>>3) : opts.hop);\n    const hop = Math.max(Number.isFinite(requested) ? Math.max(1,Math.floor(requested)) : n>>3, Math.ceil(length/maxRows));\n    const re=new Float64Array(n),im=new Float64Array(n);\n    // Each result represents an actually measured FFT magnitude, not inferred bass.\n    // Small-magnitude fills use FLOOR; a band with no physical bin is also marked\n    // unavailable in `validBands` so the UI can distinguish that from silence.\n    const ranges = Array.from({length:36},(_,i)=>[\n      Math.ceil(bounds[i]/hz),\n      Math.min(n/2+1,Math.ceil(Math.min(bounds[i+1],sampleRate/2+hz*1e-6)/hz))\n    ]);\n    const validBands = ranges.map(([a,b]) => b>a);\n    const rows=[];\n    for(let center=0;center<length;center+=hop) {\n      const max=new Float32Array(36);\n      for(const channel of channels) {\n        centerWindow(channel,center,p,re,im);\n        fft(re,im,p,false);\n        for(let i=0;i<36;i++) {\n          const [start,end] = ranges[i];\n          let peak=0;\n          for(let k=start;k<end;k++){\n            const scale=(k===0||k===n/2 ? 1 : 2)/p.sum;\n            const value=(re[k]*re[k]+im[k]*im[k])*scale*scale;\n            if(value>peak) peak=value;\n          }\n          if(peak>max[i]) max[i]=peak;\n        }\n      }\n      rows.push(Float32Array.from(max,powerToDb));\n    }\n    return {rows, hop, fftSize:n, sampleRate, duration:length/sampleRate,\n      frequencyResolutionHz:hz, windowSeconds:n/sampleRate, validBands, peak:allPeak(channels)};\n  }\n  function positiveBinMask(n, rate, low, high, gainDb) {\n    const res=rate/n, bins=new Float64Array(n/2+1);\n    const width=high-low;\n    // The selected interval is no more precise than one native FFT bin.\n    if(width<res-1e-9)\n      throw invalidRange('This frequency selection is narrower than one FFT bin ('+res.toFixed(2)+' Hz). Widen the box.', 'frequency-resolution');\n    const taper=Math.min(width*.25, Math.max(width*.08, res*.60));\n    const target=Math.pow(10,gainDb/20)-1;\n    let count=0;\n    // Map each FFT bin's half-width support into the rectangle. No global\n    // normalization/limiting is allowed. Coefficients outside bin masks stay zero.\n    for(let k=1;k<=n/2;k++) {\n      const f=k*res, a=Math.max(low,f-res*.5), b=Math.min(high,f+res*.5);\n      if(b<=a)continue;\n      const mid=(a+b)*.5;\n      const w=eased(clip(Math.min(mid-low,high-mid)/taper,0,1));\n      const amount=(b-a)/res*w;\n      if(amount>1e-12){ bins[k]=target*amount; count++; }\n    }\n    if(!count) throw invalidRange('No FFT bins are available in this frequency selection.', 'empty-frequency-mask');\n    return {bins, count};\n  }\n  function render(channels,sampleRate,selection={},opts={}) {\n    const length=shape(channels,sampleRate), n=sizeAt(sampleRate,opts), p=getPlan(n);\n    const hz=sampleRate/n, duration=length/sampleRate;\n    const whole = opts.scope === 'track';\n    const vals=[selection.lowHz,selection.highHz,selection.gainDb];\n    if(!whole) vals.push(selection.startSeconds,selection.endSeconds);\n    if(vals.some(x=>!Number.isFinite(x))) throw new TypeError('Expected finite time, frequency and gain bounds.');\n    const t0=whole ? 0 : clip(selection.startSeconds,0,duration);\n    const t1=whole ? duration : clip(selection.endSeconds,0,duration);\n    const low=clip(selection.lowHz,20,Math.min(sampleRate/2,20000)), high=clip(selection.highHz,20,Math.min(sampleRate/2,20000));\n    const gainDb=clip(selection.gainDb,-24,24);\n    const start=clip(Math.ceil(t0*sampleRate),0,length), end=clip(Math.ceil(t1*sampleRate),0,length);\n    const srcPeak=allPeak(channels);\n    if(gainDb===0) {\n      return {channels:channels.map(ch=>new Float32Array(ch)),peak:srcPeak,sourcePeak:srcPeak,\n        clipped:srcPeak>1,affectedStartSeconds:null,affectedEndSeconds:null,frequencyResolutionHz:hz,\n        windowSeconds:n/sampleRate,frequencyBinsAffected:0,gainDb};\n    }\n    if(start>=end)throw invalidRange('Select a positive time interval inside this file.','empty-time-mask');\n    if(!(high>low))throw invalidRange('Select a frequency interval within this file\u2019s frequency range.','empty-frequency-mask');\n    const maxSeconds=whole ? MAX_TRACK_SECONDS\n      : (Number.isFinite(opts.maxSeconds)?clip(opts.maxSeconds,.05,30):MAX_PREVIEW_SECONDS);\n    if((end-start)/sampleRate>maxSeconds || (whole && length*channels.length>MAX_TRACK_FLOATS))\n      throw invalidRange(whole ? 'This file is too long for whole-track preview on the current sample-rate budget. Use a time box.'\n        : 'For a responsive preview, select no more than '+maxSeconds+' seconds.','time-budget');\n    const {bins,count}=positiveBinMask(n,sampleRate,low,high,gainDb);\n    // Use regular quarter-window hops (with normalized overlap-add). The caller\n    // may opt for denser overlap, but never sparser than 50%.\n    const requested=Number(opts.hop === undefined ? n>>2 : opts.hop);\n    const hop=Number.isFinite(requested)?clip(Math.floor(requested),n>>3,n>>1):n>>2;\n    // Overlap sums occupy one FFT-length ring even when editing a whole song.\n    const delta=new Float64Array(n), norm=new Float64Array(n), ringMask=n-1;\n    const plus=n/2;\n    const first=(Math.floor((start-plus)/hop)+1)*hop;\n    const stop=end+plus;\n    const fade=clip(Number.isFinite(opts.fadeSeconds)?opts.fadeSeconds:.012,0,.08);\n    const ramp=Math.min((end-start)/2,Math.max(1,fade*sampleRate));\n    const re=new Float64Array(n),im=new Float64Array(n),out=[];\n    for(const original of channels) {\n      delta.fill(0);norm.fill(0);\n      const edited=new Float32Array(original);\n      let written=start;\n      function flush(to) {\n        while(written<to) {\n          const t=written++, k=t & ringMask;\n          // Add only the masked difference to dry, strictly gated in time.\n          const w=eased(clip(Math.min(t-start,end-t)/ramp,0,1));\n          if(w>0 && norm[k]>1e-12) edited[t]=original[t]+w*delta[k]/norm[k];\n          delta[k]=0;norm[k]=0;\n        }\n      }\n      for(let center=first;center<stop;center+=hop) {\n        const origin=center-plus;\n        flush(Math.min(end,origin)); // future frames cannot reach earlier samples\n        if(origin>=end)break;\n        centerWindow(original,center,p,re,im);\n        fft(re,im,p,false);\n        re[0]=0;im[0]=0;\n        for(let k=1;k<=plus;k++){\n          const w=bins[k]; re[k]*=w; im[k]*=w;\n          if(k<plus){re[n-k]*=w;im[n-k]*=w;}\n          else im[k]=0;\n        }\n        fft(re,im,p,true);\n        const a=Math.max(start,origin),b=Math.min(end,origin+n);\n        for(let t=a;t<b;t++) {\n          const i=t & ringMask, w=p.win[t-origin];\n          delta[i]+=re[t-origin]*w;\n          norm[i]+=w*w;\n        }\n      }\n      flush(end);\n      out.push(edited);\n    }\n    const peak=allPeak(out);\n    return {channels:out, peak, sourcePeak:srcPeak, clipped:peak>1,\n      affectedStartSeconds:start/sampleRate, affectedEndSeconds:end/sampleRate,\n      frequencyResolutionHz:hz, windowSeconds:n/sampleRate, frequencyBinsAffected:count, gainDb,\n      headroomDb:peak>0 ? -20*Math.log10(peak) : Infinity};\n  }\n  const api=Object.freeze({ bands:Float64Array.from(bounds), analyze, render, maxPreviewSeconds:MAX_PREVIEW_SECONDS });\n  scope.DubSpectral=api;\n  if(typeof module==='object' && module.exports) module.exports=api;\n})(typeof globalThis==='object' ? globalThis : window);\n\n'use strict';\nself.onmessage=({data:x})=>{\n  try{\n    const {channels,rate,region,anchor,whole}=x;\n    if(!channels.length||channels.length>2||!channels[0].length)throw Error('Use a mono or stereo audio file.');\n    const end=channels[0].length;\n    const changed=self.DubSpectral.render(channels,rate,region,{scope:whole?'track':'region'});\n    let largest=changed.peak;\n    for(const c of channels)for(let i=0;i<end;i++)largest=Math.max(largest,Math.abs(c[i]));\n    if(!Number.isFinite(largest))throw Error('The preview produced an invalid peak.');\n    const scale=largest>0.999?0.999/largest:1;\n    const first=Math.max(0,Math.floor((anchor-7)*rate));\n    const last=Math.min(end,Math.ceil((anchor+1)*rate));\n    const hop=Math.round(rate/30);\n    const viewOpts={hop,maxRows:300};\n    // The live analyser stores a normalized Blackman FFT magnitude, not a\n    // coherent-gain-corrected sine amplitude. Convert both sides to its scale.\n    const liveAnalyserCalibration=20*Math.log10(.42/2);\n    function measuredWav(src){\n      const count=src.length,buf=new ArrayBuffer(44+2*end*count),d=new DataView(buf);\n      const tag=(at,str)=>{for(let i=0;i<str.length;i++)d.setUint8(at+i,str.charCodeAt(i));};\n      tag(0,'RIFF');d.setUint32(4,buf.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');\n      d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,count,true);\n      d.setUint32(24,rate,true);d.setUint32(28,rate*2*count,true);d.setUint16(32,2*count,true);\n      d.setUint16(34,16,true);tag(36,'data');d.setUint32(40,buf.byteLength-44,true);\n      const slice=src.map(()=>new Float32Array(last-first));\n      for(let i=0;i<end;i++)for(let ch=0;ch<count;ch++){\n        const code=Math.max(-32768,Math.min(32767,Math.round(src[ch][i]*scale*32768)));\n        d.setInt16(44+2*(i*count+ch),code,true);\n        if(i>=first&&i<last)slice[ch][i-first]=code/32768;\n      }\n      const m=self.DubSpectral.analyze(slice,rate,viewOpts);\n      const rows=m.rows.map((db,i)=>({t:(first+i*m.hop)/rate,v:Float32Array.from(db,v=>Math.max(0,Math.min(1,(v+liveAnalyserCalibration+83)/59)))}))\n        .filter(f=>f.t>=Math.max(0,anchor-6)&&f.t<=anchor+.001);\n      if(!rows.length)throw Error('There are no measured frames near this snapshot.');\n      return {wav:buf,rows};\n    }\n    const original=measuredWav(channels),edited=measuredWav(changed.channels);\n    self.postMessage({original,edited,headroom:20*Math.log10(scale),\n      affectedStartSeconds:changed.affectedStartSeconds,affectedEndSeconds:changed.affectedEndSeconds},\n      [original.wav,edited.wav]);\n  }catch(e){self.postMessage({error:e.message||'The preview could not be rendered.'});}\n};\n";
+  let editSelection=null,editPair=null,editWorker=null,editEpoch=0,editRendering=false,editSwapping=false,editSide='B';
+  let editUnmodifiedSnapshot=null;
+  function measuredEditCell(t){
+    if(!regionView)return null;
+    const at=regionView.frames.reduce((best,f)=>!best||Math.abs(f.t-t)<Math.abs(best.t-t)?f:best,null);
+    if(!at||Math.abs(at.t-t)>.075)return null;
+    const idx=regionView.frames.indexOf(at),prev=regionView.frames[idx-1],next=regionView.frames[idx+1];
+    const start=Math.max(0,prev&&at.t-prev.t<.12?(at.t+prev.t)*.5:at.t-frameGap*.5);
+    const end=Math.min(dur(),next&&next.t-at.t<.12?(at.t+next.t)*.5:at.t+frameGap*.5);
+    return end-start>=.012?[start,end]:null;
+  }
+  function activeEditRange(){
+    if(!regionView||regionPointer!==null)return null;
+    const b=regionBounds();
+    if(!b||!visibleCols.slice(b[0],b[1]).some(Boolean))return null;
+    let start=b[2],end=b[3];
+    if(end-start<.025){
+      const cell=measuredEditCell((start+end)*.5);
+      if(!cell)return null;
+      [start,end]=cell;
+    }else if(!regionView.frames.some(f=>f.t>=start&&f.t<=end)){
+      return null;
+    }
+    if(end-start<.012)return null;
+    return {startSeconds:start,endSeconds:end,lowHz:bounds[b[0]],highHz:bounds[b[1]]};
+  }
+  function editSourceBlocked(){
+    if(!editOpenedLocally||!localFile||!objectURL)return 'Choose Open locally above to preview gain without uploading.';
+    if(dur()>60.05||localFile.size>25*1024*1024)return 'Gain preview needs a local mono/stereo clip up to 60 seconds and 25 MB. Normal playback and analysis are unchanged.';
+    return '';
+  }
+  function syncEditControls(){
+    const busy=editRendering||editSwapping;
+    editPopup.hidden=!editSelection&&!editPair&&!busy;
+    const blocked=Boolean(editSourceBlocked());
+    editGain.disabled=busy||!editSelection||blocked;editWhole.disabled=editGain.disabled;
+    editApply.disabled=editGain.disabled;
+    editAB.disabled=busy||!editPair;editUndo.disabled=editSwapping||(!editPair&&!editRendering);
+    editAB.textContent=editSide==='B'?'Listen to original (A)':'Listen to edit (B)';
+    editMode.textContent=editPair?(editSide==='B'?'B · Edit':'A · Original')+(editPair.whole?' · Whole track':' · Selected time'):'One edit · no export';
+  }
+  function editSelectionChanged(){
+    editSelection=activeEditRange();
+    if(editSelection&&!editPair&&!editRendering&&!editSwapping){
+      const r=editSelection;
+      editStatus.textContent=editSourceBlocked()||regionFreq(r.lowHz)+'–'+regionFreq(r.highHz)+' · '+
+        regionTime(r.startSeconds)+' – '+regionTime(r.endSeconds)+'. Drop or raise gain, then preview.';
+    }
+    syncEditControls();
+  }
+  function stopEditWork(){
+    editEpoch++;
+    if(editWorker){editWorker.terminate();editWorker=null;}
+    editRendering=false;
+  }
+  function disposePair(pair){
+    if(!pair)return;
+    URL.revokeObjectURL(pair.original.url);URL.revokeObjectURL(pair.edited.url);
+  }
+  function endEditFile(){
+    stopEditWork();disposePair(editPair);
+    editSelection=editPair=editUnmodifiedSnapshot=null;editSwapping=false;editSide='B';editWhole.checked=false;
+    editGain.value='0';editGainRead.textContent='0 dB';syncEditControls();
+  }
+  function mediaEvent(type,timeoutMs=4000){
+    const target=audio;
+    return new Promise((resolve,reject)=>{
+      let done=false,clock;
+      const finish=(error)=>{
+        if(done)return;done=true;clearTimeout(clock);
+        target.removeEventListener(type,ok);target.removeEventListener('error',fail);
+        if(error)reject(error);else resolve();
+      };
+      const ok=()=>finish(),fail=()=>finish(Error('The browser could not play the local preview.'));
+      target.addEventListener(type,ok);target.addEventListener('error',fail);
+      clock=setTimeout(()=>finish(Error('The browser did not finish switching the local preview.')),timeoutMs);
+    });
+  }
+  async function useEditSource(url,epoch){
+    if(audio.src===url)return;
+    const t=audio.currentTime,wasPlaying=!audio.paused&&!audio.ended;
+    switching=true;audio.pause();cancel();resetSeek();played.clear();clear();syncLufs(true,false);
+    const ready=mediaEvent('loadedmetadata');audio.src=url;audio.load();await ready;
+    if(epoch!==editEpoch)throw Error('Preview canceled.');
+    const at=Math.max(0,Math.min(t,dur()-.005));
+    if(at>.01){const landed=mediaEvent('seeked');audio.currentTime=at;await landed;}
+    if(epoch!==editEpoch)throw Error('Preview canceled.');
+    switching=false;timer();paint();
+    if(wasPlaying){
+      try{await audio.play();}catch(_){status.textContent='Press Play to hear this preview.';}
+    }
+  }
+  function paintPreviewSide(side){
+    editSide=side;
+    if(regionView&&editPair&&Math.abs(regionView.t-editPair.anchor)<.015){
+      regionView.frames=(side==='B'?editPair.edited:editPair.original).rows;
+      regionView.previewMeasured=true;
+    }
+    syncEditControls();paint();
+  }
+  editGain.addEventListener('input',()=>{
+    const value=Number(editGain.value);
+    editGainRead.textContent=(value>0?'+':'')+value.toFixed(value%1===0?0:1)+' dB';
+  });
+  editApply.addEventListener('click',async()=>{
+    const pick=editSelection,file=localFile,hold=regionView;
+    if(!pick||!file||!hold||editSwapping||editRendering)return;
+    const blocked=editSourceBlocked();if(blocked){editStatus.textContent=blocked;return;}
+    const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+    if(!Offline||!window.Worker){editStatus.textContent='This browser does not support local gain rendering.';return;}
+    const region={...pick,gainDb:Number(editGain.value)};
+    const whole=editWhole.checked;
+    if(whole){region.startSeconds=0;region.endSeconds=dur();}
+    const epoch=++editEpoch,anchor=hold.t;
+    editRendering=true;editStatus.textContent='Measuring and rendering the preview on this device…';syncEditControls();
+    let scriptURL;
+    function renderFailed(message){
+      if(epoch!==editEpoch)return;
+      editRendering=editSwapping=false;
+      editStatus.textContent=message||'The private preview did not finish.';syncEditControls();
+    }
+    try{
+      const decoder=new Offline(1,1,48000);
+      const decoded=await decoder.decodeAudioData(await file.arrayBuffer());
+      if(epoch!==editEpoch)return;
+      if(decoded.numberOfChannels>2||decoded.duration>60.10)throw Error('Use mono/stereo audio up to 60 seconds.');
+      if(whole)region.endSeconds=decoded.duration;
+      const channels=Array.from({length:decoded.numberOfChannels},(_,i)=>decoded.getChannelData(i).slice());
+      scriptURL=URL.createObjectURL(new Blob([editWorkerSource],{type:'text/javascript'}));
+      const worker=editWorker=new Worker(scriptURL);
+      worker.onmessage=async({data})=>{
+        worker.terminate();
+        if(epoch!==editEpoch)return;
+        editWorker=null;
+        if(data.error){renderFailed(data.error);return;}
+        const next={...data,anchor,whole};
+        for(const side of [next.original,next.edited]){
+          side.url=URL.createObjectURL(new Blob([side.wav],{type:'audio/wav'}));delete side.wav;
+        }
+        if(!editUnmodifiedSnapshot&&!hold.previewMeasured)
+          editUnmodifiedSnapshot={t:hold.t,frames:hold.frames.slice()};
+        const old=editPair;editRendering=false;editSwapping=true;syncEditControls();
+        try{
+          await useEditSource(next.edited.url,epoch);
+          if(epoch!==editEpoch){disposePair(next);return;}
+          editPair=next;disposePair(old);paintPreviewSide('B');
+          const range=regionFreq(region.lowHz)+'–'+regionFreq(region.highHz);
+          const gain=(region.gainDb>0?'+':'')+region.gainDb.toFixed(1)+' dB';
+          editStatus.textContent=(whole?'Whole track · ':'Selected time · ')+range+' · '+gain+
+            '. Heatmap remeasured at the same level scale.'+
+            (data.headroom<-.02?' Both A/B versions lowered '+Math.abs(data.headroom).toFixed(1)+' dB to prevent output clipping.':'');
+        }catch(e){
+          disposePair(next);if(epoch===editEpoch)renderFailed(e.message);
+        }finally{if(epoch===editEpoch){editSwapping=false;syncEditControls();}}
+      };
+      worker.onerror=()=>{worker.terminate();if(epoch===editEpoch){editWorker=null;renderFailed('The local audio engine did not finish.');}};
+      worker.postMessage({channels,rate:decoded.sampleRate,region,anchor,whole},channels.map(c=>c.buffer));
+    }catch(e){renderFailed(e.message);}
+    finally{if(scriptURL)URL.revokeObjectURL(scriptURL);}
+  });
+  editAB.addEventListener('click',async()=>{
+    const p=editPair;if(!p||editRendering||editSwapping)return;
+    const target=editSide==='B'?'A':'B',epoch=editEpoch;
+    editSwapping=true;syncEditControls();
+    try{
+      await useEditSource((target==='A'?p.original:p.edited).url,epoch);
+      if(epoch===editEpoch)paintPreviewSide(target);
+    }catch(e){if(epoch===editEpoch)editStatus.textContent=e.message;}
+    finally{if(epoch===editEpoch){editSwapping=false;syncEditControls();}}
+  });
+  editUndo.addEventListener('click',async()=>{
+    if(editSwapping)return;
+    stopEditWork();
+    const prior=editPair,epoch=editEpoch;
+    editSwapping=true;syncEditControls();
+    try{
+      if(prior&&objectURL)await useEditSource(objectURL,epoch);
+      if(epoch!==editEpoch)return;
+      editPair=null;editSide='B';disposePair(prior);
+      if(regionView?.previewMeasured){
+        if(editUnmodifiedSnapshot&&Math.abs(regionView.t-editUnmodifiedSnapshot.t)<.015)
+          regionView.frames=editUnmodifiedSnapshot.frames;
+        else regionView.frames=[];
+        delete regionView.previewMeasured;
+      }
+      editUnmodifiedSnapshot=null;
+      editStatus.textContent='Preview removed. Listening to original audio.';paint();
+    }catch(e){if(epoch===editEpoch)editStatus.textContent=e.message;}
+    finally{if(epoch===editEpoch){editSwapping=false;syncEditControls();}}
+  });
+  window.addEventListener('pagehide',event=>{if(!event.persisted){stopEditWork();disposePair(editPair);}});
+
   views.addEventListener('change',()=>{levelPanel.hidden=trackSummary.hidden=!loudnessView();beginSummary();paint();});
   const bpmMode=()=>document.querySelector('[data-mode="bpm"][aria-pressed="true"]')!==null;
   const form=byId('fileForm');
@@ -1953,6 +2236,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
       else byId('fileSubmit').click();
     });
   }
+  const localAudio=byId('dubLocalAudio');
+  byId('dubOpenLocally').addEventListener('click',()=>{
+    if(localBusy){status.textContent='Wait for the current BPM request to finish, then choose Open locally.';return;}
+    localAudio.click();
+  });
+  localAudio.addEventListener('change',()=>{
+    const selected=localAudio.files[0];
+    localAudio.value='';
+    if(!selected||!selected.size)return;
+    if(localBusy){status.textContent='Wait for the current BPM request to finish, then choose Open locally.';return;}
+    sourceFile.value='';clearLocalResult();
+    load(selected,true);
+  });
   byId('dubViewerLink').addEventListener('click',()=>{
     if(byId('filePanel').hidden || byId('audioViewer').hidden)document.querySelector('[data-mode="bpm"]').click();
   });
