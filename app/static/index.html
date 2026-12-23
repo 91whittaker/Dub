@@ -214,6 +214,13 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-region-tools [aria-pressed=true]{background:#18485a;border-color:#62cfe7}
 .dub-viewer .dv-region-tools output{flex:1 1 12rem;color:#bce9f5;font-size:.82rem;font-variant-numeric:tabular-nums}
 .dub-viewer #dubViewerCanvas.dv-region-on{touch-action:none;cursor:crosshair}
+.dub-viewer #dubViewerCanvas.dv-explore{touch-action:none;cursor:grab}
+.dub-viewer #dubViewerCanvas.dv-explore:active{cursor:grabbing}
+.dub-viewer #dubViewerCanvas.dv-explore:focus-visible{outline:2px solid #9ae9ff;outline-offset:-2px}
+.dub-viewer .dv-explore-tools:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .65rem;margin:.35rem 0}
+.dub-viewer .dv-explore-tools label{display:flex;align-items:center;gap:.4rem;font-size:.85rem}
+.dub-viewer .dv-explore-tools input{min-width:4rem;width:clamp(5rem,26vw,14rem)}
+.dub-viewer .dv-explore-tools small{width:100%;color:#a8bdd4}
 .dub-viewer .dv-region-legend[hidden]{display:none}
 .dub-viewer .dv-region-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px;padding:6px 9px;background:#0c1729;border-bottom:1px solid #25364d;color:#cee3f4;font-size:.68rem;line-height:1.35}
 .dub-viewer .dv-region-scale{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:#c7d9ec}
@@ -354,6 +361,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-stage.dv-sideways-stage .dv-band-axis{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:2px 5px;height:auto;padding:1px 7px 4px;letter-spacing:.01em}
 .dub-viewer .dv-stage.dv-sideways-stage .dv-band-axis button{position:static;transform:none;min-height:44px;padding:3px 4px;border:1px solid #263b54}
 </style>
+<style id="dub-linear-frequency-3d">
+.dub-viewer .dv-stage.dv-linear-frequency-3d .dv-band-axis{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:2px 5px;height:auto;padding:1px 7px 4px;letter-spacing:.01em}
+.dub-viewer .dv-stage.dv-linear-frequency-3d .dv-band-axis button{position:static;transform:none;min-height:44px;padding:3px 4px;border:1px solid #263b54}
+@media(max-width:460px){.dub-viewer .dv-stage.dv-linear-frequency-3d .dv-band-axis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}}
+</style>
 </head>
 <body>
 <main class="wrap">
@@ -415,6 +427,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <div class="dv-region-tools">
       <button id="dubRegionToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">2D view</button>
       <button id="dub3DAngleToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">Time sideways</button>
+      <button id="dubDepthExplore" type="button" aria-pressed="false" aria-controls="dubViewerCanvas dubDepthTools">Explore</button>
       <button id="dubDetailToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden>Detail view</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
@@ -422,6 +435,12 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <button id="dubBandListen" type="button" aria-pressed="false" aria-describedby="dubBandNote">Listen filtered</button>
       <button id="dubBandReset" type="button" aria-controls="dubBandAxis dubViewerCanvas">Show all</button>
       <output id="dubRegionInfo" aria-live="polite" hidden></output>
+    </div>
+    <div id="dubDepthTools" class="dv-explore-tools" hidden>
+      <button id="dubDepthReset" type="button">Reset view</button>
+      <button id="dubDepthLive" type="button" disabled>Resume live</button>
+      <label>Trail time <input id="dubDepthHistory" type="range" min="0" max="0" value="0" step=".05" disabled aria-describedby="dubDepthHint"><output id="dubDepthTime">Live</output></label>
+      <small id="dubDepthHint">Drag or use arrows to orbit; scroll, pinch or use +/− to zoom. Shift-drag to pan. Trail time only shows audio already played. Esc exits.</small>
     </div>
     <section id="dubEditPopup" class="dv-preview" aria-labelledby="dubEditTitle" hidden>
       <div class="dv-preview-title"><strong id="dubEditTitle">Private gain preview</strong><span id="dubEditMode">One edit · no export</span></div>
@@ -443,8 +462,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <span class="dv-region-scale">Quiet <i aria-hidden="true"></i> Strongest</span>
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
-      <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
-      <p id="dub3DAngleBands" class="dv-angle-controls-caption" hidden>Band filters · low to high</p>
+      <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Linear frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
+      <p id="dub3DAngleBands" class="dv-angle-controls-caption" hidden>Band filters · separate from the linear scale</p>
       <div id="dubBandAxis" class="dv-key dv-freq-axis dv-band-axis" role="group" aria-label="Frequency band display" aria-describedby="dubBandNote"></div>
     </div>
       <aside class="dv-lufs-column">
@@ -1273,6 +1292,89 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumAngleToggle=byId('dub3DAngleToggle'),spectrumAngleKey=byId('dub3DAngleKey'),spectrumAngleBands=byId('dub3DAngleBands');
   const spectrumStage=canvas.closest('.dv-stage');
   let useSideways3D=false;
+  const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools'),depthHistory=byId('dubDepthHistory'),
+    depthTime=byId('dubDepthTime'),depthLive=byId('dubDepthLive');
+  const depthPoints=new Map();
+  let depthExplore=false,depthAnchor=null,depthYaw=0,depthPitch=0,depthScale=1,depthX=0,depthY=0;
+  const depthClamp=(v,l,h)=>Math.min(h,Math.max(l,v));
+  function clearDepthPointers(){
+    for(const id of depthPoints.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+    depthPoints.clear();
+  }
+  function resetDepth(){
+    clearDepthPointers();
+    depthYaw=depthPitch=depthX=depthY=0;depthScale=1;depthAnchor=null;
+  }
+  function syncDepthTools(t){
+    if(!depthExplore)return;
+    const hasHistory=Boolean(played.size&&dur());
+    depthHistory.disabled=!hasHistory;
+    depthLive.disabled=depthAnchor===null;
+    const max=hasHistory?dur():0;
+    if(+depthHistory.max!==max)depthHistory.max=String(max);
+    const shown=depthClamp(depthAnchor??t,0,max);
+    if(Math.abs(Number(depthHistory.value)-shown)>.026)depthHistory.value=String(shown);
+    const label=depthAnchor===null?'Live':regionTime(shown).slice(0,-2);
+    if(depthTime.textContent!==label)depthTime.textContent=label;
+  }
+  function toggleDepth(){
+    if(flatMode||useSideways3D)return;
+    depthExplore=!depthExplore;
+    resetDepth();flatControls();paint();
+    (depthExplore?canvas:depthToggle).focus({preventScroll:true});
+  }
+  depthToggle.addEventListener('click',toggleDepth);
+  byId('dubDepthReset').addEventListener('click',()=>{resetDepth();paint();});
+  depthLive.addEventListener('click',()=>{depthAnchor=null;paint();});
+  depthHistory.addEventListener('input',()=>{if(depthExplore){depthAnchor=+depthHistory.value;paint();}});
+  function orbitDepth(dx,dy){
+    depthYaw=depthClamp(depthYaw+dx*.006,-.8,.8);
+    depthPitch=depthClamp(depthPitch+dy*.004,-.25,.45);
+  }
+  const zoomDepth=f=>{depthScale=depthClamp(depthScale*f,.65,2.5);};
+  function panDepth(dx,dy){
+    depthX=depthClamp(depthX+dx,-canvas.clientWidth*.6,canvas.clientWidth*.6);
+    depthY=depthClamp(depthY+dy,-canvas.clientHeight*.6,canvas.clientHeight*.6);
+  }
+  canvas.addEventListener('wheel',e=>{
+    if(!depthExplore||e.ctrlKey)return;
+    e.preventDefault();
+    zoomDepth(Math.exp(-depthClamp(e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1),-120,120)*.0025));
+    showDraggedTrail();
+  },{passive:false});
+  canvas.addEventListener('pointerdown',e=>{
+    if(!depthExplore||e.button!==0||depthPoints.size>=2)return;
+    e.preventDefault();canvas.focus({preventScroll:true});
+    canvas.setPointerCapture(e.pointerId);
+    depthPoints.set(e.pointerId,[e.clientX,e.clientY]);
+  });
+  canvas.addEventListener('pointermove',e=>{
+    const prev=depthPoints.get(e.pointerId);
+    if(!depthExplore||!prev)return;
+    const [x,y]=[e.clientX,e.clientY], dx=x-prev[0],dy=y-prev[1];
+    const other=Array.from(depthPoints.entries()).find(([key])=>key!==e.pointerId)?.[1];
+    if(other){
+      const oldLength=Math.hypot(prev[0]-other[0],prev[1]-other[1]);
+      const length=Math.hypot(x-other[0],y-other[1]);
+      if(oldLength>8&&length>8)zoomDepth(length/oldLength);
+      panDepth(dx/2,dy/2);
+    }else if(e.shiftKey)panDepth(dx,dy);
+    else orbitDepth(dx,dy);
+    depthPoints.set(e.pointerId,[x,y]);showDraggedTrail();
+  });
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>depthPoints.delete(e.pointerId));
+  canvas.addEventListener('keydown',e=>{
+    if(!depthExplore)return;
+    const moves={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
+    if(moves[e.key])(e.shiftKey?panDepth:orbitDepth)(...moves[e.key]);
+    else if(e.key==='+'||e.key==='=')zoomDepth(1.1);
+    else if(e.key==='-'||e.key==='−')zoomDepth(1/1.1);
+    else if(e.key==='0')resetDepth();
+    else if(e.key==='Escape'){e.preventDefault();toggleDepth();return;}
+    else return;
+    e.preventDefault();paint();
+  });
+
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
   const cols = 36, history = [], span = 6, frameGap = 1/30;
   const detailToggle=byId('dubDetailToggle');
@@ -1323,10 +1425,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
     regionToggle.textContent=flatMode?'Back to 3D':'2D view';
     const angled=!flatMode&&useSideways3D;
     spectrumAngleToggle.hidden=flatMode;
+    if((flatMode||angled)&&depthExplore){depthExplore=false;resetDepth();}
+    depthToggle.hidden=flatMode||angled;
+    depthToggle.textContent=depthExplore?'Exit Explore':'Explore';
+    depthToggle.setAttribute('aria-pressed',String(depthExplore));
+    depthTools.hidden=!depthExplore;
+    canvas.classList.toggle('dv-explore',depthExplore);
     spectrumAngleToggle.setAttribute('aria-pressed',String(angled));
     spectrumAngleToggle.textContent=angled?'Time depth':'Time sideways';
     spectrumStage.classList.toggle('dv-sideways-stage',angled);
-    spectrumAngleKey.hidden=spectrumAngleBands.hidden=!angled;
+    spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode);
+    spectrumAngleKey.hidden=!angled;spectrumAngleBands.hidden=flatMode;
     detailToggle.hidden=!flatMode;
     detailToggle.disabled=frozen;
     detailToggle.title=frozen?'Resume live to open Detail view':'';
@@ -1340,15 +1449,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.classList.toggle('dv-region-on',frozen);
     if(flatMode||angled)canvas.setAttribute('aria-describedby',flatMode?'dubRegionLegend':'dub3DAngleKey');
     else canvas.removeAttribute('aria-describedby');
-    if(frozen)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
-    canvas.setAttribute('role',frozen?'group':'img');
+    if(depthExplore)canvas.setAttribute('aria-describedby','dubDepthHint');
+    if(frozen||depthExplore)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
+    canvas.setAttribute('role',frozen||depthExplore?'group':'img');
     canvas.setAttribute('aria-label',detailMode
       ?'Live Detail spectrogram, time left to right, bass at bottom, treble at top. Read-only.'
       :frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
       :flatMode?'Live 2D spectrogram: time left to right, bass at bottom, treble at top.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
-      :regionAria);
+      :depthExplore?'Interactive frequency waterfall camera':regionAria);
     regionReadout();
     if(flatMode&&!regionBounds()&&!detailMode&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Numbered band controls below. Snapshot freezes the map without pausing playback.';
     if(detailMode)regionInfo.textContent='108 divisions · Read-only · Back to standard 2D for Snapshot and gain.';
@@ -1377,14 +1487,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
     regionView={t,frames:frames.slice()};
     flatControls();paint();canvas.focus({preventScroll:true});
   }
-  const regionRect=(w,h)=>({x:40,y:13,w:Math.max(1,w-52),h:Math.max(1,h-39)});
-  const regionY=(p,f)=>p.y+p.h*(1-Math.log(f/20)/Math.log(1000));
+  const regionMinHz=20,regionMaxHz=20000,regionHzSpan=regionMaxHz-regionMinHz;
+  const regionRect=(w,h)=>({x:47,y:13,w:Math.max(1,w-59),h:Math.max(1,h-39)});
+  const regionY=(p,f)=>p.y+p.h*(regionMaxHz-f)/regionHzSpan;
   const regionX=(p,t,time)=>p.x+p.w*regionClamp((time-t+span)/span,0,1);
   function regionPoint(e){
     const r=editDragRect??canvas.getBoundingClientRect(),p=regionRect(r.width,r.height);
     const x=regionClamp((e.clientX-r.left-p.x)/p.w,0,1);
     const y=regionClamp((e.clientY-r.top-p.y)/p.h,0,1);
-    const frequency=20000*(1000**(-y));
+    const frequency=regionMaxHz-regionHzSpan*y;
     const edge=bounds.findIndex(f=>f>frequency);
     const col=edge<0?cols-1:Math.max(0,edge-1);
     return {col,t:Math.max(0,regionView.t-span+span*x)};
@@ -1415,15 +1526,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function paintSideways(w,h,t,hasDetail){
     const p=regionRect(w,h);
     const px=sidewaysRaster.width,py=sidewaysRaster.height,src=detailPixels.data,out=sidewaysPixels.data;
-    const topHz=20000,lowHz=20, ratio=topHz/lowHz;
+
     let band=detailRows-1;
     for(let y=0;y<py;y++){
-      const f=topHz*ratio**(-(y+.5)/py);
-      while(band>0&&f<detailBounds[band])band--;
+      const high=regionMaxHz-y*regionHzSpan/py,low=regionMaxHz-(y+1)*regionHzSpan/py;
+      while(band>0&&high<=detailBounds[band])band--;
+      let first=band;
+      while(first>0&&low<detailBounds[first])first--;
       for(let x=0;x<px;x++){
-        // Each pixel takes an original cell's color. No frequency synthesis or interpolation.
-        const i=4*(y*px+x),j=4*(x*detailRows+band);
-        out[i]=src[j];out[i+1]=src[j+1];out[i+2]=src[j+2];out[i+3]=255;
+        // Several genuine bands can share one raster pixel on the linear bass end.
+        // Show the strongest measured cell that intersects this interval; no interpolation.
+        const i=4*(y*px+x),base=4*x*detailRows;
+        let best=base+4*first;
+        for(let j=best+4;j<=base+4*band;j+=4)if(src[j+2]>src[best+2]||(src[j+2]===src[best+2]&&src[j+1]>src[best+1]))best=j;
+        out[i]=src[best];out[i+1]=src[best+1];out[i+2]=src[best+2];out[i+3]=255;
       }
     }
     sidewaysG.putImageData(sidewaysPixels,0,0);
@@ -1436,7 +1552,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const Y=f=>regionY(p,f),X=time=>regionX(p,t,time);
     c.font='10px ui-monospace, monospace';c.fillStyle='#d3e5f5';c.strokeStyle='rgba(153,188,223,.24)';
     c.lineWidth=1;c.textAlign='right';
-    for(const [freq,label] of [[20,'20 Hz'],[63,'63'],[125,'125'],[500,'500'],[2000,'2k'],[8000,'8k'],[20000,'20k']]){
+    for(const [freq,label] of [[20,'20 Hz'],[5015,'5,015'],[10010,'10,010'],[15005,'15,005'],[20000,'20,000']]){
       const y=Y(freq);
       c.beginPath();c.moveTo(p.x,y);c.lineTo(p.x+p.w,y);c.stroke();
       c.fillText(label,p.x-4,Math.min(h-23,Math.max(12,y+3)));
@@ -1610,6 +1726,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const bounds=Array.from({length:cols+1},(_,i)=>i<=bassCols
     ?bassFloor*(bassSplit/bassFloor)**(i/bassCols)
     :bassSplit*(trebleTop/bassSplit)**((i-bassCols)/(cols-bassCols)));
+  // Arithmetic midpoints put each existing measured band on an equal-Hz axis.
+  // No analyser, input bands, or filter boundaries are changed by this projection.
+  const linear3DFreq=Array.from({length:cols},(_,i)=>
+    ((bounds[i]+bounds[i+1])*.5-bassFloor)/(trebleTop-bassFloor));
+  const linear3DTicks=['20 Hz','5,015','10,010','15,005','20 kHz'];
   function axisPosition(hz){
     if(hz<=bounds[0])return 6.5;
     const hi=bounds.findIndex(f=>hz<=f);
@@ -2065,12 +2186,25 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(flatMode){
       paintRegion(w,h,regionView??{t,frames});paintLevel(t,frames);return;
     }
+    syncDepthTools(t);
+    const trailTime=depthExplore&&depthAnchor!==null?depthAnchor:t;
+    const trailFrames=depthExplore&&depthAnchor!==null?recordedAt(trailTime):frames;
+    const cameraMoved=depthExplore&&(depthYaw||depthPitch||depthX||depthY||depthScale!==1);
+    const cy=Math.cos(depthYaw),sy=Math.sin(depthYaw),cp=Math.cos(depthPitch),sp=Math.sin(depthPitch);
     const project=useSideways3D?(frequency,age,level)=>{
       // Rotate the waterfall's footprint without rotating the measured height.
       const a=age/span, time=1-a, scale=1/(1+.16*frequency+.09*a);
       return [w*(.50+(.085+.73*time+.14*frequency-.50)*scale),
         h*(.86-.43*frequency-.09*a-level*(.36-.09*frequency))];
     }:(x,age,y)=>{
+      if(cameraMoved){
+        const f=x-.5, z=age/span-.5;
+        const a=z*cy-f*sy+.5, u=f*cy+z*sy;
+        const shiftedA=.5+(a-.5)*cp+y*sp*.45;
+        const shiftedY=y*cp-(a-.5)*sp;
+        return [w*(.5+depthScale*(u*.87*(1-.53*shiftedA)+.045*shiftedA))+depthX,
+          h*(.55+depthScale*(.29-.58*shiftedA-shiftedY*(.38-.15*shiftedA)))+depthY];
+      }
       const a=age/span, width=1-.53*a;
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
     };
@@ -2079,27 +2213,29 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const age of [6,4,2,0]){
       const A=project(0,age,0),B=project(1,age,0);
       c.strokeStyle='#29435d';path([A,B]);c.stroke();
-      if(!useSideways3D){c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);}
+      if(!useSideways3D){c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':depthExplore&&depthAnchor!==null?'Trail':'Now',Math.max(4,A[0]-27),A[1]+3);}
     }
-    for(let col=0;col<=6;col++){c.strokeStyle='#213750';path([project(col/6,6,0),project(col/6,0,0)]);c.stroke();}
+    for(let j=0;j<linear3DTicks.length;j++){const f=j/4;c.strokeStyle='#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
     if(useSideways3D){
       c.strokeStyle='#728da9';
       path([project(1,6,0),project(0,6,0),project(0,0,0)]);c.stroke();
     }
     let prior=null,priorValues=null,slot=0;
     const cellStride=w<540?3:2;
-    visitStableRows(t,frames,(age,lo,hi,k)=>{
+    visitStableRows(trailTime,trailFrames,(age,lo,hi,k)=>{
       if(age===null){prior=null;priorValues=null;return;}
       const alpha=(1-age/span)*.82+.12, a=age/span, scale=1-.53*a, y=h*(.84-.58*a), dy=h*(.38-.15*a);
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
       for(let i=0;i<cols;i++){
         const v=lo[i]+(hi[i]-lo[i])*k, drawn=trailHeight(v);values[i]=v;
         if(useSideways3D){
-          const f=(i+.5)/cols,z=1/(1+.16*f+.09*a);
+          const f=linear3DFreq[i],z=1/(1+.16*f+.09*a);
           pts[2*i]=w*(.50+(.085+.73*(1-a)+.14*f-.50)*z);
           pts[2*i+1]=h*(.86-.43*f-.09*a-drawn*(.36-.09*f));
+        }else if(cameraMoved){
+          [pts[2*i],pts[2*i+1]]=project(linear3DFreq[i]-.50,age,drawn);
         }else{
-        pts[2*i]=w*(.50+((i+.5)/cols-.50)*.87*scale+.045*a);pts[2*i+1]=y-drawn*dy;
+        pts[2*i]=w*(.50+(linear3DFreq[i]-.50)*.87*scale+.045*a);pts[2*i+1]=y-drawn*dy;
         }
       }
       if(prior){
@@ -2131,14 +2267,25 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const [px,py]=project(0,age,0);
         c.fillText(age?'−'+age+'s':'Now',px,py+14);
       }
-      c.textAlign='left';
-      const [fx,fy]=project(1,6,0),[bx,by]=project(0,6,0);
-      c.fillText('20 kHz',Math.max(4,fx-39),fy-7);
-      c.fillText('20 Hz',Math.max(4,bx-22),by-7);
     }
-    if(!frames.length){
+    c.font='9px ui-monospace, monospace';c.fillStyle='#caddef';
+    if(useSideways3D){
+      c.textAlign='left';
+      for(let j=0;j<linear3DTicks.length;j++){
+        const label=linear3DTicks[j],[x,y]=project(j/4,span,0);
+        c.fillText(label,Math.max(3,x-5-c.measureText(label).width),y-3);
+      }
+    }else{
+      c.textAlign='center';
+      for(let j=0;j<linear3DTicks.length;j++){
+        const [x,y]=project(j/4,0,0);
+        c.fillText(linear3DTicks[j],x,y+15);
+      }
+    }
+    c.textAlign='left';
+    if(!trailFrames.length){
       c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
-      c.fillText(!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
+      c.fillText(depthExplore&&depthAnchor!==null?'Play this part to see its trail':!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
       c.textAlign='left';
     }
     paintLevel(t,frames);
@@ -2172,6 +2319,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function load(newFile) {
     if(!newFile)return;
     endEditFile();
+    resetDepth();
     switching=true;resetSeek();resetRegion();played.clear();syncLufs(true,false);resetSummary(newFile);
     selectedPeak=null;visiblePeakMarks=[];peakDetail.textContent='Tap a peak mark to see its time and level.';
     audio.pause();cancel();clear();
