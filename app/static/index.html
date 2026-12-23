@@ -320,7 +320,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 </style>
 <style id="dub-responsive-viewer-layout">
 /* The visually hidden local picker must not inherit the generic full-width file input. */
-.dub-viewer #dubLocalAudio.dv-file { width: 1px; max-width: 1px; height: 1px; padding: 0; }
 
 .dub-viewer .dv-stage-meter {
   --dub-spectrum-height: clamp(196px, 36vw, 300px);
@@ -405,9 +404,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <option value="spectrum">3D spectrum</option>
         <option value="loudness">Spectrum + loudness</option>
       </select>
-      <button id="dubOpenLocally" type="button" title="Keep the file on this device; skip BPM upload">Open locally</button>
-      <input class="dv-file" id="dubLocalAudio" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.aif,.aiff" aria-label="Choose audio without uploading" tabindex="-1">
-      <span class="dv-name" id="dubViewerName">No audio selected</span>
     </div>
     <div class="dv-region-tools">
       <button id="dubRegionToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">2D view</button>
@@ -430,7 +426,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <button id="dubEditUndo" type="button" disabled>Undo preview</button>
       </div>
       <p id="dubEditStatus" class="dv-preview-help" role="status" aria-live="polite">Tap a measured cell or drag a box in a snapshot.</p>
-      <p class="dv-preview-help">Change the dB, then tap Preview gain. Preview renders on this device; BPM analysis and conversion are separate.</p>
+      <p class="dv-preview-help">Change the dB, then tap Preview gain. Gain preview stays on this device and does not upload the file again.</p>
     </section>
     <p class="dv-band-note" id="dubBandNote"><span id="dubBandHint">Tap a frequency number to hide its band. Audio stays unchanged.</span> <output id="dubBandCount" aria-live="polite"></output></p>
     <div class="dv-stage-meter">
@@ -1261,7 +1257,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const summaryI=byId('dubTrackIntegrated'),summaryM=byId('dubTrackFinalM'),summaryS=byId('dubTrackFinalS'),summaryPeak=byId('dubTrackPeak');
   const meterCanvas=byId('dubViewerLevel'), mc=meterCanvas.getContext('2d'), peaks=byId('dubViewerPeaks'), peakDetail=byId('dubPeakDetail');
   const play = byId('dubViewerPlay'), seek = byId('dubViewerSeek');
-  const status = byId('dubViewerStatus'), name = byId('dubViewerName'), clock = byId('dubViewerClock');
+  const status = byId('dubViewerStatus'), clock = byId('dubViewerClock');
   const sourceFile = byId('sourceFile');
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
   const regionToggle=byId('dubRegionToggle'),regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
@@ -2167,17 +2163,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function begin() {if(!raf && !audio.paused && !document.hidden && visible)raf=requestAnimationFrame(draw);}
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
-  let editOpenedLocally=false;
-  function load(newFile,openedLocally=false) {
+  function load(newFile) {
     if(!newFile)return;
     endEditFile();
-    editOpenedLocally=openedLocally;
     switching=true;resetSeek();resetRegion();played.clear();syncLufs(true,false);resetSummary(newFile);
     selectedPeak=null;visiblePeakMarks=[];peakDetail.textContent='Tap a peak mark to see its time and level.';
     audio.pause();cancel();clear();
     if(objectURL) URL.revokeObjectURL(objectURL);
     objectURL=URL.createObjectURL(newFile);
-    name.textContent=newFile.name;
     seek.disabled=play.disabled=true;
     seek.value='0';seek.max='0';clock.textContent='0:00 / 0:00';
     status.textContent='Loading audio…';play.textContent='Play';
@@ -2215,7 +2208,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   const maxEditSeconds=180, maxEditBytes=25*1024*1024;
   function editSourceBlocked(){
-    if(!editOpenedLocally||!localFile||!objectURL)return 'Choose Open locally above to preview gain without uploading.';
+    if(!localFile||!objectURL)return 'Choose an audio file above to preview gain.';
     if(dur()>maxEditSeconds+.05||localFile.size>maxEditBytes)return 'Gain preview supports local mono/stereo audio up to 3 minutes and 25 MB. You can still play this file unchanged.';
     return '';
   }
@@ -2389,25 +2382,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
   if(sourceFile){
     sourceFile.addEventListener('change',()=>{
       const selected=sourceFile.files[0];
-      if(!bpmMode()||!selected||!selected.size)return;
+      if(localBusy||!bpmMode()||!selected||!selected.size)return;
       load(selected);
       if(typeof form.requestSubmit==='function')form.requestSubmit();
       else byId('fileSubmit').click();
     });
   }
-  const localAudio=byId('dubLocalAudio');
-  byId('dubOpenLocally').addEventListener('click',()=>{
-    if(localBusy){status.textContent='Wait for the current BPM request to finish, then choose Open locally.';return;}
-    localAudio.click();
-  });
-  localAudio.addEventListener('change',()=>{
-    const selected=localAudio.files[0];
-    localAudio.value='';
-    if(!selected||!selected.size)return;
-    if(localBusy){status.textContent='Wait for the current BPM request to finish, then choose Open locally.';return;}
-    sourceFile.value='';clearLocalResult();
-    load(selected,true);
-  });
   byId('dubViewerLink').addEventListener('click',()=>{
     if(byId('filePanel').hidden || byId('audioViewer').hidden)document.querySelector('[data-mode="bpm"]').click();
   });
