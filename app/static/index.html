@@ -1881,6 +1881,36 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
     }
   }
+  // Waterfall and Wireframe use measured slices on the audio clock. Once an
+  // absolute bucket closes, its strongest slice keeps its values and neighbors
+  // as it scrolls. Never mix across a seek or stretch the time of an observation.
+  const trailRowStep=.165,trailImpactMemo=new WeakMap();
+  function trailFrameImpact(frame){
+    let score=trailImpactMemo.get(frame);
+    if(score!==undefined)return score;
+    let max=0,energy=0;
+    for(const values of [frame.v,frame.upper])if(values)for(const level of values){
+      max=Math.max(max,level);energy+=level*level;
+    }
+    score=max+.014*energy;
+    trailImpactMemo.set(frame,score);return score;
+  }
+  function visitMeasuredTrailRows(t,frames,visit){
+    let best=null,bestScore=-1,key=-1,previous=null,run=0;
+    const emit=f=>{if(f&&f.t<=t+.001&&t-f.t<span)visit(Math.max(0,t-f.t),f.v,f.v,0,f.upper,f.upper,run);};
+    for(let i=0;i<frames.length;i++){
+      const f=frames[i];
+      if(!Number.isFinite(f.t)||f.t<t-span-.18||f.t>t+.001)continue;
+      if(previous&&f.t-previous.t>.18){emit(best);visit(null);best=null;bestScore=-1;key=-1;run++;}
+      const slot=Math.floor(f.t/trailRowStep+1e-6);
+      if(slot!==key){emit(best);best=null;bestScore=-1;key=slot;}
+      const strength=trailFrameImpact(f);
+      if(strength>bestScore){best=f;bestScore=strength;}
+      previous=f;
+    }
+    // Until the current slot closes, show the real newest slice at the front.
+    emit(previous);
+  }
   function showDraggedTrail(){
     if(!previewFrame)previewFrame=requestAnimationFrame(()=>{previewFrame=0;paint();});
   }
@@ -1913,8 +1943,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const fullSurfaceTicks=Object.freeze([[20,'20 Hz'],[100,'100'],[500,'500'],[2000,'2k'],[10000,'10k'],[20000,'20k']]);
   const refitButton=byId('dubRefitFrequencies');
   let surfaceTrackAxis=null,surfaceFitEvidence=[],surfaceCandidateRange;
+  function usesHeldDepthRange(){
+    return useSurface||(!flatMode&&!useSideways3D);
+  }
   function surfaceFitWaiting(){
-    return useSurface&&fitRequested&&!activeSignal&&!surfaceTrackAxis;
+    return usesHeldDepthRange()&&fitRequested&&!activeSignal&&!surfaceTrackAxis;
   }
   // Use the consistent, visible content rather than the lifetime union of
   // every faint bin. This window is populated even while Full is selected.
@@ -1944,7 +1977,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(surfaceFitEvidence.length>=3)surfaceTrackAxis=measuredSurfaceRange();
   }
   function hasMoreFrequencies(){
-    if(!useSurface||!fitRequested||activeSignal||!surfaceTrackAxis)return false;
+    if(!usesHeldDepthRange()||!fitRequested||activeSignal||!surfaceTrackAxis)return false;
     const more=measuredSurfaceRange();
     return Boolean(more&&(more.lo<surfaceTrackAxis.lo||more.hi>surfaceTrackAxis.hi));
   }
@@ -1963,8 +1996,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function spectrumAxis(){
     if(activeSignal)return fixedSpectrumAxis;
-    if(useSurface){
-      if(!fitRequested||!surfaceTrackAxis||surfaceTrackAxis===fixedSpectrumAxis)return fullSurfaceAxis;
+    if(usesHeldDepthRange()){
+      const full=useSurface?fullSurfaceAxis:fixedSpectrumAxis;
+      if(!fitRequested||!surfaceTrackAxis||surfaceTrackAxis===fullSurfaceAxis||surfaceTrackAxis===fixedSpectrumAxis)return full;
       return surfaceTrackAxis;
     }
     return fitRequested?(detectedAxis??fixedSpectrumAxis):fixedSpectrumAxis;
@@ -1985,17 +2019,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
     fitToggle.setAttribute('aria-pressed',String(fitRequested));
     fitToggle.textContent=fitRequested?'Full frequency range':'Fit frequencies';
     fitStatus.hidden=!fitRequested&&!useSurface;
-    const shown=regionView?.axis??(useSurface?surfaceTrackAxis:detectedAxis);
+    const shown=regionView?.axis??(usesHeldDepthRange()?surfaceTrackAxis:detectedAxis);
     const refit=hasMoreFrequencies();
     refitButton.hidden=!refit||Boolean(regionView);
     const text=activeSignal?'Test signal · full range':useSurface&&!fitRequested?'20 Hz–20 kHz · full range':!shown?'Finding track range…':
-      shown===fullSurfaceAxis?'Track spans the full range':shown===fixedSpectrumAxis?'Full range · held':regionFreq(shown.lo)+' – '+regionFreq(shown.hi)+(useSurface?' · held':' · octave scale');
+      shown===fullSurfaceAxis?'Track spans the full range':shown===fixedSpectrumAxis?'Full range · held':regionFreq(shown.lo)+' – '+regionFreq(shown.hi)+(usesHeldDepthRange()?' · held':' · octave scale');
     if(fitStatus.textContent!==text)fitStatus.textContent=text;
   }
   fitToggle.addEventListener('click',()=>{
     if(regionView||activeSignal)return;
     fitRequested=!fitRequested;
-    if(useSurface&&fitRequested)surfaceTrackAxis=measuredSurfaceRange();
+    if(usesHeldDepthRange()&&fitRequested)surfaceTrackAxis=measuredSurfaceRange();
     fitUi();paint();
   });
   function observeFrequencyRange(f,weak){
@@ -2016,7 +2050,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(let j=0;j<peaks.length;j++)peaks[j]=Number(peaks[j]>=visible||(j>=detailN&&strongest>=13&&weak[j-detailN]));
     surfaceFitEvidence.push(peaks);if(surfaceFitEvidence.length>24)surfaceFitEvidence.shift();
     surfaceCandidateRange=undefined;
-    if(useSurface&&fitRequested&&surfaceTrackAxis)fitUi();
+    if(usesHeldDepthRange()&&fitRequested&&surfaceTrackAxis)fitUi();
     let lo=Infinity,hi=-Infinity;
     const split=upperFirstCol*3;
     for(let j=0;j<fitCounts.length;j++){
@@ -2912,11 +2946,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return strip;
     }
     let prior=null,priorValues=null,slot=0,priorRun=-1,meshStarted=false;
+    const measuredScroll=!useSideways3D&&!useSurface;
     // At the rear, draw near rows last as in the front-facing default.
     const visitCameraRows=(visit)=>{
-      if(!cameraMoved||cy>=0){visitStableRows(t,frames,visit);return;}
+      const rows=measuredScroll?visitMeasuredTrailRows:visitStableRows;
+      if(!cameraMoved||cy>=0){rows(t,frames,visit);return;}
       const layers=[];
-      visitStableRows(t,frames,(...layer)=>layers.push(layer));
+      rows(t,frames,(...layer)=>layers.push(layer));
       for(let i=layers.length-1;i>=0;i--)visit(...layers[i]);
     };
     function paintCloth(){
@@ -3050,7 +3086,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
         prior=null;priorValues=null;meshStarted=false;
         if(age===null)return;
       }
-      const alpha=(1-age/span)*.82+.12;
+      const rear=measuredScroll?clip((span-age)/.40):1;
+      const alpha=((1-age/span)*.82+.12)*rear*rear*(3-2*rear);
+      const near=measuredScroll?clip((.19-age)/.16):Number(age<.1);
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
       let ix=0;
       for(const strip of strips){
@@ -3089,7 +3127,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
               if(a<ix-1){c.moveTo(prior[u],prior[u+1]);c.lineTo(pts[u+2],pts[u+3]);}
             }
             c.stroke();
-            c.strokeStyle='rgba(103,215,255,'+(alpha*.78)+')';c.lineWidth=age<.1?1.45:.8;
+            c.strokeStyle='rgba(103,215,255,'+(alpha*.78)+')';c.lineWidth=.8+.65*near;
             c.beginPath();
             if(!meshStarted)drawRow(prior);
             drawRow(pts);c.stroke();
@@ -3105,13 +3143,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
             const x=row[2*m]-x0,y=row[2*m+1]-y0;
             return Math.abs(dy*x-dx*y)<=1.1*Math.max(.1,Math.hypot(dx,dy));
           }
-          const stride=w<540?3:2;
+          const stride=measuredScroll?(w<540?5:4):(w<540?3:2);
+          const fillBuckets=measuredScroll&&!cameraMoved?[]:null;
           for(let a=from;a<ix-1;){
             let b=Math.min(a+stride,ix-1);
             while(b>a+1){
               let flat=true;
               for(let k=a+1;k<b;k++){
-                if(!nearLine(pts,a,k,b)||!nearLine(prior,a,k,b)){flat=false;break;}
+                if(measuredScroll){
+                  const u=strip[a-from][0],m=strip[k-from][0],v=strip[b-from][0],f=(m-u)/Math.max(1e-6,v-u);
+                  const y=values[a]+f*(values[b]-values[a]),p=priorValues[a]+f*(priorValues[b]-priorValues[a]);
+                  // Fills may span almost-straight bins; the contour below
+                  // always draws every measured frequency sample.
+                  if(Math.abs(values[k]-y)>.024||Math.abs(priorValues[k]-p)>.024){flat=false;break;}
+                }else if(!nearLine(pts,a,k,b)||!nearLine(prior,a,k,b)){flat=false;break;}
               }
               if(flat)break;
               b--;
@@ -3121,22 +3166,27 @@ $("#fileForm").addEventListener("submit", async (event) => {
             const u=2*a,v=2*b;a=b;
             if(!strongest)continue;
             const shade=Math.round(clip(strongest)*64),opacity=alpha*(.34+.56*strongest**4);
-            c.fillStyle='rgba('+paletteRGB[shade]+','+opacity+')';
+            const face=fillBuckets?(fillBuckets[shade]??=new Path2D()):c;
+            if(!fillBuckets){c.fillStyle='rgba('+paletteRGB[shade]+','+opacity+')';c.beginPath();}
             // The measured corners form a 3D patch, not necessarily a
             // simple quadrilateral after projection. Triangulate its surface
             // and fill the two consistently wound triangles in one operation
             // so an overlap never cuts a bow-tie hole or doubles opacity.
             const ax=prior[u],ay=prior[u+1],bx=prior[v],by=prior[v+1];
             const cx=pts[v],cy=pts[v+1],dx=pts[u],dy=pts[u+1];
-            c.beginPath();
-            c.moveTo(ax,ay);
-            if((bx-ax)*(cy-ay)-(by-ay)*(cx-ax)>=0){c.lineTo(bx,by);c.lineTo(cx,cy);}
-            else{c.lineTo(cx,cy);c.lineTo(bx,by);}
-            c.closePath();c.moveTo(ax,ay);
-            if((cx-ax)*(dy-ay)-(cy-ay)*(dx-ax)>=0){c.lineTo(cx,cy);c.lineTo(dx,dy);}
-            else{c.lineTo(dx,dy);c.lineTo(cx,cy);}
-            c.closePath();c.fill();
+            face.moveTo(ax,ay);
+            if((bx-ax)*(cy-ay)-(by-ay)*(cx-ax)>=0){face.lineTo(bx,by);face.lineTo(cx,cy);}
+            else{face.lineTo(cx,cy);face.lineTo(bx,by);}
+            face.closePath();face.moveTo(ax,ay);
+            if((cx-ax)*(dy-ay)-(cy-ay)*(dx-ax)>=0){face.lineTo(cx,cy);face.lineTo(dx,dy);}
+            else{face.lineTo(dx,dy);face.lineTo(cx,cy);}
+            face.closePath();if(!fillBuckets)c.fill();
           }
+          if(fillBuckets)fillBuckets.forEach((face,shade)=>{
+            const opacity=alpha*(.34+.56*(shade/64)**4);
+            c.fillStyle='rgba('+paletteRGB[shade]+','+opacity+')';
+            c.fill(face);
+          });
         }
         // Copy the original wave's one connected contour, not two layers
         // of differently colored horizontal strokes. Quiet bands sit at
@@ -3147,10 +3197,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(left<=right){
           left=strip[0][2]===-2?from:Math.max(from,left-1);
           right=strip.at(-1)[2]===-3?ix-1:Math.min(ix-1,right+1);
-          if(heat3D)heatEdges(alpha,age<.1?1.7:1,add=>{
+          if(heat3D)heatEdges(alpha,1+.7*near,add=>{
             for(let a=left+1;a<=right;a++)add(pts[2*a-2],pts[2*a-1],pts[2*a],pts[2*a+1],Math.max(values[a-1],values[a]));
           });else{
-            c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
+            c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=1+.7*near;
             c.beginPath();c.moveTo(pts[2*left],pts[2*left+1]);
             for(let a=left+1;a<=right;a++)c.lineTo(pts[2*a],pts[2*a+1]);
             c.stroke();
