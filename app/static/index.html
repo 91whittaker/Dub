@@ -235,6 +235,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-level{margin-top:8px;padding:10px 10px 6px;background:#0c1627;border:1px solid #263451;border-radius:10px}
 .dub-viewer .dv-level-head{display:flex;justify-content:space-between;gap:8px;align-items:center;color:#dceaf9;font-size:.82rem}
 .dub-viewer .dv-level-head output{color:#ffcf88;font:.78rem ui-monospace,monospace;white-space:nowrap}
+.dub-viewer .dv-level-head{align-items:flex-start;flex-wrap:wrap}
+.dub-viewer .dv-level-readouts{display:grid;gap:4px;justify-items:end;margin-left:auto}
+.dub-viewer .dv-level-readouts #dubViewerLufs{color:#91e3ed}
+.dub-viewer .dv-level-readouts #dubViewerLufs[data-unavailable="true"]{color:#adc0d8}
 .dub-viewer #dubViewerLevel{display:block;width:100%;height:86px}
 .dub-viewer .dv-level-note{margin:4px 0 2px;color:#adc0d8;font-size:.7rem}
 .dub-viewer .dv-heat{display:inline-block;width:42px;height:5px;border-radius:4px;margin:0 5px 1px 0;background:linear-gradient(90deg,#3d8aff,#ffbb59,#ff566f)}
@@ -310,9 +314,9 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <p class="dv-peaks"><span>Prominent frequencies</span><output id="dubViewerPeaks" aria-label="Prominent measured spectral frequencies">—</output></p>
     <div id="dubViewerLevelPanel" class="dv-level" hidden>
-      <div class="dv-level-head"><strong>Mix loudness over time</strong><output id="dubViewerLevelNow" aria-label="Current short-term level and highest sample peak shown">— dBFS</output></div>
+      <div class="dv-level-head"><strong>Mix loudness over time</strong><div class="dv-level-readouts"><output id="dubViewerLufs" aria-label="Momentary and short-term loudness in LUFS" aria-live="off">M — · S — LUFS</output><output id="dubViewerLevelNow" aria-label="Current RMS and highest sample peak shown">— dBFS</output></div></div>
       <canvas id="dubViewerLevel" role="img" aria-label="Short-window RMS and full-scale peak markers over the last six seconds"></canvas>
-      <p class="dv-level-note"><span class="dv-heat" aria-hidden="true"></span> Spectrum color shows band level. The gold line is mix RMS. <span style="color:#ffab63">Orange</span>: sample peak within 1 dB of full scale. <span style="color:#ff4762">Red</span>: full scale reached (0 dBFS). These marks don’t prove the original recording clipped.</p>
+      <p class="dv-level-note"><span class="dv-heat" aria-hidden="true"></span> Spectrum color shows band level. M and S are playback LUFS over 0.4 and 3 seconds. The gold line is mix RMS. <span style="color:#ffab63">Orange</span>: sample peak within 1 dB of full scale. <span style="color:#ff4762">Red</span>: full scale reached (0 dBFS). These marks don’t prove the original recording clipped.</p>
     </div>
     <div class="dv-transport">
       <button type="button" id="dubViewerPlay" disabled>Play</button>
@@ -1066,7 +1070,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   'use strict';
   const byId = id => document.getElementById(id);
   const audio = byId('dubViewerAudio'), views = byId('dubViewerView');
-  const levelPanel=byId('dubViewerLevelPanel'), meter=byId('dubViewerLevelNow');
+  const levelPanel=byId('dubViewerLevelPanel'), meter=byId('dubViewerLevelNow'), lufsMeter=byId('dubViewerLufs');
   const meterCanvas=byId('dubViewerLevel'), mc=meterCanvas.getContext('2d'), peaks=byId('dubViewerPeaks');
   const play = byId('dubViewerPlay'), seek = byId('dubViewerSeek');
   const status = byId('dubViewerStatus'), name = byId('dubViewerName'), clock = byId('dubViewerClock');
@@ -1153,6 +1157,36 @@ $("#fileForm").addEventListener("submit", async (event) => {
   let ctx, analyser, bassAnalyser, subAnalyser, bins, bassBins, subBins, ranges, objectURL, raf = 0, last = -Infinity, switching = false;
   let levelTaps=[], levelFrames=[], lastPeaks=-Infinity;
   const loudnessView=()=>views.value==='loudness';
+  let lufsNode=null,lufsGeneration=0,lufsValue=null,lufsUnsupported=false,lufsBroken=false;
+  const lufsSource="/* ITU BS.1770 K-weighting, EBU momentary/short-term rectangular windows.\n   Monitoring only: the worklet output stays silent. */\nclass DubLoudnessProcessor extends AudioWorkletProcessor {\n  constructor(){\n    super();\n    const k1=Math.tan(Math.PI*1681.974450955533/sampleRate),q1=.7071752369554196;\n    const vh=10**(3.999843853973347/20),vb=vh**.4996667741545416,d1=1+k1/q1+k1*k1;\n    this.shelf=[(vh+vb*k1/q1+k1*k1)/d1,2*(k1*k1-vh)/d1,(vh-vb*k1/q1+k1*k1)/d1,2*(k1*k1-1)/d1,(1-k1/q1+k1*k1)/d1];\n    const k2=Math.tan(Math.PI*38.13547087602444/sampleRate),q2=.5003270373238773,d2=1+k2/q2+k2*k2;\n    this.high=[1,-2,1,2*(k2*k2-1)/d2,(1-k2/q2+k2*k2)/d2];\n    this.memory=new Float64Array(8);this.nM=Math.round(.4*sampleRate);\n    this.buffer=new Float64Array(Math.round(3*sampleRate));this.cadence=Math.round(.1*sampleRate);\n    this.generation=0;this.enabled=false;this.reset();\n    this.port.onmessage=({data})=>{\n      if(data.reset||this.generation!==data.generation)this.reset();\n      this.generation=data.generation;this.enabled=data.enabled;\n    };\n  }\n  reset(){this.memory.fill(0);this.cursor=this.count=this.sumM=this.sumS=this.since=0;this.channels=0;}\n  filter(x,f,i){\n    const m=this.memory,y=f[0]*x+m[i];\n    m[i]=f[1]*x-f[3]*y+m[i+1];m[i+1]=f[2]*x-f[4]*y;\n    return y;\n  }\n  value(sum,n){return this.count>=n&&sum>1e-12?-0.691+10*Math.log10(sum/n):null;}\n  process(inputs,outputs){\n    for(const bus of outputs)for(const ch of bus)ch.fill(0);\n    if(!this.enabled)return true;\n    const input=inputs[0],n=input.length;\n    if(n<1)return true;\n    if(n!==this.channels){\n      this.reset();this.channels=n;\n      if(n>2){this.port.postMessage({generation:this.generation,unsupported:true});return true;}\n    }\n    if(n>2)return true;\n    const buf=this.buffer,N=buf.length,M=this.nM,l=input[0],r=input[1];\n    for(let i=0;i<l.length;i++){\n      const a=this.filter(this.filter(l[i],this.shelf,0),this.high,2);\n      const b=r?this.filter(this.filter(r[i],this.shelf,4),this.high,6):0;\n      const e=a*a+b*b,p=this.cursor;\n      if(this.count>=M)this.sumM-=buf[p>=M?p-M:p+N-M];\n      if(this.count>=N)this.sumS-=buf[p];else this.count++;\n      buf[p]=e;this.sumM+=e;this.sumS+=e;\n      this.cursor=p+1===N?0:p+1;\n    }\n    this.since+=l.length;\n    if(this.since>=this.cadence){\n      this.since%=this.cadence;\n      this.port.postMessage({generation:this.generation,m:this.value(this.sumM,M),s:this.value(this.sumS,N)});\n    }\n    return true;\n  }\n}\nregisterProcessor('dub-local-loudness-v1',DubLoudnessProcessor);\n";
+  function syncLufs(reset=false,enabled=!audio.paused&&!audio.seeking&&!switching){
+    if(reset){lufsGeneration++;lufsValue=null;lufsUnsupported=false;}
+    if(lufsNode)lufsNode.port.postMessage({generation:lufsGeneration,enabled,reset});
+  }
+  async function setupLufs(input){
+    if(!ctx.audioWorklet||!window.AudioWorkletNode){lufsBroken=true;return;}
+    let workletURL;
+    try {
+      workletURL=URL.createObjectURL(new Blob([lufsSource],{type:'text/javascript'}));
+      await ctx.audioWorklet.addModule(workletURL);
+      const node=new window.AudioWorkletNode(ctx,'dub-local-loudness-v1',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCountMode:'max'});
+      node.port.onmessage=({data})=>{
+        if(data.generation!==lufsGeneration||audio.seeking||switching||audio.paused)return;
+        lufsUnsupported=Boolean(data.unsupported);
+        lufsValue=data.unsupported?null:{m:data.m,s:data.s};
+      };
+      node.onprocessorerror=()=>{lufsBroken=true;lufsValue=null;};
+      input.connect(node);node.connect(ctx.destination);
+      lufsNode=node;syncLufs();
+    }catch(_){lufsBroken=true;}
+    finally{if(workletURL)URL.revokeObjectURL(workletURL);}
+  }
+  function showLufs(v){
+    const f=x=>Number.isFinite(x)?x.toFixed(1):'—';
+    const unavailable=(lufsBroken||lufsUnsupported)&&!v;
+    const label=unavailable?'LUFS unavailable':'M '+f(v?.m)+' · S '+f(v?.s)+' LUFS';
+    if(lufsMeter.textContent!==label)lufsMeter.textContent=label;
+  }
   const dur = () => Number.isFinite(audio.duration) ? audio.duration : 0;
   const fmt = t => { const n = Math.floor(Math.max(0, t || 0)); return Math.floor(n/60)+':'+String(n%60).padStart(2,'0'); };
   function timer() {
@@ -1289,6 +1323,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const label=latest===null?rms:rms+' RMS'+(Number.isFinite(peak)?' · '+(peak>=0?'≥ 0':peak.toFixed(1))+' peak': '');
     if(meter.textContent!==label)meter.textContent=label;
     meter.style.color=peak>=0?'#ff4762':peak>=-1?'#ffab63':'';
+    showLufs(frames.length?frames[frames.length-1].lufs:null);
   }
   function read(t) {
     analyser.getFloatFrequencyData(bins);bassAnalyser.getFloatFrequencyData(bassBins);
@@ -1375,7 +1410,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const t=audio.currentTime;
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     if(t-last>=frameGap-.003){
-      const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel};
+      const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel,lufs:lufsValue};
       history.push(frame);remember(frame);
       while(history.length && (t-history[0].t>span || history.length>200))history.shift();
       last=t;
@@ -1389,7 +1424,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
   function load(newFile) {
     if(!newFile)return;
-    switching=true;resetSeek();played.clear();
+    switching=true;resetSeek();played.clear();syncLufs(true,false);
     audio.pause();cancel();clear();
     if(objectURL) URL.revokeObjectURL(objectURL);
     objectURL=URL.createObjectURL(newFile);
@@ -1431,6 +1466,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const input=ctx.createMediaElementSource(audio);input.connect(analyser);input.connect(bassAnalyser);
         if(subAnalyser!==bassAnalyser)input.connect(subAnalyser);
         analyser.connect(ctx.destination);
+        setupLufs(input);
         // Upmix mono to identical left/right for a true channel-mean RMS.
         if(typeof ctx.createChannelSplitter==='function'&&typeof analyser.getFloatTimeDomainData==='function'){
           const stereo=ctx.createGain(),split=ctx.createChannelSplitter(2),silentSink=ctx.createGain();
@@ -1449,11 +1485,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
       status.textContent='';begin();
     }catch(e){status.textContent=e.message||'Could not start playback.';}
   });
-  audio.addEventListener('play',()=>{play.textContent='Pause';begin();});
-  audio.addEventListener('pause',()=>{play.textContent='Play';cancel();if(!switching){timer();paint();}});
-  audio.addEventListener('ended',()=>{play.textContent='Play';cancel();resetSeek();timer();paint();});
-  audio.addEventListener('seeking',()=>{cancel();timer();});
-  audio.addEventListener('seeked',settleSeek);
+  audio.addEventListener('play',()=>{play.textContent='Pause';syncLufs();begin();});
+  audio.addEventListener('pause',()=>{play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
+  audio.addEventListener('ended',()=>{play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
+  audio.addEventListener('seeking',()=>{syncLufs(true,false);cancel();timer();});
+  audio.addEventListener('seeked',()=>{syncLufs();settleSeek();});
   seek.addEventListener('input',()=>scrub(false));
   seek.addEventListener('change',()=>scrub(true));
   seek.addEventListener('pointercancel',()=>{if(dragging)scrub(true);});
