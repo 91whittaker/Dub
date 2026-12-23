@@ -1686,7 +1686,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const Y=f=>regionY(p,f),X=time=>regionX(p,t,time);
     c.font='10px ui-monospace, monospace';c.fillStyle='#d3e5f5';c.strokeStyle='rgba(153,188,223,.24)';
     c.lineWidth=1;c.textAlign='right';
-    for(const [freq,label] of [[20,'20 Hz'],[5015,'5,015'],[10010,'10,010'],[15005,'15,005'],[20000,'20,000']]){
+    for(const [freq,label] of spectrumTicksHz){
       const y=Y(freq);
       c.beginPath();c.moveTo(p.x,y);c.lineTo(p.x+p.w,y);c.stroke();
       c.fillText(label,p.x-4,Math.min(h-23,Math.max(12,y+3)));
@@ -1839,7 +1839,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const linearHz=hz=>(hz-bassFloor)/(trebleTop-bassFloor);
   const linear3DEdges=bounds.map(linearHz);
   const linear3DCenters=linear3DEdges.slice(0,-1).map((f,i)=>(f+linear3DEdges[i+1])*.5);
-  const linear3DTicks=['20 Hz','5,015','10,010','15,005','20,000'].map((label,i)=>[i/4,label]);
+  const spectrumTicksHz=[[20,'20 Hz'],[5000,'5,000'],[10000,'10,000'],[15000,'15,000'],[20000,'20,000']];
+  const linear3DTicks=spectrumTicksHz.map(([hz,label])=>[linearHz(hz),label]);
   // The original waterfall gave each measured band equal display width.
   // Place labels at their true fractional positions within those same bands.
   const upperEdges=Array.from({length:upperCells+1},(_,i)=>bounds[upperFirstCol]+(trebleTop-bounds[upperFirstCol])*i/upperCells);
