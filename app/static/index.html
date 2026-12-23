@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dub | YouTube converter and BPM meter</title>
+<title>Dub | Audio viewer, BPM and conversion</title>
 <meta name="description" content="Convert eligible YouTube videos to MP3, WAV, FLAC, M4A, AIFF, OGG, Opus or MP4 with a tempo estimate.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -412,19 +412,20 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-stage.dv-polished-surface .dv-band-axis{background:#0a1424}
 .dub-viewer .dv-surface-webgl{position:absolute;pointer-events:none;z-index:1}
 .dub-viewer .dv-surface-webgl[hidden]{display:none}
+.dub-audio-link{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin:.7rem 0 .2rem}
+.dub-audio-link label{color:#d3e1f2;font-size:.84rem}
+.dub-audio-link input{min-width:0;flex:1 1 11rem;width:auto}
+#dubSpotifyEmbed iframe,#dubYouTubeEmbed iframe{width:100%;border:0;border-radius:10px}
+#dubYouTubeEmbed iframe{min-height:200px;aspect-ratio:16/9}
+#lookup[hidden],.dub-audio-link[hidden]{display:none}
 </style>
 </head>
 <body>
 <main class="wrap">
   <p class="brand">Dub</p>
-  <h1>Find the tempo. Convert the file.</h1>
-  <p class="lede">Choose a file from this device to find its BPM or convert it. A YouTube link is a separate option.</p>
-  <nav class="tool-switch" aria-label="Dub tools">
-    <button type="button" class="quiet" data-mode="bpm" aria-controls="filePanel" aria-pressed="true">Find BPM & Meter</button>
-    <button type="button" class="quiet" data-mode="convert" aria-controls="filePanel" aria-pressed="false">Convert a file</button>
-    <button type="button" class="quiet" data-mode="youtube" aria-controls="linkPanel" aria-pressed="false">YouTube link</button>
-    <a class="quiet" href="#audioViewer" id="dubViewerLink" style="align-self:center">3D Audio Viewer</a>
-  </nav>
+  <h1>Choose Audio</h1>
+  <p class="lede">Open a file or paste a link to get started.</p>
+
   <section id="filePanel" class="file-box" data-tool="bpm" aria-labelledby="fileTitle">
     <h2 id="fileTitle">Find BPM & Meter</h2>
     <div id="dubConvertControls"></div>
@@ -448,7 +449,13 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 
       <button type="submit" id="fileSubmit">Analyze BPM & Meter</button>
     </form>
-    <p id="fileLimit" class="fine">Analysis sends the selected file to Dub and removes it when finished (25 MB, 5 min). Playback stays on this device.</p>
+    <form id="dubLoadLink" class="dub-audio-link" aria-label="Open an audio link">
+      <label for="dubAudioLink">Or paste a link</label>
+      <input id="dubAudioLink" type="url" inputmode="url" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="Audio file, YouTube, or Spotify URL" required>
+      <button type="submit" id="dubLinkOpen">Load link</button>
+    </form>
+    <p id="dubLinkStatus" class="fine" role="status"></p>
+    <p id="fileLimit" class="fine">File analysis uses Dub’s server (25 MB, 5 min). Viewer playback stays on this device.</p>
     <p id="fileStatus" class="message" role="status" aria-live="polite"></p>
     <div class="deck-meter" id="fileMeter" role="progressbar" aria-label="File progress" hidden></div>
     <div class="dv-metrics" aria-live="polite">
@@ -464,6 +471,83 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <a class="button" id="fileSave" download hidden>Save converted file</a>
       </div>
     </div>
+    <section id="dubSpotifyPanel" class="progress" aria-label="Spotify player" hidden>
+      <h3>Spotify</h3>
+      <p class="fine">Plays in Spotify’s player. To analyze its spectrum in Dub, load an audio file you have permission to use.</p>
+      <div id="dubSpotifyEmbed"></div>
+    </section>
+  <section id="linkPanel" hidden aria-label="YouTube link tools">
+
+  <h3>YouTube link</h3>
+  <div id="dubYouTubeEmbed" hidden></div>
+  <form id="lookup" class="lookup" novalidate hidden>
+    <input id="url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+           placeholder="https://youtu.be/…" aria-label="YouTube link" required>
+    <button id="lookupBtn" type="submit">Look up</button>
+  </form>
+  <p id="message" class="message" role="status" aria-live="polite"></p>
+
+  <div class="deck-meter" id="lookupMeter" role="progressbar" aria-label="YouTube lookup progress" hidden></div>
+  <p id="lookupWait" class="message" hidden></p>
+  <section id="result" hidden>
+    <div class="media">
+      <img id="thumb" alt="">
+      <div>
+        <h2 id="title"></h2>
+        <p id="byline"></p>
+      </div>
+    </div>
+
+    <fieldset>
+      <legend>Format</legend>
+      <div class="keys" id="keys">
+        <label class="key"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b><small>Compact audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="wav"><span><b>WAV</b><small>PCM audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="flac"><span><b>FLAC</b><small>Lossless</small></span></label>
+        <label class="key"><input type="radio" name="format" value="m4a"><span><b>M4A</b><small>AAC audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="aiff"><span><b>AIFF</b><small>PCM audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="ogg"><span><b>OGG</b><small>Vorbis audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="opus"><span><b>Opus</b><small>Efficient audio</small></span></label>
+        <label class="key"><input type="radio" name="format" value="mp4"><span><b>MP4</b><small>Video + sound</small></span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend id="qualityLegend">Quality</legend>
+      <div class="chips" id="chips"></div>
+    </fieldset>
+
+    <p id="availability" class="message">YouTube provides the preview. Dub checks download access when you convert.</p>
+    <p id="mediaWait" class="message" hidden></p>
+    <div class="actions">
+      <button id="convert" type="button" aria-describedby="availability mediaWait">Convert</button>
+    </div>
+  </section>
+
+  <section id="progress" class="progress" hidden aria-live="polite">
+    <div class="deck-meter" id="meter" role="progressbar" aria-label="YouTube conversion progress" hidden></div>
+    <p class="status" id="status"></p>
+    <div id="tempo" class="tempo" hidden>
+      <div>
+        <small id="tempoLabel">Estimated tempo</small>
+        <strong id="bpm"></strong><span id="unit" class="unit">BPM</span>
+        <small id="alternateBpm" hidden></small>
+        <small id="barBpm" hidden></small>
+        <button id="tapTempo" type="button">Tap to confirm</button>
+        <small id="tapBpm" role="status"></small>
+      </div>
+      <div id="beats" class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="done" id="done" hidden>
+      <a class="button" id="save" download>Save file</a>
+      <button id="dubUseConverted" class="quiet" type="button" hidden>Load in Dub</button>
+      <p class="meta" id="saveMeta"></p>
+      <div class="actions"><button id="again" type="button" class="quiet">Convert another</button></div>
+    </div>
+  </section>
+
+  </section>
+
     <div class="dv-files">
       <label class="dv-view-label" for="dubViewerView">View</label>
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas">
@@ -614,6 +698,24 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <audio id="dubViewerAudio" preload="metadata" hidden></audio>
   </section>
 
+    <details id="dubMoreTools" class="dv-guide">
+      <summary>More Dub tools</summary>
+      <nav class="tool-switch" aria-label="Dub tools">
+        <button type="button" class="quiet" data-mode="bpm" aria-controls="filePanel" aria-pressed="true">Audio viewer</button>
+        <button type="button" class="quiet" data-mode="convert" aria-controls="filePanel" aria-pressed="false">Convert a file</button>
+      </nav>
+  <section class="progress" aria-labelledby="recordTitle">
+    <h2 id="recordTitle">Record tab audio</h2>
+    <p>For audio you own or have permission to record. Open it in another tab in this browser, then choose that tab and turn on <b>Share tab audio</b>. Nothing is uploaded.</p>
+    <p id="recordStatus" class="message" role="status"></p>
+    <div class="actions">
+      <button id="startTabAudio" type="button">Share tab and record</button>
+      <button id="stopTabAudio" type="button" class="quiet" hidden>Stop recording</button>
+      <a id="saveTabAudio" class="button" download hidden>Save recording</a>
+    </div>
+  </section>
+
+    </details>
     <section id="dubFeedback" class="dub-feedback" aria-label="Improve this result" hidden>
       <div id="dubFeedbackResult" hidden>
         <strong>Help Dub improve</strong>
@@ -660,86 +762,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </details>
     </aside>
   </section>
-  <section id="linkPanel" hidden aria-label="YouTube link tools">
-
-  <form id="lookup" class="lookup" novalidate>
-    <input id="url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
-           placeholder="https://youtu.be/…" aria-label="YouTube link" required>
-    <button id="lookupBtn" type="submit">Look up</button>
-  </form>
-  <p id="message" class="message" role="status" aria-live="polite"></p>
-
-  <div class="deck-meter" id="lookupMeter" role="progressbar" aria-label="YouTube lookup progress" hidden></div>
-  <p id="lookupWait" class="message" hidden></p>
-  <section id="result" hidden>
-    <div class="media">
-      <img id="thumb" alt="">
-      <div>
-        <h2 id="title"></h2>
-        <p id="byline"></p>
-      </div>
-    </div>
-
-    <fieldset>
-      <legend>Format</legend>
-      <div class="keys" id="keys">
-        <label class="key"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b><small>Compact audio</small></span></label>
-        <label class="key"><input type="radio" name="format" value="wav"><span><b>WAV</b><small>PCM audio</small></span></label>
-        <label class="key"><input type="radio" name="format" value="flac"><span><b>FLAC</b><small>Lossless</small></span></label>
-        <label class="key"><input type="radio" name="format" value="m4a"><span><b>M4A</b><small>AAC audio</small></span></label>
-        <label class="key"><input type="radio" name="format" value="aiff"><span><b>AIFF</b><small>PCM audio</small></span></label>
-        <label class="key"><input type="radio" name="format" value="ogg"><span><b>OGG</b><small>Vorbis audio</small></span></label>
-        <label class="key"><input type="radio" name="format" value="opus"><span><b>Opus</b><small>Efficient audio</small></span></label>
-        <label class="key"><input type="radio" name="format" value="mp4"><span><b>MP4</b><small>Video + sound</small></span></label>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend id="qualityLegend">Quality</legend>
-      <div class="chips" id="chips"></div>
-    </fieldset>
-
-    <p id="availability" class="message">YouTube provides the preview. Dub checks download access when you convert.</p>
-    <p id="mediaWait" class="message" hidden></p>
-    <div class="actions">
-      <button id="convert" type="button" aria-describedby="availability mediaWait">Convert</button>
-    </div>
-  </section>
-
-  <section id="progress" class="progress" hidden aria-live="polite">
-    <div class="deck-meter" id="meter" role="progressbar" aria-label="YouTube conversion progress" hidden></div>
-    <p class="status" id="status"></p>
-    <div id="tempo" class="tempo" hidden>
-      <div>
-        <small id="tempoLabel">Estimated tempo</small>
-        <strong id="bpm"></strong><span id="unit" class="unit">BPM</span>
-        <small id="alternateBpm" hidden></small>
-        <small id="barBpm" hidden></small>
-        <button id="tapTempo" type="button">Tap to confirm</button>
-        <small id="tapBpm" role="status"></small>
-      </div>
-      <div id="beats" class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-    </div>
-    <div class="done" id="done" hidden>
-      <a class="button" id="save" download>Save file</a>
-      <p class="meta" id="saveMeta"></p>
-      <div class="actions"><button id="again" type="button" class="quiet">Convert another</button></div>
-    </div>
-  </section>
-
-  </section>
-
-  <section class="progress" aria-labelledby="recordTitle">
-    <h2 id="recordTitle">Record tab audio</h2>
-    <p>For audio you own or have permission to record. Open it in another tab in this browser, then choose that tab and turn on <b>Share tab audio</b>. Nothing is uploaded.</p>
-    <p id="recordStatus" class="message" role="status"></p>
-    <div class="actions">
-      <button id="startTabAudio" type="button">Share tab and record</button>
-      <button id="stopTabAudio" type="button" class="quiet" hidden>Stop recording</button>
-      <a id="saveTabAudio" class="button" download hidden>Save recording</a>
-    </div>
-  </section>
-
   <p class="fine">YouTube downloads expire after about 30 minutes. Only use Dub for media you own, that is licensed for reuse, or that you have permission to download. You are responsible for following YouTube's Terms of Service and copyright law.</p>
 </main>
 
@@ -1018,6 +1040,9 @@ function finish(id, job) {
   $("#status").textContent = job.format.toUpperCase() + " ready.";
   $("#save").href = `/api/jobs/${id}/file`;
   $("#save").textContent = `Save ${job.filename}`;
+  const open=$("#dubUseConverted");
+  open.dataset.media=`/api/jobs/${id}/file`;open.dataset.filename=job.filename||"YouTube audio";
+  open.hidden=!["mp3","wav","flac","m4a","ogg","opus","mp4"].includes(job.format);
   $("#saveMeta").textContent = `${fmtSize(job.size)}. Available for about 30 minutes.`;
   $("#done").hidden = false;
   setBusy(false);
@@ -1045,7 +1070,7 @@ function resetJob() {
 $("#again").addEventListener("click", () => {
   resetJob();
   $("#result").hidden = true;
-  $("#url").value = ""; $("#url").focus();
+  $("#url").value = ""; $("#dubAudioLink").value=""; $("#dubAudioLink").focus();
   say("");
 });
 
@@ -1136,7 +1161,7 @@ $("#again").addEventListener("click", () => {
   });
 })();
 
-let localMode = "bpm";
+let localMode = "bpm", linkedAudioFile=null;
 let localObjectURL = "";
 let localBusy = false;
 
@@ -1251,15 +1276,16 @@ function syncDubToolLayout() {
   $("#audioViewer").hidden = converted;
 }
 syncDubToolLayout();
-$("#sourceFile").addEventListener("change", clearLocalResult);
+$("#sourceFile").addEventListener("change",()=>{
+  linkedAudioFile=null;$("#sourceFile").required=true;clearLocalResult();
+});
 for (const button of document.querySelectorAll("[data-mode]")) {
   button.addEventListener("click", () => {
     if (localBusy) return;
     localMode = button.dataset.mode;
     document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
     syncDubToolLayout();
-    $("#filePanel").hidden = localMode === "youtube";
-    $("#linkPanel").hidden = localMode !== "youtube";
+    $("#dubLoadLink").hidden=localMode==="convert";
 
     $("#fileOutput").hidden = localMode !== "convert";
     $("#bpmBenchmark").hidden = localMode !== "bpm";
@@ -1309,7 +1335,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (localBusy) return;
   clearLocalResult();
-  const file = $("#sourceFile").files[0];
+  const file = $("#sourceFile").files[0]??linkedAudioFile;
   if (!file || !file.size) { $("#fileStatus").textContent = "Choose a nonempty file first."; return; }
   if (file.size > 25*1024*1024) { $("#fileStatus").textContent = "Choose a file under 25 MB."; return; }
   const mode = localMode;
@@ -3864,6 +3890,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   if(sourceFile){
     sourceFile.addEventListener('change',()=>{
       const selected=sourceFile.files[0];
+      if(selected){if(linkJob){const old=linkJob;linkJob=null;old.abort();linkOpen.disabled=false;}clearProviders();linkStatus.textContent='';}
       if(activeSignal||localBusy||!bpmMode()||!selected||!selected.size)return;
       load(selected);
       autoplayBlockedUrl=null;
@@ -3873,8 +3900,96 @@ $("#fileForm").addEventListener("submit", async (event) => {
       else byId('fileSubmit').click();
     });
   }
-  byId('dubViewerLink').addEventListener('click',()=>{
-    if(byId('filePanel').hidden || byId('audioViewer').hidden)document.querySelector('[data-mode="bpm"]').click();
+  const linkField=byId('dubAudioLink'),linkStatus=byId('dubLinkStatus'),linkOpen=byId('dubLinkOpen');
+  let linkJob=null;
+  const mediaSuffix=/\.(mp3|wav|ogg|opus|flac|m4a|aac|aiff?|weba|webm|mkv|mp4|mov)$/i;
+  function showAudioViewer(){if(!bpmMode())document.querySelector('[data-mode="bpm"]').click();}
+  function clearProviders(){
+    byId('linkPanel').hidden=true;
+    byId('dubYouTubeEmbed').hidden=true;byId('dubYouTubeEmbed').replaceChildren();
+    byId('dubSpotifyPanel').hidden=true;byId('dubSpotifyEmbed').replaceChildren();
+  }
+  function showSpotify(url){
+    const match=url.pathname.match(/^\/(?:intl-[a-z-]+\/)?(?:embed\/)?(track|album|playlist|artist|episode|show)\/([A-Za-z0-9]+)\/?$/);
+    if(!match)throw Error('Paste a Spotify track, album, playlist, artist, episode or show link.');
+    const iframe=document.createElement('iframe');
+    iframe.title='Spotify player';iframe.loading='lazy';iframe.referrerPolicy='no-referrer';
+    iframe.height=match[1]==='track'||match[1]==='episode'?152:352;
+    iframe.allow='autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
+    iframe.src='https://open.spotify.com/embed/'+match[1]+'/'+match[2];
+    byId('dubSpotifyEmbed').replaceChildren(iframe);byId('dubSpotifyPanel').hidden=false;
+    linkStatus.textContent='Opened the Spotify player below. Load an audio file to analyze the spectrum.';
+  }
+  function showYouTube(u){
+    const parts=u.pathname.split('/').filter(Boolean);
+    const id=u.hostname==='youtu.be'?parts[0]:u.searchParams.get('v')??(['embed','shorts','live'].includes(parts[0])?parts[1]:null);
+    if(!/^[a-zA-Z0-9_-]{11}$/.test(id??''))return;
+    const node=byId('dubYouTubeEmbed'),iframe=document.createElement('iframe');
+    iframe.title='YouTube player';iframe.loading='lazy';iframe.allowFullscreen=true;
+    iframe.allow='encrypted-media; picture-in-picture; fullscreen';
+    iframe.referrerPolicy='strict-origin-when-cross-origin';
+    iframe.src='https://www.youtube.com/embed/'+id;
+    node.replaceChildren(iframe);node.hidden=false;audio.pause();
+  }
+  async function loadLinkedMedia(url,filename,fromDub=false){
+    if(activeSignal||localBusy)throw Error('Stop the test signal or wait for the current file operation.');
+    if(linkJob)linkJob.abort();
+    const job=new AbortController();linkJob=job;linkOpen.disabled=true;
+    const timeout=setTimeout(()=>job.abort(),30000);
+    linkStatus.textContent='Loading audio…';
+    try{
+      const response=await fetch(url,{mode:'cors',credentials:fromDub?'same-origin':'omit',referrerPolicy:'no-referrer',signal:job.signal});
+      if(!response.ok)throw Error('That audio link did not open ('+response.status+').');
+      const cap=25*1024*1024,type=(response.headers.get('content-type')??'').split(';')[0].toLowerCase();
+      if(!/^(audio|video)\//.test(type)&&!(mediaSuffix.test(filename)&&(!type||type==='application/octet-stream')))
+        throw Error('That link points to a web page or an unsupported file, not a playable audio file.');
+      if(Number(response.headers.get('content-length'))>cap)throw Error('Choose an audio file or link under 25 MB.');
+      if(!response.body)throw Error('This browser could not stream the linked file. Choose the file instead.');
+      const reader=response.body.getReader(),chunks=[];let size=0;
+      for(;;){const {done,value}=await reader.read();if(done)break;
+        size+=value.byteLength;if(size>cap){await reader.cancel();throw Error('Choose an audio file or link under 25 MB.');}
+        chunks.push(value);
+      }
+      if(!size)throw Error('That audio file is empty.');
+      if(job!==linkJob)return;
+      if(activeSignal||localBusy)throw Error('Finish the current test or file operation before opening another track.');
+      showAudioViewer();clearLocalResult();
+      linkedAudioFile=new File(chunks,filename,{type});sourceFile.value='';sourceFile.required=false;
+      load(linkedAudioFile);autoplayBlockedUrl=null;
+      linkStatus.textContent='Loaded '+filename+'. Playback stays in this browser.';
+      void startViewerPlayback(objectURL);
+      if(fromDub)byId('audioViewer').scrollIntoView({block:'start',behavior:'smooth'});
+    }catch(e){
+      if(job===linkJob){
+        linkStatus.textContent=e.name==='TypeError'?'That site did not allow Dub to read its audio. Try a direct audio link or choose the file.':e.name==='AbortError'?'The link timed out. Try again or choose the file.':e.message;
+      }
+    }finally{clearTimeout(timeout);if(job===linkJob){linkJob=null;linkOpen.disabled=false;}}
+  }
+  byId('dubLoadLink').addEventListener('submit',e=>{
+    e.preventDefault();
+    if(activeSignal||localBusy){linkStatus.textContent='Stop the test signal or wait for the current file operation.';return;}
+    try{
+      const u=new URL(linkField.value.trim());
+      if(!/^https?:$/.test(u.protocol)||u.username||u.password)throw Error('Use a valid audio or provider link.');
+      if(linkJob){linkJob.abort();linkJob=null;linkOpen.disabled=false;}
+      showAudioViewer();clearProviders();
+      if(u.hostname==='open.spotify.com'){showSpotify(u);audio.pause();return;}
+      if(['youtu.be','youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(u.hostname)){
+        byId('linkPanel').hidden=false;showYouTube(u);
+        if(lookingUp&&byId('url').value!==u.href){resetJob();lookingUp=false;}
+        byId('url').value=u.href;
+        linkStatus.textContent='Opening Dub’s YouTube tools below.';
+        byId('lookup').requestSubmit();return;
+      }
+      let name=u.pathname.split('/').pop()||'Linked audio';
+      try{name=decodeURIComponent(name);}catch(_){}
+      void loadLinkedMedia(u.href,name.replace(/[\/]/g,'_').slice(0,96));
+    }catch(e){linkStatus.textContent=e.message||'Use a valid audio or provider link.';}
+  });
+  byId('dubUseConverted').addEventListener('click',e=>{
+    const p=e.currentTarget.dataset.media;
+    if(p&&/^\/api\/jobs\/[A-Za-z0-9-]+\/file$/.test(p))
+      void loadLinkedMedia(p,e.currentTarget.dataset.filename||'YouTube audio',true);
   });
   audio.addEventListener('loadedmetadata',()=>{
     switching=false;seek.max=String(dur());seek.disabled=!dur();play.disabled=false;
