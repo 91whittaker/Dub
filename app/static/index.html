@@ -2742,11 +2742,74 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!cache){cache=new WeakMap();memo.set(strip,cache);}
     let profile=cache.get(frame);
     if(!profile){
-      profile={t:frame.t,x:Float32Array.from(strip,v=>surfaceX(frame,v,axis)),
+      profile={t:frame.t,source:frame,x:Float32Array.from(strip,v=>surfaceX(frame,v,axis)),
         h:Float32Array.from(strip,v=>surfaceKnotHeight(frame,v))};
       cache.set(frame,profile);
     }
     return profile;
+  }
+  // Store a bounded number of genuine crests and intervening valleys, using
+  // the same FFT data and level scale as the surface, never a cosmetic filter.
+  function readFrontExtrema(){
+    const out=[];
+    function scan(data,step,lo,hi){
+      const best=[];
+      for(let k=Math.max(2,Math.ceil(lo/step));k<Math.min(data.length-3,Math.ceil(hi/step));k++){
+        const db=data[k];
+        if(db< -74||db<data[k-1]||db<=data[k+1])continue;
+        if(db-Math.min(data[k-3]??db,data[k+3]??db)<1.8)continue;
+        if(best.length>=22&&db<=best[best.length-1].db)continue;
+        const hz=surfacePeakHz(data,k,step,lo,hi);
+        if(!Number.isFinite(hz))continue;
+        let at=best.length;while(at&&best[at-1].db<db)at--;
+        best.splice(at,0,{hz,db,k});if(best.length>22)best.pop();
+      }
+      best.sort((a,b)=>a.k-b.k);
+      for(let i=0;i<best.length;i++){
+        const p=best[i],a=best[i-1];
+        if(a&&p.k-a.k>=3&&p.hz/a.hz<1.4){
+          let m=a.k+1;for(let k=m+1;k<p.k;k++)if(data[k]<data[m])m=k;
+          if(Math.min(p.db,a.db)-data[m]>=3&&m*step>a.hz&&m*step<p.hz)
+            out.push([m*step,trailHeight(clip((data[m]+83)/59),m*step)]);
+        }
+        out.push([p.hz,trailHeight(clip((p.db+83)/59),p.hz)]);
+      }
+    }
+    scan(bassBins,ctx.sampleRate/bassAnalyser.fftSize,bassFloor,bassSplit);
+    scan(bins,ctx.sampleRate/analyser.fftSize,bassSplit,trebleTop);
+    return out;
+  }
+  function frontWithExtrema(row,axis,weight){
+    const x=[],h=[];let k=0;
+    const add=(f,v)=>{
+      const x0=x.at(-1);if(x0!==undefined&&f<=x0+1e-7)return;
+      x.push(f);h.push(v);
+    };
+    for(const [hz,height] of row.source?.frontExtrema??[]){
+      if(hz<=axis.lo||hz>=axis.hi)continue;
+      const f=frequencyPosition(hz,axis);
+      while(k<row.x.length&&row.x[k]<f-1e-6){add(row.x[k],row.h[k]);k++;}
+      if(k<1||k>=row.x.length)continue;
+      const u=row.x[k-1],v=row.x[k];
+      const y=row.h[k-1]+(row.h[k]-row.h[k-1])*clip((f-u)/Math.max(v-u,1e-8));
+      add(f,y+(height-y)*weight);
+      if(Math.abs(row.x[k]-f)<=1e-6)k++;
+    }
+    while(k<row.x.length){add(row.x[k],row.h[k]);k++;}
+    return {x,h,t:row.t};
+  }
+  // Stitch unequal-frequency rows monotonically. Every triangle is between
+  // adjacent audio times; no point from a different frequency is averaged.
+  function stitchFront(indices,at,a,b){
+    let i=0,j=0;
+    while(i<a.x.length-1||j<b.x.length-1){
+      if(j===b.x.length-1||(i<a.x.length-1&&a.x[i+1]<=b.x[j+1])){
+        indices[at++]=a.base+i;indices[at++]=b.base+j;indices[at++]=a.base+(++i);
+      }else{
+        indices[at++]=a.base+i;indices[at++]=b.base+j;indices[at++]=b.base+(++j);
+      }
+    }
+    return at;
   }
   function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy,immediate=true){
     if(!surfaceGPU){startSurfaceGPU();return false;}
@@ -2788,7 +2851,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       if(run.length>1)runs.push(run);
       const pos=attrs.position.array,col=attrs.pigment.array,nor=attrs.normal.array,idx=index.array;
-      let count=0,faces=0;const topology=[];const pigmentRamp=heat3D?surfaceHeatPigment:surfacePigment;
+      let count=0,faces=0;const topology=[],stitches=[];const pigmentRamp=heat3D?surfaceHeatPigment:surfacePigment;
       surfaceGPU.blue.value=heat3D?0:1;
       const colorOnly=useColorSurface;
       surfaceGPU.flat.value=colorOnly?1:0;
@@ -2814,7 +2877,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
           }
           profile.push(b);
         }
-        const R=profile.length;
+        let R=profile.length,frontRows=[];
+        const newest=profile.at(-1);
+        if(!colorOnly&&strips.length===1&&newest.source===frames.at(-1)&&newest.source.frontExtrema?.length){
+          const min=Math.max(1,R-3);
+          let start=R-1;
+          while(start>min&&newest.t-profile[start-1].t<=.16)start--;
+          frontRows=profile.slice(start).filter(row=>row.source?.frontExtrema?.length)
+            .map(row=>frontWithExtrema(row,axis,clip((.22-(newest.t-row.t))/.13)));
+          let extraV=0,extraI=0,prevC=C;
+          for(const row of frontRows){extraV+=row.x.length;extraI+=3*(prevC+row.x.length-2);prevC=row.x.length;}
+          if(frontRows.length&&count+C*start+extraV<=pos.length/3&&faces+(C-1)*(start-1)*6+extraI<=idx.length)R=start;
+          else frontRows=[];
+        }
         if(count+C*R>pos.length/3||faces+(C-1)*(R-1)*6>idx.length)continue;
         const xxByRow=profile.map(v=>v.x),rows2=profile.map(v=>v.h),tt=profile.map(v=>v.t);
         topology.push(C,R,base);faces+=(C-1)*(R-1)*6;
@@ -2832,24 +2907,49 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const rgb=pigmentRamp[Math.round(clip(colorOnly?hv:.14+.86*hv)*64)];
           col.set(rgb,k);
         }
+        let prev={base:base+(R-1)*C,x:profile[R-1].x,h:profile[R-1].h,t:profile[R-1].t};
+        for(const row of frontRows){
+          row.base=count;
+          let j=0;
+          for(let i=0;i<row.x.length;i++){
+            const f=row.x[i],v=row.h[i],k=3*count++;
+            while(j+1<prev.x.length-1&&prev.x[j+1]<f)j++;
+            const q=clip((f-prev.x[j])/Math.max(.000001,prev.x[j+1]-prev.x[j]));
+            const h0=prev.h[j]+q*(prev.h[j+1]-prev.h[j]);
+            const l=Math.max(0,i-1),r=Math.min(row.x.length-1,i+1);
+            const dx=(row.h[r]-row.h[l])*.37/Math.max(.004,row.x[r]-row.x[l]);
+            const dz=(v-h0)*.37/Math.max(.012,(row.t-prev.t)/span);
+            const len=Math.hypot(dx,1,dz);
+            pos[k]=f;pos[k+1]=v*.37;pos[k+2]=Math.max(0,t-row.t)/span;
+            nor[k]=-dx/len;nor[k+1]=1/len;nor[k+2]=-dz/len;
+            col.set(pigmentRamp[Math.round(clip(.14+.86*v)*64)],k);
+          }
+          stitches.push([prev,row]);faces+=3*(prev.x.length+row.x.length-2);prev=row;
+        }
       }
       if(count)for(const a of Object.values(attrs)){
         if(colorOnly&&a===attrs.normal)continue;
         a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;
       }
       const oldTopology=surfaceGPU.topology;
-      if(!oldTopology||oldTopology.length!==topology.length||topology.some((v,i)=>v!==oldTopology[i])){
+      const hadStitches=surfaceGPU.hadStitches;
+      surfaceGPU.hadStitches=Boolean(stitches.length);
+      const coarseChanged=!oldTopology||oldTopology.length!==topology.length||topology.some((v,i)=>v!==oldTopology[i]);
+      if(stitches.length||hadStitches||coarseChanged){
         let at=0;
         for(let j=0;j<topology.length;j+=3){
           const C=topology[j],R=topology[j+1],base=topology[j+2];
+          if(!coarseChanged){at+=(C-1)*(R-1)*6;continue;}
           for(let y=0;y<R-1;y++)for(let x=0;x<C-1;x++){
             const i=base+y*C+x;
             idx[at++]=i;idx[at++]=i+C;idx[at++]=i+1;
             idx[at++]=i+1;idx[at++]=i+C;idx[at++]=i+C+1;
           }
         }
+        const indexStart=coarseChanged?0:at;
+        for(const [a,b] of stitches)at=stitchFront(idx,at,a,b);
         surfaceGPU.topology=topology;
-        if(faces){index.clearUpdateRanges();index.addUpdateRange(0,faces);index.needsUpdate=true;}
+        if(at>indexStart){index.clearUpdateRanges();index.addUpdateRange(indexStart,at-indexStart);index.needsUpdate=true;}
       }
       G.setDrawRange(0,faces);
       surfaceGPU.builtAt=t;presentSurfaceGPU(t,immediate);
@@ -3282,6 +3382,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(analyser){
         frame.surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
         frame.surfaceFineHz=new Float32Array(frame.surfaceFine.length);
+        if(useSurface&&!useColorSurface&&surfaceGPU)frame.frontExtrema=readFrontExtrema();
         frame.detail=measureDetail(frame.surfaceFine,frame.surfaceFineHz);frame.upper2D=new Uint8Array(upperCells);
         const weak=new Uint8Array(upperCells);
         frame.upper=measuredUpper(frame.upper2D,weak,surfaceHz);
