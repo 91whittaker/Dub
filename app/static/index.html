@@ -367,8 +367,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 @media(max-width:460px){.dub-viewer .dv-stage.dv-linear-frequency-3d .dv-band-axis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}}
 </style>
 <style id="dub-sample-peak-rail-style">
-.dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 66px}
-.dub-viewer .dv-meter-pair{display:grid;grid-template-columns:minmax(0,1fr) 24px 24px;gap:2px;align-items:start}
+.dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 96px}
+.dub-viewer .dv-meter-pair{display:grid;grid-template-columns:minmax(0,1fr) 33px 33px;gap:9px;align-items:start}
 .dub-viewer .dv-meter-pair .dv-lufs-gauge{display:block;min-width:0}
 .dub-viewer .dv-meter-pair .dv-lufs-ticks{height:var(--dub-spectrum-height)}
 .dub-viewer .dv-meter-pair .dv-lufs-segments{height:100%;margin-inline:auto}
@@ -378,8 +378,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer [data-peak-heat="full"] .dv-lufs-segments b[data-lit],.dub-viewer .dv-peak-number[data-peak-heat="full"]{color:#ff4668;background-color:#ff4668}
 .dub-viewer .dv-peak-number[data-peak-heat]{background:none}
 @media(max-width:420px){
-  .dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 60px}
-  .dub-viewer .dv-meter-pair{grid-template-columns:minmax(0,1fr) 22px 22px}
+  .dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 92px}
+  .dub-viewer .dv-meter-pair{grid-template-columns:minmax(0,1fr) 32px 32px}
 }
 </style>
 </head>
@@ -437,13 +437,15 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <label class="dv-view-label" for="dubViewerView">View</label>
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas dubViewerLevelPanel">
         <optgroup label="Spectrum">
-          <option value="depth">3D waterfall</option>
+          <option value="depth" selected>3D waterfall</option>
+          <option value="depth-linear">3D waterfall · Equal Hz</option>
           <option value="sideways">3D sideways</option>
           <option value="2d">2D spectrum</option>
           <option value="detail">2D Detail</option>
         </optgroup>
         <optgroup label="Spectrum + loudness">
           <option value="depth+loudness">3D waterfall + loudness</option>
+          <option value="depth-linear+loudness">3D waterfall · Equal Hz + loudness</option>
           <option value="sideways+loudness">3D sideways + loudness</option>
           <option value="2d+loudness">2D spectrum + loudness</option>
           <option value="detail+loudness">2D Detail + loudness</option>
@@ -1356,7 +1358,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
-  let useSideways3D=false;
+  let useSideways3D=false,useLinearDepth=false;
   const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools'),depthHistory=byId('dubDepthHistory'),
     depthTime=byId('dubDepthTime'),depthLive=byId('dubDepthLive');
   const depthPoints=new Map();
@@ -1495,7 +1497,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     depthTools.hidden=!depthExplore;
     canvas.classList.toggle('dv-explore',depthExplore);
     spectrumStage.classList.toggle('dv-sideways-stage',angled);
-    spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode);
+    spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode&&(angled||useLinearDepth));
     spectrumAngleKey.hidden=!angled;
     regionSnapshot.hidden=!flatMode||detailMode;
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
@@ -1514,7 +1516,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
       :flatMode?'Live 2D spectrogram: time left to right, bass at bottom, treble at top.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
-      :depthExplore?'Interactive frequency waterfall camera':regionAria);
+      :depthExplore?'Interactive frequency waterfall camera'
+      :useLinearDepth?'Frequency waterfall with equal hertz intervals: 20 hertz on the left, 20 kilohertz on the right.':regionAria);
     regionReadout();
     if(flatMode&&!regionBounds()&&!detailMode&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Snapshot freezes the map without pausing playback.';
     if(detailMode)regionInfo.textContent='108 divisions · Read-only · Choose 2D spectrum for Snapshot and gain.';
@@ -1557,6 +1560,35 @@ $("#fileForm").addEventListener("submit", async (event) => {
   });
   const regionColors=spectralRGB.map(rgb=>'rgb('+rgb+')');
   const detailRGB=spectralRGB.map(rgb=>rgb.split(',').map(Number));
+  // Read finer FFT bands precisely where the original upper blocks were wide.
+  const upperCells=28,upperFirstCol=34;
+  function measuredUpper(){
+    const hz=ctx.sampleRate/analyser.fftSize;
+    return Float32Array.from({length:upperCells},(_,i)=>{
+      const start=Math.ceil(upperEdges[i]/hz),end=Math.min(bins.length,Math.ceil(upperEdges[i+1]/hz));
+      if(end<=start)return 0;
+      let peak=-Infinity;
+      for(let k=start;k<end;k++)peak=Math.max(peak,bins[k]);
+      return clip((peak+83)/59);
+    });
+  }
+  const upperInk=v=>v<=2/59?'#080f1b':regionColors[Math.max(3,Math.round(v*64))];
+  function paintUpper2D(p,t,frames){
+    const X=time=>regionX(p,t,time);
+    const ys=upperEdges.map(f=>regionY(p,f));
+    for(let i=0;i<frames.length;i++){
+      const f=frames[i],prev=frames[i-1],next=frames[i+1];
+      if(!f.upper||f.t<t-span||f.t>t+.001)continue;
+      const before=prev&&f.t-prev.t>0&&f.t-prev.t<=.12?(f.t+prev.t)/2:f.t-frameGap*.5;
+      const after=next&&next.t-f.t>0&&next.t-f.t<=.12?(f.t+next.t)/2:f.t+frameGap*.5;
+      const x0=X(Math.max(t-span,before)),x1=X(Math.min(t,after));
+      if(x1<=x0)continue;
+      for(let j=0;j<upperCells;j++){
+        c.fillStyle=upperInk(f.upper[j]);
+        c.fillRect(x0,ys[j+1],x1-x0+.06,ys[j]-ys[j+1]+.06);
+      }
+    }
+  }
   function measureDetail(){
     return Uint8Array.from(detailRanges,({low,first,last})=>{
       const data=low?bassBins:bins;
@@ -1570,7 +1602,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   sidewaysRaster.width=180;sidewaysRaster.height=180;
   const sidewaysG=sidewaysRaster.getContext('2d',{alpha:false});
   const sidewaysPixels=sidewaysG?.createImageData(sidewaysRaster.width,sidewaysRaster.height);
-  function paintSideways(w,h,t,hasDetail){
+  function paintSideways(w,h,t,hasDetail,frames){
     const p=regionRect(w,h);
     const px=sidewaysRaster.width,py=sidewaysRaster.height,src=detailPixels.data,out=sidewaysPixels.data;
 
@@ -1591,7 +1623,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     sidewaysG.putImageData(sidewaysPixels,0,0);
     c.save();c.imageSmoothingEnabled=false;
-    c.drawImage(sidewaysRaster,p.x,p.y,p.w,p.h);c.restore();
+    c.drawImage(sidewaysRaster,p.x,p.y,p.w,p.h);
+    c.beginPath();c.rect(p.x,p.y,p.w,p.h);c.clip();paintUpper2D(p,t,frames);c.restore();
     paintFlatAxes(p,h,t,hasDetail);
   }
   function paintFlatAxes(p,h,t,hasDetail){
@@ -1636,7 +1669,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         pixels[idx]=rgb?.[0]??8;pixels[idx+1]=rgb?.[1]??15;pixels[idx+2]=rgb?.[2]??27;pixels[idx+3]=255;
       }
     }
-    if(sidewaysG)paintSideways(w,h,t,hasDetail);
+    if(sidewaysG)paintSideways(w,h,t,hasDetail,frames);
   }
   function paintRegion(w,h,{t,frames}){
     const p=regionRect(w,h),b=regionBounds();
@@ -1657,7 +1690,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         c.fillRect(x0,ys[i+1],x1-x0+.14,ys[i]-ys[i+1]+.14);
       }
     }
-    c.restore();paintFlatAxes(p,h,t,frames.length>0);
+    paintUpper2D(p,t,frames);c.restore();paintFlatAxes(p,h,t,frames.length>0);
     if(b){
       const x=X(b[2]),y=Y(b[1]),rw=Math.max(2,X(b[3])-x),rh=Math.max(1,Y(b[0])-y);
       c.fillStyle='rgba(174,242,255,.17)';c.fillRect(x,y,rw,rh);
@@ -1748,10 +1781,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(q===p && Math.abs(want-p.t)>.09){visit(null);continue;}
       if(q.t-p.t>.18){
         const n=Math.abs(want-p.t)<=Math.abs(q.t-want)?p:q;
-        visit(age,n.v,n.v,0);
+        visit(age,n.v,n.v,0,n.upper,n.upper);
       }else{
         const k=q===p?0:Math.max(0,Math.min(1,(want-p.t)/(q.t-p.t)));
-        visit(age,p.v,q.v,k);
+        visit(age,p.v,q.v,k,p.upper,q.upper);
       }
     }
   }
@@ -1759,8 +1792,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!previewFrame)previewFrame=requestAnimationFrame(()=>{previewFrame=0;paint();});
   }
   // Enough vertices for one center per band and two edges per visible run.
-  const xyz=[new Float32Array(cols*6),new Float32Array(cols*6)];
-  const magnitudes=[new Float32Array(cols*3),new Float32Array(cols*3)];
+  const xyz=[new Float32Array((cols+upperCells)*6),new Float32Array((cols+upperCells)*6)];
+  const magnitudes=[new Float32Array((cols+upperCells)*3),new Float32Array((cols+upperCells)*3)];
   let visible=true, lastPaint=-Infinity;
   let seekPreview=null, seekJob=null, seekDelay=0, seekStamp=-Infinity, dragging=false, refreshAfterSeek=false;
   const scrubGap=85;
@@ -1774,7 +1807,21 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // The projection changes; analyser bins and filter boundaries do not.
   const linear3DEdges=bounds.map(hz=>(hz-bassFloor)/(trebleTop-bassFloor));
   const linear3DCenters=linear3DEdges.slice(0,-1).map((f,i)=>(f+linear3DEdges[i+1])*.5);
-  const linear3DTicks=['20 Hz','5,015','10,010','15,005','20 kHz'];
+  const measured3DEdges=bounds.map((_,i)=>i/cols);
+  const measured3DCenters=measured3DEdges.slice(0,-1).map((f,i)=>(f+measured3DEdges[i+1])*.5);
+  const linear3DTicks=['20 Hz','5,015','10,010','15,005','20 kHz'].map((label,i)=>[i/4,label]);
+  // The original waterfall gave each measured band equal display width.
+  // Place labels at their true fractional positions within those same bands.
+  const upperEdges=Array.from({length:upperCells+1},(_,i)=>bounds[upperFirstCol]+(trebleTop-bounds[upperFirstCol])*i/upperCells);
+  const upperCenters=upperEdges.slice(0,-1).map((v,i)=>(v+upperEdges[i+1])*.5);
+  function measured3DPosition(hz){
+    const j=bounds.findIndex(h=>h>=hz);
+    if(j<=0)return 0;
+    const fraction=Math.log(hz/bounds[j-1])/Math.log(bounds[j]/bounds[j-1]);
+    return (j-1+fraction)/cols;
+  }
+  const measured3DTicks=[[20,'20 Hz'],[63,'63'],[125,'125'],[500,'500'],[2000,'2k'],[8000,'8k'],[20000,'20 kHz']]
+    .map(([hz,label])=>[measured3DPosition(hz),label]);
   // Frequencies are display-only; the whole mix always reaches the analyser.
   const bandTicks=[{hz:20,label:'20 Hz',kind:'Sub bass'},{hz:63,label:'63',kind:'Bass'},{hz:125,label:'125',kind:'Low mids'},
     {hz:500,label:'500',kind:'Mids'},{hz:2000,label:'2k',kind:'Upper mids'},{hz:8000,label:'8k',kind:'Treble'},{hz:20000,label:'20k',kind:'Air'}];
@@ -2203,20 +2250,26 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.strokeStyle='#29435d';path([A,B]);c.stroke();
       if(!useSideways3D){c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':depthExplore&&depthAnchor!==null?'Trail':'Now',Math.max(4,A[0]-27),A[1]+3);}
     }
-    for(let j=0;j<linear3DTicks.length;j++){const f=j/4;c.strokeStyle='#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
+    const equalHz=useSideways3D||useLinearDepth;
+    const ticks=equalHz?linear3DTicks:measured3DTicks;
+    const edges=equalHz?linear3DEdges:measured3DEdges,centers=equalHz?linear3DCenters:measured3DCenters;
+    for(const [f] of ticks){c.strokeStyle='#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
     c.strokeStyle='#486783';
     path([project(0,0,0),project(0,span,0),project(1,span,0),project(1,0,0),project(0,0,0)]);c.stroke();
     // Sparse/quiet audio still has a full-width zero-height reference plane.
     // Hidden ranges stay unfilled, and unmeasured times have no audio surface.
     for(const [first,end] of visibleRuns){
       c.fillStyle='rgba(72,103,131,.09)';
-      path([project(linear3DEdges[first],span,0),project(linear3DEdges[end],span,0),
-        project(linear3DEdges[end],0,0),project(linear3DEdges[first],0,0)]);c.fill();
+      path([project(edges[first],span,0),project(edges[end],span,0),
+        project(edges[end],0,0),project(edges[first],0,0)]);c.fill();
     }
+    // Keep the original band grid, but shape its upper territory from real
+    // narrower bins instead of filling a whole multi-kHz band from its peak.
+    const mappedHz=hz=>equalHz?(hz-bassFloor)/(trebleTop-bassFloor):measured3DPosition(hz);
     const strips=visibleRuns.map(([first,end])=>[
-      [linear3DEdges[first],first],
-      ...Array.from({length:end-first},(_,j)=>[linear3DCenters[first+j],first+j]),
-      [linear3DEdges[end],end-1]
+      [edges[first],first,-1],...Array.from({length:Math.min(end,upperFirstCol)-first},(_,j)=>[centers[first+j],first+j,-1]),
+      ...upperCenters.map((hz,j)=>[mappedHz(hz),hz<bounds[35]?34:35,j]),
+      [edges[end],end-1,upperCells-1]
     ]);
     let prior=null,priorValues=null,slot=0;
     // At the rear, draw near rows last as in the front-facing default.
@@ -2226,16 +2279,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
       visitStableRows(trailTime,trailFrames,(...layer)=>layers.push(layer));
       for(let i=layers.length-1;i>=0;i--)visit(...layers[i]);
     };
-    visitCameraRows((age,lo,hi,k)=>{
+    visitCameraRows((age,lo,hi,k,loUpper,hiUpper)=>{
       if(age===null){prior=null;priorValues=null;return;}
       const alpha=(1-age/span)*.82+.12;
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
       let ix=0;
       for(const strip of strips){
         const from=ix;
-        for(const [f,i] of strip){
-          const hz=bassFloor+linear3DCenters[i]*(trebleTop-bassFloor);
-          const v=trailHeight(lo[i]+(hi[i]-lo[i])*k,hz);
+        for(const [f,i,j] of strip){
+          const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
+          const low=j>=0&&loUpper?loUpper[j]:lo[i],high=j>=0&&hiUpper?hiUpper[j]:hi[i];
+          const v=trailHeight(low+(high-low)*k,hz);
           values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
         }
         if(prior){
@@ -2281,15 +2335,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
     c.font='9px ui-monospace, monospace';c.fillStyle='#caddef';
     if(useSideways3D){
       c.textAlign='left';
-      for(let j=0;j<linear3DTicks.length;j++){
-        const label=linear3DTicks[j],[x,y]=project(j/4,span,0);
+      for(const [f,label] of ticks){
+        const [x,y]=project(f,span,0);
         c.fillText(label,Math.max(3,x-5-c.measureText(label).width),y-3);
       }
     }else{
       c.textAlign='center';
-      for(let j=0;j<linear3DTicks.length;j++){
-        const [x,y]=project(j/4,0,0);
-        const label=linear3DTicks[j], half=c.measureText(label).width/2;
+      for(const [f,label] of ticks){
+        const [x,y]=project(f,0,0);
+        const half=c.measureText(label).width/2;
         if(x>=0&&x<=w)c.fillText(label,Math.max(half+2,Math.min(w-half-2,x)),y+15);
       }
     }
@@ -2308,7 +2362,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     if(t-last>=frameGap-.003){
       const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
-      if(detailMode&&analyser)frame.detail=measureDetail();
+      if(analyser){frame.detail=measureDetail();frame.upper=measuredUpper();}
       history.push(frame);remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200))history.shift();
       last=t;
@@ -2545,10 +2599,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const mode=views.value.split('+')[0];
     const nextFlat=mode==='2d'||mode==='detail';
     const nextDetail=mode==='detail'&&Boolean(detailG);
-    const nextSideways=mode==='sideways';
+    const nextSideways=mode==='sideways',nextLinear=mode==='depth-linear';
     const modeChanged=nextFlat!==flatMode||nextDetail!==detailMode||nextSideways!==useSideways3D;
-    flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;
+    flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;useLinearDepth=nextLinear;
     if(modeChanged)resetRegion();
+    else flatControls();
     levelPanel.hidden=trackSummary.hidden=!loudnessView();
     beginSummary();paint();begin();
   }
