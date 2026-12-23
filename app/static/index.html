@@ -2909,10 +2909,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
               if(surfaceBlue>0.5){
                 float height=clothPosition.y/0.37;
                 float frost=smoothstep(${surfaceSnowStart},${surfaceSnowFrost},height);
-                cloth=mix(cloth,vec3(0.84,0.93,1.0),frost);
+                cloth=mix(cloth,vec3(0.90,0.96,1.0),frost);
                 // Antialias the tiny core around ceiling-touching vertices
                 // without giving a merely near-ceiling crest a white core.
-                float core=smoothstep(0.55,0.83,clothCeiling)*smoothstep(0.96,0.985,height);
+                float core=smoothstep(0.43,0.70,clothCeiling)*smoothstep(0.935,0.965,height);
                 cloth=mix(cloth,vec3(1.0),core);
               }
               gl_FragColor=vec4(cloth,exitFade);
@@ -3223,7 +3223,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           for(let x=0;x<C;x++){
             const k=3*count++,h=row.h[x];
             pos[k]=row.x[x];pos[k+1]=colorOnly?0:h*.37;pos[k+2]=zz;
-            if(colorOnly)col.set(pigmentRamp[Math.round(clip(h)*64)],k);
+            if(colorOnly)col.set(pigmentRamp[heat3D?measuredColorIndex(h):spectrum2DColorIndex(h)],k);
           }
         }
         let prev={base:base+(R-1)*C,x:trailRows[R-1].x,h:trailRows[R-1].h,t:trailRows[R-1].t};
@@ -3550,7 +3550,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const colorAt=i=>{
             const j=i+1,h1=H[r][i],h2=H[r][j],h3=H[rr][i],h4=H[rr][j];
             const average=(h1+h2+h3+h4)*.25,high=Math.max(h1,h2,h3,h4);
-            if(useColorSurface)return Math.round(clip(average)*64);
+            if(useColorSurface)return heat3D?measuredColorIndex(average):spectrum2DColorIndex(average);
             const sheen=(light[r][i]+light[r][j]+light[rr][i]+light[rr][j])*.25;
             return 2*Math.round(clip(.14+average*.60+high*.26+(sheen-.83)*.18)*32);
           };
@@ -3586,12 +3586,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
               const frost=clip((height-surfaceSnowStart)/(surfaceSnowFrost-surfaceSnowStart));
               if(!frost)continue;
               const [x,y]=P[edge][i],atCap=height>=surfaceSnowWhite;
-              c.fillStyle='#d6edff';
+              c.fillStyle='#e6f5ff';
               c.globalAlpha=frost*frost*(3-2*frost);
               c.beginPath();c.arc(x,y,1.35,0,2*Math.PI);c.fill();
               if(atCap){
                 c.globalAlpha=1;
-                c.fillStyle='#fff';c.beginPath();c.arc(x,y,1.48,0,2*Math.PI);c.fill();
+                c.fillStyle='#fff';c.beginPath();c.arc(x,y,1.70,0,2*Math.PI);c.fill();
               }
             }
             c.globalAlpha=1;
@@ -3600,7 +3600,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(!front)paintTaper();
         if(taperPreview&&newestRow>=0&&!heat3D){
           for(let i=0;i<n;i++)if(H[newestRow][i]>=surfaceSnowWhite){
-            const [x,y]=P[newestRow][i];c.fillStyle='#fff';c.beginPath();c.arc(x,y,1.48,0,2*Math.PI);c.fill();
+            const [x,y]=P[newestRow][i];c.fillStyle='#fff';c.beginPath();c.arc(x,y,1.70,0,2*Math.PI);c.fill();
           }
         }
       }
