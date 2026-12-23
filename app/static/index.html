@@ -2454,6 +2454,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   // Lazy, same-origin Three.js. Only Surface with measured audio requests it.
   let surfaceGPU=null,surfaceBoot=null,surfaceUnavailable=false,surfaceKickPending=false,surfaceLayout=null;
+  const surfaceTailStart=.77,surfaceTailEnd=.99;
+  function surfaceTailScale(age){
+    const q=clip((age-surfaceTailStart)/(surfaceTailEnd-surfaceTailStart));
+    return 1-q*q*(3-2*q);
+  }
   function startSurfaceGPU(){
     if(surfaceGPU||surfaceBoot||surfaceUnavailable)return;
     surfaceBoot=import('./three-r184.module.min.js').then(T=>{
@@ -2528,21 +2533,31 @@ $("#fileForm").addEventListener("submit", async (event) => {
             void main(){
               clothNormal=normal;clothPigment=pigment;clothPosition=position;
               clothPosition.z+=surfaceSlide/6.0;
+              // Deform only the exit of the displayed surface; the spectrum
+              // values, main wave and time/frequency axes are unchanged.
+              if(clothPosition.z>${surfaceTailStart}){
+                float tailU=clamp((clothPosition.z-${surfaceTailStart})/(${surfaceTailEnd}-${surfaceTailStart}),0.0,1.0);
+                float taper=1.0-tailU*tailU*(3.0-2.0*tailU);
+                float slope=-6.0*tailU*(1.0-tailU)/(${surfaceTailEnd}-${surfaceTailStart});
+                clothPosition.x=0.5+(position.x-0.5)*taper;
+                clothPosition.y=position.y*taper;
+                clothNormal=taper>0.001?vec3(normal.xy,taper*normal.z-slope*((position.x-0.5)*normal.x+position.y*normal.y)):vec3(0.0,1.0,0.0);
+              }
               clothRay=normalize(vec3(surfaceCamera.w>0.0?surfaceCamera.y*.80:0.0,.59,
                 surfaceCamera.w>0.0?-surfaceCamera.x*.80:-.80));
               #ifdef LOW_SURFACE_GPU
-              clothLighting=satinShade(normal,pigment,clothRay,clothPosition.z);
+              clothLighting=satinShade(clothNormal,pigment,clothRay,clothPosition.z);
               #endif
-              float age=clothPosition.z;
-              float x=position.x;
-              float height=position.y/0.37;
+              float age=min(clothPosition.z,1.0);
+              float x=clothPosition.x;
+              float height=clothPosition.y/0.37;
               vec2 screen;
               float z;
               if(surfaceCamera.w>0.0){
                 float rX=(x-0.5)*surfaceCamera.x+(age-0.5)*surfaceCamera.y;
                 float rZ=(age-0.5)*surfaceCamera.x-(x-0.5)*surfaceCamera.y;
-                float distance=1.46+rZ*0.83516465-position.y*0.55;
-                screen=vec2(0.5,0.47)+surfaceCamera.z*vec2(rX*0.82,-(rZ*0.55+position.y*0.83516465)*1.12)/distance+surfacePan;
+                float distance=1.46+rZ*0.83516465-clothPosition.y*0.55;
+                screen=vec2(0.5,0.47)+surfaceCamera.z*vec2(rX*0.82,-(rZ*0.55+clothPosition.y*0.83516465)*1.12)/distance+surfacePan;
                 z=0.87*rZ-0.20*height;
               }else{
                 screen=vec2(0.50+(x-0.50)*0.87*(1.0-0.53*age)+0.045*age,
@@ -2563,7 +2578,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             #endif
             void main(){
               if(clothPosition.z>=1.0)discard;
-              float exitFade=1.0-smoothstep(0.970,1.0,clothPosition.z);
+              float exitFade=1.0-smoothstep(0.990,1.0,clothPosition.z);
               #ifdef LOW_SURFACE_GPU
               gl_FragColor=vec4(clothLighting,exitFade);
               #else
@@ -2874,7 +2889,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(f.t-lastDrawn>=step||f===frames.at(-1)){run.push({f,age});lastDrawn=f.t;}
       }
       if(run.length>1)runs.push(run);
+      const oldest=runs[0]?.[0];
+      // Add a zero-height drawing endpoint only when measured history has
+      // actually reached the rear. A seek gap still stays open.
+      if(oldest&&oldest.age>=span-.18&&oldest.age<span)
+        runs[0].unshift({f:oldest.f,age:span});
       const front=cameraMoved&&cy<0;
+      const clothPoint=(x,age,y)=>{
+        const scale=surfaceTailScale(age/span);
+        return project(.5+(x-.5)*scale,age,y*scale);
+      };
       function tangent(a,b,da,db){
         // Weighted harmonic derivative: zero at peaks/dips; shared on adjoining faces.
         if(!da||!db||a*b<=0)return 0;
@@ -2900,7 +2924,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         for(let r=0;r<m;r++){
           const track=[],dx=[],sh=[],xs=xsByRow[r];
           for(let i=0;i<n;i++){
-            track.push(project(xs[i],rows[r].age,H[r][i]));
+            track.push(clothPoint(xs[i],rows[r].age,H[r][i]));
             dx.push(slope(r,i,0));
             const l=Math.max(0,i-2),u=Math.min(n-1,i+2),a=Math.max(0,r-2),b=Math.min(m-1,r+2);
             const fz=(at(r,u)-at(r,l))*.10/Math.max(.018,xs[u]-xs[l]);
@@ -2914,8 +2938,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
           if(lo===hi)return null;
           const xs=xsByRow[r],d=(xs[j]-xs[i])/3;
           const limit=v=>Math.max(Math.min(lo,hi),Math.min(Math.max(lo,hi),v));
-          return [project(xs[i]+d,rows[r].age,limit(lo+FX[r][i]*d)),
-            project(xs[j]-d,rows[r].age,limit(hi-FX[r][j]*d))];
+          return [clothPoint(xs[i]+d,rows[r].age,limit(lo+FX[r][i]*d)),
+            clothPoint(xs[j]-d,rows[r].age,limit(hi-FX[r][j]*d))];
         }));
         function freqEdge(r,i,j){
           const f=j>i,pair=curves[r][Math.min(i,j)],end=P[r][j];
