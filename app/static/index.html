@@ -614,7 +614,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <div id="dubRegionLegend" class="dv-region-legend" hidden>
         <span>Band level</span>
         <span id="dub3DColorKey" class="dv-region-scale">Quiet <i aria-hidden="true"></i> Strongest</span>
-        <span id="dub2DColorKey" class="dv-2d-key" hidden aria-label="Spectrum levels from minus 83 to minus 14 analyzer decibels. Not a clipping meter." title="FFT level, not peak dBFS or LUFS">−83 <i aria-hidden="true"></i> −14 dB</span>
+        <span id="dub2DColorKey" class="dv-2d-key" hidden aria-label="Spectrum levels from minus 83 to minus 14 analyzer decibels. Pure white marks a band at the display ceiling, not waveform clipping." title="Pure white: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.">−83 <i aria-hidden="true"></i> −14 dB</span>
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="3D frequency surface: bass to treble, with connected measured rows of the last six seconds."></canvas>
       <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Linear frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
@@ -1805,6 +1805,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // Use identical colors for measured bins everywhere. Only unobserved time
   // or unavailable FFT cells get the graph's separate empty background.
   const measuredColorIndex=v=>Math.round(clip(v)*64);
+  // In the 2D palette only, white is a ceiling hit, not a rounding bucket.
+  const spectrum2DColorIndex=v=>v>=1?64:Math.min(63,measuredColorIndex(v));
   // Web Audio's windowed FFT is not a sample-peak meter. Give it headroom
   // to distinguish hot signals instead of flattening everything above -24.
   const spectrumLevel=db=>clip((db+83)/69);
@@ -1840,7 +1842,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           visible=clip(level+.18*Math.sin(Math.PI*(peak+93)/26));
         }
       }
-      fineInk[i]=measuredColorIndex(visible);
+      fineInk[i]=spectrum2DColorIndex(visible);
       // Capture independent weak narrow peaks for framing only. Ignore a
       // diffuse rise in the noise floor; leave audio and display level alone.
       if(evidenceInk&&peak>-93&&peak< -72&&end-start>=8){
@@ -1865,7 +1867,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         surfaceFineHz[j-bassCols*3]=surfacePeakHz(data,best,ctx.sampleRate/analyser.fftSize,detailBounds[j],detailBounds[j+1]);
       }
       fitEvidenceLevel[j]=Number.isFinite(peak)?fitBinLevel(peak):0;
-      return Number.isFinite(peak)?measuredColorIndex(spectrumLevel(peak)):0;
+      return Number.isFinite(peak)?spectrum2DColorIndex(spectrumLevel(peak)):0;
     });
   }
   // Each display pixel covers a real Hz interval. Use its strongest valid
@@ -1912,14 +1914,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const [first,end]=spec[y].fine;
           for(let j=first;j<end;j++){
             const hi=j-upperFirstCol*3;
-            const v=hi<0?f.detail[j]:(f.upper2D?.[hi]===255?255:measuredColorIndex(f.upper[hi]));
+            const upperInk=hi>=0?f.upper2D?.[hi]:undefined;
+            const v=hi<0?f.detail[j]:upperInk===255||upperInk===64?upperInk:
+              Math.min(63,measuredColorIndex(f.upper[hi]));
             if(v>=0&&v<=64&&v>level)level=v;
           }
         }else if(f){
           // Older/editor preview frames without finer bins are still real
           // measurements. Never substitute an unedited high-resolution row.
           const [first,end]=spec[y].coarse;
-          for(let j=first;j<end;j++)if(visibleCols[j])level=Math.max(level,measuredColorIndex(f.v[j]));
+          for(let j=first;j<end;j++)if(visibleCols[j])level=Math.max(level,spectrum2DColorIndex(f.v[j]));
         }
         const rgb=detailRGB[level],offset=4*(y*px+x);
         pixels[offset]=rgb?.[0]??8;pixels[offset+1]=rgb?.[1]??15;pixels[offset+2]=rgb?.[2]??27;pixels[offset+3]=255;
