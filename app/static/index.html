@@ -411,6 +411,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <div class="dv-region-tools">
       <button id="dubRegionToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas">2D view</button>
+      <button id="dubDetailToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden>Detail view</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
       <button id="dubBandSolo" type="button" aria-pressed="false" aria-controls="dubBandAxis dubViewerCanvas">Solo</button>
@@ -1265,7 +1266,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const regionToggle=byId('dubRegionToggle'),regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
   const cols = 36, history = [], span = 6, frameGap = 1/30;
-  let flatMode=false,lastFlatPaint=-Infinity,editDragRect=null;
+  const detailToggle=byId('dubDetailToggle');
+  let flatMode=false,detailMode=false,lastFlatPaint=-Infinity,editDragRect=null;
+  const detailRows=108; // Three separately measured cells per standard band.
+  let detailBounds=[];
+  let detailRanges=[];
+  const detailRaster=document.createElement('canvas');
+  detailRaster.width=detailRows;detailRaster.height=180;
+  const detailG=detailRaster.getContext('2d',{alpha:false});
+  const detailPixels=detailG?.createImageData(detailRaster.width,detailRaster.height);
   let regionView=null,regionStart=null,regionEnd=null,regionPointer=null,regionCursor=null;
   const regionHint='Snapshot · Tap a measured cell or drag a box across time and frequency.';
   const liveFlatHint='Live 2D · Snapshot freezes the map for selection without pausing playback.';
@@ -1303,7 +1312,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const frozen=Boolean(regionView);
     regionToggle.setAttribute('aria-pressed',String(flatMode));
     regionToggle.textContent=flatMode?'Back to 3D':'2D view';
-    regionSnapshot.hidden=!flatMode;
+    detailToggle.hidden=!flatMode;
+    detailToggle.disabled=frozen;
+    detailToggle.title=frozen?'Resume live to open Detail view':'';
+    detailToggle.setAttribute('aria-pressed',String(detailMode));
+    detailToggle.textContent=detailMode?'Back to standard 2D':'Detail view';
+    regionSnapshot.hidden=!flatMode||detailMode;
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
     regionSnapshot.textContent=frozen?'Resume live':'Snapshot';
     regionSnapshot.disabled=!frozen&&!snapshot().frames.length;
@@ -1313,11 +1327,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
     else canvas.removeAttribute('aria-describedby');
     if(frozen)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen?'group':'img');
-    canvas.setAttribute('aria-label',frozen
+    canvas.setAttribute('aria-label',detailMode
+      ?'Live Detail spectrogram, bass on the left, treble on the right, newest sound at the bottom, read-only.'
+      :frozen
       ?'Select a region in the snapshot. Drag, or use arrow keys then Enter to set each corner. Escape clears the box.'
       :flatMode?'Live 2D spectrogram: bass on the left, treble on the right, newest sound at the bottom.'
       :regionAria);
     regionReadout();
+    if(detailMode)regionInfo.textContent='108 frequency divisions · Read-only · Back to standard 2D for Snapshot and gain.';
   }
   function resetRegion(keepSnapshot=false){
     const pointer=regionPointer;
@@ -1327,11 +1344,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     lastFlatPaint=-Infinity;flatControls();
   }
   function toggleFlat(){
-    flatMode=!flatMode;
+    flatMode=!flatMode;detailMode=false;
     resetRegion();paint();
   }
   function toggleSnapshot(){
-    if(!flatMode)return;
+    if(!flatMode||detailMode)return;
     if(regionView){resetRegion();paint();return;}
     const {t,frames}=snapshot();
     if(!frames.length)return;
@@ -1354,6 +1371,54 @@ $("#fileForm").addEventListener("submit", async (event) => {
     return a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',');
   });
   const regionColors=spectralRGB.map(rgb=>'rgb('+rgb+')');
+  const detailRGB=spectralRGB.map(rgb=>rgb.split(',').map(Number));
+  function measureDetail(){
+    return Uint8Array.from(detailRanges,({low,first,last})=>{
+      const data=low?bassBins:bins;
+      if(last<=first)return 255; // No native bin; leave the cell empty.
+      let peak=-Infinity;
+      for(let bin=first;bin<last;bin++)peak=Math.max(peak,data[bin]);
+      return Number.isFinite(peak)?Math.round(regionClamp((peak+83)/59,0,1)*64):0;
+    });
+  }
+  function paintDetail(w,h,t,frames){
+    const p=regionRect(w,h), ph=detailRaster.height, pixels=detailPixels.data, dt=span/ph;
+    const Y=time=>p.y+p.h*(time-t+span)/span;
+    let cursor=0,hasDetail=false;
+    for(let row=0;row<ph;row++){
+      const when=t-span+(row+.5)*dt;
+      while(cursor+1<frames.length&&frames[cursor+1].t<=when)cursor++;
+      const a=frames[cursor],b=frames[cursor+1];
+      const frame=!a?null:b&&Math.abs(b.t-when)<Math.abs(a.t-when)?b:a;
+      const measured=frame?.detail&&Math.abs(frame.t-when)<=.03?frame.detail:null;
+      hasDetail=hasDetail||Boolean(measured);
+      for(let col=0;col<detailRows;col++){
+        const v=visibleCols[Math.floor(col/3)]?measured?.[col]:undefined, rgb=detailRGB[v];
+        const idx=4*(row*detailRows+col);
+        pixels[idx]=rgb?.[0]??8;pixels[idx+1]=rgb?.[1]??15;pixels[idx+2]=rgb?.[2]??27;pixels[idx+3]=255;
+      }
+    }
+    detailG.putImageData(detailPixels,0,0);
+    c.save();c.imageSmoothingEnabled=false;c.drawImage(detailRaster,p.x,p.y,p.w,p.h);
+    c.font='10px ui-monospace, monospace';
+    c.strokeStyle='rgba(153,188,223,.26)';c.lineWidth=1;c.textAlign='left';
+    const timeChip=(time,y)=>{
+      const label=fmt(time), width=c.measureText(label).width+10;
+      c.fillStyle='#142238';c.fillRect(p.x+3,y,width,13);
+      c.fillStyle='#e9f5ff';c.fillText(label,p.x+8,y+10);
+    };
+    for(let mark=Math.max(0,Math.ceil((t-span)/2)*2);mark<t-.4;mark+=2){
+      const y=Y(mark);if(y<p.y+10)continue;
+      c.beginPath();c.moveTo(p.x,y);c.lineTo(p.x+p.w,y);c.stroke();
+      timeChip(mark,y+2);
+    }
+    timeChip(t,p.y+p.h+3);
+    if(!hasDetail){
+      c.fillStyle='#d6e5f2';c.textAlign='center';c.font='13px system-ui,sans-serif';
+      c.fillText('Play to measure detail here',p.x+p.w/2,p.y+p.h*.54);
+    }
+    c.restore();
+  }
   function paintRegion(w,h,{t,frames}){
     const p=regionRect(w,h),b=regionBounds();
     const Y=time=>p.y+p.h*(time-t+span)/span, X=col=>p.x+p.w*col/cols;
@@ -1407,6 +1472,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
   }
   regionToggle.addEventListener('click',toggleFlat);
+  detailToggle.addEventListener('click',()=>{
+    if(!flatMode||regionView||!detailG)return;
+    detailMode=!detailMode;
+    flatControls();lastFlatPaint=-Infinity;paint();begin();
+  });
   regionSnapshot.addEventListener('click',toggleSnapshot);
   regionClear.addEventListener('click',()=>{resetRegion(true);paint();canvas.focus();});
   canvas.addEventListener('pointerdown',e=>{
@@ -1957,6 +2027,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(flatMode)regionSnapshot.disabled=!regionView&&!frames.length;
     const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
+    if(detailMode){
+      paintDetail(w,h,t,frames);paintLevel(t,frames);return;
+    }
     if(flatMode){
       paintRegion(w,h,regionView??{t,frames});paintLevel(t,frames);return;
     }
@@ -2018,6 +2091,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     if(t-last>=frameGap-.003){
       const frame={t,v:analyser?read(t):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
+      if(detailMode&&analyser)frame.detail=measureDetail();
       history.push(frame);remember(frame);
       while(history.length && (t-history[0].t>span || history.length>200))history.shift();
       last=t;
@@ -2308,6 +2382,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
         bins=new Float32Array(analyser.frequencyBinCount);
         bassBins=new Float32Array(bassAnalyser.frequencyBinCount);
         ranges=binRanges(ctx.sampleRate,analyser.fftSize,bassAnalyser.fftSize);
+        detailBounds=Array.from({length:detailRows+1},(_,i)=>i===detailRows?bounds[cols]:
+          bounds[Math.floor(i/3)]*(bounds[Math.floor(i/3)+1]/bounds[Math.floor(i/3)])**((i%3)/3));
+        detailRanges=detailBounds.slice(0,-1).map((f,i)=>{
+          const low=f<320, fft=low?bassAnalyser:analyser, step=ctx.sampleRate/fft.fftSize;
+          return {low,first:Math.max(1,Math.ceil(f/step)),
+            last:Math.min(fft.frequencyBinCount,Math.ceil(detailBounds[i+1]/step))};
+        });
       }
       if(audio.ended || (dur() && audio.currentTime>=dur()-.05)){resetSeek();clear();audio.currentTime=0;seek.value='0';timer();paint();}
       const unlock=ctx.resume(), start=audio.play();await Promise.all([unlock,start]);
