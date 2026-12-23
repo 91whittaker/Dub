@@ -200,6 +200,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-file{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0;border:0}
 .dub-viewer .dv-files:focus-within .dv-pick {outline:2px solid #8ee2e5;outline-offset:2px}
 .dub-viewer .dv-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.dub-viewer .dv-region-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 9px}
+.dub-viewer .dv-region-tools [aria-pressed=true]{background:#18485a;border-color:#62cfe7}
+.dub-viewer .dv-region-tools output{flex:1 1 12rem;color:#bce9f5;font-size:.82rem;font-variant-numeric:tabular-nums}
+.dub-viewer #dubViewerCanvas.dv-region-on{touch-action:none;cursor:crosshair}
 .dub-viewer .dv-stage {border-radius:12px;background:#080f1b;border:1px solid #263451;overflow:hidden}
 .dub-viewer canvas {display:block;width:100%;height:clamp(196px,36vw,300px)}
 .dub-viewer .dv-key{padding:7px 12px;background:#0c1627;font-size:clamp(.48rem,1.7vw,.67rem)}
@@ -328,6 +332,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <option value="loudness">Spectrum + loudness</option>
       </select>
       <span class="dv-name" id="dubViewerName">No audio selected</span>
+    </div>
+    <div class="dv-region-tools">
+      <button id="dubRegionToggle" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" disabled>Select region</button>
+      <button id="dubRegionClear" type="button" hidden>Clear box</button>
+      <output id="dubRegionInfo" aria-live="polite" hidden></output>
     </div>
     <div class="dv-stage">
       <canvas id="dubViewerCanvas" role="img" aria-label="Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance"></canvas>
@@ -1125,7 +1134,130 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const status = byId('dubViewerStatus'), name = byId('dubViewerName'), clock = byId('dubViewerClock');
   const sourceFile = byId('sourceFile');
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
+  const regionToggle=byId('dubRegionToggle'),regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const cols = 40, history = [], span = 6, frameGap = 1/30;
+  let regionView=null,regionStart=null,regionEnd=null,regionPointer=null,regionCursor=null;
+  const regionHint='Drag a box across time and frequency. Read-only; playback is unchanged.';
+  const regionAria='Frequency waterfall: bass on the left, treble on the right, the last six seconds receding into the distance';
+  const regionClamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  const regionFreq=f=>f>=1000?Number((f/1000).toPrecision(3))+' kHz':Number(f.toPrecision(3))+' Hz';
+  function regionTime(t){
+    const ms=Math.round(t*1000), seconds=Math.floor(ms/1000);
+    return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0');
+  }
+  function regionBounds(){
+    if(!regionStart||!regionEnd)return null;
+    return [Math.min(regionStart.col,regionEnd.col),Math.max(regionStart.col,regionEnd.col)+1,
+      Math.min(regionStart.t,regionEnd.t),Math.max(regionStart.t,regionEnd.t)];
+  }
+  function regionReadout(){
+    const b=regionBounds();
+    let msg=b?regionTime(b[2])+' – '+regionTime(b[3])+' · '+regionFreq(bounds[b[0]])+' – '+regionFreq(bounds[b[1]]):regionHint;
+    if(b&&regionPointer===null){
+      let best=null,count=0;
+      for(const f of regionView.frames){
+        if(f.t<b[2]||f.t>b[3])continue;
+        count++;
+        for(let i=b[0];i<b[1];i++)if(f.v[i]>0&&(!best||f.v[i]>best.v))best={i,v:f.v[i],t:f.t};
+      }
+      if(best)msg+=' · Strongest band: '+regionFreq(bounds[best.i])+'–'+regionFreq(bounds[best.i+1])+' at '+regionTime(best.t);
+      else msg+=count?' · Below the spectrum display floor':' · No measured frames in this box';
+    }
+    if(regionInfo.textContent!==msg)regionInfo.textContent=msg;
+    regionClear.hidden=!b;
+  }
+  function resetRegion(keepMode=false){
+    if(regionPointer!==null&&canvas.hasPointerCapture(regionPointer))canvas.releasePointerCapture(regionPointer);
+    regionPointer=null;regionStart=null;regionEnd=null;regionCursor=null;
+    if(!keepMode){
+      regionView=null;
+      regionToggle.setAttribute('aria-pressed','false');
+      regionToggle.textContent='Select region';regionInfo.hidden=true;regionClear.hidden=true;
+      canvas.classList.remove('dv-region-on');
+      canvas.removeAttribute('tabindex');canvas.setAttribute('role','img');
+      canvas.setAttribute('aria-label',regionAria);
+    }else regionReadout();
+  }
+  function startRegion(){
+    if(regionView){resetRegion();paint();return;}
+    const {t,frames}=snapshot();
+    if(!frames.length)return;
+    regionView={t,frames:frames.slice()};
+    regionToggle.setAttribute('aria-pressed','true');regionToggle.textContent='Back to 3D';
+    regionInfo.hidden=false;canvas.classList.add('dv-region-on');canvas.tabIndex=0;
+    canvas.setAttribute('role','group');
+    canvas.setAttribute('aria-label','Select a region. Drag, or use arrow keys then Enter to set each corner. Escape clears the box.');
+    regionReadout();paint();
+  }
+  const regionRect=(w,h)=>({x:w*.065,y:12,w:w*.87,h:h-35});
+  function regionPoint(e){
+    const r=canvas.getBoundingClientRect(),p=regionRect(r.width,r.height);
+    const x=regionClamp((e.clientX-r.left-p.x)/p.w,0,.999999);
+    const age=span*(1-regionClamp((e.clientY-r.top-p.y)/p.h,0,1));
+    return {col:Math.floor(x*cols),t:Math.max(0,regionView.t-age)};
+  }
+  function paintRegion(w,h){
+    const p=regionRect(w,h),{t,frames}=regionView,b=regionBounds();
+    const Y=time=>p.y+p.h*(time-t+span)/span, X=col=>p.x+p.w*col/cols;
+    c.fillStyle='#0b1525';c.fillRect(p.x,p.y,p.w,p.h);
+    // Reuse the measured waterfall values; the flat view removes height/perspective from hit testing.
+    let previous=null;
+    visitStableRows(t,frames,(age,lo,hi,k)=>{
+      if(age===null){previous=null;return;}
+      const y=Y(t-age),top=previous===null?y:previous;
+      for(let i=0;i<cols;i++){
+        const v=lo[i]+(hi[i]-lo[i])*k;
+        c.fillStyle=energyColor(v,.83);
+        c.fillRect(X(i),top,p.w/cols+.25,Math.max(1,y-top));
+      }
+      previous=y;
+    });
+    c.lineWidth=1;c.strokeStyle='#486479';c.font='10px ui-monospace, monospace';
+    for(const age of [6,4,2,0]){
+      if(t-age<0)continue;
+      const y=Y(t-age);
+      c.beginPath();c.moveTo(p.x,y);c.lineTo(p.x+p.w,y);c.stroke();
+      c.fillStyle='#c3d6e7';c.fillText(age===0?regionTime(t).split('.')[0]+' snapshot':regionTime(t-age).split('.')[0],p.x+4,Math.min(h-6,y+12));
+    }
+    if(b){
+      const x=X(b[0]),y=Y(b[2]),rw=X(b[1])-x,rh=Math.max(2,Y(b[3])-y);
+      c.fillStyle='rgba(174,242,255,.17)';c.fillRect(x,y,rw,rh);
+      c.strokeStyle='#dcfbff';c.lineWidth=2;c.strokeRect(x,y,rw,rh);
+    }
+    if(regionCursor){
+      c.strokeStyle='#fff';c.lineWidth=2;c.strokeRect(X(regionCursor.col),Y(regionCursor.t)-3,p.w/cols,6);
+    }
+  }
+  regionToggle.addEventListener('click',startRegion);
+  regionClear.addEventListener('click',()=>{resetRegion(true);paint();canvas.focus();});
+  canvas.addEventListener('pointerdown',e=>{
+    if(!regionView||regionPointer!==null||e.button!==0)return;
+    e.preventDefault();regionCursor=null;regionPointer=e.pointerId;canvas.setPointerCapture(e.pointerId);
+    regionStart=regionEnd=regionPoint(e);regionReadout();paint();
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(!regionView||e.pointerId!==regionPointer)return;
+    regionEnd=regionPoint(e);regionReadout();paint();
+  });
+  canvas.addEventListener('pointerup',e=>{
+    if(!regionView||e.pointerId!==regionPointer)return;
+    regionEnd=regionPoint(e);regionPointer=null;regionReadout();paint();
+  });
+  canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===regionPointer){resetRegion(true);paint();}});
+  canvas.addEventListener('pointercancel',e=>{if(e.pointerId===regionPointer){resetRegion(true);paint();}});
+  canvas.addEventListener('keydown',e=>{
+    if(!regionView||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Escape'].includes(e.key))return;
+    e.preventDefault();
+    if(e.key==='Escape'){resetRegion(true);paint();return;}
+    const t=regionView.t, p=regionCursor??{col:Math.floor(cols/2),t:Math.max(0,t-span/2)};
+    regionCursor={col:regionClamp(p.col+(e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0),0,cols-1),
+                  t:regionClamp(p.t+(e.key==='ArrowUp'?-.1:e.key==='ArrowDown'?.1:0),Math.max(0,t-span),t)};
+    if(e.key==='Enter'){
+      if(!regionStart||regionEnd){regionStart=regionCursor;regionEnd=null;}
+      else regionEnd=regionCursor;
+    }
+    regionReadout();paint();
+  });
   // Retain measured samples separately from the visible six-second window.
   // This cache belongs only to the playing file and never leaves the browser.
   const played = new Map(), cacheHz=15, cacheMax=9000;
@@ -1504,6 +1636,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
     shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');
     c.fillStyle=shade;c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
+    regionToggle.disabled=!regionView&&!frames.length;
+    if(regionView){
+      paintRegion(w,h);paintLevel(t,frames);return;
+    }
     const currentPeaks=frames.length?frames[frames.length-1].peaks:'—';
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
     const project=(x,age,y)=>{
@@ -1562,7 +1698,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       last=t;
     }
     if(t-lastPaint>=1/30-.002 || t<lastPaint){
-      lastPaint=t;paint();timer();
+      lastPaint=t;if(regionView){if(loudnessView())paintLevel(t,history);}else paint();timer();
     }
     raf=requestAnimationFrame(draw);
   }
@@ -1570,7 +1706,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
   function load(newFile) {
     if(!newFile)return;
-    switching=true;resetSeek();played.clear();syncLufs(true,false);resetSummary(newFile);
+    switching=true;resetSeek();resetRegion();played.clear();syncLufs(true,false);resetSummary(newFile);
     selectedPeak=null;visiblePeakMarks=[];peakDetail.textContent='Tap a peak mark to see its time and level.';
     audio.pause();cancel();clear();
     if(objectURL) URL.revokeObjectURL(objectURL);
@@ -1637,7 +1773,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   audio.addEventListener('ended',()=>{play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
   audio.addEventListener('seeking',()=>{syncLufs(true,false);cancel();timer();});
   audio.addEventListener('seeked',()=>{syncLufs();settleSeek();});
-  seek.addEventListener('input',()=>scrub(false));
+  seek.addEventListener('input',()=>{if(regionView)resetRegion();scrub(false);});
   seek.addEventListener('change',()=>scrub(true));
   seek.addEventListener('pointercancel',()=>{if(dragging)scrub(true);});
   seek.addEventListener('blur',()=>{if(dragging)scrub(true);});
