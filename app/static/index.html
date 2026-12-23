@@ -294,8 +294,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-chart-key span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .dub-viewer .dv-chart-key i{display:inline-block;width:8px;height:8px;border-radius:2px}
 .dub-viewer .dv-chart-key .dv-heat{width:29px;height:6px;margin:0}
-.dub-viewer .dv-key-gold{background:#ffba68}
-.dub-viewer .dv-key-near-red{background:#ff244e}
+.dub-viewer .dv-key-rms-cyan{background:#62d9f8}
+.dub-viewer .dv-key-near-yellow{background:#ffe16a}
 .dub-viewer .dv-key-red{width:9px;height:12px;background:#ff1846;box-shadow:0 0 5px #ff355a;position:relative}
 .dub-viewer .dv-key-red::after{content:"";position:absolute;inset:2px 4px;background:#ffb2bc}
 .dub-viewer .dv-peak-detail{color:#cbd9ed;line-height:1.4;margin:5px 0 1px;font-size:.72rem;min-height:1em}
@@ -516,8 +516,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <canvas id="dubViewerLevel" role="img" tabindex="0" aria-label="Mix RMS and sample-peak markers. Tap a marker or use left and right arrow keys to inspect it." aria-describedby="dubPeakDetail"></canvas>
       <div class="dv-chart-key" aria-label="Chart key">
         <span><i class="dv-heat" aria-hidden="true"></i>Band level</span>
-        <span><i class="dv-key-gold" aria-hidden="true"></i>Mix RMS</span>
-        <span><i class="dv-key-near-red" aria-hidden="true"></i>Near full scale (−1 to &lt;0 dBFS)</span>
+        <span><i class="dv-key-rms-cyan" aria-hidden="true"></i>Mix RMS</span>
+        <span><i class="dv-key-near-yellow" aria-hidden="true"></i>Near full scale (−1 to &lt;0 dBFS)</span>
         <span><i class="dv-key-red" aria-hidden="true"></i>Full scale (≥0 dBFS)</span>
       </div>
       <p id="dubPeakDetail" class="dv-peak-detail" aria-live="polite">Tap a peak mark to see its time and level.</p>
@@ -1616,6 +1616,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.beginPath();c.moveTo(x,p.y);c.lineTo(x,p.y+p.h);c.stroke();
       c.fillText(fmt(mark),x,p.y+p.h+15);
     }
+    c.strokeStyle='rgba(153,188,223,.36)';
+    c.strokeRect(p.x,p.y,p.w,p.h);
     c.textAlign='right';c.fillText(fmt(t),p.x+p.w,p.y+p.h+15);
     if(!hasDetail){
       c.fillStyle='#d6e5f2';c.textAlign='center';c.font='13px system-ui,sans-serif';
@@ -1762,7 +1764,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function showDraggedTrail(){
     if(!previewFrame)previewFrame=requestAnimationFrame(()=>{previewFrame=0;paint();});
   }
-  const xyz=[new Float32Array(cols*2),new Float32Array(cols*2)];
+  const xyz=[new Float32Array(cols*4),new Float32Array(cols*4)];
   const magnitudes=[new Float32Array(cols),new Float32Array(cols)];
   let visible=true, lastPaint=-Infinity;
   let seekPreview=null, seekJob=null, seekDelay=0, seekStamp=-Infinity, dragging=false, refreshAfterSeek=false;
@@ -1773,10 +1775,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const bounds=Array.from({length:cols+1},(_,i)=>i<=bassCols
     ?bassFloor*(bassSplit/bassFloor)**(i/bassCols)
     :bassSplit*(trebleTop/bassSplit)**((i-bassCols)/(cols-bassCols)));
-  // Arithmetic midpoints put each existing measured band on an equal-Hz axis.
-  // No analyser, input bands, or filter boundaries are changed by this projection.
-  const linear3DFreq=Array.from({length:cols},(_,i)=>
-    ((bounds[i]+bounds[i+1])*.5-bassFloor)/(trebleTop-bassFloor));
+  // Use the actual support of each measured band, including 20 and 20,000 Hz.
+  // The projection changes; analyser bins and filter boundaries do not.
+  const linear3DEdges=bounds.map(hz=>(hz-bassFloor)/(trebleTop-bassFloor));
   const linear3DTicks=['20 Hz','5,015','10,010','15,005','20 kHz'];
   function axisPosition(hz){
     if(hz<=bounds[0])return 6.5;
@@ -2097,6 +2098,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     return [...byTime.values()].sort((a,b)=>a.t-b.t);
   }
   // Whole-mix peak times are marked only on the separate loudness chart.
+  const chartNearPeakYellow="#ffe16a",chartRmsCyan="#62d9f8";
   function paintPeakTicks(g,marks,segment){
     g.lineCap='round';
     for(const full of [false,true]){
@@ -2108,7 +2110,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         g.moveTo(x0,y0);g.lineTo(x1,y1);
       }
       if(full){g.strokeStyle='rgba(255,30,65,.38)';g.lineWidth=7;g.stroke();}
-      g.strokeStyle=full?fullPeakRed:nearPeakRed;g.lineWidth=full?3.6:2.5;g.stroke();
+      g.strokeStyle=full?fullPeakRed:chartNearPeakYellow;g.lineWidth=full?3.6:2.5;g.stroke();
       if(full){g.strokeStyle=fullPeakCore;g.lineWidth=1;g.stroke();}
     }
     g.lineCap='butt';
@@ -2169,7 +2171,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(frame.t<t-span||!Number.isFinite(frame.level))continue;
       const xy=at(frame.t,frame.level);
       if(lastPoint){
-        mc.strokeStyle='#ffba68';
+        mc.strokeStyle=chartRmsCyan;
         mc.lineWidth=1.8;mc.beginPath();mc.moveTo(...lastPoint);mc.lineTo(...xy);mc.stroke();
       }
       lastPoint=xy;latest=frame.level;
@@ -2184,7 +2186,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       mc.beginPath();mc.moveTo(x-4,y+18);mc.lineTo(x+4,y+18);mc.stroke();
     }
     if(audio.ended&&seekPreview===null&&lastPoint&&frames.length&&t-frames[frames.length-1].t<=.10){
-      const [endX]=at(t,0);mc.strokeStyle='#ffba68';mc.beginPath();mc.moveTo(...lastPoint);mc.lineTo(endX,lastPoint[1]);mc.stroke();
+      const [endX]=at(t,0);mc.strokeStyle=chartRmsCyan;mc.beginPath();mc.moveTo(...lastPoint);mc.lineTo(endX,lastPoint[1]);mc.stroke();
     }
     const rms=latest===null?'— dBFS':latest<=-90?'≤ −90 dBFS':Math.round(latest)+' dBFS';
     const label=latest===null?rms:rms+' RMS'+(Number.isFinite(peak)?' · '+(peak>=0?'≥ 0':peak.toFixed(1))+' peak': '');
@@ -2261,12 +2263,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(!useSideways3D){c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':depthExplore&&depthAnchor!==null?'Trail':'Now',Math.max(4,A[0]-27),A[1]+3);}
     }
     for(let j=0;j<linear3DTicks.length;j++){const f=j/4;c.strokeStyle='#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
-    if(useSideways3D){
-      c.strokeStyle='#728da9';
-      path([project(1,6,0),project(0,6,0),project(0,0,0)]);c.stroke();
-    }
+    c.strokeStyle='#486783';
+    path([project(0,0,0),project(0,span,0),project(1,span,0),project(1,0,0),project(0,0,0)]);c.stroke();
     let prior=null,priorValues=null,slot=0;
-    const cellStride=w<540?3:2;
     // At the rear, draw near rows last as in the front-facing default.
     const visitCameraRows=(visit)=>{
       if(!cameraMoved||cy>=0){visitStableRows(trailTime,trailFrames,visit);return;}
@@ -2276,41 +2275,30 @@ $("#fileForm").addEventListener("submit", async (event) => {
     };
     visitCameraRows((age,lo,hi,k)=>{
       if(age===null){prior=null;priorValues=null;return;}
-      const alpha=(1-age/span)*.82+.12, a=age/span, scale=1-.53*a, y=h*(.84-.58*a), dy=h*(.38-.15*a);
+      const alpha=(1-age/span)*.82+.12;
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
+      c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
       for(let i=0;i<cols;i++){
         const v=lo[i]+(hi[i]-lo[i])*k, drawn=trailHeight(v);values[i]=v;
-        if(useSideways3D){
-          const f=linear3DFreq[i],z=1/(1+.16*f+.09*a);
-          pts[2*i]=w*(.50+(.085+.73*(1-a)+.14*f-.50)*z);
-          pts[2*i+1]=h*(.86-.43*f-.09*a-drawn*(.36-.09*f));
-        }else if(cameraMoved){
-          [pts[2*i],pts[2*i+1]]=project(linear3DFreq[i]-.50,age,drawn);
-        }else{
-        pts[2*i]=w*(.50+(linear3DFreq[i]-.50)*.87*scale+.045*a);pts[2*i+1]=y-drawn*dy;
-        }
-      }
-      if(prior){
-        for(const [first,end] of visibleRuns)for(let i=first;i<end-1;i+=cellStride){
-          const j=Math.min(i+cellStride,end-1), u=2*i, v=2*j;
-          // Coarse cells on mobile still use every measured column for their color.
-          // This top-of-scale band energy is unrelated to whole-mix sample peaks.
-          let strongest=0;
-          for(let col=i;col<=j;col++)strongest=Math.max(strongest,values[col],priorValues[col]);
-          const shade=Math.round(clip(strongest)*64);
-          const opacity=alpha*(.34+.56*strongest**4);
+        if(!visibleCols[i])continue;
+        // A band's two edges share its measured level. Never smear across
+        // neighboring bands to fill a gap or bridge an unmeasured time span.
+        const u=4*i, v0=linear3DEdges[i],v1=linear3DEdges[i+1];
+        [pts[u],pts[u+1]]=project(v0,age,drawn);
+        [pts[u+2],pts[u+3]]=project(v1,age,drawn);
+        const strongest=prior?Math.max(v,priorValues[i]):v;
+        if(!trailHeight(strongest))continue;
+        if(prior){
+          const shade=Math.round(clip(strongest)*64),opacity=alpha*(.34+.56*strongest**4);
           c.fillStyle='rgba('+spectralRGB[shade]+','+opacity+')';
-          c.beginPath();c.moveTo(prior[u],prior[u+1]);c.lineTo(prior[v],prior[v+1]);
-          c.lineTo(pts[v],pts[v+1]);c.lineTo(pts[u],pts[u+1]);c.fill();
+          c.beginPath();c.moveTo(prior[u],prior[u+1]);c.lineTo(prior[u+2],prior[u+3]);
+          c.lineTo(pts[u+2],pts[u+3]);c.lineTo(pts[u],pts[u+1]);c.fill();
+        }
+        if(drawn){
+          c.beginPath();c.moveTo(pts[u],pts[u+1]);c.lineTo(pts[u+2],pts[u+3]);c.stroke();
         }
       }
-      c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
-      c.beginPath();
-      for(const [first,end] of visibleRuns){
-        c.moveTo(pts[2*first],pts[2*first+1]);
-        for(let i=first+1;i<end;i++)c.lineTo(pts[2*i],pts[2*i+1]);
-      }
-      c.stroke();prior=pts;priorValues=values;
+      prior=pts;priorValues=values;
     });
     if(useSideways3D){
       c.font='10px ui-monospace, monospace';c.textAlign='center';
@@ -2331,7 +2319,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.textAlign='center';
       for(let j=0;j<linear3DTicks.length;j++){
         const [x,y]=project(j/4,0,0);
-        c.fillText(linear3DTicks[j],x,y+15);
+        const label=linear3DTicks[j], half=c.measureText(label).width/2;
+        if(x>=0&&x<=w)c.fillText(label,Math.max(half+2,Math.min(w-half-2,x)),y+15);
       }
     }
     c.textAlign='left';
