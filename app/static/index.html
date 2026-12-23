@@ -1459,7 +1459,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumStage=canvas.closest('.dv-stage');
   const palette3D=byId('dub3DColors'),paletteGroup3D=byId('dub3DColorGroup'),paletteMeaning3D=byId('dub3DColorMeaning');
   let useSideways3D=false,useWireframe=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false;
-  const depthTools=byId('dubDepthTools');
+  const depthTools=byId('dubDepthTools'),depthHint=byId('dubDepthHint');
   const depthPoints=new Map();
   const depthTapSlop=8,depthTapTime=420;
   let depthTap=null,depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
@@ -1530,9 +1530,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const tap=depthTap;
     if(tap?.id===e.pointerId)depthTap=null;
     const hadPointer=depthPoints.delete(e.pointerId);
-    if(!hadPointer||!canOrbitDepth()||!depthExplore||tap?.id!==e.pointerId||depthPoints.size)return;
+    if(!hadPointer||!canOrbitDepth()||tap?.id!==e.pointerId||depthPoints.size)return;
     if(e.timeStamp-tap.time<=depthTapTime&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<depthTapSlop){
-      resetDepth();paint();
+      if(depthExplore){resetDepth();paint();}
+      else if(useSurface)toggleSurfaceShape();
     }
   });
   for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
@@ -1547,6 +1548,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     else if(e.key==='+'||e.key==='=')zoomDepth(1.1);
     else if(e.key==='-'||e.key==='−')zoomDepth(1/1.1);
     else if(e.key==='0'||e.key==='Escape'){e.preventDefault();resetDepth();paint();return;}
+    else if(useSurface&&(e.key==='Enter'||e.key===' ')&&!e.repeat){
+      e.preventDefault();
+      if(depthExplore){resetDepth();paint();}
+      else toggleSurfaceShape();
+      return;
+    }
     else return;
     engageDepth();e.preventDefault();paint();
   });
@@ -1611,6 +1618,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const canRotate=canOrbitDepth();
     if(!canRotate&&depthExplore)resetDepth();
     depthTools.hidden=!canRotate;
+    const gestureHint=useSurface
+      ?'Swipe to rotate. Two fingers to pan or zoom. Tap to reset, or switch raised/flat at the default angle.'
+      :'Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.';
+    if(depthHint.textContent!==gestureHint)depthHint.textContent=gestureHint;
     canvas.classList.toggle('dv-explore',canRotate);
     spectrumStage.classList.toggle('dv-sideways-stage',angled);
     spectrumStage.classList.toggle('dv-linear-frequency-3d',!flatMode);
@@ -2597,7 +2608,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return [w*(.5+scale*x)+depthX,h*(horizon+scale*y)+depthY];
     };
   }
-  // Lazy, same-origin Three.js. Only Surface with measured audio requests it.
+  // Same-origin Three.js is warmed off the critical path for the visible Surface.
   let surfaceGPU=null,surfaceBoot=null,surfaceUnavailable=false,surfaceKickPending=false,surfaceLayout=null;
   const surfaceTailStart=.77,surfaceTailEnd=.99;
   const surfaceSnowStart=.875,surfaceSnowFrost=.976,surfaceSnowWhite=.9995;
@@ -3446,7 +3457,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     if(useSurface){
       surfaceLayout={w,h,strips,project,cameraMoved,cy,sy,axis,hasFrames:frames.length>0};
-      if((surfaceGPU||frames.length)&&!paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy))paintCloth();
+      if(surfaceGPU||frames.length){
+        const drawn=paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy);
+        // Paint a single renderer from the first measured frame. Until WebGL
+        // resolves, keep the normal ruler rather than flashing the Canvas mesh.
+        if(!drawn&&surfaceUnavailable)paintCloth();
+      }
     }
     else visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
       if(age===null || (useWireframe&&priorRun!==run)){
@@ -3619,7 +3635,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(analyser){
         frame.surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
         frame.surfaceFineHz=new Float32Array(frame.surfaceFine.length);
-        if(useSurface&&!useColorSurface&&surfaceGPU)frame.frontExtrema=readFrontExtrema();
+        if(useSurface&&!useColorSurface&&!surfaceUnavailable)frame.frontExtrema=readFrontExtrema();
         frame.detail=measureDetail(frame.surfaceFine,frame.surfaceFineHz);frame.upper2D=new Uint8Array(upperCells);
         const weak=new Uint8Array(upperCells);
         frame.upper=measuredUpper(frame.upper2D,weak,surfaceHz);
@@ -3905,13 +3921,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
     beginSummary();paint();begin();
   }
   views.addEventListener('change',selectView);
-  surfaceShape.addEventListener('click',()=>{
+  function toggleSurfaceShape(){
     if(!useSurface)return;
     surfaceFlatMode=!surfaceFlatMode;useColorSurface=surfaceFlatMode;
     surfaceShape.setAttribute('aria-pressed',String(useColorSurface));
     surfaceShape.textContent=useColorSurface?'Surface: Flat':'Surface: 3D';
     flatControls();fitUi();paint();
-  });
+  }
+  surfaceShape.addEventListener('click',toggleSurfaceShape);
   palette3D.addEventListener('change',()=>{
     heat3D=palette3D.value==='heat';paletteMeaning3D.hidden=!heat3D;
     regionLegend.classList.toggle('dv-heat-scale',useColorSurface&&heat3D);
@@ -4255,6 +4272,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   else window.addEventListener('resize',paint);
   window.addEventListener('pagehide',event=>{if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
   paint();
+  const warmVisibleSurface=()=>{if(useSurface&&visible&&!document.hidden)startSurfaceGPU();};
+  if('requestIdleCallback' in window)window.requestIdleCallback(warmVisibleSurface,{timeout:700});
+  else window.setTimeout(warmVisibleSurface,180);
 })();
 </script>
 </body>
