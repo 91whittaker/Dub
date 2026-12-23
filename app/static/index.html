@@ -1073,7 +1073,59 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const sourceFile = byId('sourceFile');
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
   const cols = 36, history = [], span = 6, frameGap = 1/30;
+  // Retain measured samples separately from the visible six-second window.
+  // This cache belongs only to the playing file and never leaves the browser.
+  const played = new Map(), cacheHz=15, cacheMax=9000;
+  let previewFrame=0, lastPeakLabel='—';
+  const cacheIndex=t=>Math.floor(Math.max(0,t)*cacheHz+1e-7);
+  function remember(frame){
+    const k=cacheIndex(frame.t);
+    if(!played.has(k)&&played.size>=cacheMax)played.delete(played.keys().next().value);
+    played.set(k,frame);
+  }
+  function recordedAt(t){
+    const out=[];
+    for(let i=cacheIndex(Math.max(0,t-span));i<=cacheIndex(t);i++){
+      const frame=played.get(i);
+      if(frame&&frame.t>=t-span&&frame.t<=t+.001)out.push(frame);
+    }
+    return out;
+  }
+  function snapshot(){
+    const t=seekPreview===null?audio.currentTime:seekPreview;
+    return {t,frames:seekPreview===null?history:recordedAt(t)};
+  }
+  // Fixed render depths eliminate row-selection shimmer, without smoothing the measurements.
+  const renderAges=[];
+  for(const [older,younger,step] of [[6,3,.22],[3,1.5,.15],[1.5,.4,.09],[.4,0,.045]]){
+    const count=Math.ceil((older-younger)/step);
+    for(let i=0;i<count;i++)renderAges.push(older-(older-younger)*i/count);
+  }
+  renderAges.push(0);
+  function visitStableRows(t,frames,visit){
+    if(!frames.length)return;
+    let i=0;
+    for(const age of renderAges){
+      const want=t-age;
+      if(want<frames[0].t-.05){visit(null);continue;}
+      while(i+1<frames.length && frames[i+1].t<=want)i++;
+      const p=frames[i],q=frames[i+1]||p;
+      if(q.t-p.t>.18 && Math.abs(want-p.t)>.08 && Math.abs(q.t-want)>.08){visit(null);continue;}
+      if(q===p && Math.abs(want-p.t)>.09){visit(null);continue;}
+      if(q.t-p.t>.18){
+        const n=Math.abs(want-p.t)<=Math.abs(q.t-want)?p:q;
+        visit(age,n.v,n.v,0);
+      }else{
+        const k=q===p?0:Math.max(0,Math.min(1,(want-p.t)/(q.t-p.t)));
+        visit(age,p.v,q.v,k);
+      }
+    }
+  }
+  function showDraggedTrail(){
+    if(!previewFrame)previewFrame=requestAnimationFrame(()=>{previewFrame=0;paint();});
+  }
   const xyz=[new Float32Array(cols*2),new Float32Array(cols*2)];
+  const magnitudes=[new Float32Array(cols),new Float32Array(cols)];
   let visible=true, lastPaint=-Infinity;
   let seekPreview=null, seekJob=null, seekDelay=0, seekStamp=-Infinity, dragging=false, refreshAfterSeek=false;
   const scrubGap=85;
@@ -1091,10 +1143,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const label=fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {history.length=0;last=-Infinity;lastPeaks=-Infinity;meter.textContent='— dBFS';peaks.textContent='—';}
+  function clear() {history.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';meter.textContent='— dBFS';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
-    seekDelay=0;seekPreview=null;seekJob=null;seekStamp=-Infinity;dragging=false;refreshAfterSeek=false;
+    if(previewFrame)cancelAnimationFrame(previewFrame);
+    seekDelay=previewFrame=0;seekPreview=null;seekJob=null;seekStamp=-Infinity;dragging=false;refreshAfterSeek=false;
   }
   function seekWork() {
     if(seekDelay){clearTimeout(seekDelay);seekDelay=0;}
@@ -1111,7 +1164,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(end&&!next.final)return;
     if(end&&next.final&&!audio.paused)audio.pause();
     if(Math.abs(audio.currentTime-target)<.015){
-      if(!dragging){seekPreview=null;timer();}
+      if(!dragging){seekPreview=null;timer();paint();}
       return;
     }
     seekStamp=performance.now();
@@ -1120,23 +1173,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function scrub(final) {
     const t=Number(seek.value);
     if(!dur()||!Number.isFinite(t))return;
-    dragging=!final;seekPreview=t;seekJob={t,final};timer();seekWork();
+    dragging=!final;seekPreview=t;seekJob={t,final};timer();showDraggedTrail();seekWork();
   }
   function settleSeek() {
-    const t=audio.currentTime, first=history[0], tail=history[history.length-1];
-    if(first&&tail&&t>=first.t&&t<=tail.t+.18){
-      // Retain real already-measured rows behind a short backward seek, never future rows.
-      while(history.length&&history[history.length-1].t>t)history.pop();
-      last=history.length?history[history.length-1].t:-Infinity;
-      lastPeaks=-Infinity;refreshAfterSeek=false;paint();
-    }else if(audio.paused){
-      clear();refreshAfterSeek=false;paint();
-    }else{
-      // Keep the last painted trace during the decoder seek, then replace it on the first fresh sample.
-      refreshAfterSeek=true;
-    }
+    const t=audio.currentTime, past=recordedAt(t);
+    history.splice(0,history.length,...past);
+    last=past.length?past[past.length-1].t:-Infinity;
+    lastPeakLabel=past.length?past[past.length-1].peaks:'—';
+    lastPeaks=-Infinity;refreshAfterSeek=false;
     if(!dragging&&!seekJob)seekPreview=null;
-    timer();seekWork();begin();
+    timer();paint();seekWork();begin();
   }
   function frequencyPeaks(t) {
     if(t-lastPeaks<.2)return;
@@ -1155,7 +1201,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(top.length>3)top.pop();
     }
     const n=top.length?top.map(p=>p.hz>=1000?(p.hz/1000).toFixed(2)+' kHz':Math.round(p.hz)+' Hz').join(' · '):'—';
-    if(peaks.textContent!==n)peaks.textContent=n;
+    lastPeakLabel=n;
   }
   function rmsLevel() {
     if(!levelTaps.length)return null;
@@ -1174,14 +1220,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
     return Array.from({length:17},(_,a)=>'rgba('+rgb+','+(a/16)+')');
   });
   function energyColor(x,alpha) {return palette[Math.round(clip(x)*16)][Math.round(clip(alpha)*16)];}
-  function paintLevel() {
+  function paintLevel(t,frames) {
     if(!mc||!loudnessView())return;
     const r=meterCanvas.getBoundingClientRect(),d=dpr(),w=r.width,h=r.height;
     if(w<1||h<1)return;
     if(meterCanvas.width!==Math.round(w*d)||meterCanvas.height!==Math.round(h*d)){meterCanvas.width=Math.round(w*d);meterCanvas.height=Math.round(h*d);}
     mc.setTransform(d,0,0,d,0,0);
     mc.clearRect(0,0,w,h);
-    const t=audio.currentTime, left=34,right=w-12,top=9,bottom=h-17;
+    const left=34,right=w-12,top=9,bottom=h-17;
     const at=(x,v)=>[left+(x-(t-span))/span*(right-left),bottom-clip((v+60)/60)*(bottom-top)];
     mc.font='9px ui-monospace,monospace';mc.lineWidth=1;mc.textAlign='left';
     for(const val of [-60,-40,-20,0]){
@@ -1193,7 +1239,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       mc.fillStyle='#99afca';mc.fillText(age?'−'+age+'s':'now',Math.min(x,w-18),h-4);
     }
     let lastPoint=null,latest=null;
-    for(const frame of history){
+    for(const frame of frames){
       if(frame.t<t-span||!Number.isFinite(frame.level))continue;
       const xy=at(frame.t,frame.level);
       if(lastPoint){
@@ -1226,7 +1272,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const shade=c.createLinearGradient(0,0,0,h);
     shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');
     c.fillStyle=shade;c.fillRect(0,0,w,h);
-    const t=audio.currentTime;
+    const {t,frames}=snapshot();
+    const currentPeaks=frames.length?frames[frames.length-1].peaks:'—';
+    if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
     const project=(x,age,y)=>{
       const a=age/span, width=1-.53*a;
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
@@ -1239,24 +1287,22 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.fillStyle='#9cb2ca';c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);
     }
     for(let col=0;col<=6;col++){c.strokeStyle='#213750';path([project(col/6,6,0),project(col/6,0,0)]);c.stroke();}
-    let prior=null,priorFrame=null,slot=0,previousAge=Infinity;
+    let prior=null,priorValues=null,slot=0;
     const hot=loudnessView(), cellStride=w<540?3:2;
-    for(let k=0;k<history.length;k++){
-      const frame=history[k],age=Math.max(0,t-frame.t);
-      if(age>span)continue;
-      // Preserve real timestamps. Draw fresh frames densely, older ones at lower detail.
-      const sliceGap=age<.40?.043:age<1.5?.092:age<3?.145:.23;
-      if(k!==history.length-1&&previousAge-age<sliceGap)continue;
-      previousAge=age;
+    visitStableRows(t,frames,(age,lo,hi,k)=>{
+      if(age===null){prior=null;priorValues=null;return;}
       const alpha=(1-age/span)*.82+.12, a=age/span, scale=1-.53*a, y=h*(.84-.58*a), dy=h*(.38-.15*a);
-      const pts=xyz[slot];slot=1-slot;
-      for(let i=0;i<cols;i++){pts[2*i]=w*(.50+(i/(cols-1)-.50)*.87*scale+.045*a);pts[2*i+1]=y-frame.v[i]*dy;}
+      const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
+      for(let i=0;i<cols;i++){
+        const v=lo[i]+(hi[i]-lo[i])*k;values[i]=v;
+        pts[2*i]=w*(.50+(i/(cols-1)-.50)*.87*scale+.045*a);pts[2*i+1]=y-v*dy;
+      }
       if(prior){
         for(let i=0;i<cols-1;i+=cellStride){
           const j=Math.min(i+cellStride,cols-1), u=2*i, v=2*j;
           c.fillStyle=hot
-            ?energyColor((frame.v[i]+frame.v[j]+priorFrame.v[i]+priorFrame.v[j])*.25,alpha*.58)
-            :'hsla('+(187+i*1.08)+',88%,'+(28+frame.v[i]*24)+'%,'+(alpha*.39)+')';
+            ?energyColor((values[i]+values[j]+priorValues[i]+priorValues[j])*.25,alpha*.58)
+            :'hsla('+(187+i*1.08)+',88%,'+(28+values[i]*24)+'%,'+(alpha*.39)+')';
           c.beginPath();c.moveTo(prior[u],prior[u+1]);c.lineTo(prior[v],prior[v+1]);
           c.lineTo(pts[v],pts[v+1]);c.lineTo(pts[u],pts[u+1]);c.fill();
         }
@@ -1264,14 +1310,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=age<.1?1.7:1;
       c.beginPath();c.moveTo(pts[0],pts[1]);
       for(let i=2;i<pts.length;i+=2)c.lineTo(pts[i],pts[i+1]);
-      c.stroke();prior=pts;priorFrame=frame;
-    }
-    if(!history.length){
+      c.stroke();prior=pts;priorValues=values;
+    });
+    if(!frames.length){
       c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
-      c.fillText(audio.getAttribute('src')?'Press Play to see frequency trails':'Choose audio to begin',w/2,h*.51);
+      c.fillText(!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
       c.textAlign='left';
     }
-    paintLevel();
+    paintLevel(t,frames);
   }
   function draw() {
     raf=0;
@@ -1279,7 +1325,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const t=audio.currentTime;
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     if(t-last>=frameGap-.003){
-      history.push({t,v:analyser?read(t):silent,level:rmsLevel()});
+      const frame={t,v:analyser?read(t):silent,level:rmsLevel(),peaks:lastPeakLabel};
+      history.push(frame);remember(frame);
       while(history.length && (t-history[0].t>span || history.length>200))history.shift();
       last=t;
     }
@@ -1292,7 +1339,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
   function load(newFile) {
     if(!newFile)return;
-    switching=true;resetSeek();
+    switching=true;resetSeek();played.clear();
     audio.pause();cancel();clear();
     if(objectURL) URL.revokeObjectURL(objectURL);
     objectURL=URL.createObjectURL(newFile);
