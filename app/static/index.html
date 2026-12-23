@@ -2455,6 +2455,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   // Lazy, same-origin Three.js. Only Surface with measured audio requests it.
   let surfaceGPU=null,surfaceBoot=null,surfaceUnavailable=false,surfaceKickPending=false,surfaceLayout=null;
   const surfaceTailStart=.77,surfaceTailEnd=.99;
+  const surfaceSnowStart=.94,surfaceSnowWhite=.995;
   function surfaceTailScale(age){
     const q=clip((age-surfaceTailStart)/(surfaceTailEnd-surfaceTailStart));
     return 1-q*q*(3-2*q);
@@ -2514,7 +2515,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         `;
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:software?{LOW_SURFACE_GPU:1}:{},
-          uniforms:{surfaceSlide:{value:0},
+          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},
             surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()}},
 
           vertexShader:`
@@ -2575,15 +2576,21 @@ $("#fileForm").addEventListener("submit", async (event) => {
             #ifdef LOW_SURFACE_GPU
             varying vec3 clothLighting;
             #endif
+            uniform float surfaceBlue;
             void main(){
               if(clothPosition.z>=1.0)discard;
               float exitFade=1.0-smoothstep(0.990,1.0,clothPosition.z);
               #ifdef LOW_SURFACE_GPU
-              gl_FragColor=vec4(clothLighting,exitFade);
+              vec3 cloth=clothLighting;
               #else
               vec3 cloth=satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z);
-              gl_FragColor=vec4(cloth,exitFade);
               #endif
+              // A height-based snowcap sits above the lighting, not in the FFT or level meters.
+              if(surfaceBlue>0.5){
+                float cap=smoothstep(${surfaceSnowStart},${surfaceSnowWhite},clothPosition.y/0.37);
+                cloth=mix(cloth,vec3(1.0),cap);
+              }
+              gl_FragColor=vec4(cloth,exitFade);
             }
           `
         });
@@ -2594,7 +2601,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           surfaceGPU=null;if(useSurface)paint();
         },{once:true});
         canvas.after(el);
-        surfaceGPU={el,r,G,attrs,index,scene,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
+        surfaceGPU={el,r,G,attrs,index,scene,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
         if(useSurface)paint();
       }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface)paint();}
     }).catch(()=>{surfaceUnavailable=true;if(useSurface)paint();});
@@ -2695,6 +2702,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       if(run.length>1)runs.push(run);
       const pos=attrs.position.array,col=attrs.pigment.array,nor=attrs.normal.array,idx=index.array;
       let count=0,faces=0;const topology=[];const pigmentRamp=heat3D?surfaceHeatPigment:surfacePigment;
+      surfaceGPU.blue.value=heat3D?0:1;
       for(const rows of runs)for(const strip of strips){
         const C=strip.length,base=count;
         if(C<2)continue;
@@ -2978,6 +2986,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
             };
             trace(r,i,j);c.lineTo(P[rr][j][0],P[rr][j][1]);trace(rr,j,i);
             c.closePath();c.fill();
+          }
+          // Match the GPU snowcap in the fallback without whitening entire faces.
+          if(!heat3D){
+            const edge=front?r:rr, taper=surfaceTailScale(rows[edge].age/span);
+            c.fillStyle='#fff';
+            for(let i=0;i<n;i++){
+              const cap=clip((H[edge][i]*taper-surfaceSnowStart)/(surfaceSnowWhite-surfaceSnowStart));
+              if(!cap)continue;
+              const [x,y]=P[edge][i];
+              c.globalAlpha=cap*cap*(3-2*cap);
+              c.beginPath();c.arc(x,y,1.35,0,2*Math.PI);c.fill();
+            }
+            c.globalAlpha=1;
           }
         }
       }
