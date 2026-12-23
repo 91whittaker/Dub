@@ -226,6 +226,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-region-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px;padding:6px 9px;background:#0c1729;border-bottom:1px solid #25364d;color:#cee3f4;font-size:.68rem;line-height:1.35}
 .dub-viewer .dv-region-scale{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:#c7d9ec}
 .dub-viewer .dv-region-scale i{display:inline-block;width:76px;height:6px;border-radius:4px;background:linear-gradient(90deg,#172d58,#205fb5 38%,#20b8e8 65%,#92d9ff 90%,#f5fcff 98%,#fff)}
+.dub-viewer .dv-region-legend.dv-heat-scale i{background:linear-gradient(90deg,#070f0f,#137c31 43%,#34a440 64%,#c3db35 77%,#ffd32e 85%,#ff651c 92%,#ff2317)}
 @media(max-width:430px){.dub-viewer .dv-region-on + .dv-band-axis small{display:none}.dub-viewer .dv-region-on + .dv-band-axis{height:35px}.dub-viewer .dv-region-on + .dv-band-axis button{min-height:35px}}
 
 .dub-viewer .dv-stage {border-radius:12px;background:#080f1b;border:1px solid #263451;overflow:hidden}
@@ -469,6 +470,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <option value="depth">3D waterfall</option>
           <option value="depth-mesh">3D wireframe</option>
           <option value="depth-surface" selected>3D surface</option>
+          <option value="depth-color">3D flat surface</option>
           <option value="sideways">3D sideways</option>
           <option value="2d">2D spectrum</option>
           <option value="detail">2D Detail</option>
@@ -477,6 +479,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <option value="depth+loudness">3D waterfall + loudness</option>
           <option value="depth-mesh+loudness">3D wireframe + loudness</option>
           <option value="depth-surface+loudness">3D surface + loudness</option>
+          <option value="depth-color+loudness">3D flat surface + loudness</option>
           <option value="sideways+loudness">3D sideways + loudness</option>
           <option value="2d+loudness">2D spectrum + loudness</option>
           <option value="detail+loudness">2D Detail + loudness</option>
@@ -1423,7 +1426,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
   const palette3D=byId('dub3DColors'),paletteGroup3D=byId('dub3DColorGroup'),paletteMeaning3D=byId('dub3DColorMeaning');
-  let useSideways3D=false,useWireframe=false,useSurface=views.value.split('+')[0]==='depth-surface',heat3D=false;
+  let useSideways3D=false,useWireframe=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false;
   const depthToggle=byId('dubDepthExplore'),depthTools=byId('dubDepthTools');
   const depthPoints=new Map();
   let depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
@@ -1553,7 +1556,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
     regionSnapshot.textContent=frozen?'Resume live':'Snapshot';
     regionSnapshot.disabled=!frozen&&!snapshot().frames.length;
-    regionInfo.hidden=regionLegend.hidden=!flatMode;
+    regionInfo.hidden=!flatMode;
+    regionLegend.hidden=!flatMode&&!useColorSurface;
+    regionLegend.classList.toggle('dv-heat-scale',useColorSurface&&heat3D);
     canvas.classList.toggle('dv-region-on',frozen);
     if(flatMode||angled)canvas.setAttribute('aria-describedby',flatMode?'dubRegionLegend':'dub3DAngleKey');
     else canvas.removeAttribute('aria-describedby');
@@ -1566,6 +1571,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
       :flatMode?'Live 2D spectrogram: time left to right, bass at bottom, treble at top.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
+      :useColorSurface?'Flat 3D spectrogram: bass to treble, six seconds of scrolling time; color shows measured band energy, not height.'
       :depthExplore?'Interactive frequency waterfall camera'
       :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.'
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
@@ -2408,14 +2414,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const hz=fine===undefined?frame.surfaceHz?.[j>=0?upperFirstCol+j:i]:frame.surfaceFineHz?.[fine];
     return hz>axis.lo&&hz<axis.hi?frequencyPosition(hz,axis):x;
   }
-  function surfaceKnotHeight(frame,[,i,j,fine]){
+  function surfaceKnotHeight(frame,[,i,j,fine],colorOnly=useColorSurface){
     if(j===-2||j===-3)return 0;
     if(fine!==undefined){
       const k=fine+bassCols*3;
-      return trailHeight(frame.surfaceFine?.[fine]??0,(detailBounds[k]+detailBounds[k+1])*.5);
+      const level=frame.surfaceFine?.[fine]??0;
+      return colorOnly?level:trailHeight(level,(detailBounds[k]+detailBounds[k+1])*.5);
     }
     const hz=j<0?bassFloor+linear3DCenters[i]*(trebleTop-bassFloor):upperCenters[j];
-    return trailHeight(j>=0&&frame.upper?frame.upper[j]:frame.v[i],hz);
+    const level=j>=0&&frame.upper?frame.upper[j]:frame.v[i];
+    return colorOnly?level:trailHeight(level,hz);
   }
   function read(t,surfaceHz) {
     analyser.getFloatFrequencyData(bins);bassAnalyser.getFloatFrequencyData(bassBins);
@@ -2532,13 +2540,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
         `;
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:software?{LOW_SURFACE_GPU:1}:{},
-          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},
+          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},
             surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()}},
 
           vertexShader:`
             ${SATIN_LIGHT}
             attribute vec3 pigment;
             uniform float surfaceSlide;
+            uniform float surfaceFlat;
             uniform vec4 surfaceCamera;
             uniform vec2 surfacePan;
             varying vec3 clothNormal;
@@ -2553,7 +2562,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
               clothPosition.z+=surfaceSlide/6.0;
               // At the rear, lower each band onto its own frequency baseline.
               // Never compress X: that would move the ridges to the wrong Hz.
-              if(clothPosition.z>${surfaceTailStart}){
+              if(surfaceFlat<0.5 && clothPosition.z>${surfaceTailStart}){
                 float tailU=clamp((clothPosition.z-${surfaceTailStart})/(${surfaceTailEnd}-${surfaceTailStart}),0.0,1.0);
                 float taper=1.0-tailU*tailU*(3.0-2.0*tailU);
                 float slope=-6.0*tailU*(1.0-tailU)/(${surfaceTailEnd}-${surfaceTailStart});
@@ -2563,7 +2572,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
               clothRay=normalize(vec3(surfaceCamera.w>0.0?surfaceCamera.y*.80:0.0,.59,
                 surfaceCamera.w>0.0?-surfaceCamera.x*.80:-.80));
               #ifdef LOW_SURFACE_GPU
-              clothLighting=satinShade(clothNormal,pigment,clothRay,clothPosition.z);
+              clothLighting=surfaceFlat>0.5?pigment:satinShade(clothNormal,pigment,clothRay,clothPosition.z);
               #endif
               float age=min(clothPosition.z,1.0);
               float x=clothPosition.x;
@@ -2594,9 +2603,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
             varying vec3 clothLighting;
             #endif
             uniform float surfaceBlue;
+            uniform float surfaceFlat;
             void main(){
               if(clothPosition.z>=1.0)discard;
               float exitFade=1.0-smoothstep(0.990,1.0,clothPosition.z);
+              if(surfaceFlat>0.5){gl_FragColor=vec4(clothPigment,exitFade);return;}
               #ifdef LOW_SURFACE_GPU
               vec3 cloth=clothLighting;
               #else
@@ -2618,7 +2629,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           surfaceGPU=null;if(useSurface)paint();
         },{once:true});
         canvas.after(el);
-        surfaceGPU={el,r,G,attrs,index,scene,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
+        surfaceGPU={el,r,G,attrs,index,scene,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
         if(useSurface)paint();
       }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface)paint();}
     }).catch(()=>{surfaceUnavailable=true;if(useSurface)paint();});
@@ -2666,10 +2677,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     surfaceAttacks.set(b,{previous:a.t,rising:false});return false;
   }
-  const surfaceKnotCache=new WeakMap(),surfaceStripsByAxis=new WeakMap();
+  const surfaceKnotCache=new WeakMap(),surfaceColorCache=new WeakMap(),surfaceStripsByAxis=new WeakMap();
   function surfaceMeasuredProfile(frame,strip,axis){
-    let cache=surfaceKnotCache.get(strip);
-    if(!cache){cache=new WeakMap();surfaceKnotCache.set(strip,cache);}
+    const memo=useColorSurface?surfaceColorCache:surfaceKnotCache;
+    let cache=memo.get(strip);
+    if(!cache){cache=new WeakMap();memo.set(strip,cache);}
     let profile=cache.get(frame);
     if(!profile){
       profile={t:frame.t,x:Float32Array.from(strip,v=>surfaceX(frame,v,axis)),
@@ -2720,6 +2732,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const pos=attrs.position.array,col=attrs.pigment.array,nor=attrs.normal.array,idx=index.array;
       let count=0,faces=0;const topology=[];const pigmentRamp=heat3D?surfaceHeatPigment:surfacePigment;
       surfaceGPU.blue.value=heat3D?0:1;
+      const colorOnly=useColorSurface;
+      surfaceGPU.flat.value=colorOnly?1:0;
       for(const rows of runs)for(const strip of strips){
         const C=strip.length,base=count;
         if(C<2)continue;
@@ -2749,17 +2763,22 @@ $("#fileForm").addEventListener("submit", async (event) => {
         for(let y=0;y<R;y++)for(let x=0;x<C;x++){
           const xx=xxByRow[y],u=xx[x],age=Math.max(0,t-tt[y]),zz=age/span,hv=rows2[y][x];
           const k=3*count++;
-          pos[k]=u;pos[k+1]=hv*.37;pos[k+2]=zz;
+          pos[k]=u;pos[k+1]=colorOnly?0:hv*.37;pos[k+2]=zz;
+          if(!colorOnly){
           const dx0=Math.max(0,x-1),dx1=Math.min(C-1,x+1),dy0=Math.max(0,y-1),dy1=Math.min(R-1,y+1);
           const dx=(rows2[y][dx1]-rows2[y][dx0])*.37/Math.max(.005,xx[dx1]-xx[dx0]);
           const dz=(rows2[dy0][x]-rows2[dy1][x])*.37/Math.max(.012,(tt[dy1]-tt[dy0])/span);
           const len=Math.sqrt(dx*dx+1+dz*dz);
           nor[k]=-dx/len;nor[k+1]=1/len;nor[k+2]=-dz/len;
-          const rgb=pigmentRamp[Math.round(clip(.14+.86*hv)*64)];
+          }
+          const rgb=pigmentRamp[Math.round(clip(colorOnly?hv:.14+.86*hv)*64)];
           col.set(rgb,k);
         }
       }
-      if(count)for(const a of Object.values(attrs)){a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;}
+      if(count)for(const a of Object.values(attrs)){
+        if(colorOnly&&a===attrs.normal)continue;
+        a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;
+      }
       const oldTopology=surfaceGPU.topology;
       if(!oldTopology||oldTopology.length!==topology.length||topology.some((v,i)=>v!==oldTopology[i])){
         let at=0;
@@ -2916,12 +2935,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const oldest=runs[0]?.[0];
       // Add a zero-height drawing edge only when measured history reaches
       // the rear. Each frequency closes in place; a seek gap stays open.
-      if(oldest&&oldest.age>=span-.18&&oldest.age<span)
+      if(!useColorSurface&&oldest&&oldest.age>=span-.18&&oldest.age<span)
         runs[0].unshift({f:oldest.f,age:span});
       const front=cameraMoved&&cy<0;
       const clothPoint=(x,age,y)=>{
-        const scale=surfaceTailScale(age/span);
-        return project(x,age,y*scale);
+        return project(x,age,useColorSurface?0:y*surfaceTailScale(age/span));
       };
       function tangent(a,b,da,db){
         // Weighted harmonic derivative: zero at peaks/dips; shared on adjoining faces.
@@ -2949,6 +2967,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const track=[],dx=[],sh=[],xs=xsByRow[r];
           for(let i=0;i<n;i++){
             track.push(clothPoint(xs[i],rows[r].age,H[r][i]));
+            if(useColorSurface){dx.push(0);sh.push(0);continue;}
             dx.push(slope(r,i,0));
             const l=Math.max(0,i-2),u=Math.min(n-1,i+2),a=Math.max(0,r-2),b=Math.min(m-1,r+2);
             const fz=(at(r,u)-at(r,l))*.10/Math.max(.018,xs[u]-xs[l]);
@@ -2959,7 +2978,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         }
         const curves=P.map((points,r)=>points.slice(0,-1).map((_,i)=>{
           const j=i+1,lo=H[r][i],hi=H[r][j];
-          if(lo===hi)return null;
+          if(useColorSurface||lo===hi)return null;
           const xs=xsByRow[r],d=(xs[j]-xs[i])/3;
           const limit=v=>Math.max(Math.min(lo,hi),Math.min(Math.max(lo,hi),v));
           return [clothPoint(xs[i]+d,rows[r].age,limit(lo+FX[r][i]*d)),
@@ -2977,6 +2996,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const colorAt=i=>{
             const j=i+1,h1=H[r][i],h2=H[r][j],h3=H[rr][i],h4=H[rr][j];
             const average=(h1+h2+h3+h4)*.25,high=Math.max(h1,h2,h3,h4);
+            if(useColorSurface)return Math.round(clip(average)*64);
             const sheen=(light[r][i]+light[r][j]+light[rr][i]+light[rr][j])*.25;
             return 2*Math.round(clip(.14+average*.60+high*.26+(sheen-.83)*.18)*32);
           };
@@ -2990,7 +3010,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           }
           if(cameraMoved&&sy<0)groups.reverse();
           for(const [i,j,shade] of groups){
-            c.fillStyle='rgba('+paletteRGB[shade]+','+(.86+.12*depth)+')';
+            c.fillStyle='rgba('+paletteRGB[shade]+','+(useColorSurface?1:.86+.12*depth)+')';
             c.beginPath();c.moveTo(P[r][i][0],P[r][i][1]);
             const trace=(row,from,end)=>{
               const dir=end>from?1:-1;
@@ -3005,7 +3025,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             c.closePath();c.fill();
           }
           // Match the GPU snowcap in the fallback without whitening entire faces.
-          if(!heat3D){
+          if(!heat3D&&!useColorSurface){
             const edge=front?r:rr, taper=surfaceTailScale(rows[edge].age/span);
             c.fillStyle='#fff';
             for(let i=0;i<n;i++){
@@ -3457,7 +3477,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const modeChanged=nextFlat!==flatMode||nextDetail!==detailMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;detailMode=nextDetail;useSideways3D=nextSideways;
     paletteGroup3D.hidden=nextFlat;
-    useWireframe=mode==='depth-mesh';useSurface=mode==='depth-surface';
+    useWireframe=mode==='depth-mesh';useColorSurface=mode==='depth-color';
+    useSurface=mode==='depth-surface'||useColorSurface;
     if(modeChanged)resetRegion();
     else flatControls();
     levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||!loudnessView();
@@ -3466,6 +3487,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   views.addEventListener('change',selectView);
   palette3D.addEventListener('change',()=>{
     heat3D=palette3D.value==='heat';paletteMeaning3D.hidden=!heat3D;
+    regionLegend.classList.toggle('dv-heat-scale',useColorSurface&&heat3D);
     if(!flatMode)paint();
   });
   const signalPanel=byId('dubSignalGenerator'),signalPreset=byId('dubSignalPreset'),signalHz=byId('dubSignalHz'),
