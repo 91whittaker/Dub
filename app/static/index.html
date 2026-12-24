@@ -1173,7 +1173,14 @@ $("#again").addEventListener("click", () => {
 
 let localMode = "bpm", linkedAudioFile=null;
 let localObjectURL = "";
-let localBusy = false;
+let localBusy = false, localRequest = null;
+function cancelBpmAnalysis(){
+  const request=localRequest;
+  if(request?.mode!=='bpm')return;
+  localRequest=null;localBusy=false;request.xhr?.abort();
+  for(const control of $("#fileForm").elements)control.disabled=false;
+  clearLocalResult();
+}
 
 const DUB_FEEDBACK_KEY = "dub-confirmed-feedback-v1";
 let dubFeedbackCurrent = null;
@@ -1310,11 +1317,12 @@ for (const button of document.querySelectorAll("[data-mode]")) {
   });
 }
 // Native upload events report bytes actually sent, not a simulated timer.
-function submitLocalFile(url, file, mode) {
+function submitLocalFile(url, file, mode, request) {
   return new Promise((resolve,reject) => {
-    const xhr = new XMLHttpRequest();
+    const xhr = request.xhr = new XMLHttpRequest();
     const stage = mode === "bpm" ? "Finding the BPM…" : "Converting your file…";
     const show = (state,text,pct=null) => {
+      if(localRequest!==request)return;
       setDeck(fileMeter,state,text,pct);
       if ($("#fileStatus").textContent !== text) $("#fileStatus").textContent = text;
     };
@@ -1351,14 +1359,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const mode = localMode;
   const format = $("#fileFormat").value;
   const query = mode === "convert" ? "?" + new URLSearchParams({format, quality:$("#fileQuality").value}) : "?preview=meter";
+  const request=localRequest={mode};
   localBusy = true;
-  for (const control of $("#fileForm").elements) control.disabled = true;
+  for (const control of $("#fileForm").elements) if(mode!=='bpm'||control.id!=='sourceFile')control.disabled = true;
   setDeck(fileMeter,"scan","Uploading");
   $("#fileStatus").textContent = "Uploading…";
   try {
-    const r = await submitLocalFile("/api/file/" + mode + query, file, mode);
+    const r = await submitLocalFile("/api/file/" + mode + query, file, mode, request);
+    if(localRequest!==request)return;
     if (mode === "bpm") {
       const result = JSON.parse(await r.text());
+      if(localRequest!==request)return;
       showDubFeedback(result);
       const meter = result.experimental_preview?.meter || "Unclear";
       $("#dubMeterValue").textContent = meter + (result.experimental_preview?.confidence === "estimated" ? " (estimated)" : "");
@@ -1379,11 +1390,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     setDeck(fileMeter,"done",mode === "bpm" ? "Analysis complete" : "Conversion complete");
   } catch (e) {
+    if(localRequest!==request)return;
     setDeck(fileMeter,"off");
     $("#fileStatus").textContent = e.message || "Connection interrupted. Try again.";
   } finally {
-    localBusy = false;
-    for (const control of $("#fileForm").elements) control.disabled = false;
+    if(localRequest===request){
+      localRequest=null;localBusy=false;
+      for(const control of $("#fileForm").elements)control.disabled=false;
+    }
   }
 });
 
@@ -1463,7 +1477,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const play = byId('dubViewerPlay'), seek = byId('dubViewerSeek');
   const status = byId('dubViewerStatus'), clock = byId('dubViewerClock');
   const sourceFile = byId('sourceFile');
-  let activeSignal=null,signalBusy=false;
+  let activeSignal=null,signalBusy=false,signalEpoch=0;
   const canvas = byId('dubViewerCanvas'), c = canvas.getContext('2d');
   const regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const spectrumAngleKey=byId('dub3DAngleKey');
@@ -4330,63 +4344,89 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   signalPreset.addEventListener('change',()=>{
     if(signalPreset.value!=='tone'&&signalPreset.value!=='sweep')updateSignalFrequency(Number(signalPreset.value));
+    if(!activeSignal)startSignal();
     signalControls();
   });
+  function activateToneControl(){
+    if(!activeSignal)startSignal();
+    else if(activeSignal.live&&audio.paused&&!signalBusy)void startViewerPlayback();
+  }
   signalHz.addEventListener('input',()=>{
     if(!activeSignal)signalPreset.value='tone';
     updateSignalFrequency(signalHz.valueAsNumber);
   });
+  signalHz.addEventListener('change',activateToneControl);
   signalSwipe.addEventListener('input',()=>{
     if(!activeSignal)signalPreset.value='tone';
     updateSignalFrequency(Math.round(signalMin*Math.exp(Number(signalSwipe.value)*signalLog/signalSteps)),true);
+    activateToneControl();
   });
   updateSignalFrequency(signalHz.valueAsNumber);
   signalMonitor.addEventListener('change',setSignalMonitor);
-  signalLoad.addEventListener('click',async()=>{
-    if(activeSignal||signalBusy)return;
-    if(micActive()||micPending){signalStatus.textContent='Stop the microphone before loading a test signal.';return;}
-    if(switching||localBusy||editRendering||editSwapping){signalStatus.textContent='Finish the current file action before loading a test signal.';return;}
+  function startSignal(){
+    if(activeSignal||signalBusy||!bpmMode()||localRequest?.mode==='convert')return;
     const sweep=signalPreset.value==='sweep',hz=signalHz.valueAsNumber;
     if(!sweep&&(!Number.isInteger(hz)||hz<20||hz>20000)){
       signalStatus.textContent='Enter a whole frequency from 20 to 20,000 Hz.';signalHz.focus();return;
     }
+    beginInputSwitch('signal');
     const url=URL.createObjectURL(testSignalWav(sweep));
-    activeSignal={url,live:!sweep,hz,loop:audio.loop,src:audio.getAttribute('src'),pos:audio.currentTime,history:history.slice(),played:new Map(played),
-      regionView,regionStart,regionEnd,regionCursor,sourceDisabled:sourceFile.disabled,submitDisabled:signalPlayerSubmit.disabled};
-    signalBusy=true;signalMonitor.checked=false;signalControls();switching=true;
-    audio.pause();audio.loop=!sweep;play.textContent="Play";cancel();setSignalMonitor();resetSeek();resetRegion();played.clear();clear();syncLufs(true,false);
-    trackSummary.hidden=true;sourceFile.disabled=signalPlayerSubmit.disabled=true;syncEditControls();
-    try{
-      const loaded=mediaEvent('loadedmetadata');
-      audio.src=url;audio.load();await loaded;
-      signalStatus.textContent=sweep?'Sweep loaded. Press Play; listening starts muted.':'Live tone loaded. Press Play, then swipe to sweep by hand. Listening starts muted.';
-    }catch(e){signalStatus.textContent=e.message;}
-    finally{signalBusy=false;signalControls();if(!signalPanel.open)restoreSignal();}
-  });
+    const epoch=++signalEpoch;
+    activeSignal={url,live:!sweep,hz,loop:audio.loop,
+      src:primingPickerMedia()?null:audio.getAttribute('src'),pos:audio.currentTime,history:history.slice(),played:new Map(played),
+      regionView,regionStart,regionEnd,regionCursor};
+    signalMonitor.checked=true;signalControls();switching=true;
+    audio.loop=!sweep;play.textContent="Play";setSignalMonitor();resetSeek();resetRegion();played.clear();clear();syncLufs(true,false);
+    trackSummary.hidden=true;syncEditControls();
+    signalStatus.textContent=sweep?'Test sweep selected · quiet monitor.':'Live tone selected · quiet monitor. Uncheck Listen quietly to mute it.';
+    audio.src=url;audio.load();
+    const unlock=warmViewerAudio();
+    void startViewerPlayback();
+    void unlock.then(ok=>{if(ok&&epoch===signalEpoch&&activeSignal?.url===url)setSignalMonitor();});
+  }
+  signalLoad.addEventListener('click',startSignal);
+  function discardSignal(parkFile){
+    const saved=activeSignal;if(!saved)return;
+    const epoch=++signalEpoch;
+    disposeSignalTone()?.disconnect();
+    activeSignal=null;signalBusy=false;switching=false;signalMonitor.checked=false;audio.loop=saved.loop;
+    audio.removeAttribute('src');audio.load();
+    URL.revokeObjectURL(saved.url);setSignalMonitor();signalControls();
+    signalStatus.textContent='Test signal stopped.';
+    if(parkFile&&saved.src){
+      audio.src=saved.src;
+      if(saved.pos>.015)audio.addEventListener('loadedmetadata',()=>{
+        if(signalEpoch===epoch&&audio.getAttribute('src')===saved.src)audio.currentTime=Math.min(saved.pos,dur());
+      },{once:true});
+      audio.load();
+    }
+  }
   async function restoreSignal(){
     const saved=activeSignal;
     if(!saved||signalBusy)return;
-    signalBusy=true;signalControls();switching=true;audio.pause();const fadeOut=disposeSignalTone();audio.loop=saved.loop;play.textContent="Play";cancel();resetSeek();
+    const epoch=++signalEpoch;signalBusy=true;signalControls();switching=true;audio.pause();disposeSignalTone();audio.loop=saved.loop;play.textContent="Play";cancel();resetSeek();
     clear();played.clear();for(const [k,v] of saved.played)played.set(k,v);
     try{
       if(saved.src){
         const loaded=mediaEvent('loadedmetadata');
         audio.src=saved.src;audio.load();await loaded;
+        if(epoch!==signalEpoch)return;
         if(saved.pos>.015){
           const landed=mediaEvent('seeked');audio.currentTime=Math.min(saved.pos,dur());await landed;
         }
       }else{
         audio.removeAttribute('src');audio.load();play.disabled=seek.disabled=true;
       }
+      if(epoch!==signalEpoch)return;
       signalStatus.textContent=saved.src?'Test stopped. Your track is at its previous position.':'Test stopped.';
-    }catch(e){signalStatus.textContent=e.message;}
+    }catch(e){if(epoch===signalEpoch)signalStatus.textContent=e.message;}
     finally{
+      if(epoch!==signalEpoch)return;
       activeSignal=null;signalBusy=false;switching=false;signalMonitor.checked=false;setSignalMonitor();
       URL.revokeObjectURL(saved.url);
       history.splice(0,history.length,...saved.history);last=history.at(-1)?.t??-Infinity;
       if(flatMode){regionView=saved.regionView;regionStart=saved.regionStart;regionEnd=saved.regionEnd;regionCursor=saved.regionCursor;}
       else resetRegion();
-      sourceFile.disabled=saved.sourceDisabled;signalPlayerSubmit.disabled=saved.submitDisabled;
       trackSummary.hidden=!loudnessView();signalControls();flatControls();syncEditControls();timer();paint();
     }
   }
@@ -4439,7 +4479,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     // The native picker can return without a fresh gesture (notably on iOS).
     // Unlock audio while the user's original click is still active.
     sourceFile.addEventListener('click',()=>{
-      if(bpmMode()&&!activeSignal&&!localBusy&&!micActive()&&!micPending)preparePickerPlayback();
+      if(bpmMode())preparePickerPlayback();
     });
     sourceFile.addEventListener('cancel',()=>{
       if(!primingPickerMedia())return;
@@ -4448,8 +4488,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     });
     sourceFile.addEventListener('change',()=>{
       const selected=sourceFile.files[0];
-      if(selected){if(linkJob){const old=linkJob;linkJob=null;old.abort();linkOpen.disabled=false;}clearProviders();linkStatus.textContent='';}
-      if(activeSignal||localBusy||!bpmMode()||!selected||!selected.size)return;
+      if(!bpmMode()||!selected||!selected.size)return;
+      beginInputSwitch('file');
+      linkStatus.textContent='';
       load(selected);
       autoplayBlockedUrl=null;
       // Ask inside the file-picker gesture, without waiting for BPM or metadata.
@@ -4460,6 +4501,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   const linkField=byId('dubAudioLink'),linkStatus=byId('dubLinkStatus'),linkOpen=byId('dubLinkOpen');
   let linkJob=null;
+  function beginInputSwitch(next){
+    const priorLink=linkJob;linkJob=null;priorLink?.abort();linkOpen.disabled=false;
+    waitingForFile=null;clearTimeout(playbackWatch);autoplayBlockedUrl=null;
+    cancelBpmAnalysis();stopEditWork();editSwapping=false;
+    if(next!=='mic')stopMic();
+    audio.pause();if(next!=='signal')discardSignal(next==='mic'||next==='provider'||next==='link');
+    clearProviders();cancel();
+    if(next==='provider'||next==='link'){clear();resetSeek();resetRegion();syncLufs(true,false);paint();}
+  }
   const mediaSuffix=/\.(mp3|wav|ogg|opus|flac|m4a|aac|aiff?|weba|webm|mkv|mp4|mov)$/i;
   function showAudioViewer(){if(!bpmMode())document.querySelector('[data-mode="bpm"]').click();}
   function clearProviders(){
@@ -4490,8 +4540,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     node.replaceChildren(iframe);node.hidden=false;audio.pause();
   }
   async function loadLinkedMedia(url,filename,fromDub=false){
-    if(activeSignal||localBusy)throw Error('Stop the test signal or wait for the current file operation.');
-    if(linkJob)linkJob.abort();
+    if(localRequest?.mode==='convert')return;
+    beginInputSwitch('link');
     const job=new AbortController();linkJob=job;linkOpen.disabled=true;
     const timeout=setTimeout(()=>job.abort(),30000);
     linkStatus.textContent='Loading audio…';
@@ -4510,7 +4560,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       if(!size)throw Error('That audio file is empty.');
       if(job!==linkJob)return;
-      if(activeSignal||localBusy)throw Error('Finish the current test or file operation before opening another track.');
       showAudioViewer();clearLocalResult();
       linkedAudioFile=new File(chunks,filename,{type});sourceFile.value='';sourceFile.required=false;
       load(linkedAudioFile);autoplayBlockedUrl=null;
@@ -4525,15 +4574,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   byId('dubLoadLink').addEventListener('submit',e=>{
     e.preventDefault();
-    if(activeSignal||localBusy){linkStatus.textContent='Stop the test signal or wait for the current file operation.';return;}
+    if(localRequest?.mode==='convert')return;
     try{
       const u=new URL(linkField.value.trim());
       if(!/^https?:$/.test(u.protocol)||u.username||u.password)throw Error('Use a valid audio or provider link.');
-      if(linkJob){linkJob.abort();linkJob=null;linkOpen.disabled=false;}
-      showAudioViewer();clearProviders();
-      if(u.hostname==='open.spotify.com'){showSpotify(u);audio.pause();return;}
+      showAudioViewer();
+      if(u.hostname==='open.spotify.com'){beginInputSwitch('provider');showSpotify(u);return;}
       if(['youtu.be','youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(u.hostname)){
-        byId('linkPanel').hidden=false;showYouTube(u);
+        beginInputSwitch('provider');byId('linkPanel').hidden=false;showYouTube(u);
         if(lookingUp&&byId('url').value!==u.href){resetJob();lookingUp=false;}
         byId('url').value=u.href;
         linkStatus.textContent='Opening Dub’s YouTube tools below.';
@@ -4596,12 +4644,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     setMicButton();status.textContent=message;
   }
   async function startMic(){
-    if(activeSignal||signalBusy||localBusy||editRendering||editSwapping||linkJob){
-      status.textContent='Finish the current action before starting the microphone.';return;
-    }
+    if(localRequest?.mode==='convert')return;
     if(!navigator.mediaDevices?.getUserMedia){
       status.textContent='Microphone access needs a supported browser on HTTPS.';return;
     }
+    beginInputSwitch('mic');
     const epoch=++micEpoch;
     micPending=true;setMicButton();status.textContent='Allow microphone access to see your live spectrum.';
     let stream,node;
@@ -4709,13 +4756,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
         });
         // Connect last: if analyser setup fails, leave the native audio route intact.
         ctx.createMediaElementSource(audio).connect(monitorInput);
-        viewerGraphReady=true;setupLufs(input);syncLufs();
+        viewerGraphReady=true;setSignalMonitor();setupLufs(input);syncLufs();
         return true;
     }catch(_){analyser=bassAnalyser=onsetAnalyser=null;levelTaps=[];levelFrames=[];return false;}
   }
   async function startViewerPlayback(uploadUrl=null){
     const source=audio.src;
-    if(micActive()||!audio.getAttribute('src')||primingPickerMedia())return;
+    if(micActive()||micPending||!audio.getAttribute('src')||primingPickerMedia())return;
     const auto=uploadUrl&&waitingForFile?.source===source?waitingForFile:null;
     if(auto){
       if(auto.starting)return;
@@ -4753,7 +4800,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   play.addEventListener('click',()=>{
     waitingForFile=null;clearTimeout(playbackWatch);
     if(!audio.paused&&(!viewerGraphReady||ctx.state==='running')&&autoplayBlockedUrl!==audio.src){audio.pause();return;}
-    void startViewerPlayback();
+    clearProviders();void startViewerPlayback();
   });
   audio.addEventListener('play',()=>{
     if(micActive()){audio.pause();return;}
