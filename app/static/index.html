@@ -664,6 +664,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <p id="dubEditStatus" class="dv-preview-help" role="status" aria-live="polite">In a snapshot, tap or drag to choose gain bands.</p>
       <p class="dv-preview-help">Change the dB, then tap Preview gain. Gain preview stays on this device and does not upload the file again.</p>
     </section>
+    <section id="dubEqPreview" aria-label="Current frequency bands" hidden style="padding:6px 8px 4px;border-radius:8px;background:#0c1727;margin:0 0 4px">
+      <small id="dubEqPreviewLabel" style="color:#b4d5e8">Current frequency bands · cyan line traces the bar tops</small>
+      <canvas id="dubEqPreviewCanvas" role="img" aria-label="Measured frequency levels, from bass to treble. Cyan connects only adjacent nonzero bars." style="display:block;width:100%;height:63px"></canvas>
+    </section>
     <div class="dv-stage-meter">
     <div class="dv-stage">
       <div id="dubRegionLegend" class="dv-region-legend" hidden>
@@ -4772,6 +4776,42 @@ function classifyScopeClip(e){
       }
       c.restore();
     }
+  const eqPreviewEnabled=surfacePreviewQuery.get('eq-preview')!=='off';
+  const eqPreview=byId('dubEqPreview'),eqPreviewCanvas=byId('dubEqPreviewCanvas');
+  let eqPreviewStamp=null;
+  function paintEqPreview(t,frames){
+    if(!eqPreviewEnabled||!flatMode){eqPreview.hidden=true;return;}
+    eqPreview.hidden=false;
+    let frame=null;
+    for(let i=frames.length-1;i>=0;i--)if(Number.isFinite(frames[i].t)&&frames[i].t<=t){frame=frames[i];break;}
+    const {width:w,height:h}=eqPreviewCanvas.getBoundingClientRect();
+    if(w<=0||h<=0)return;
+    const d=Math.min(2,window.devicePixelRatio||1),palette=selectedSpectrumRGB();
+    const declared=[frame,w,h,d,palette,visibleRuns];
+    if(eqPreviewStamp&&declared.every((v,i)=>v===eqPreviewStamp[i]))return;
+    eqPreviewStamp=declared;
+    const cw=Math.round(w*d),ch=Math.round(h*d);
+    if(eqPreviewCanvas.width!==cw||eqPreviewCanvas.height!==ch){eqPreviewCanvas.width=cw;eqPreviewCanvas.height=ch;}
+    const g=eqPreviewCanvas.getContext('2d');if(!g)return;
+    g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+    const y0=h-14,range=h-19,axis=spectrumAxis();
+    const x=hz=>4+frequencyPosition(hz,axis)*(w-8);
+    g.fillStyle='#a4c3da';g.font='9px ui-monospace, monospace';
+    g.fillText('20 Hz',4,h-2);g.textAlign='right';g.fillText('20 kHz',w-4,h-2);g.textAlign='left';
+    if(!frame)return;
+    let prior=null;
+    g.beginPath();
+    for(let i=0;i<cols;i++){
+      const value=frame.v?.[i],show=Number.isFinite(value)&&value>0&&visibleRuns.some(([a,b])=>i>=a&&i<b);
+      if(!show){prior=null;continue;}
+      const left=x(bounds[i]),right=x(bounds[i+1]),center=(left+right)*.5,y=y0-range*clip(value);
+      const gap=Math.min(1,(right-left)*.2);
+      g.fillStyle='rgb('+palette[measuredColorIndex(value)]+')';g.fillRect(left+gap*.5,y,Math.max(.25,right-left-gap),y0-y);
+      if(prior===null)g.moveTo(center,y);else g.lineTo(center,y);
+      prior=i;
+    }
+    g.strokeStyle='#78fff0';g.lineWidth=1.15;g.lineJoin='round';g.stroke();
+  }
   function paint() {
     if(surfaceGPU&&!useSurface&&!scopeMode)surfaceGPU.el.hidden=true;
     if(!flatMode)spectrumStage.classList.remove('dv-shared-plane');
@@ -4799,6 +4839,7 @@ function classifyScopeClip(e){
     c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
     syncVisibleLufsRail(t,frames);
+    if(eqPreviewEnabled)paintEqPreview(regionView?.t??t,regionView?.frames??frames);
     if(scopeMode){drawScope(w,h);paintLevel(t,frames);return;}
     if(flatMode)regionSnapshot.disabled=!regionView&&!frames.length;
     const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
@@ -6111,6 +6152,7 @@ function classifyScopeClip(e){
   if('ResizeObserver' in window)new ResizeObserver(paint).observe(canvas);
   else window.addEventListener('resize',paint);
   window.addEventListener('pagehide',event=>{stopMic();if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
+  if(eqPreviewEnabled&&surfacePreviewQuery.get('view')==='2d')selectView('2d');
   paint();
   const warmVisibleSurface=()=>{if(useSurface&&visible&&!document.hidden)startSurfaceGPU();};
   if('requestIdleCallback' in window)window.requestIdleCallback(warmVisibleSurface,{timeout:700});
