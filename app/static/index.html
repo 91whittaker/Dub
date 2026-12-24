@@ -445,8 +445,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-meter-pair .dv-lufs-number{grid-row:2;text-align:center}
 .dub-viewer .dv-meter-pair .dv-lufs-caption{grid-row:3;text-align:center}
 .dub-viewer .dv-meter-pair .dv-lufs-caption{white-space:normal}
-.dub-viewer [data-peak-heat="near"] .dv-lufs-segments b[data-lit],.dub-viewer .dv-peak-number[data-peak-heat="near"]{color:#ff244e;background-color:#ff244e}
-.dub-viewer [data-peak-heat="full"] .dv-lufs-segments b[data-lit],.dub-viewer .dv-peak-number[data-peak-heat="full"]{color:#ff4668;background-color:#ff4668}
+.dub-viewer [data-peak-heat="near"] .dv-lufs-segments b[data-lit],.dub-viewer .dv-peak-number[data-peak-heat="near"]{color:#90def7;background-color:#90def7}
+.dub-viewer [data-peak-heat="full"] .dv-lufs-segments b[data-lit],.dub-viewer .dv-peak-number[data-peak-heat="full"]{color:#ffd17d;background-color:#ffd17d}
 .dub-viewer .dv-peak-number[data-peak-heat]{background:none}
 @media(max-width:420px){
   .dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 92px}
@@ -764,7 +764,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <dt>Frequency</dt><dd>Hz means cycles per second, not loudness. Bass is left, mids are in the center, and treble is right. Below 20 Hz, Dub can show activity you might not hear. The listed peaks are the strongest frequencies right now.</dd>
         <dt>Waterfall</dt><dd>Each line shows a moment in time. “Now” is nearest you; older sound recedes. Higher ridges show stronger measured frequency bands. Both spectrum views use blue to cyan to white, with white for the strongest levels, not clipping.</dd>
         <dt>Momentary LUFS</dt><dd>The side meter estimates perceived loudness over the last 0.4 seconds.</dd>
-        <dt>Peaks &amp; clipping</dt><dd>Peak dBFS shows the highest measured sample peak over 0.75 seconds and holds when paused. Yellow means near full scale; red means the samples reached full scale. That alone does not prove the recording clipped.</dd>
+        <dt>Peaks &amp; clipping</dt><dd>Peak dBFS shows the highest measured sample peak over 0.75 seconds and holds when paused. Light blue means near full scale; amber means samples reached or exceeded full scale. A red clip marker is separate. That alone does not prove the recording clipped.</dd>
       </dl>
     </details>
     <audio id="dubViewerAudio" preload="metadata" hidden></audio>
@@ -2042,7 +2042,7 @@ function classifyScopeClip(e){
     }
     const heat=measured&&value>=0?'full':measured&&value>=-1?'near':'';
     const numeric=measured?((value>0?'+':'')+value.toFixed(1).replace('-', '−')):'—';
-    const label=measured?(value>0?'Above 0':numeric)+' dBFS sample peak · 0.75-second hold':'No sample peak reading';
+    const label=measured?numeric+' dBFS sample peak · 0.75-second hold'+(heat==='full'?' · Full-scale peak, not proof of clipping':heat==='near'?' · Near full scale, not a clip flag':''):'No sample peak reading';
     if(samplePeakRail.dataset.peakHeat!==heat)samplePeakRail.dataset.peakHeat=samplePeakRailValue.dataset.peakHeat=heat;
     if(label!==lastPeakRailLabel){
       samplePeakRailValue.textContent=numeric;
