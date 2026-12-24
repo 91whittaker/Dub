@@ -1718,15 +1718,21 @@ function classifyScopeClip(e){
   }
   // Exact sample zero, not a gate: quiet signals and signed zero crossings survive.
   const scopeHasSamples=(point,a,b)=>point.livePrefix[b+1]!==point.livePrefix[a];
+  // Shared vertex budget for both renderers. Keep measured extrema in sample order.
+  const scopeTraceColumns=w=>Math.max(35,Math.min(768,Math.ceil(w*.77)));
+  const scopeTraceVertexCap=3074; // Extrema plus both endpoints.
   function scopeTraceSamples(point,columns){
     const {row,start,n}=point;
     if(n<=columns)return Array.from({length:n},(_,i)=>i);
-    const ix=[];
+    const ix=[0];
     for(let j=0;j<columns;j++){
       const a=Math.floor(j*n/columns),b=Math.floor((j+1)*n/columns);let lo=a,hi=a;
       for(let k=a+1;k<b;k++){if(row.v[start+k]<row.v[start+lo])lo=k;if(row.v[start+k]>row.v[start+hi])hi=k;}
-      ix.push(Math.min(lo,hi));if(lo!==hi)ix.push(Math.max(lo,hi));
+      const first=Math.min(lo,hi),last=Math.max(lo,hi);
+      if(first!==ix.at(-1))ix.push(first);
+      if(last!==ix.at(-1))ix.push(last);
     }
+    if(ix.at(-1)!==n-1)ix.push(n-1);
     return ix;
   }
   function scopeTailOpacity(age,a,b){
@@ -1790,12 +1796,16 @@ function classifyScopeClip(e){
     }
     c.globalAlpha=1;
     if(tip&&tipPeak>0&&(!gpu||rows.length===1)&&(cs>0||rows.length===1)){
-      const head=points.at(-1),{start,n}=head,cols=Math.max(35,Math.floor(w*.77));
-      const paintAt=(i,first)=>{const v=flow<1?prev.v[start+i]+(tip.v[start+i]-prev.v[start+i])*flow:tip.v[start+i];const p=proj(i/(n-1),edgeZ,v/vertical);first?c.moveTo(p[0],p[1]):c.lineTo(p[0],p[1]);};
-      const ix=scopeTraceSamples(head,cols);
+      const head=points.at(-1),{start,n}=head;
+      const paintAt=(i,first)=>{const p=proj(i/(n-1),edgeZ,tip.v[start+i]/vertical);first?c.moveTo(p[0],p[1]):c.lineTo(p[0],p[1]);};
+      const ix=scopeTraceSamples(head,scopeTraceColumns(w));
       c.beginPath();
-      for(let j=1;j<ix.length;j++)if(scopeHasSamples(head,ix[j-1],ix[j])){
-        paintAt(ix[j-1],true);paintAt(ix[j],false);
+      let active=false;
+      for(let j=1;j<ix.length;j++){
+        if(scopeHasSamples(head,ix[j-1],ix[j])){
+          if(!active)paintAt(ix[j-1],true);
+          paintAt(ix[j],false);active=true;
+        }else active=false;
       }
       c.strokeStyle='#78fff0';c.lineWidth=1.25;c.stroke();
     }
@@ -3251,7 +3261,6 @@ function classifyScopeClip(e){
                 if(cursor){
                   clothNormal=vec3(0.0,1.0,0.0);
                   if(scopeReveal.x<1.0){
-                    clothPosition.y+=normal.z*(1.0-scopeReveal.x);
                     clothPosition.z=mix(scopeReveal.y,scopeReveal.z,scopeReveal.x);
                   }
                 }
@@ -3268,7 +3277,7 @@ function classifyScopeClip(e){
                 #ifdef LOW_SURFACE_GPU
                 clothLighting=satinShade(clothNormal,pigment,clothRay,clothPosition.z);
                 #endif
-                gl_Position=vec4(2.0*p.x-1.0,1.0-2.0*p.y,clamp(-.92*crossZ-.49*y,-.99,.99),1.0);
+                gl_Position=vec4(2.0*p.x-1.0,1.0-2.0*p.y,clamp(-.92*crossZ-.49*y-(cursor?.001:0.0),-.99,.99),1.0);
                 return;
               }
               #ifdef CLOSED_SURFACE_CONE
@@ -3731,12 +3740,12 @@ function classifyScopeClip(e){
         const tris=new T.BufferAttribute(mask,1).setUsage(T.DynamicDrawUsage);
         mesh.setIndex(tris);
         const scene=new T.Scene(),object=new T.Mesh(mesh,material);object.frustumCulled=false;scene.add(object);
-        const leadG=new T.BufferGeometry(),leadP=new Float32Array(928*3),leadN=new Float32Array(928*3),leadC=new Float32Array(928*3);
-        for(let j=0;j<928;j++){leadN[j*3+1]=1;leadC.set([.47,1,1],j*3);}
+        const leadG=new T.BufferGeometry(),leadP=new Float32Array(scopeTraceVertexCap*3),leadN=new Float32Array(scopeTraceVertexCap*3),leadC=new Float32Array(scopeTraceVertexCap*3);
+        for(let j=0;j<scopeTraceVertexCap;j++){leadN[j*3+1]=1;leadC.set([.47,1,1],j*3);}
         leadG.setAttribute('position',new T.BufferAttribute(leadP,3).setUsage(T.DynamicDrawUsage));
         leadG.setAttribute('normal',new T.BufferAttribute(leadN,3));leadG.setAttribute('pigment',new T.BufferAttribute(leadC,3));
         leadG.setDrawRange(0,0);const lead=new T.LineSegments(leadG,material);lead.frustumCulled=false;lead.renderOrder=1;scene.add(lead);
-        ring=g.scopeRing={slots,C,mesh,p,n,col,mask,tris,scene,leadG,leadP,leadN,leadRow:null,leadMs:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
+        ring=g.scopeRing={slots,C,mesh,p,n,col,mask,tris,scene,leadG,leadP,leadN,leadRow:null,leadMs:0,leadColumns:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
       }
       const {C,mesh,p,n,col,mask,tris,used,free}=ring,block=2*C,cells=6*(C-1);
       const pairs=new Map();
@@ -3776,17 +3785,17 @@ function classifyScopeClip(e){
       }
       if(dirty.length){for(const k of dirty)tris.addUpdateRange(k*cells,cells);tris.needsUpdate=true;}
       const head=runs.at(-1)?.at(-1),prior=runs.at(-1)?.at(-2);
-      if(head&&(ring.leadRow!==head.row||ring.leadMs!==ms)){
-        let count=0;const {row,start,n}=head,columns=Math.min(230,n);
+      const columns=scopeTraceColumns(w);
+      if(head&&(ring.leadRow!==head.row||ring.leadMs!==ms||ring.leadColumns!==columns)){
+        let count=0;const {row,start,n}=head;
         const put=i=>{
           const j=count++*3,sample=row.v[start+i];ring.leadP[j]=i/(n-1);
-          ring.leadP[j+1]=sample/vertical+.013;ring.leadP[j+2]=row.z;
-          ring.leadN[j+2]=prior?(prior.row.v[prior.start+i]-sample)/vertical:0;
+          ring.leadP[j+1]=sample/vertical;ring.leadP[j+2]=row.z;
         };
         const ix=head.top>0?scopeTraceSamples(head,columns):[];
         for(let j=1;j<ix.length;j++)if(scopeHasSamples(head,ix[j-1],ix[j])){put(ix[j-1]);put(ix[j]);}
-        if(count)for(const key of ['position','normal']){const attr=ring.leadG.getAttribute(key);attr.addUpdateRange(0,count*3);attr.needsUpdate=true;}
-        ring.leadG.setDrawRange(0,count);ring.leadRow=row;ring.leadMs=ms;
+        if(count){const attr=ring.leadG.getAttribute('position');attr.addUpdateRange(0,count*3);attr.needsUpdate=true;}
+        ring.leadG.setDrawRange(0,count);ring.leadRow=row;ring.leadMs=ms;ring.leadColumns=columns;
       }
       g.scopeProjection.value.set(worldW/w,worldZ/w,height/h,w/h);
       g.scopeReveal.value.set(flow,prior?.row.z??0,head?.row.z??0);g.scopeScroll.value=offset;g.scopeTail.value.set(tailStart,tailEnd);
