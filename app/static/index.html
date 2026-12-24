@@ -3338,13 +3338,29 @@ function classifyScopeClip(e){
               vec3 cloth=satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z);
               #endif
               if(surfaceBlue<-.5)cloth=mix(clothPigment,cloth,.28);
-              if(surfaceBlue>.5)cloth=clothPigment; // Blue: measured palette only, no shader lighting.
+
               // A height-based snowcap sits above the lighting, not in the FFT or level meters.
               bool frontWall=clothPosition.z<0.00001&&clothPosition.z>=0.0&&clothNormal.z<-.999&&abs(clothNormal.y)<.00001;
+              if(surfaceBlue>.5&&frontWall)cloth=clothPigment;
               if(surfaceBlue>0.5&&!frontWall){
                 float height=clothPosition.y/0.37;
                 float frost=smoothstep(${surfaceSnowStart},${surfaceSnowFrost},height);
                 cloth=mix(cloth,vec3(${surfaceIce.map(n=>(n/255).toFixed(8)).join(",")}),frost);
+                // Angle-dependent satin light must not make a mid-level
+                // valley read as bright as a stronger measured crest.
+                float gain=0.60+0.40*smoothstep(0.42,0.86,height);
+                float maxLight=0.16+0.67*smoothstep(0.23,0.92,height);
+                float lightLevel=dot(cloth,vec3(0.2126,0.7152,0.0722));
+                cloth*=min(gain,maxLight/max(0.001,lightLevel));
+                // Recover color in the midrange without lifting shadow floors
+                // or changing the frost and the independent pure-white cap.
+                float richness=smoothstep(0.18,0.52,height)*(1.0-smoothstep(0.70,0.875,height));
+                cloth*=vec3(1.0-0.06*richness,1.0+0.19*richness,1.0+0.29*richness);
+                cloth*=min(1.0,maxLight/max(0.001,dot(cloth,vec3(0.2126,0.7152,0.0722))));
+                cloth=clamp(cloth,0.0,1.0);
+                // The back ramp can be read without a dark facing shadow.
+                float frontLight=1.0-smoothstep(${surfaceTailStart-.06},${surfaceTailStart},clothPosition.z);
+                cloth=mix(clothPigment,cloth,frontLight);
                 // A cap is a solid white part of a ceiling-contact face,
                 // not a tinted blend through the blue material or lighting.
                 bool cap=(clothCeiling>=0.16&&height>=0.912)
@@ -4224,11 +4240,13 @@ function classifyScopeClip(e){
             const j=i+1,h1=H[r][i],h2=H[r][j],h3=H[rr][i],h4=H[rr][j];
             const average=(h1+h2+h3+h4)*.25,high=Math.max(h1,h2,h3,h4);
             if(colorOnly)return colorRampSelected()?measuredColorIndex(average):spectrum2DColorIndex(average);
-            if(blueUnlit)return raisedPigmentIndex(average*.74+high*.26);
+
             if(rainbow3D)return measuredColorIndex(average);
             const sheen=(light[r][i]+light[r][j]+light[rr][i]+light[rr][j])*.25;
             const shade=2*Math.round(clip(.14+average*.60+high*.26+(sheen-.83)*.18)*32);
-            return colorRampSelected()?shade:shade*25+Math.round(clip(.70*average+.30*high)*24);
+            const lit=shade*25+Math.round(clip(.70*average+.30*high)*24);
+            if(blueUnlit)return lit*65+raisedPigmentIndex(average*.74+high*.26);
+            return colorRampSelected()?shade:lit;
           };
           // Merge neighboring same-shade faces without replacing any measured
           // profile knot. Shared cubic borders stay smooth; quiet cloth batches.
@@ -4240,9 +4258,15 @@ function classifyScopeClip(e){
           }
           if(cameraMoved&&sy<0)groups.reverse();
           for(const [i,j,shade] of groups){
-            const fill=blueUnlit?surfaceRaisedBlueRGB[shade]:colorRampSelected()||colorOnly?paletteRGB[shade]:surfaceBlueFaceRGB[Math.min(Math.floor(shade/25),63)][shade%25];
+            const litIndex=blueUnlit?Math.floor(shade/65):shade;
+            const lit=surfaceBlueFaceRGB[Math.min(Math.floor(litIndex/25),63)][litIndex%25];
+            const u=clip((age/span-(surfaceTailStart-.06))/.06),frontLight=1-u*u*(3-2*u);
+            const plain=blueUnlit?surfaceRaisedBlueRGB[shade%65]:null;
+            let fill=colorRampSelected()||colorOnly?paletteRGB[shade]:lit;
+            if(blueUnlit)fill=frontLight===0?plain:frontLight===1?lit:
+              plain.split(',').map((n,k)=>Math.round(Number(n)+(Number(lit.split(',')[k])-Number(n))*frontLight)).join(',');
             const ageFade=clip((age/span-.99)/.01);
-            const opacity=colorOnly?1:blueUnlit?1-ageFade*ageFade*(3-2*ageFade):.86+.12*depth;
+            const opacity=colorOnly?1:blueUnlit?(.86+.12*depth)*frontLight+(1-ageFade*ageFade*(3-2*ageFade))*(1-frontLight):.86+.12*depth;
             c.fillStyle='rgba('+fill+','+opacity+')';
             c.beginPath();c.moveTo(P[r][i][0],P[r][i][1]);
             const trace=(row,from,end)=>{
