@@ -1445,7 +1445,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(ctx.currentTime-scopeCleanAt<.105||(!micActive()&&time<.105))return;
     if(scopeBuffer?.length!==bassAnalyser.fftSize)scopeBuffer=new Float32Array(bassAnalyser.fftSize);
     bassAnalyser.getFloatTimeDomainData(scopeBuffer);
-    if(scopeOrigin===null){scopeOrigin=time;scopeHeight=activeSignal?0.1:1;}
+    if(scopeOrigin===null){scopeOrigin=time;scopeHeight=1;}
     const z=-(time-scopeOrigin)/scopeSpan; // Immutable birth coordinate; playback updates only the view offset.
     scopeRows.push({t:time,rate,z,wall:performance.now(),v:scopeBuffer.slice(-count)});
     scopeLast=time;
@@ -1481,7 +1481,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     });
     const vertical=scopeHeight,tipPeak=points.at(-1)?.top??0;
     const yaw=depthYaw*2*Math.PI+.28,cs=Math.cos(yaw),sn=Math.sin(yaw);
-    const zoom=depthScale,worldW=w*.74,worldZ=Math.min(w*.46,h*.65),height=h*.185;
+    const zoom=depthScale,worldW=w*.74,worldZ=Math.min(w*.46,h*.62),height=h*.29;
     const proj=(x,age,v)=>{
       const u=(x-.5)*worldW,z=(.5-age)*worldZ,cross=-u*sn+z*cs,y=v*height;
       return [w*.5+depthX+(u*cs+z*sn)*zoom,h*.49+depthY+(.49*cross-.87*y)*zoom,.87*cross+.49*y];
@@ -1491,8 +1491,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const edgeZ=tip?(flow<1?prev.z+(tip.z-prev.z)*flow:tip.z)+offset:0;
     const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset);
     c.lineWidth=1;c.strokeStyle='#273d58';
-    for(let i=0;i<=4;i++)line(proj(i/4,0,-1.2),proj(i/4,1,-1.2));
-    for(let i=0;i<=3;i++)line(proj(0,i/3,-1.2),proj(1,i/3,-1.2));
+    for(let i=0;i<=4;i++)line(proj(i/4,0,0),proj(i/4,1,0));
+    for(let i=0;i<=3;i++)line(proj(0,i/3,0),proj(1,i/3,0));
     const faces=[];
     const add=(a,b,c,d,ink,edge=false)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,edge});
     const palette=Array.from({length:32},(_,j)=>{const q=j/31;return 'rgb('+Math.round(21+34*q)+','+Math.round(58+137*q)+','+Math.round(115+140*q)+')';});
@@ -1503,7 +1503,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const forming=row===tip&&flow<1,age=forming?edgeZ:row.z+offset;
         return Array.from({length:cols+1},(_,i)=>{
           const x=i/cols,index=start+Math.round(x*(n-1)),v=(forming?prev.v[index]+(row.v[index]-prev.v[index])*flow:row.v[index])/vertical;
-          return {v,top:proj(x,age,v),base:proj(x,age,-1.2)};
+          return {v,top:proj(x,age,v),base:proj(x,age,0)};
         });
       });
       for(let k=1;k<vertices.length;k++){
@@ -1514,7 +1514,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
           add(p.top,q.top,r.top,s.top,palette[tone],true);
         }
         for(const i of [0,cols])add(a[i].top,b[i].top,b[i].base,a[i].base,'#123657',true);
-        add(a[0].base,a[cols].base,b[cols].base,b[0].base,'#10253d');
       }
       for(const edge of [vertices[0],vertices.at(-1)]){
         for(let i=0;i<cols;i++){const a=edge[i],b=edge[i+1];add(a.top,b.top,b.base,a.base,'#163d63',true);}
@@ -1543,16 +1542,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
     c.font='10px ui-monospace, monospace';c.fillStyle='#c2daee';
     const label=(txt,p)=>c.fillText(txt,Math.max(3,Math.min(w-c.measureText(txt).width-3,p[0])),Math.max(11,Math.min(h-4,p[1])));
     for(const [x,txt] of [[0,'0 ms'],[.5,String(ms/2)],[1,ms+' ms']]){
-      const p=proj(x,0,-1.2);label(txt,[p[0],p[1]+15]);
+      const p=proj(x,0,0);label(txt,[p[0],p[1]+13]);
     }
     for(const [age,txt] of [[edgeZ,scopeHeld?'Held':'Live edge']]){
-      const p=proj(1,age,-1.2);label(txt,[p[0]+3,p[1]-5]);
+      const p=proj(1,age,0);label(txt,[p[0]+3,p[1]-5]);
+    }
+    for(const [v,txt] of [[1,'+1'],[0,'0'],[-1,'−1']]){
+      const q=proj(0,0,v);c.strokeStyle=v?'#405775':'#63928f';
+      line([q[0]-4,q[1]],[q[0],q[1]]);label(txt,[q[0]-20,q[1]+3]);
     }
     if(!tip){
       c.font='13px system-ui,sans-serif';c.textAlign='center';
       c.fillText('Play audio, a test signal, or mic to see a waveform.',w/2,h*.36,w-18);c.textAlign='left';
     }
-    const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · Height ±'+vertical+' · 6 s history':'Mono sample level · waiting for input';
+    const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · +1 / 0 / −1 · 6 s history':'+1 / 0 / −1 · waiting for input';
     if(scopeReading.textContent!==reading)scopeReading.textContent=reading;
     syncScopeButtons();
   }
@@ -1893,7 +1896,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(canRotate||useColorSurface)canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
     if(frozen||flatMode||canRotate||useColorSurface)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
-    canvas.setAttribute('aria-label',scopeMode?'Solid waveform waterfall: milliseconds across, signed amplitude vertical, and past slices flowing back from the live front. Drag to rotate; Shift and arrow keys pan.':frozen
+    canvas.setAttribute('aria-label',scopeMode?'Solid waveform waterfall: milliseconds across, amplitude +1 and −1 around a zero center, and past slices flowing back from the live front. Drag to rotate; Shift and arrow keys pan.':frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
       :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter to return to raised 3D.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
@@ -3405,7 +3408,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         for(let k=0;k<slots;k++){
           const o=k*(4*C+4),a=o,b=o+C,c=o+2*C,d=o+3*C;
           const quad=(j,k,l,m)=>indices.push(j,k,l,l,k,m);
-          for(let i=0;i<C-1;i++){quad(a+i,b+i,a+i+1,b+i+1);quad(c+i,c+i+1,d+i,d+i+1);
+          for(let i=0;i<C-1;i++){quad(a+i,b+i,a+i+1,b+i+1);
             quad(a+i,a+i+1,c+i,c+i+1);quad(b+i,d+i,b+i+1,d+i+1);}
           for(const i of [0,C-1])quad(a+i,c+i,b+i,d+i);
         }
@@ -3437,7 +3440,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const slope=(raw[right]-raw[left])/vertical*C*.16,nn=Math.hypot(slope,1);
           const color=surfaceRaisedBluePigment[Math.round(clip(.62+.23*v)*64)];
           const k=(slot*block+j*C+i)*3,k0=k+2*C*3;
-          p[k]=p[k0]=x;p[k+1]=v;p[k0+1]=-1.2;p[k+2]=p[k0+2]=q.row.z;
+          p[k]=p[k0]=x;p[k+1]=v;p[k0+1]=0;p[k+2]=p[k0+2]=q.row.z;
           n[k]=-slope/nn;n[k+1]=1/nn;n[k+2]=0;
           n[k0]=0;n[k0+1]=-1;n[k0+2]=0;
           col[k]=color[0];col[k+1]=color[1];col[k+2]=color[2];
