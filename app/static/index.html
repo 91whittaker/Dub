@@ -3888,7 +3888,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     seek.disabled=play.disabled=true;
     seek.value='0';seek.max='0';clock.textContent='0:00 / 0:00';
     status.textContent='Loading audio…';play.textContent='Play';
-    audio.src=objectURL;audio.load();paint();
+    audio.src=objectURL;audio.load();play.disabled=false;paint();
   }
     const editPopup=byId('dubEditPopup'),editGain=byId('dubEditGain'),editGainRead=byId('dubEditGainRead'),
     editApply=byId('dubEditApply'),editAB=byId('dubEditAB'),editUndo=byId('dubEditUndo'),editStatus=byId('dubEditStatus'),
@@ -4277,6 +4277,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const form=byId('fileForm');
   let autoplayBlockedUrl=null;
   if(sourceFile){
+    // The native picker can return without a fresh gesture (notably on iOS).
+    // Unlock audio while the user's original click is still active.
+    sourceFile.addEventListener('click',()=>{
+      if(bpmMode()&&!activeSignal&&!localBusy)warmViewerAudio();
+    });
     sourceFile.addEventListener('change',()=>{
       const selected=sourceFile.files[0];
       if(selected){if(linkJob){const old=linkJob;linkJob=null;old.abort();linkOpen.disabled=false;}clearProviders();linkStatus.textContent='';}
@@ -4387,15 +4392,35 @@ $("#fileForm").addEventListener("submit", async (event) => {
     status.textContent=autoplayBlockedUrl===audio.src?'Tap Play to start this track.':'';beginSummary();timer();paint();
   });
   audio.addEventListener('error',()=>{switching=false;resetSeek();play.disabled=seek.disabled=true;status.textContent='This browser cannot play that file. Try MP3, M4A or WAV.';cancel();});
-  async function startViewerPlayback(uploadUrl=null){
-    const source=audio.src;
+  let viewerGraphReady=false;
+  const resumeViewerHint='Tap Play to restore sound.';
+  function warmViewerAudio(){
     try{
       if(!ctx){
         const Audio=window.AudioContext||window.webkitAudioContext;
-        if(!Audio)throw Error('Audio visualization is not available in this browser.');
-        ctx=new Audio();analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.54;
+        if(!Audio)return Promise.resolve(false);
+        ctx=new Audio();
+        ctx.addEventListener('statechange',()=>{
+          if(ctx.state==='running'){
+            if(audio.getAttribute('src')&&!audio.paused)tryConnectViewerGraph();
+            if(status.textContent===resumeViewerHint)status.textContent='';
+            if(!audio.paused){play.textContent='Pause';runSignalTone(true);begin();}
+          }else if(viewerGraphReady&&!audio.paused&&!switching){
+            play.textContent='Play';status.textContent=resumeViewerHint;
+          }
+        });
+      }
+      if(ctx.state==='running')return Promise.resolve(true);
+      return ctx.resume().then(()=>ctx.state==='running',()=>false);
+    }catch(_){return Promise.resolve(false);}
+  }
+  function tryConnectViewerGraph(){
+    if(viewerGraphReady)return true;
+    if(ctx?.state!=='running')return false;
+    try{
+        analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.54;
         bassAnalyser=ctx.createAnalyser();bassAnalyser.fftSize=ctx.sampleRate>56000?32768:16384;bassAnalyser.smoothingTimeConstant=.54;
-        const mediaInput=ctx.createMediaElementSource(audio),input=ctx.createGain();mediaInput.connect(input);
+        const input=ctx.createGain();
         input.connect(analyser);input.connect(bassAnalyser);
         onsetAnalyser=ctx.createAnalyser();onsetAnalyser.fftSize=4096;onsetAnalyser.smoothingTimeConstant=0;
         input.connect(onsetAnalyser);onsetBins=new Float32Array(onsetAnalyser.frequencyBinCount);
@@ -4403,7 +4428,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
         monitorInput.connect(monitorDry);monitorDry.connect(monitorOut);monitorOut.connect(ctx.destination);
         setSignalMonitor();
         syncMonitor(true);
-        setupLufs(input);
         // Upmix mono to identical left/right for a true channel-mean RMS.
         if(typeof ctx.createChannelSplitter==='function'&&typeof analyser.getFloatTimeDomainData==='function'){
           const stereo=ctx.createGain(),split=ctx.createChannelSplitter(2),silentSink=ctx.createGain();
@@ -4423,26 +4447,56 @@ $("#fileForm").addEventListener("submit", async (event) => {
           return {low,first:Math.max(1,Math.ceil(f/step)),
             last:Math.min(fft.frequencyBinCount,Math.ceil(detailBounds[i+1]/step))};
         });
+        // Connect last: if analyser setup fails, leave the native audio route intact.
+        ctx.createMediaElementSource(audio).connect(input);
+        viewerGraphReady=true;setupLufs(input);syncLufs();
+        return true;
+    }catch(_){analyser=bassAnalyser=onsetAnalyser=null;levelTaps=[];levelFrames=[];return false;}
+  }
+  async function startViewerPlayback(uploadUrl=null){
+    const source=audio.src;
+    if(!audio.getAttribute('src'))return;
+    try{
+      const unlock=warmViewerAudio();
+      // Playback must not wait for the AudioContext or the BPM request.
+      // The optional built-in test signal is an exception: keep its muted monitor.
+      if(activeSignal){
+        if(!tryConnectViewerGraph()){
+          if(!await unlock||audio.src!==source||!tryConnectViewerGraph()){
+            if(audio.src===source)status.textContent=resumeViewerHint;
+            return;
+          }
+        }
+      }else{
+        tryConnectViewerGraph();
+        void unlock.then(ok=>{if(ok&&audio.src===source&&!audio.paused)tryConnectViewerGraph();});
       }
       if(audio.ended || (dur() && audio.currentTime>=dur()-.05)){resetSeek();clear();audio.currentTime=0;seek.value='0';timer();paint();}
-      const unlock=ctx.resume(), start=audio.play();await Promise.all([unlock,start]);
+      await audio.play();
       if(audio.src!==source)return;
       syncLufs();
       autoplayBlockedUrl=null;
-      status.textContent='';beginSummary();begin();
+      const interrupted=viewerGraphReady&&ctx.state!=='running';
+      play.textContent=interrupted?'Play':'Pause';
+      status.textContent=interrupted?resumeViewerHint:'';beginSummary();begin();
     }catch(e){
       if(audio.src!==source||e.name==='AbortError')return;
-      if(uploadUrl&&e.name==='NotAllowedError'){
-        autoplayBlockedUrl=uploadUrl;
+      if(e.name==='NotAllowedError'){
+        autoplayBlockedUrl=uploadUrl||source;
+        play.textContent='Play';
         status.textContent='Tap Play to start this track.';
       }else if(!audio.error)status.textContent=e.message||'Could not start playback.';
     }
   }
   play.addEventListener('click',()=>{
-    if(!audio.paused){audio.pause();return;}
+    if(!audio.paused&&(!viewerGraphReady||ctx.state==='running')){audio.pause();return;}
     void startViewerPlayback();
   });
-  audio.addEventListener('play',()=>{play.textContent='Pause';runSignalTone(true);syncLufs();begin();});
+  audio.addEventListener('play',()=>{
+    tryConnectViewerGraph();
+    play.textContent=viewerGraphReady&&ctx.state!=='running'?'Play':'Pause';
+    runSignalTone(true);syncLufs();begin();
+  });
   audio.addEventListener('pause',()=>{runSignalTone(false);play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
   audio.addEventListener('ended',()=>{play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
   audio.addEventListener('seeking',()=>{clearSamplePeakRail();syncLufs(true,false);cancel();timer();});
