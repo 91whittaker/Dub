@@ -3194,7 +3194,7 @@ function classifyScopeClip(e){
         `;
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
-          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},frontFlareTime:{value:0},
+          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},
             surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)},scopeScroll:{value:0},scopeTail:{value:new T.Vector2(2,3)}},
 
           vertexShader:`
@@ -3261,7 +3261,7 @@ function classifyScopeClip(e){
               clothRay=normalize(vec3(surfaceCamera.w>0.0?surfaceCamera.y*.80:0.0,.59,
                 surfaceCamera.w>0.0?-surfaceCamera.x*.80:-.80));
               #ifdef LOW_SURFACE_GPU
-              clothLighting=surfaceFlat>0.5?pigment:satinShade(clothNormal,pigment,clothRay,clothPosition.z);
+              clothLighting=pigment;
               #endif
               if(surfacePlane.x>0.5){
                 // The same flat knot mesh, with a rectangular time/frequency camera.
@@ -3309,7 +3309,6 @@ function classifyScopeClip(e){
             uniform float scopeScroll;
             uniform vec2 scopeTail;
             uniform float surfaceBlue;
-            uniform float frontFlareTime;
             uniform float surfaceFlat;
             uniform vec3 surfacePlane;
             void main(){
@@ -3332,43 +3331,19 @@ function classifyScopeClip(e){
               if(clothPosition.z>=1.0)discard;
               float exitFade=1.0-smoothstep(0.990,1.0,clothPosition.z);
               if(surfaceFlat>0.5){gl_FragColor=vec4(clothPigment,exitFade);return;}
-              #ifdef LOW_SURFACE_GPU
-              vec3 cloth=clothLighting;
-              #else
-              vec3 cloth=satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z);
-              #endif
-              if(surfaceBlue<-.5)cloth=mix(clothPigment,cloth,.28);
-              // A height-based snowcap sits above the lighting, not in the FFT or level meters.
-              if(surfaceBlue>0.5){
+              // Raised Surface uses measured pigment, without angle-based lighting.
+              vec3 cloth=clothPigment;
+              bool frontWall=clothPosition.z<0.00001&&clothPosition.z>=0.0&&clothNormal.z<-.999&&abs(clothNormal.y)<.00001;
+              // The cap encodes measured peak level, not a light source.
+              if(surfaceBlue>0.5&&!frontWall){
                 float height=clothPosition.y/0.37;
                 float frost=smoothstep(${surfaceSnowStart},${surfaceSnowFrost},height);
                 cloth=mix(cloth,vec3(${surfaceIce.map(n=>(n/255).toFixed(8)).join(",")}),frost);
-                // Angle-dependent satin light must not make a mid-level
-                // valley read as bright as a stronger measured crest.
-                float gain=0.60+0.40*smoothstep(0.42,0.86,height);
-                float maxLight=0.16+0.67*smoothstep(0.23,0.92,height);
-                float lightLevel=dot(cloth,vec3(0.2126,0.7152,0.0722));
-                cloth*=min(gain,maxLight/max(0.001,lightLevel));
-                // Recover color in the midrange without lifting shadow floors
-                // or changing the frost and the independent pure-white cap.
-                float richness=smoothstep(0.18,0.52,height)*(1.0-smoothstep(0.70,0.875,height));
-                cloth*=vec3(1.0-0.06*richness,1.0+0.19*richness,1.0+0.29*richness);
-                cloth*=min(1.0,maxLight/max(0.001,dot(cloth,vec3(0.2126,0.7152,0.0722))));
-                cloth=clamp(cloth,0.0,1.0);
                 // A cap is a solid white part of a ceiling-contact face,
                 // not a tinted blend through the blue material or lighting.
                 bool cap=(clothCeiling>=0.16&&height>=0.912)
                   ||(clothPosition.z<0.0&&clothCeiling>=0.24&&height>=0.825);
                 if(cap)cloth=vec3(1.0);
-              }
-              // A faint, time-driven highlight on the vertical wall only.
-              // Its normal tags the wall; no movement or changes to peak values.
-              if(clothPosition.z<0.00001&&clothPosition.z>=0.0&&clothNormal.z<-.999&&abs(clothNormal.y)<.00001){
-                float x=clothPosition.x, h=clothPosition.y;
-                float drift=sin(x*61.0+h*43.0-frontFlareTime*4.3+sin(x*16.0+frontFlareTime*1.6)*1.2);
-                float flare=pow(max(0.0,0.5+0.5*drift),3.0);
-                float soft=smoothstep(.013,.055,h)*(1.0-smoothstep(.19,.31,h));
-                cloth=mix(cloth, max(cloth,clothPigment*.58),soft*flare*.34);
               }
               gl_FragColor=vec4(cloth,exitFade);
             }
@@ -3773,7 +3748,6 @@ function classifyScopeClip(e){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const {el,r,G,attrs,index,scene,camera}=surfaceGPU;
     el.hidden=false;surfaceGPU.scopeProjection.value.set(0,0,0,0);
-    surfaceGPU.material.uniforms.frontFlareTime.value=t%180;
     spectrumStage.classList.toggle('dv-shared-plane',Boolean(plane));
     if(plane){
       el.style.left=canvas.offsetLeft+plane.rect.x+'px';
@@ -4058,6 +4032,9 @@ function classifyScopeClip(e){
       strip.push([1,end-1,-3]);byBand.set(key,strip);
       return strip;
     }
+    function smoothstepSurfaceExit(age){
+      const u=clip((age-.99)/.01);return u*u*(3-2*u);
+    }
     function paintCloth({t,frames,strips,axis,project,cameraMoved,cy,colorOnly,paletteRGB,target=c}){
       const c=target;
       // Retain measured knots and split at discontinuities before evaluating any derivative.
@@ -4107,19 +4084,14 @@ function classifyScopeClip(e){
           const a=da?(V(k)-V(left))/da:0,b=db?(V(right)-V(k))/db:0;
           return left===k||right===k?0:tangent(a,b,da,db);
         }
-        const P=[],FX=[],light=[];
+        const P=[],FX=[];
         for(let r=0;r<m;r++){
-          const track=[],dx=[],sh=[],xs=xsByRow[r];
+          const track=[],dx=[],xs=xsByRow[r];
           for(let i=0;i<n;i++){
             track.push(clothPoint(xs[i],rows[r].age,H[r][i]));
-            if(colorOnly){dx.push(0);sh.push(0);continue;}
-            dx.push(slope(r,i,0));
-            const l=Math.max(0,i-2),u=Math.min(n-1,i+2),a=Math.max(0,r-2),b=Math.min(m-1,r+2);
-            const fz=(at(r,u)-at(r,l))*.10/Math.max(.018,xs[u]-xs[l]);
-            const tz=(at(b,i)-at(a,i))*.14/Math.max(.025,ts[b]-ts[a]);
-            sh.push((.83-.28*fz-.31*tz)/Math.hypot(1,fz,tz));
+            dx.push(colorOnly?0:slope(r,i,0));
           }
-          P.push(track);FX.push(dx);light.push(sh);
+          P.push(track);FX.push(dx);
         }
         const newestRow=rows.at(-1)?.f===latestFrame?m-1:-1;
         const paintTaper=()=>{
@@ -4136,16 +4108,15 @@ function classifyScopeClip(e){
             const top=P[newestRow],base=projectStrip(0,0);
             for(const i of bands){
               const measured=Math.max(live[i],live[i+1]),shade=raisedPigmentIndex(measured);
-              const ink=colorRampSelected()?tint[shade]:canvasBlueFace(shade,measured);
-              quad(top[i],top[i+1],base[i+1],base[i],'rgb('+ink+')');
-              if(measured>.06&&Math.abs(base[i][1]-top[i][1])>1){
-                const drift=Math.sin(xs[i]*61-t*4.3+Math.sin(xs[i]*16+t*1.6)*1.2),reach=.16+.46*Math.pow((drift+1)*.5,2);
-                const g=c.createLinearGradient(top[i][0],top[i][1],base[i][0],base[i][1]);
-                g.addColorStop(0,'rgba('+ink+',0)');
-                g.addColorStop(reach,'rgba('+tint[shade]+','+(.07+.065*reach)+')');
-                g.addColorStop(1,'rgba('+ink+',0)');
-                quad(top[i],top[i+1],base[i+1],base[i],g);
+              const ramp=colorRampSelected()?tint:surfaceRaisedBlueRGB;
+              const left=ramp[raisedPigmentIndex(live[i])],right=ramp[raisedPigmentIndex(live[i+1])],ink=ramp[shade];
+              const x0=base[i][0],x1=base[i+1][0],y=base[i][1];
+              let paint='rgb('+ink+')';
+              if(left!==right&&Math.abs(x1-x0)>.05){
+                paint=c.createLinearGradient(x0,y,x1,y);
+                paint.addColorStop(0,'rgb('+left+')');paint.addColorStop(1,'rgb('+right+')');
               }
+              quad(top[i],top[i+1],base[i+1],base[i],paint);
             }
             return;
           }
@@ -4227,10 +4198,7 @@ function classifyScopeClip(e){
             const j=i+1,h1=H[r][i],h2=H[r][j],h3=H[rr][i],h4=H[rr][j];
             const average=(h1+h2+h3+h4)*.25,high=Math.max(h1,h2,h3,h4);
             if(colorOnly)return colorRampSelected()?measuredColorIndex(average):spectrum2DColorIndex(average);
-            if(rainbow3D)return measuredColorIndex(average);
-            const sheen=(light[r][i]+light[r][j]+light[rr][i]+light[rr][j])*.25;
-            const shade=2*Math.round(clip(.14+average*.60+high*.26+(sheen-.83)*.18)*32);
-            return colorRampSelected()?shade:shade*25+Math.round(clip(.70*average+.30*high)*24);
+            return raisedPigmentIndex(average*.74+high*.26);
           };
           // Merge neighboring same-shade faces without replacing any measured
           // profile knot. Shared cubic borders stay smooth; quiet cloth batches.
@@ -4242,8 +4210,9 @@ function classifyScopeClip(e){
           }
           if(cameraMoved&&sy<0)groups.reverse();
           for(const [i,j,shade] of groups){
-            const fill=colorRampSelected()||colorOnly?paletteRGB[shade]:surfaceBlueFaceRGB[Math.min(Math.floor(shade/25),63)][shade%25];
-            c.fillStyle='rgba('+fill+','+(colorOnly?1:.86+.12*depth)+')';
+            const fill=(colorRampSelected()||colorOnly?paletteRGB:surfaceRaisedBlueRGB)[shade];
+            const opacity=colorOnly?1:1-smoothstepSurfaceExit(age/span);
+            c.fillStyle='rgba('+fill+','+opacity+')';
             c.beginPath();c.moveTo(P[r][i][0],P[r][i][1]);
             const trace=(row,from,end)=>{
               const dir=end>from?1:-1;
@@ -4296,7 +4265,7 @@ function classifyScopeClip(e){
     if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
     c.setTransform(d,0,0,d,0,0);
     const unlitWaterfall=!scopeMode&&!flatMode&&!useSideways3D&&!useSurface;
-    if(unlitWaterfall)c.fillStyle='#0d1728';
+    if(unlitWaterfall||(useSurface&&!useColorSurface))c.fillStyle='#0d1728';
     else{
       const shade=c.createLinearGradient(0,0,0,h);
       if(useSurface){shade.addColorStop(0,'#172840');shade.addColorStop(.52,'#101d2f');shade.addColorStop(1,'#0a1322');}
