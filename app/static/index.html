@@ -1677,6 +1677,13 @@ function classifyScopeClip(e){
     if(scopeHeld||!viewerRunning()||!tip||!prev||span<=0||span>.16||tip.z>=prev.z||tip.rate!==prev.rate)return 1;
     return clip((performance.now()-tip.wall)/Math.min(82,span*1000));
   }
+  function scopeTailFrame(front,oldest){
+    const far=Math.min(1,Math.max(front,oldest)),span=far-front;
+    return span>.001?[far-Math.min(.26,span*.45),far]:[2,3];
+  }
+  function scopeTailGain(age,a,b){
+    const q=clip((age-a)/(b-a));return 1-q*q*(3-2*q);
+  }
   function drawScope(w,h){
     const rows=scopeHeld??scopeRows,tip=rows.at(-1),ms=Number(scopeTime.value);
     if(scopePointMs!==ms){scopePointMs=ms;scopePointCache=new WeakMap();}
@@ -1696,7 +1703,8 @@ function classifyScopeClip(e){
     };
     const runs=scopeRuns(points),flow=scopeFlow(rows),prev=rows.at(-2),offset=scopeOffset();
     const edgeZ=tip?(flow<1?prev.z+(tip.z-prev.z)*flow:tip.z)+offset:0;
-    const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset);
+    const [tailStart,tailEnd]=scopeTailFrame(edgeZ,(rows[0]?.z??0)+offset);
+    const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset,tailStart,tailEnd);
     c.lineWidth=1;
     const faces=[];
     const add=(a,b,c,d,ink,edge=false)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,edge});
@@ -1705,10 +1713,10 @@ function classifyScopeClip(e){
     if(!gpu)for(const run of runs){
       if(run.length<2)continue; // Leave a single measured trace as a trace, not a fabricated volume.
       const vertices=run.map(({row,start,n})=>{
-        const forming=row===tip&&flow<1,age=forming?edgeZ:row.z+offset;
+        const forming=row===tip&&flow<1,age=forming?edgeZ:row.z+offset,tailGain=scopeTailGain(age,tailStart,tailEnd);
         return Array.from({length:cols+1},(_,i)=>{
           const x=i/cols,index=start+Math.round(x*(n-1)),v=(forming?prev.v[index]+(row.v[index]-prev.v[index])*flow:row.v[index])/vertical;
-          return {v,top:proj(x,age,v)};
+          return {v,top:proj(x,age,v*tailGain)};
         });
       });
       for(let k=1;k<vertices.length;k++){
@@ -3132,7 +3140,7 @@ function classifyScopeClip(e){
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
           uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},
-            surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)},scopeScroll:{value:0}},
+            surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)},scopeScroll:{value:0},scopeTail:{value:new T.Vector2(2,3)}},
 
           vertexShader:`
             ${SATIN_LIGHT}
@@ -3140,6 +3148,7 @@ function classifyScopeClip(e){
             uniform vec4 scopeProjection;
             uniform vec3 scopeReveal;
             uniform float scopeScroll;
+            uniform vec2 scopeTail;
             uniform float surfaceSlide;
             uniform float surfaceFlat;
             uniform vec4 surfaceCamera;
@@ -3165,6 +3174,7 @@ function classifyScopeClip(e){
                   }
                 }
                 clothPosition.z+=scopeScroll;
+                clothPosition.y*=1.0-smoothstep(scopeTail.x,scopeTail.y,clothPosition.z);
                 float u=(clothPosition.x-.5)*scopeProjection.x;
                 float lane=(.5-clothPosition.z)*scopeProjection.y;
                 float crossZ=-u*surfaceCamera.y+lane*surfaceCamera.x;
@@ -3346,7 +3356,7 @@ function classifyScopeClip(e){
           surfaceGPU=null;if(useSurface||flatMode||scopeMode)paint();
         },{once:true});
         canvas.after(el);
-        surfaceGPU={T,el,r,G,attrs,index,scene,caps,capG,capPositions,material,scopeProjection:material.uniforms.scopeProjection,scopeReveal:material.uniforms.scopeReveal,scopeScroll:material.uniforms.scopeScroll,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
+        surfaceGPU={T,el,r,G,attrs,index,scene,caps,capG,capPositions,material,scopeProjection:material.uniforms.scopeProjection,scopeReveal:material.uniforms.scopeReveal,scopeScroll:material.uniforms.scopeScroll,scopeTail:material.uniforms.scopeTail,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
         if(useSurface||flatMode||scopeMode)paint();
       }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface||flatMode||scopeMode)paint();}
     }).catch(()=>{surfaceUnavailable=true;if(useSurface||flatMode||scopeMode)paint();});
@@ -3604,7 +3614,7 @@ function classifyScopeClip(e){
     for(let i=0;i<heights.length-1;i++)if(Math.max(heights[i],heights[i+1])>1e-5)bands.push(i);
     return bands;
   }
-  function paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset){
+  function paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset,tailStart,tailEnd){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const g=surfaceGPU,{T,el,r,material,camera}=g;
     try{
@@ -3673,7 +3683,7 @@ function classifyScopeClip(e){
         ring.leadG.setDrawRange(0,count);ring.leadRow=row;ring.leadMs=ms;
       }
       g.scopeProjection.value.set(worldW/w,worldZ/w,height/h,w/h);
-      g.scopeReveal.value.set(flow,prior?.row.z??0,head?.row.z??0);g.scopeScroll.value=offset;
+      g.scopeReveal.value.set(flow,prior?.row.z??0,head?.row.z??0);g.scopeScroll.value=offset;g.scopeTail.value.set(tailStart,tailEnd);
       g.view.value.set(cs,sn,depthScale,1);g.pan.value.set(depthX/w,depthY/h);g.plane.value.set(0,0,1);
       g.slide.value=0;g.blue.value=0;g.flat.value=0;
       const d=Math.min(dpr(),g.software?1:g.edgeAA?1.5:1.6,Math.sqrt(760000/(w*h)),4096/w,4096/h);
