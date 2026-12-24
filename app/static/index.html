@@ -3194,7 +3194,7 @@ function classifyScopeClip(e){
         `;
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
-          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},
+          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},frontFlareTime:{value:0},
             surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)},scopeScroll:{value:0},scopeTail:{value:new T.Vector2(2,3)}},
 
           vertexShader:`
@@ -3309,6 +3309,7 @@ function classifyScopeClip(e){
             uniform float scopeScroll;
             uniform vec2 scopeTail;
             uniform float surfaceBlue;
+            uniform float frontFlareTime;
             uniform float surfaceFlat;
             uniform vec3 surfacePlane;
             void main(){
@@ -3359,6 +3360,15 @@ function classifyScopeClip(e){
                 bool cap=(clothCeiling>=0.16&&height>=0.912)
                   ||(clothPosition.z<0.0&&clothCeiling>=0.24&&height>=0.825);
                 if(cap)cloth=vec3(1.0);
+              }
+              // A faint, time-driven highlight on the vertical wall only.
+              // Its normal tags the wall; no movement or changes to peak values.
+              if(clothPosition.z<0.00001&&clothPosition.z>=0.0&&clothNormal.z<-.999&&abs(clothNormal.y)<.00001){
+                float x=clothPosition.x, h=clothPosition.y;
+                float drift=sin(x*61.0+h*43.0-frontFlareTime*4.3+sin(x*16.0+frontFlareTime*1.6)*1.2);
+                float flare=pow(max(0.0,0.5+0.5*drift),3.0);
+                float soft=smoothstep(.013,.055,h)*(1.0-smoothstep(.19,.31,h));
+                cloth=mix(cloth, max(cloth,clothPigment*.58),soft*flare*.34);
               }
               gl_FragColor=vec4(cloth,exitFade);
             }
@@ -3763,6 +3773,7 @@ function classifyScopeClip(e){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const {el,r,G,attrs,index,scene,camera}=surfaceGPU;
     el.hidden=false;surfaceGPU.scopeProjection.value.set(0,0,0,0);
+    surfaceGPU.material.uniforms.frontFlareTime.value=t%180;
     spectrumStage.classList.toggle('dv-shared-plane',Boolean(plane));
     if(plane){
       el.style.left=canvas.offsetLeft+plane.rect.x+'px';
@@ -4125,7 +4136,16 @@ function classifyScopeClip(e){
             const top=P[newestRow],base=projectStrip(0,0);
             for(const i of bands){
               const measured=Math.max(live[i],live[i+1]),shade=raisedPigmentIndex(measured);
-              quad(top[i],top[i+1],base[i+1],base[i],'rgb('+(colorRampSelected()?tint[shade]:canvasBlueFace(shade,measured))+')');
+              const ink=colorRampSelected()?tint[shade]:canvasBlueFace(shade,measured);
+              quad(top[i],top[i+1],base[i+1],base[i],'rgb('+ink+')');
+              if(measured>.06&&Math.abs(base[i][1]-top[i][1])>1){
+                const drift=Math.sin(xs[i]*61-t*4.3+Math.sin(xs[i]*16+t*1.6)*1.2),reach=.16+.46*Math.pow((drift+1)*.5,2);
+                const g=c.createLinearGradient(top[i][0],top[i][1],base[i][0],base[i][1]);
+                g.addColorStop(0,'rgba('+ink+',0)');
+                g.addColorStop(reach,'rgba('+tint[shade]+','+(.07+.065*reach)+')');
+                g.addColorStop(1,'rgba('+ink+',0)');
+                quad(top[i],top[i+1],base[i+1],base[i],g);
+              }
             }
             return;
           }
