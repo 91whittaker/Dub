@@ -2833,6 +2833,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
                 float maxLight=0.16+0.67*smoothstep(0.23,0.92,height);
                 float lightLevel=dot(cloth,vec3(0.2126,0.7152,0.0722));
                 cloth*=min(gain,maxLight/max(0.001,lightLevel));
+                // Recover color in the midrange without lifting shadow floors
+                // or changing the frost and the independent pure-white cap.
+                float richness=smoothstep(0.18,0.52,height)*(1.0-smoothstep(0.70,0.875,height));
+                cloth*=vec3(1.0-0.06*richness,1.0+0.19*richness,1.0+0.29*richness);
+                cloth*=min(1.0,maxLight/max(0.001,dot(cloth,vec3(0.2126,0.7152,0.0722))));
+                cloth=clamp(cloth,0.0,1.0);
                 // A cap is a solid white part of a ceiling-contact face,
                 // not a tinted blend through the blue material or lighting.
                 bool cap=(clothCeiling>=0.16&&height>=0.912)
@@ -2911,8 +2917,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const v=rgb.split(',').map(Number),level=(.2126*v[0]+.7152*v[1]+.0722*v[2])/255;
     const ease=(a,b,h)=>{const t=clip((h-a)/(b-a));return t*t*(3-2*t);};
     return Array.from({length:25},(_,i)=>{
-      const h=i/24,k=Math.min(.60+.40*ease(.42,.86,h),(.16+.67*ease(.23,.92,h))/Math.max(.001,level));
-      return v.map(ch=>Math.round(ch*k)).join(',');
+      const h=i/24,top=.16+.67*ease(.23,.92,h),k=Math.min(.60+.40*ease(.42,.86,h),top/Math.max(.001,level));
+      const richness=ease(.18,.52,h)*(1-ease(.70,.875,h));
+      const ink=[v[0]*k*(1-.06*richness),v[1]*k*(1+.19*richness),v[2]*k*(1+.29*richness)];
+      const l=(.2126*ink[0]+.7152*ink[1]+.0722*ink[2])/255,limit=Math.min(1,top/Math.max(.001,l));
+      return ink.map(ch=>Math.round(Math.min(255,ch*limit))).join(',');
     });
   });
   function canvasBlueFace(shade,height){
