@@ -278,9 +278,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-track-clips{margin:4px 0 8px}
 .dub-viewer .dv-track-clip-controls{display:flex;gap:6px 9px;align-items:center;flex-wrap:wrap}
 .dub-viewer .dv-track-clip-controls small{color:#a8c2db;font-size:.72rem}
-.dub-viewer .dv-decoded-peak{display:block;color:#9ddcff;font-size:.72rem;margin-top:5px}
-.dub-viewer .dv-decoded-peak[data-kind=over],.dub-viewer .dv-decoded-peak[data-kind=uncertain]{color:#ffd282}
-.dub-viewer .dv-decoded-peak[hidden]{display:none}
 .dub-viewer .dv-track-clip-controls progress{max-width:100%;width:124px;height:8px;accent-color:#61c7f5}
 .dub-viewer .dv-track-clips .dv-scope-events{padding:5px 0}
 .dub-viewer .dv-track-clips .dv-scope-events:empty{display:none}
@@ -638,7 +635,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <small id="dubTrackClipStatus" role="status">Scan this file for confirmed hard-clipping evidence.</small>
         <progress id="dubTrackClipProgress" aria-label="Track scan progress" hidden max="1" value="0"></progress>
       </div>
-      <small id="dubTrackDecodedPeak" class="dv-decoded-peak" aria-live="polite" hidden></small>
       <div id="dubTrackClipRows" class="dv-scope-events" aria-label="Confirmed clip locations"></div>
       <div id="dubTrackClipPages" class="dv-track-clip-controls" hidden>
         <button type="button" id="dubTrackClipPrev">Previous clips</button>
@@ -1552,11 +1548,10 @@ function classifyScopeClip(e){
   return best;
 }
 
-  const nativeClipCode="'use strict';\nlet file=null,format=null,flacHeader=null;\nconst tag=(v,p)=>String.fromCharCode(...new Uint8Array(v.buffer,v.byteOffset+p,4));\nasync function read(p,n){return new DataView(await file.slice(p,p+n).arrayBuffer());}\nasync function wavFormat(){\n  if(file.size<44)return null;\n  const h=await read(0,12);\n  if(tag(h,0)!=='RIFF'||tag(h,8)!=='WAVE')return null;\n  const stop=Math.min(file.size,8+h.getUint32(4,true));\n  let fmt=null,data=null;\n  for(let p=12,i=0;p+8<=stop&&i++<256;){\n    const h=await read(p,8),name=tag(h,0),n=h.getUint32(4,true),start=p+8;\n    if(start+n>stop)return null;\n    if(name==='fmt '&&n>=16){\n      const q=await read(start,Math.min(40,n));\n      let id=q.getUint16(0,true);\n      const ch=q.getUint16(2,true),rate=q.getUint32(4,true),align=q.getUint16(12,true),bits=q.getUint16(14,true);\n      if(id===65534&&n>=40&&q.getUint16(16,true)>=22&&q.getUint16(18,true)===bits){\n        const tail=[0,0,16,0,128,0,0,170,0,56,155,113];\n        if(tail.every((x,i)=>q.getUint8(28+i)===x))id=q.getUint32(24,true);\n      }\n      const floating=id===3&&bits===32;\n      if(!(floating||id===1&&[16,24,32].includes(bits))||![1,2].includes(ch)||rate<8000||rate>384000||align!==ch*bits/8)return null;\n      fmt={ch,rate,align,bits,unit:bits/8,floating};\n    }else if(name==='data'&&!data)data={start,n};\n    if(fmt&&data)break;\n    p=start+n+(n&1);\n  }\n  return fmt&&data&&data.n%fmt.align===0?{...fmt,start:data.start,frames:data.n/fmt.align}:null;\n}\nasync function flacFormat(){\n  if(file.size<42||file.size>25*1024*1024)return null;\n  const h=await read(0,42);\n  if(tag(h,0)!=='fLaC'||(h.getUint8(4)&127)!==0||h.getUint8(5)!==0||h.getUint16(6)!==34)return null;\n  const hi=h.getUint32(18),rate=hi>>>12,ch=((hi>>>9)&7)+1,bits=((hi>>>4)&31)+1,frames=(hi&15)*2**32+h.getUint32(22);\n  if(![1,2].includes(ch)||![16,24].includes(bits)||rate<8000||rate>192000||!frames||frames*ch>16_000_000)return null;\n  const digest=new Uint8Array(h.buffer,26,16).slice();\n  // An omitted FLAC PCM checksum is legal. Do not claim bit-exact source\n  // evidence for it; use the existing playback detector instead.\n  if(!digest.some(Boolean))return null;\n  return {ch,rate,bits,frames,digest};\n}\nfunction flacPCMMatches(channels,{bits,frames,digest},neg,pos){\n  // FLAC STREAMINFO measures the exact signed, interleaved, little-endian\n  // sample bytes. Match that checksum for decoder interoperability, not security.\n  const block=new Uint8Array(64),view=new DataView(block.buffer);\n  const shifts=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];\n  const keys=Array.from({length:64},(_,i)=>Math.floor(Math.abs(Math.sin(i+1))*2**32)|0);\n  let next=0,h0=0x67452301,h1=0xefcdab89,h2=0x98badcfe,h3=0x10325476;\n  const add=x=>{\n    block[next++]=x;\n    if(next!==64)return;\n    next=0;\n    let a=h0,b=h1,c=h2,d=h3;\n    for(let i=0;i<64;i++){\n      let f,j;\n      if(i<16){f=(b&c)|(~b&d);j=i;}\n      else if(i<32){f=(d&b)|(~d&c);j=(5*i+1)%16;}\n      else if(i<48){f=b^c^d;j=(3*i+5)%16;}\n      else{f=c^(b|~d);j=(7*i)%16;}\n      let t=(a+f+keys[i]+view.getInt32(j*4,true))|0;\n      const s=shifts[(i>>4)*4+(i&3)];\n      a=d;d=c;c=b;b=(b+((t<<s)|(t>>>(32-s))))|0;\n    }\n    h0=(h0+a)|0;h1=(h1+b)|0;h2=(h2+c)|0;h3=(h3+d)|0;\n  };\n  const lim=2**(bits-1);\n  for(let i=0;i<frames;i++)for(let c=0;c<channels.length;c++){\n    const x=channels[c][i],n=Math.round(x*(x<0?neg:pos));\n    if(!Number.isFinite(n)||n<-lim||n>=lim)return false;\n    add(n);add(n>>>8);if(bits===24)add(n>>>16);\n  }\n  const total=frames*channels.length*bits;\n  add(0x80);while(next!==56)add(0);\n  for(let i=0;i<4;i++)add(total>>>(8*i));\n  for(let i=0;i<4;i++)add(0); // 16M × 24 bits < 2^32\n  const hash=[h0,h1,h2,h3];\n  return digest.every((x,i)=>x===((hash[i>>2]>>>((i&3)*8))&255));\n}\nfunction integerSample(d,p,bits){\n  if(bits===16)return d.getInt16(p,true);\n  if(bits===32)return d.getInt32(p,true);\n  return (d.getUint8(p)|d.getUint8(p+1)<<8|d.getInt8(p+2)<<16);\n}\nfunction periodicRail(at,lower,upper,rate,first,last,head,tail,sign){\n  // Fit a single local repeating waveform using unsaturated samples only.\n  // Then predict both rails, including an independent later half-window.\n  // This is deliberately a fallback for high-confidence, short integer-PCM rails.\n  if(rate>96000||tail-head+1>Math.ceil(rate*.00065))return false;\n  const n=Math.round(rate*.0075),lo=Math.max(first,head-n),hi=Math.min(last,head+n+1);\n  if(head-lo<n*.55||hi-head<n*.55)return false;\n  const scale=v=>v/(v<0?-lower:upper);\n  const obs=[],cross=[];let lastV=0,obsAbs=0,levels=0,plus=0,minus=0,lastRail=0,shortest=Infinity,longest=0;\n  for(let i=lo;i<hi;i++){\n    const raw=at(i),v=scale(raw),rail=raw===lower?-1:raw===upper?1:0,t=i-head;\n    if(i>lo&&((lastV<0&&v>=0)||(lastV>=0&&v<0))){\n      const point=t-1+lastV/(lastV-v);\n      if(cross.length){\n        const delta=point-cross[cross.length-1];\n        shortest=Math.min(shortest,delta);longest=Math.max(longest,delta);\n        if(longest-shortest>Math.max(2.34,(shortest+longest)*.26))return false;\n      }\n      cross.push(point);\n    }\n    if(rail&&rail===lastRail){if(rail>0)plus++;else minus++;}\n    lastV=v;lastRail=rail;\n    if(!rail){\n      obs.push([t,v]);obsAbs=Math.max(obsAbs,Math.abs(v));\n      if(Math.abs(v)>.06)levels|=1<<Math.min(9,Math.floor(Math.abs(v)*10));\n    }\n  }\n  if(cross.length<16||plus<4||minus<4||obs.length<24||obsAbs<.35||!levels)return false;\n  let diverse=0;for(let k=0;k<10;k++)if(levels&(1<<k))diverse++;\n  if(diverse<3)return false;\n  let xx=0,xy=0;const mid=(cross.length-1)/2;\n  for(let k=0;k<cross.length;k++){const i=k-mid;xx+=i*i;xy+=i*cross[k];}\n  const half=xy/xx,nom=Math.PI/half;\n  const hz=rate/(half*2);\n  if(hz<750||hz>Math.min(12000,rate*.22))return false;\n  for(let i=1;i<cross.length;i++)if(Math.abs(cross[i]-cross[i-1]-half)>Math.max(1.15,half*.23))return false;\n  const split=obs.filter(([t])=>t<0);\n  const validate=obs.length-split.length;\n  if(split.length<12||validate<12)return false;\n  let best=null;\n  function fit(w){\n    let ss=0,cc=0,sc=0,ys=0,yc=0;\n    for(const [t,v] of split){const s=Math.sin(w*t),c=Math.cos(w*t);ss+=s*s;cc+=c*c;sc+=s*c;ys+=s*v;yc+=c*v;}\n    const det=ss*cc-sc*sc;\n    if(det<ss*cc*.03||det<1e-8)return;\n    const a=(ys*cc-yc*sc)/det,b=(yc*ss-ys*sc)/det;\n    const amp=Math.hypot(a,b);if(amp<1.085||amp>16)return;\n    let err=0;\n    for(const [t,v] of split)err+=(a*Math.sin(w*t)+b*Math.cos(w*t)-v)**2;\n    if(!best||err<best.err)best={w,a,b,err};\n  }\n  for(let k=-6;k<=6;k++)fit(nom*(1+k*.0006));\n  if(!best)return false;\n  const center=best.w;\n  for(let k=-5;k<=5;k++)fit(center+nom*k*.00010);\n  if(best.err/split.length>.00022)return false;\n  const {a,b,w}=best,predict=t=>a*Math.sin(t*w)+b*Math.cos(t*w);\n  for(let i=head;i<=tail;i++)if(sign*predict(i-head)<1.018)return false;\n  let error=0,proofPos=0,proofNeg=0,passedTrain=0;\n  for(const [t,v] of obs){const d=predict(t)-v;if(Math.abs(d)>.047)return false;error+=d*d;if(t<0)passedTrain++;}\n  if(error/obs.length>.00028||passedTrain<12)return false;\n  let runSign=0,active=0,peak=0;\n  const close=()=>{if(active>=2&&peak>1.06){if(runSign>0)proofPos++;else proofNeg++;}};\n  for(let i=lo;i<hi;i++){\n    const value=at(i),s=value===lower?-1:value===upper?1:0;\n    if(s!==runSign){close();runSign=s;active=0;peak=0;}\n    if(!s)continue;\n    const pred=s*predict(i-head);\n    if(pred<.975)return false;\n    active++;peak=Math.max(peak,pred);\n  }\n  close();\n  return proofPos>=3&&proofNeg>=3;\n}\n\nasync function inspect(bucket,summary=false,pick=null,decodedPeak=null){\n  const {rate,align,bits,unit,ch,start,frames,floating,pcm,neg,pos}=format;\n  const lo=bucket*rate,hi=Math.min(frames,lo+rate);\n  if(lo>=hi)return [];\n  const half=Math.round(rate*.020), minRun=Math.ceil(rate*.00012);\n  const first=Math.max(0,lo-half),last=Math.min(frames,hi+half);\n  const d=pcm?null:await read(start+first*align,(last-first)*align);\n  const lower=floating?-1:-(2**(bits-1)),upper=floating?1:-lower-1;\n  const events=[];\n  for(let channel=0;channel<ch;channel++){\n    const at=pcm?j=>{const x=pcm[channel][j];return floating?x:Math.round(x*(x<0?neg:pos));}:j=>floating?d.getFloat32((j-first)*align+channel*unit,true):integerSample(d,(j-first)*align+channel*unit,bits);\n    const shoulder=(j,dir,sign)=>{\n      const near=sign*at(j);\n      if(near<upper*.80)return false;\n      let count=0,prior=near;\n      for(let k=1;k<=Math.max(3,Math.ceil(rate*.00012));k++){\n        const i=j+k*dir;if(i<first||i>=last)break;\n        const a=sign*at(i);if(a<=0||a>prior)break;\n        if(a<prior)count++;\n        if(count>=2&&near-a>upper*.002)return true;\n        prior=a;\n      }\n      return false;\n    };\n    // Short native runs: extrapolate each measured shoulder independently.\n    // A rounded near-peak can quantize to the rails briefly; require real headroom\n    // beyond the limit on both extrapolated sides, not just three equal samples.\n    const predictsRail=(j,dir,sign,count)=>{\n      if(j+2*dir<first||j+2*dir>=last)return false;\n      const a=sign*at(j)/upper,b=sign*at(j+dir)/upper,c=sign*at(j+2*dir)/upper;\n      const d=a-b,prev=b-c,curvature=d-prev;\n      if(d<.009||prev<.009||d>1.35||prev>1.35||curvature>d*.75||curvature<-d*.8)return false;\n      const next=a+d+curvature;\n      if(next<.965||next>1.65)return false;\n      const n=Math.min(3,count),further=a+n*d+n*(n+1)*curvature/2;\n      return further>1.010;\n    };\n    const edgeEvidence=(start,dir,sign,count,test)=>{\n      // Inspect only real, same-signed samples outside the plateau.\n      if(start+3*dir<first||start+3*dir>=last)return null;\n      const rail=sign>0?upper:-lower;\n      const a=sign*at(start)/rail,b=sign*at(start+dir)/rail,c=sign*at(start+2*dir)/rail,d=sign*at(start+3*dir)/rail;\n      if(c<=0||d<=0||a<=b||b<=c||c<=d)return null;\n      const s=a-b,t=b-c,u=c-d;\n      if(Math.min(s,t,u)<Math.max(3/rail,.00007))return null;\n      // Blend two independent observed differences to tolerate quantization.\n      const previous=.65*t+.35*u;\n      if(test==='slope')return s>=previous*.54;\n      const slope=s,curvature=.70*(s-t)+.30*(t-u);\n      // Probe inside the plateau, not an arbitrary fixed time. Projecting\n      // far past the first 3 clipped samples would amplify estimation noise.\n      const forward=Math.min(3,Math.max(1.5,count*.40));\n      const next=a+slope*forward+curvature*forward*(forward+1)/2;\n      return next>1.0015 && s>=previous*.40;\n    };\n\n    const roundedRepeatMemo=[null,null];\n    function naturalShoulderRepetition(head,tail,sign,count){\n      // Treat a rounded shoulder as a veto only if it repeats as a stable\n      // waveform across several nearby cycles, not on a lone strike onset.\n      const rail=sign>0?upper:lower,w=Math.ceil(rate*.012),lo=Math.max(first+4,head-w),hi=Math.min(last-4,head+w);\n      const pos=sign>0?1:0,rec=roundedRepeatMemo[pos],absRail=Math.abs(rail);\n      if(rec&&head>rec.head&&head<=rec.expiry&&Math.abs(count-rec.count)<=1&&head-4>=first&&tail+4<last){\n        const shift=head-rec.head,cycles=Math.round(shift/rec.period);\n        if(cycles>=1&&Math.abs(shift-cycles*rec.period)<=1){\n          let fit=true;\n          for(let j=1;j<=4;j++)if(Math.abs(at(head-j)-rec.signature[j-1])>absRail*.012||Math.abs(at(tail+j)-rec.signature[j+3])>absRail*.012){fit=false;break;}\n          if(fit)return true;\n        }\n      }\n      const similar=[],slack=Math.max(1,Math.round(count*.08)),abs=Math.abs(rail);\n      for(let h=lo;h<hi;){\n        if(at(h)!==rail||at(h-1)===rail){h++;continue;}\n        let t=h;while(t+1<last&&at(t+1)===rail)t++;\n        if(Math.abs(t-h+1-count)<=slack&&t+4<last&&head-4>=first&&tail+4<last){\n          let e=0,valid=true;\n          for(let j=1;j<=4;j++){\n            const l=(at(h-j)-at(head-j))/abs,r=(at(t+j)-at(tail+j))/abs;\n            if(Math.abs(l)>.155||Math.abs(r)>.155){valid=false;break;}\n            e+=l*l+r*r;\n          }\n          if(valid&&e<.0384)similar.push(h);\n        }\n        h=t+1;\n      }\n      if(similar.length<4)return false;\n      const gaps=similar.slice(1).map((h,i)=>h-similar[i]);\n      if(!gaps.length)return false;\n      const center=gaps.slice().sort((a,b)=>a-b)[gaps.length>>1];\n      if(center<4||gaps.filter(n=>Math.abs(n-center)<=Math.max(2,center*.03)).length<3)return false;\n      // Reuse only a verified pattern inside the observed lookahead, in\n      // the same phase and with materially identical measured shoulders.\n      const expiry=Math.min(similar.at(-1),head+Math.floor(rate*.008));\n      if(expiry>head){\n        const signature=[...Array.from({length:4},(_,j)=>at(head-j-1)),...Array.from({length:4},(_,j)=>at(tail+j+1))];\n        roundedRepeatMemo[pos]={head,count,period:center,expiry,signature};\n      }\n      return true;\n    }\n\n    let keepAt=-Infinity,attemptAt=-Infinity;\n    for(let i=lo;i<hi;){\n      const val=at(i);\n      if(decodedPeak){\n        const peak=Math.abs(val);\n        if(Number.isFinite(peak)&&peak>=1&&peak>(decodedPeak.value??0))\n          Object.assign(decodedPeak,{value:peak,frame:i,ch:channel,channels:ch});\n      }\n      if(val!==lower&&val!==upper){i++;continue;}\n      let head=i,tail=i;\n      while(head>first&&at(head-1)===val)head--;\n      while(tail+1<last&&at(tail+1)===val)tail++;\n      i=tail+1;\n      const c=tail-head+1,sgn=Math.sign(val),center=head;\n      if(head<lo||head<=first||tail+1>=last||c<2||center-keepAt<rate*.1)continue;\n      const longEvidence=c>=3&&c>=minRun&&shoulder(head-1,-1,sgn)&&shoulder(tail+1,1,sgn);\n      const shortEvidence=c>=3&&predictsRail(head-1,-1,sgn,c)&&predictsRail(tail+1,1,sgn,c);\n      const rejectRounded=(longEvidence||shortEvidence)&&!floating&&rate>=32000&&\n        edgeEvidence(head-1,-1,sgn,c,'extrap')===false&&edgeEvidence(tail+1,1,sgn,c,'extrap')===false&&naturalShoulderRepetition(head,tail,sgn,c);\n      if(rejectRounded)continue;\n      if(!longEvidence&&!shortEvidence){\n        if(floating||rate>96000||center-attemptAt<rate*.012)continue;\n        attemptAt=center;\n        if(!periodicRail(at,lower,upper,rate,first,last,head,tail,sgn))continue;\n      }\n      keepAt=center;\n      // Keep the same clip classifier and cadence. For the track index,\n      // validate samples without allocating or sending waveform arrays.\n      const a=Math.max(first,center-half),b=Math.min(last-1,center+half);\n      if(pick&&(pick.frame!==center||pick.ch!==channel))continue;\n      const v=summary?null:new Float32Array(2*half+1);\n      let valid=true;\n      if(floating||!summary)for(let j=a;j<=b;j++){\n        const m=at(j);if(!Number.isFinite(m)){valid=false;break;}\n        if(v)v[j-center+half]=m/(m<0?-lower:upper);\n      }\n      if(!valid)continue;\n      if(summary){\n        events.push({frame:center,ch:channel,channels:ch,length:c});\n        continue;\n      }\n      events.push({native:true,source:format.source??'WAV',proof:{lo:half,hi:half+Math.min(c-1,half),count:c,at:half,distance:0},frame:center,t:center/rate,ch:channel,channels:ch,rate,a:sgn,center:half,validStart:a-center+half,validEnd:b-center+half,v});\n    }\n  }\n  return events.sort((a,b)=>a.frame-b.frame||a.ch-b.ch);\n}\nlet serial=Promise.resolve();\nself.onmessage=({data})=>{\n  serial=serial.then(async()=>{\n    if(data.file){\n      file=data.file;format=await wavFormat();\n      if(!format&&(flacHeader=await flacFormat())){\n        const {rate,ch,frames}=flacHeader;\n        self.postMessage({decodeFlac:{rate,ch,frames}});\n      }else self.postMessage({ready:Boolean(format),rate:format?.rate,frames:format?.frames});\n      return;\n    }\n    if(data.decoded&&data.channels){\n      const m=data.decoded,pcm=data.channels,frames=pcm[0]?.length??0;\n      if(![1,2].includes(m.ch)||pcm.length!==m.ch||!Number.isInteger(m.rate)\n        ||m.rate<8000||m.rate>192000||frames===0||frames*m.ch>16_000_000\n        ||pcm.some(x=>!(x instanceof Float32Array)||x.length!==frames)){\n        self.postMessage({ready:false});return;\n      }\n      format={rate:m.rate,ch:m.ch,bits:32,frames,pcm,floating:true,source:'Decoded'};\n      self.postMessage({ready:true,rate:m.rate,frames,source:'Decoded'});return;\n    }\n    if(data.channels&&flacHeader){\n      const pcm=data.channels,m=flacHeader;flacHeader=null;\n      if(pcm.length!==m.ch||pcm.some(x=>!(x instanceof Float32Array)||x.length!==m.frames)){\n        self.postMessage({ready:false});return;\n      }\n      const lim=2**(m.bits-1);\n      const choices=m.bits===16?[[lim,lim-1],[lim,lim]]:[[lim,lim],[lim,lim-1]];\n      choices.push([lim-1,lim-1]);\n      const scale=choices.find(([a,b])=>flacPCMMatches(pcm,m,a,b));\n      if(scale)format={rate:m.rate,ch:m.ch,bits:m.bits,frames:m.frames,pcm,neg:scale[0],pos:scale[1],source:'FLAC'};\n      self.postMessage({ready:Boolean(format),rate:format?.rate,frames:format?.frames});return;\n    }\n    const scan=data.trackScan,detail=data.trackDetail;\n    if(scan&&Number.isSafeInteger(scan.id)&&Number.isSafeInteger(scan.bucket)&&scan.bucket>=0){\n      // This is a separate decoded-domain measurement, not clipping proof.\n      const decodedPeak=format?.source==='Decoded'?{}:null;\n      const events=format?await inspect(scan.bucket,true,null,decodedPeak):[];\n      self.postMessage({trackScan:scan.id,bucket:scan.bucket,events,decodedPeak:decodedPeak?.value?decodedPeak:null});return;\n    }\n    if(detail&&Number.isSafeInteger(detail.id)&&Number.isSafeInteger(detail.frame)&&detail.frame>=0&&Number.isInteger(detail.ch)){\n      const event=format?(await inspect(Math.floor(detail.frame/format.rate),false,detail))[0]??null:null;\n      self.postMessage({trackDetail:detail.id,event},event?[event.v.buffer]:[]);return;\n    }\n    if(!format||!Number.isSafeInteger(data.bucket)||data.bucket<0)return;\n    const events=await inspect(data.bucket);\n    self.postMessage({bucket:data.bucket,events},events.map(e=>e.v.buffer));\n  }).catch(()=>self.postMessage({failed:true}));\n};\n";
+  const nativeClipCode="'use strict';\nlet file=null,format=null,flacHeader=null;\nconst tag=(v,p)=>String.fromCharCode(...new Uint8Array(v.buffer,v.byteOffset+p,4));\nasync function read(p,n){return new DataView(await file.slice(p,p+n).arrayBuffer());}\nasync function wavFormat(){\n  if(file.size<44)return null;\n  const h=await read(0,12);\n  if(tag(h,0)!=='RIFF'||tag(h,8)!=='WAVE')return null;\n  const stop=Math.min(file.size,8+h.getUint32(4,true));\n  let fmt=null,data=null;\n  for(let p=12,i=0;p+8<=stop&&i++<256;){\n    const h=await read(p,8),name=tag(h,0),n=h.getUint32(4,true),start=p+8;\n    if(start+n>stop)return null;\n    if(name==='fmt '&&n>=16){\n      const q=await read(start,Math.min(40,n));\n      let id=q.getUint16(0,true);\n      const ch=q.getUint16(2,true),rate=q.getUint32(4,true),align=q.getUint16(12,true),bits=q.getUint16(14,true);\n      if(id===65534&&n>=40&&q.getUint16(16,true)>=22&&q.getUint16(18,true)===bits){\n        const tail=[0,0,16,0,128,0,0,170,0,56,155,113];\n        if(tail.every((x,i)=>q.getUint8(28+i)===x))id=q.getUint32(24,true);\n      }\n      const floating=id===3&&bits===32;\n      if(!(floating||id===1&&[16,24,32].includes(bits))||![1,2].includes(ch)||rate<8000||rate>384000||align!==ch*bits/8)return null;\n      fmt={ch,rate,align,bits,unit:bits/8,floating};\n    }else if(name==='data'&&!data)data={start,n};\n    if(fmt&&data)break;\n    p=start+n+(n&1);\n  }\n  return fmt&&data&&data.n%fmt.align===0?{...fmt,start:data.start,frames:data.n/fmt.align}:null;\n}\nasync function flacFormat(){\n  if(file.size<42||file.size>25*1024*1024)return null;\n  const h=await read(0,42);\n  if(tag(h,0)!=='fLaC'||(h.getUint8(4)&127)!==0||h.getUint8(5)!==0||h.getUint16(6)!==34)return null;\n  const hi=h.getUint32(18),rate=hi>>>12,ch=((hi>>>9)&7)+1,bits=((hi>>>4)&31)+1,frames=(hi&15)*2**32+h.getUint32(22);\n  if(![1,2].includes(ch)||![16,24].includes(bits)||rate<8000||rate>192000||!frames||frames*ch>16_000_000)return null;\n  const digest=new Uint8Array(h.buffer,26,16).slice();\n  // An omitted FLAC PCM checksum is legal. Do not claim bit-exact source\n  // evidence for it; use the existing playback detector instead.\n  if(!digest.some(Boolean))return null;\n  return {ch,rate,bits,frames,digest};\n}\nfunction flacPCMMatches(channels,{bits,frames,digest},neg,pos){\n  // FLAC STREAMINFO measures the exact signed, interleaved, little-endian\n  // sample bytes. Match that checksum for decoder interoperability, not security.\n  const block=new Uint8Array(64),view=new DataView(block.buffer);\n  const shifts=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];\n  const keys=Array.from({length:64},(_,i)=>Math.floor(Math.abs(Math.sin(i+1))*2**32)|0);\n  let next=0,h0=0x67452301,h1=0xefcdab89,h2=0x98badcfe,h3=0x10325476;\n  const add=x=>{\n    block[next++]=x;\n    if(next!==64)return;\n    next=0;\n    let a=h0,b=h1,c=h2,d=h3;\n    for(let i=0;i<64;i++){\n      let f,j;\n      if(i<16){f=(b&c)|(~b&d);j=i;}\n      else if(i<32){f=(d&b)|(~d&c);j=(5*i+1)%16;}\n      else if(i<48){f=b^c^d;j=(3*i+5)%16;}\n      else{f=c^(b|~d);j=(7*i)%16;}\n      let t=(a+f+keys[i]+view.getInt32(j*4,true))|0;\n      const s=shifts[(i>>4)*4+(i&3)];\n      a=d;d=c;c=b;b=(b+((t<<s)|(t>>>(32-s))))|0;\n    }\n    h0=(h0+a)|0;h1=(h1+b)|0;h2=(h2+c)|0;h3=(h3+d)|0;\n  };\n  const lim=2**(bits-1);\n  for(let i=0;i<frames;i++)for(let c=0;c<channels.length;c++){\n    const x=channels[c][i],n=Math.round(x*(x<0?neg:pos));\n    if(!Number.isFinite(n)||n<-lim||n>=lim)return false;\n    add(n);add(n>>>8);if(bits===24)add(n>>>16);\n  }\n  const total=frames*channels.length*bits;\n  add(0x80);while(next!==56)add(0);\n  for(let i=0;i<4;i++)add(total>>>(8*i));\n  for(let i=0;i<4;i++)add(0); // 16M × 24 bits < 2^32\n  const hash=[h0,h1,h2,h3];\n  return digest.every((x,i)=>x===((hash[i>>2]>>>((i&3)*8))&255));\n}\nfunction integerSample(d,p,bits){\n  if(bits===16)return d.getInt16(p,true);\n  if(bits===32)return d.getInt32(p,true);\n  return (d.getUint8(p)|d.getUint8(p+1)<<8|d.getInt8(p+2)<<16);\n}\nfunction periodicRail(at,lower,upper,rate,first,last,head,tail,sign){\n  // Fit a single local repeating waveform using unsaturated samples only.\n  // Then predict both rails, including an independent later half-window.\n  // This is deliberately a fallback for high-confidence, short integer-PCM rails.\n  if(rate>96000||tail-head+1>Math.ceil(rate*.00065))return false;\n  const n=Math.round(rate*.0075),lo=Math.max(first,head-n),hi=Math.min(last,head+n+1);\n  if(head-lo<n*.55||hi-head<n*.55)return false;\n  const scale=v=>v/(v<0?-lower:upper);\n  const obs=[],cross=[];let lastV=0,obsAbs=0,levels=0,plus=0,minus=0,lastRail=0,shortest=Infinity,longest=0;\n  for(let i=lo;i<hi;i++){\n    const raw=at(i),v=scale(raw),rail=raw===lower?-1:raw===upper?1:0,t=i-head;\n    if(i>lo&&((lastV<0&&v>=0)||(lastV>=0&&v<0))){\n      const point=t-1+lastV/(lastV-v);\n      if(cross.length){\n        const delta=point-cross[cross.length-1];\n        shortest=Math.min(shortest,delta);longest=Math.max(longest,delta);\n        if(longest-shortest>Math.max(2.34,(shortest+longest)*.26))return false;\n      }\n      cross.push(point);\n    }\n    if(rail&&rail===lastRail){if(rail>0)plus++;else minus++;}\n    lastV=v;lastRail=rail;\n    if(!rail){\n      obs.push([t,v]);obsAbs=Math.max(obsAbs,Math.abs(v));\n      if(Math.abs(v)>.06)levels|=1<<Math.min(9,Math.floor(Math.abs(v)*10));\n    }\n  }\n  if(cross.length<16||plus<4||minus<4||obs.length<24||obsAbs<.35||!levels)return false;\n  let diverse=0;for(let k=0;k<10;k++)if(levels&(1<<k))diverse++;\n  if(diverse<3)return false;\n  let xx=0,xy=0;const mid=(cross.length-1)/2;\n  for(let k=0;k<cross.length;k++){const i=k-mid;xx+=i*i;xy+=i*cross[k];}\n  const half=xy/xx,nom=Math.PI/half;\n  const hz=rate/(half*2);\n  if(hz<750||hz>Math.min(12000,rate*.22))return false;\n  for(let i=1;i<cross.length;i++)if(Math.abs(cross[i]-cross[i-1]-half)>Math.max(1.15,half*.23))return false;\n  const split=obs.filter(([t])=>t<0);\n  const validate=obs.length-split.length;\n  if(split.length<12||validate<12)return false;\n  let best=null;\n  function fit(w){\n    let ss=0,cc=0,sc=0,ys=0,yc=0;\n    for(const [t,v] of split){const s=Math.sin(w*t),c=Math.cos(w*t);ss+=s*s;cc+=c*c;sc+=s*c;ys+=s*v;yc+=c*v;}\n    const det=ss*cc-sc*sc;\n    if(det<ss*cc*.03||det<1e-8)return;\n    const a=(ys*cc-yc*sc)/det,b=(yc*ss-ys*sc)/det;\n    const amp=Math.hypot(a,b);if(amp<1.085||amp>16)return;\n    let err=0;\n    for(const [t,v] of split)err+=(a*Math.sin(w*t)+b*Math.cos(w*t)-v)**2;\n    if(!best||err<best.err)best={w,a,b,err};\n  }\n  for(let k=-6;k<=6;k++)fit(nom*(1+k*.0006));\n  if(!best)return false;\n  const center=best.w;\n  for(let k=-5;k<=5;k++)fit(center+nom*k*.00010);\n  if(best.err/split.length>.00022)return false;\n  const {a,b,w}=best,predict=t=>a*Math.sin(t*w)+b*Math.cos(t*w);\n  for(let i=head;i<=tail;i++)if(sign*predict(i-head)<1.018)return false;\n  let error=0,proofPos=0,proofNeg=0,passedTrain=0;\n  for(const [t,v] of obs){const d=predict(t)-v;if(Math.abs(d)>.047)return false;error+=d*d;if(t<0)passedTrain++;}\n  if(error/obs.length>.00028||passedTrain<12)return false;\n  let runSign=0,active=0,peak=0;\n  const close=()=>{if(active>=2&&peak>1.06){if(runSign>0)proofPos++;else proofNeg++;}};\n  for(let i=lo;i<hi;i++){\n    const value=at(i),s=value===lower?-1:value===upper?1:0;\n    if(s!==runSign){close();runSign=s;active=0;peak=0;}\n    if(!s)continue;\n    const pred=s*predict(i-head);\n    if(pred<.975)return false;\n    active++;peak=Math.max(peak,pred);\n  }\n  close();\n  return proofPos>=3&&proofNeg>=3;\n}\n\nasync function inspect(bucket,summary=false,pick=null){\n  const {rate,align,bits,unit,ch,start,frames,floating,pcm,neg,pos}=format;\n  const lo=bucket*rate,hi=Math.min(frames,lo+rate);\n  if(lo>=hi)return [];\n  const half=Math.round(rate*.020), minRun=Math.ceil(rate*.00012);\n  const first=Math.max(0,lo-half),last=Math.min(frames,hi+half);\n  const d=pcm?null:await read(start+first*align,(last-first)*align);\n  const lower=floating?-1:-(2**(bits-1)),upper=floating?1:-lower-1;\n  const events=[];\n  for(let channel=0;channel<ch;channel++){\n    const at=pcm?j=>{const x=pcm[channel][j];return floating?x:Math.round(x*(x<0?neg:pos));}:j=>floating?d.getFloat32((j-first)*align+channel*unit,true):integerSample(d,(j-first)*align+channel*unit,bits);\n    const shoulder=(j,dir,sign)=>{\n      const near=sign*at(j);\n      if(near<upper*.80)return false;\n      let count=0,prior=near;\n      for(let k=1;k<=Math.max(3,Math.ceil(rate*.00012));k++){\n        const i=j+k*dir;if(i<first||i>=last)break;\n        const a=sign*at(i);if(a<=0||a>prior)break;\n        if(a<prior)count++;\n        if(count>=2&&near-a>upper*.002)return true;\n        prior=a;\n      }\n      return false;\n    };\n    // Short native runs: extrapolate each measured shoulder independently.\n    // A rounded near-peak can quantize to the rails briefly; require real headroom\n    // beyond the limit on both extrapolated sides, not just three equal samples.\n    const predictsRail=(j,dir,sign,count)=>{\n      if(j+2*dir<first||j+2*dir>=last)return false;\n      const a=sign*at(j)/upper,b=sign*at(j+dir)/upper,c=sign*at(j+2*dir)/upper;\n      const d=a-b,prev=b-c,curvature=d-prev;\n      if(d<.009||prev<.009||d>1.35||prev>1.35||curvature>d*.75||curvature<-d*.8)return false;\n      const next=a+d+curvature;\n      if(next<.965||next>1.65)return false;\n      const n=Math.min(3,count),further=a+n*d+n*(n+1)*curvature/2;\n      return further>1.010;\n    };\n    const edgeEvidence=(start,dir,sign,count,test)=>{\n      // Inspect only real, same-signed samples outside the plateau.\n      if(start+3*dir<first||start+3*dir>=last)return null;\n      const rail=sign>0?upper:-lower;\n      const a=sign*at(start)/rail,b=sign*at(start+dir)/rail,c=sign*at(start+2*dir)/rail,d=sign*at(start+3*dir)/rail;\n      if(c<=0||d<=0||a<=b||b<=c||c<=d)return null;\n      const s=a-b,t=b-c,u=c-d;\n      if(Math.min(s,t,u)<Math.max(3/rail,.00007))return null;\n      // Blend two independent observed differences to tolerate quantization.\n      const previous=.65*t+.35*u;\n      if(test==='slope')return s>=previous*.54;\n      const slope=s,curvature=.70*(s-t)+.30*(t-u);\n      // Probe inside the plateau, not an arbitrary fixed time. Projecting\n      // far past the first 3 clipped samples would amplify estimation noise.\n      const forward=Math.min(3,Math.max(1.5,count*.40));\n      const next=a+slope*forward+curvature*forward*(forward+1)/2;\n      return next>1.0015 && s>=previous*.40;\n    };\n\n    const roundedRepeatMemo=[null,null];\n    function naturalShoulderRepetition(head,tail,sign,count){\n      // Treat a rounded shoulder as a veto only if it repeats as a stable\n      // waveform across several nearby cycles, not on a lone strike onset.\n      const rail=sign>0?upper:lower,w=Math.ceil(rate*.012),lo=Math.max(first+4,head-w),hi=Math.min(last-4,head+w);\n      const pos=sign>0?1:0,rec=roundedRepeatMemo[pos],absRail=Math.abs(rail);\n      if(rec&&head>rec.head&&head<=rec.expiry&&Math.abs(count-rec.count)<=1&&head-4>=first&&tail+4<last){\n        const shift=head-rec.head,cycles=Math.round(shift/rec.period);\n        if(cycles>=1&&Math.abs(shift-cycles*rec.period)<=1){\n          let fit=true;\n          for(let j=1;j<=4;j++)if(Math.abs(at(head-j)-rec.signature[j-1])>absRail*.012||Math.abs(at(tail+j)-rec.signature[j+3])>absRail*.012){fit=false;break;}\n          if(fit)return true;\n        }\n      }\n      const similar=[],slack=Math.max(1,Math.round(count*.08)),abs=Math.abs(rail);\n      for(let h=lo;h<hi;){\n        if(at(h)!==rail||at(h-1)===rail){h++;continue;}\n        let t=h;while(t+1<last&&at(t+1)===rail)t++;\n        if(Math.abs(t-h+1-count)<=slack&&t+4<last&&head-4>=first&&tail+4<last){\n          let e=0,valid=true;\n          for(let j=1;j<=4;j++){\n            const l=(at(h-j)-at(head-j))/abs,r=(at(t+j)-at(tail+j))/abs;\n            if(Math.abs(l)>.155||Math.abs(r)>.155){valid=false;break;}\n            e+=l*l+r*r;\n          }\n          if(valid&&e<.0384)similar.push(h);\n        }\n        h=t+1;\n      }\n      if(similar.length<4)return false;\n      const gaps=similar.slice(1).map((h,i)=>h-similar[i]);\n      if(!gaps.length)return false;\n      const center=gaps.slice().sort((a,b)=>a-b)[gaps.length>>1];\n      if(center<4||gaps.filter(n=>Math.abs(n-center)<=Math.max(2,center*.03)).length<3)return false;\n      // Reuse only a verified pattern inside the observed lookahead, in\n      // the same phase and with materially identical measured shoulders.\n      const expiry=Math.min(similar.at(-1),head+Math.floor(rate*.008));\n      if(expiry>head){\n        const signature=[...Array.from({length:4},(_,j)=>at(head-j-1)),...Array.from({length:4},(_,j)=>at(tail+j+1))];\n        roundedRepeatMemo[pos]={head,count,period:center,expiry,signature};\n      }\n      return true;\n    }\n\n    let keepAt=-Infinity,attemptAt=-Infinity;\n    for(let i=lo;i<hi;){\n      const val=at(i);\n      if(val!==lower&&val!==upper){i++;continue;}\n      let head=i,tail=i;\n      while(head>first&&at(head-1)===val)head--;\n      while(tail+1<last&&at(tail+1)===val)tail++;\n      i=tail+1;\n      const c=tail-head+1,sgn=Math.sign(val),center=head;\n      if(head<lo||head<=first||tail+1>=last||c<2||center-keepAt<rate*.1)continue;\n      const longEvidence=c>=3&&c>=minRun&&shoulder(head-1,-1,sgn)&&shoulder(tail+1,1,sgn);\n      const shortEvidence=c>=3&&predictsRail(head-1,-1,sgn,c)&&predictsRail(tail+1,1,sgn,c);\n      const rejectRounded=(longEvidence||shortEvidence)&&!floating&&rate>=32000&&\n        edgeEvidence(head-1,-1,sgn,c,'extrap')===false&&edgeEvidence(tail+1,1,sgn,c,'extrap')===false&&naturalShoulderRepetition(head,tail,sgn,c);\n      if(rejectRounded)continue;\n      if(!longEvidence&&!shortEvidence){\n        if(floating||rate>96000||center-attemptAt<rate*.012)continue;\n        attemptAt=center;\n        if(!periodicRail(at,lower,upper,rate,first,last,head,tail,sgn))continue;\n      }\n      keepAt=center;\n      // Keep the same clip classifier and cadence. For the track index,\n      // validate samples without allocating or sending waveform arrays.\n      const a=Math.max(first,center-half),b=Math.min(last-1,center+half);\n      if(pick&&(pick.frame!==center||pick.ch!==channel))continue;\n      const v=summary?null:new Float32Array(2*half+1);\n      let valid=true;\n      if(floating||!summary)for(let j=a;j<=b;j++){\n        const m=at(j);if(!Number.isFinite(m)){valid=false;break;}\n        if(v)v[j-center+half]=m/(m<0?-lower:upper);\n      }\n      if(!valid)continue;\n      if(summary){\n        events.push({frame:center,ch:channel,channels:ch,length:c});\n        continue;\n      }\n      events.push({native:true,source:format.source??'WAV',proof:{lo:half,hi:half+Math.min(c-1,half),count:c,at:half,distance:0},frame:center,t:center/rate,ch:channel,channels:ch,rate,a:sgn,center:half,validStart:a-center+half,validEnd:b-center+half,v});\n    }\n  }\n  return events.sort((a,b)=>a.frame-b.frame||a.ch-b.ch);\n}\nlet serial=Promise.resolve();\nself.onmessage=({data})=>{\n  serial=serial.then(async()=>{\n    if(data.file){\n      file=data.file;format=await wavFormat();\n      if(!format&&(flacHeader=await flacFormat())){\n        const {rate,ch,frames}=flacHeader;\n        self.postMessage({decodeFlac:{rate,ch,frames}});\n      }else self.postMessage({ready:Boolean(format),rate:format?.rate,frames:format?.frames});\n      return;\n    }\n    if(data.decoded&&data.channels){\n      const m=data.decoded,pcm=data.channels,frames=pcm[0]?.length??0;\n      if(![1,2].includes(m.ch)||pcm.length!==m.ch||!Number.isInteger(m.rate)\n        ||m.rate<8000||m.rate>192000||frames===0||frames*m.ch>16_000_000\n        ||pcm.some(x=>!(x instanceof Float32Array)||x.length!==frames)){\n        self.postMessage({ready:false});return;\n      }\n      format={rate:m.rate,ch:m.ch,bits:32,frames,pcm,floating:true,source:'Decoded'};\n      self.postMessage({ready:true,rate:m.rate,frames,source:'Decoded'});return;\n    }\n    if(data.channels&&flacHeader){\n      const pcm=data.channels,m=flacHeader;flacHeader=null;\n      if(pcm.length!==m.ch||pcm.some(x=>!(x instanceof Float32Array)||x.length!==m.frames)){\n        self.postMessage({ready:false});return;\n      }\n      const lim=2**(m.bits-1);\n      const choices=m.bits===16?[[lim,lim-1],[lim,lim]]:[[lim,lim],[lim,lim-1]];\n      choices.push([lim-1,lim-1]);\n      const scale=choices.find(([a,b])=>flacPCMMatches(pcm,m,a,b));\n      if(scale)format={rate:m.rate,ch:m.ch,bits:m.bits,frames:m.frames,pcm,neg:scale[0],pos:scale[1],source:'FLAC'};\n      self.postMessage({ready:Boolean(format),rate:format?.rate,frames:format?.frames});return;\n    }\n    const scan=data.trackScan,detail=data.trackDetail;\n    if(scan&&Number.isSafeInteger(scan.id)&&Number.isSafeInteger(scan.bucket)&&scan.bucket>=0){\n      const events=format?await inspect(scan.bucket,true):[];\n      self.postMessage({trackScan:scan.id,bucket:scan.bucket,events});return;\n    }\n    if(detail&&Number.isSafeInteger(detail.id)&&Number.isSafeInteger(detail.frame)&&detail.frame>=0&&Number.isInteger(detail.ch)){\n      const event=format?(await inspect(Math.floor(detail.frame/format.rate),false,detail))[0]??null:null;\n      self.postMessage({trackDetail:detail.id,event},event?[event.v.buffer]:[]);return;\n    }\n    if(!format||!Number.isSafeInteger(data.bucket)||data.bucket<0)return;\n    const events=await inspect(data.bucket);\n    self.postMessage({bucket:data.bucket,events},events.map(e=>e.v.buffer));\n  }).catch(()=>self.postMessage({failed:true}));\n};\n";
   let nativeClip=null;
   const trackClipPanel=byId('dubTrackClipPanel'),trackClipScan=byId('dubTrackClipScan'),
     trackClipStatus=byId('dubTrackClipStatus'),trackClipProgress=byId('dubTrackClipProgress'),
-    trackDecodedPeak=byId('dubTrackDecodedPeak'),
     trackClipRows=byId('dubTrackClipRows'),trackClipPages=byId('dubTrackClipPages'),
     trackClipPrev=byId('dubTrackClipPrev'),trackClipNext=byId('dubTrackClipNext');
   const TRACK_SECONDS_LIMIT=300,TRACK_RESULT_LIMIT=1500,TRACK_PAGE=12;
@@ -1567,7 +1562,6 @@ function classifyScopeClip(e){
     trackScan=null;trackDetail=null;trackPage=0;
     trackClipScan.textContent='Find clips';
     trackClipStatus.textContent='Scan this file for confirmed hard-clipping evidence.';
-    trackDecodedPeak.hidden=true;trackDecodedPeak.textContent='';
     trackClipProgress.hidden=true;
     trackClipRows.replaceChildren();trackClipPages.hidden=true;
   }
@@ -1580,7 +1574,7 @@ function classifyScopeClip(e){
       const t=hitTime(hit.frame/scan.rate),channel=hitChannel(hit);
       button.type='button';button.dataset.state='clip';
       button.textContent=t+' · '+channel+(hit.count>1?' · '+hit.count+' hits':'');
-      button.setAttribute('aria-label','Jump to '+(scan.native.source==='Decoded'?'clipping in decoded ':'clipped ')+channel+' channel at '+t);
+      button.setAttribute('aria-label','Jump to clipped '+channel+' channel at '+t);
       button.addEventListener('click',()=>jumpTrackClip(scan,hit,button));
       trackClipRows.append(button);
     }
@@ -1590,26 +1584,14 @@ function classifyScopeClip(e){
     clearTimeout(scan.timer);scan.active=false;scan.pending=null;
     trackClipScan.textContent='Find clips';trackClipProgress.hidden=true;
     const duration=Math.min(scan.duration,scan.next).toFixed(1),holds=scan.rows.length;
-    const decoded=scan.native.source==='Decoded';
-    const result=holds?((scan.omitted?'First ':'')+holds+(decoded?' confirmed decoded clip ':' confirmed clip ')+(holds===1?'group':'groups')+(scan.omitted?' shown':'')):
-      (decoded?'No confirmed clipping in the browser-decoded signal':'No confirmed clipping found');
+    const result=holds?((scan.omitted?'First ':'')+holds+' confirmed clip '+(holds===1?'group':'groups')+(scan.omitted?' shown':'')):'No confirmed clipping found';
     if(why==='complete'){
-      trackClipStatus.textContent=result+'. '+(holds?'Select one to jump to the waveform.':decoded?'The compressed file may no longer preserve the evidence.':'This does not prove the file is clean.');
+      trackClipStatus.textContent=result+'. '+(holds?'Select one to jump to the waveform.':'This does not prove the file is clean.');
     }else if(why==='cancel'){
       trackClipStatus.textContent='Cancelled after '+duration+' s. '+result+' in the portion scanned.';
     }else{
       trackClipStatus.textContent='Scan stopped after '+duration+' s. '+result+' in the portion scanned.';
     }
-    // Keep non-red warnings apart from the confirmed clip location list.
-    const peak=scan.decodedPeak;
-    if(why==='complete'&&decoded&&(peak||!holds)){
-      const db=peak?20*Math.log10(peak.value):0,showOver=peak&&db>=.01;
-      trackDecodedPeak.dataset.kind=showOver?'over':!holds?'uncertain':'ceiling';
-      const level=showOver?'Decoded sample peak +'+db.toFixed(2)+' dBFS. ':peak?'Decoded sample reached 0 dBFS. ':'';
-      trackDecodedPeak.textContent=level+(holds?'Browser-decoded sample level only, not proof of source-master clipping.':
-        'Source-master clipping is not verifiable from this decode alone. Lossy encoding can hide it; use the original PCM WAV or FLAC if available.');
-      trackDecodedPeak.hidden=false;
-    }else{trackDecodedPeak.hidden=true;trackDecodedPeak.textContent='';}
     renderTrackClips(scan);
   }
   function pumpTrackScan(scan){
@@ -1631,13 +1613,6 @@ function classifyScopeClip(e){
     const scan=trackScan;
     if(!scan?.active||scan.native!==state||scan.id!==data.trackScan||scan.pending!==data.bucket)return;
     scan.pending=null;
-    const peak=data.decodedPeak;
-    if(state.source==='Decoded'&&peak&&Number.isFinite(peak.value)&&peak.value>=1
-      &&Number.isSafeInteger(peak.frame)&&peak.frame>=0&&peak.frame<state.frames
-      &&[1,2].includes(peak.channels)&&Number.isInteger(peak.ch)&&peak.ch>=0&&peak.ch<peak.channels
-      &&(!scan.decodedPeak||peak.value>scan.decodedPeak.value)){
-      scan.decodedPeak=peak;
-    }
     for(const hit of data.events){
       if(!Number.isSafeInteger(hit.frame)||hit.frame<0||hit.frame>=state.frames
         ||!Number.isInteger(hit.ch)||hit.ch<0||hit.ch>=hit.channels)continue;
@@ -3409,6 +3384,9 @@ function classifyScopeClip(e){
           G.setAttribute(name,attrs[name]);
         }
         const index=new T.BufferAttribute(new Uint16Array(maxI),1).setUsage(T.DynamicDrawUsage);
+        const wallBandPixels=new Uint8Array(4096*4);
+        const wallBandPalette=new T.DataTexture(wallBandPixels,4096,1,T.RGBAFormat);
+        wallBandPalette.minFilter=wallBandPalette.magFilter=T.NearestFilter;
         G.setIndex(index);G.setDrawRange(0,0);
         const SATIN_LIGHT=`
             vec3 satinShade(vec3 n,vec3 pigment,vec3 cameraRay,float age){
@@ -3447,7 +3425,7 @@ function classifyScopeClip(e){
         `;
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
-          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},surfaceLegacyBlue:{value:0},frontFlareTime:{value:0},
+          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},surfaceLegacyBlue:{value:0},wallBandPalette:{value:wallBandPalette},frontFlareTime:{value:0},
             surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)},scopeScroll:{value:0},scopeTail:{value:new T.Vector2(2,3)}},
 
           vertexShader:`
@@ -3567,6 +3545,7 @@ function classifyScopeClip(e){
             uniform vec2 scopeTail;
             uniform float surfaceBlue;
             uniform float frontFlareTime;
+            uniform sampler2D wallBandPalette;
             uniform float surfaceLegacyBlue;
             uniform float surfaceFlat;
             uniform vec3 surfacePlane;
@@ -3591,7 +3570,7 @@ function classifyScopeClip(e){
               float exitFade=1.0-smoothstep(0.990,1.0,clothPosition.z);
               if(surfaceFlat>0.5){gl_FragColor=vec4(clothPigment,exitFade);return;}
               if(solidWall.x>0.5){
-                gl_FragColor=vec4(clothPigment,1.0);
+                gl_FragColor=texture2D(wallBandPalette,vec2(clamp(clothPosition.x,0.0,1.0),.5));
                 return;
               }
               #ifdef LOW_SURFACE_GPU
@@ -3607,12 +3586,20 @@ function classifyScopeClip(e){
               if(surfaceBlue>0.5&&!frontWall){
                 float height=clothPosition.y/0.37;
                 if(surfaceLegacyBlue>0.5){
-                  // Soft reflected light from the side opposite the existing -depth key.
-                  // Work on measured body normals; no new light on the newest edge or wall.
-                  float rearNormal=normalize(clothNormal).z;
-                  float rearReflect=smoothstep(0.08,0.78,rearNormal)*
+                  // A full secondary key opposed on the depth axis. Reuse
+                  // the original satin response reflected in world depth, so
+                  // equal opposing inclines carry equal measured-color light.
+                  vec3 n=normalize(clothNormal),ray=normalize(clothRay);
+                  float rearGate=smoothstep(0.015,0.16,n.z)*
+                    smoothstep(0.19,0.36,height)*smoothstep(0.025,0.09,clothPosition.z);
+                  float priorGate=smoothstep(0.08,0.78,n.z)*
                     smoothstep(0.22,0.64,height)*smoothstep(0.025,0.09,clothPosition.z);
-                  cloth+=clothPigment*vec3(0.10,0.19,0.25)*rearReflect;
+                  vec3 softRear=cloth+clothPigment*vec3(0.10,0.19,0.25)*priorGate;
+                  if(rearGate>0.0){
+                    vec3 mirrorDepth=vec3(1.0,1.0,-1.0);
+                    vec3 rearKey=satinShade(n*mirrorDepth,clothPigment,ray*mirrorDepth,0.0)*1.055;
+                    cloth=max(softRear,mix(cloth,max(cloth,rearKey),rearGate));
+                  }else cloth=softRear;
                 }
                 cloth=surfaceBlueContrast(cloth,height);
                 // The back ramp can be read without a dark facing shadow.
@@ -3925,21 +3912,40 @@ function classifyScopeClip(e){
     surfaceMidpoints.set(b,{a,p,row});return row;
   }
   const raisedPigmentIndex=v=>measuredColorIndex(rainbow3D?v:.14+.86*v);
-  function dominantWallPigmentIndex(frame,strip,axis){
-    // Select from this measured slice only. Floor anchors and hidden/out-of-
-    // range tones cannot pick the wall color.
-    let peak=0;
-    for(const knot of strip){
-      if(knot[2]===-2||knot[2]===-3)continue;
-      const v=surfaceKnotHeight(frame,knot,true);
-      if(Number.isFinite(v))peak=Math.max(peak,v);
-    }
+  function measuredWallBandPalette(frame,palette){
+    // Keep each calibrated band's highest real observation; this array is
+    // separate from the shape, wall height, and every retained history row.
+    const measured=Array.from(frame.v,v=>Number.isFinite(v)?v:0);
+    const band=hz=>{const next=bounds.findIndex(f=>f>hz);return next<0?cols-1:Math.max(0,next-1);};
+    const keep=(i,v)=>{if(Number.isFinite(v)&&v>measured[i])measured[i]=v;};
+    for(let j=0;j<(frame.surfaceFine?.length??0);j++)keep(Math.floor(j/3)+bassCols,frame.surfaceFine[j]);
+    for(let j=0;j<(frame.upper?.length??0);j++)keep(band(upperCenters[j]),frame.upper[j]);
     for(const [hz,,db,crest] of frame.frontExtrema??[]){
-      if(!crest||!(hz>=axis.lo&&hz<=axis.hi)||!Number.isFinite(db))continue;
-      const next=bounds.findIndex(f=>f>hz),col=next<0?cols-1:Math.max(0,next-1);
-      if(visibleCols[col])peak=Math.max(peak,spectrumLevel(db));
+      if(crest&&hz>=bounds[0]&&hz<=bounds[cols]&&Number.isFinite(db))keep(band(hz),spectrumLevel(db));
     }
-    return raisedPigmentIndex(peak);
+    return measured.map(v=>palette[raisedPigmentIndex(v)]);
+  }
+  const wallBandSpans=new WeakMap(),wallBandUploads=new WeakMap();
+  const wallLittleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
+  function mapWallBandTexture(frame,axis,palette,texture){
+    const colors=measuredWallBandPalette(frame,palette),pixels=texture.image.data,n=pixels.length/4;
+    let spans=wallBandSpans.get(axis);
+    if(!spans){
+      // At x+.5 samples, first pixel for the next exact calibrated band.
+      spans=bounds.map(hz=>Math.max(0,Math.min(n,Math.ceil(frequencyPosition(hz,axis)*n-.5))));
+      spans[0]=0;spans[cols]=n;wallBandSpans.set(axis,spans);
+    }
+    let previous=wallBandUploads.get(texture);
+    if(!previous){previous={ axis:null,colors:[],words:new Uint32Array(pixels.buffer) };wallBandUploads.set(texture,previous);}
+    let changed=previous.axis!==axis;
+    for(let i=0;i<cols;i++){
+      if(previous.axis===axis&&previous.colors[i]===colors[i])continue;
+      const [r,g,b]=colors[i].map(x=>Math.round(255*x));
+      const ink=wallLittleEndian?(r|g<<8|b<<16|0xff000000):(r<<24|g<<16|b<<8|255);
+      previous.words.fill(ink,spans[i],spans[i+1]);changed=true;
+    }
+    previous.axis=axis;previous.colors=colors;
+    if(changed)texture.needsUpdate=true;
   }
   function surfaceRowData(row,a,b,palette){
     const saved=surfaceRowAttributes.get(row);
@@ -4123,10 +4129,10 @@ function classifyScopeClip(e){
         if(liveWall){
           if(!bands.length||count+2*n>pos.length/3||faces+6*bands.length>idx.length)return;
           const rim={base:count,x:front.x},floor={base:count+n,x:front.x};
-          const uniformPigment=pigmentRamp[dominantWallPigmentIndex(frame,strip,axis)];
+          mapWallBandTexture(frame,axis,pigmentRamp,surfaceGPU.material.uniforms.wallBandPalette.value);
           for(const scale of [1,0])for(let i=0;i<n;i++){
             const from=(front.base+i)*3,k=3*count++;
-            const ramp=uniformPigment;
+            const ramp=pigmentRamp[raisedPigmentIndex(front.h[i])];
             pos[k]=pos[from];pos[k+1]=pos[from+1]*scale;pos[k+2]=pos[from+2];
             // Mark only the front face; all terrain normals remain measured.
             nor[k]=scale?-2:-3;nor[k+1]=0;nor[k+2]=-1;
@@ -4407,10 +4413,12 @@ function classifyScopeClip(e){
             const norm=Math.hypot(1,fz,tz);
             let sheen=(.83-.28*fz-.31*tz)/norm;
             if(classicBlue){
-              // In this fallback's existing light basis, positive tz faces
-              // away from the key. Use the same soft gates as the GPU fill.
-              const rearReflect=rearLightEase(.08,.78,tz/norm)*rearLightEase(.22,.64,at(r,i))*rearLightEase(.025,.09,rows[r].age/span);
-              sheen+=.46*rearReflect;
+              // Mirror the original key's depth term in the Canvas light
+              // basis; combine the keys without flattening quiet valleys.
+              const rearGate=rearLightEase(.015,.16,tz/norm)*rearLightEase(.19,.36,at(r,i))*rearLightEase(.025,.09,rows[r].age/span);
+              const rearKey=(.83-.28*fz+.31*tz)/norm*1.055;
+              const softRear=.46*rearLightEase(.08,.78,tz/norm)*rearLightEase(.22,.64,at(r,i))*rearLightEase(.025,.09,rows[r].age/span);
+              sheen+=Math.max(softRear,Math.max(0,rearKey-sheen)*rearGate);
             }
             sh.push(sheen);
           }
@@ -4429,19 +4437,29 @@ function classifyScopeClip(e){
           };
           if(liveWall){
             const top=P[newestRow],base=projectStrip(0,0);
-              // One opaque path per actual measured envelope, not a strip
-              // fill per band. Preserve any true zero-energy intervals.
-              const shade=dominantWallPigmentIndex(latestFrame,strip,axis);
-              c.fillStyle='rgb('+(wallBlue?surfaceRaisedBlueRGB:tint)[shade]+')';
-              for(let k=0;k<bands.length;){
-                let end=k+1;
-                while(end<bands.length&&bands[end]===bands[end-1]+1)end++;
-                const first=bands[k],last=bands[end-1]+1;
-                c.beginPath();c.moveTo(...top[first]);
-                for(let i=first+1;i<=last;i++)c.lineTo(...top[i]);
-                for(let i=last;i>=first;i--)c.lineTo(...base[i]);
-                c.closePath();c.fill();k=end;
-              }
+            const paints=measuredWallBandPalette(latestFrame,wallBlue?surfaceRaisedBlueRGB:tint);
+            // Paint the closed wall shape as one clipping path. A solid
+            // backing prevents cracks between neighboring projected band
+            // regions, while all real valley/edge geometry remains clipped.
+            c.save();c.beginPath();
+            for(let k=0;k<bands.length;){
+              let end=k+1;
+              while(end<bands.length&&bands[end]===bands[end-1]+1)end++;
+              const first=bands[k],last=bands[end-1]+1;
+              c.moveTo(...top[first]);
+              for(let i=first+1;i<=last;i++)c.lineTo(...top[i]);
+              for(let i=last;i>=first;i--)c.lineTo(...base[i]);
+              c.closePath();k=end;
+            }
+            c.clip();c.fillStyle='rgb('+paints[0]+')';
+            c.fillRect(0,0,canvas.clientWidth,canvas.clientHeight);
+            for(let i=0;i<cols;i++){
+              const low=Math.max(axis.lo,bounds[i]),high=Math.min(axis.hi,bounds[i+1]);
+              if(high<=low)continue;
+              const x=frequencyPosition(low,axis),y=frequencyPosition(high,axis);
+              quad(clothPoint(x,0,1.03),clothPoint(y,0,1.03),clothPoint(y,0,-.03),clothPoint(x,0,-.03),'rgb('+paints[i]+')');
+            }
+            c.restore();
             return;
           }
           c.save();
