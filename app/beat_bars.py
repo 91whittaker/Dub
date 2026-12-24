@@ -14,7 +14,14 @@ def estimate(source, tempos):
         if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
             return None
         pcm = wav.readframes(32 * RATE)
-    return from_bands(extract(pcm), tempos)
+    return from_pcm(pcm, tempos)
+
+
+def from_pcm(pcm: bytes, tempos):
+    """Measure at most 32 seconds of existing 48 kHz signed-16 mono PCM."""
+    if not any(tempos):
+        return None
+    return from_bands(extract(memoryview(pcm)[:32 * RATE * 2]), tempos)
 
 
 def from_bands(bands, tempos):
