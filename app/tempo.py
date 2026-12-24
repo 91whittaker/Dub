@@ -263,6 +263,14 @@ def _consensus_blank(pcm: bytes) -> float | None:
     return float(a) if best_floor >= .50 else None
 
 
+def estimate_pcm_readings(pcm: bytes, *, allow_consensus: bool = True):
+    """Analyze existing 8 kHz signed-16 mono PCM without decoding it again."""
+    stock = estimate_bpm_details(pcm)
+    if stock is not None or not allow_consensus or os.environ.get("DUB_TEMPO_CONSENSUS") == "0":
+        return stock, None
+    return None, _consensus_blank(pcm)
+
+
 def detect_bpm_readings(
     source: Path, duration: float, *, allow_consensus: bool = True,
 ) -> tuple[tuple[float, float | None, float | None] | None, float | None]:
@@ -275,10 +283,7 @@ def detect_bpm_readings(
              "-ar", str(RATE), "-f", "s16le", "pipe:1"],
             capture_output=True, timeout=20, check=True,
         )
-        measured = estimate_bpm_details(result.stdout)
-        if measured is not None or not allow_consensus or os.environ.get("DUB_TEMPO_CONSENSUS") == "0":
-            return measured, None
-        return None, _consensus_blank(result.stdout)
+        return estimate_pcm_readings(result.stdout, allow_consensus=allow_consensus)
     except Exception as exc:
         logging.getLogger("uvicorn.error").info("dub tempo failure=%s", type(exc).__name__)
         return None, None
