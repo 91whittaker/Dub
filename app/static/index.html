@@ -232,6 +232,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-region-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px;padding:6px 9px;background:#0c1729;border-bottom:1px solid #25364d;color:#cee3f4;font-size:.68rem;line-height:1.35}
 .dub-viewer .dv-region-scale{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:#c7d9ec}
 .dub-viewer .dv-region-scale i{display:inline-block;width:76px;height:6px;border-radius:4px;background:linear-gradient(90deg,#172d58,#205fb5 38%,#20b8e8 65%,#92d9ff 90%,#f5fcff 98%,#fff)}
+.dub-viewer .dv-region-legend.dv-rainbow-scale i{background:linear-gradient(90deg,#0c1952,#194de8 18%,#14c5f6 38%,#1fd071 56%,#f4de37 73%,#ff8426 86%,#ff2431)}
 .dub-viewer .dv-region-legend.dv-heat-scale i{background:linear-gradient(90deg,#070f0f,#137c31 43%,#34a440 64%,#c3db35 77%,#ffd32e 85%,#ff651c 92%,#ff2317)}
 @media(max-width:430px){.dub-viewer .dv-region-on + .dv-band-axis small{display:none}.dub-viewer .dv-region-on + .dv-band-axis{height:35px}.dub-viewer .dv-region-on + .dv-band-axis button{min-height:35px}}
 
@@ -574,7 +575,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <button id="dubSurfaceShape" class="dv-surface-shape" type="button" aria-label="Flat Surface" aria-pressed="false" aria-controls="dubViewerCanvas">Surface: 3D</button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
-          <option value="blue">Blue</option><option value="heat">Heat</option>
+          <option value="blue">Blue</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option>
         </select>
         <small id="dub3DColorMeaning" hidden>Red = strongest frequencies, not clipping.</small>
       </label>
@@ -1468,7 +1469,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
   const palette3D=byId('dub3DColors'),paletteGroup3D=byId('dub3DColorGroup'),paletteMeaning3D=byId('dub3DColorMeaning');
-  let useSideways3D=false,useWireframe=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false;
+  let useSideways3D=false,useWireframe=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false,rainbow3D=false;
+  const colorRampSelected=()=>heat3D||rainbow3D;
   const depthTools=byId('dubDepthTools'),depthHint=byId('dubDepthHint');
   const depthPoints=new Map();
   const depthTapSlop=8,depthTapTime=420;
@@ -1700,7 +1702,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.classList.toggle('dv-2d-return',flatMode&&!frozen);
     color2D.hidden=!flatMode;color3D.hidden=flatMode;
     if(flatMode){
-      color2D.title=heat3D?'Bright red: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.':
+      color2D.title=colorRampSelected()?'Bright red: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.':
         'Pure white: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.';
       color2D.setAttribute('aria-label','Spectrum levels from minus 83 to minus 14 analyzer decibels. '+color2D.title);
     }
@@ -1717,6 +1719,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     regionInfo.hidden=!flatMode;
     regionLegend.hidden=!flatMode&&!useColorSurface;
     regionLegend.classList.toggle('dv-heat-scale',(flatMode||useColorSurface)&&heat3D);
+    regionLegend.classList.toggle('dv-rainbow-scale',(flatMode||useColorSurface)&&rainbow3D);
     canvas.classList.toggle('dv-region-on',frozen);
     if(flatMode||angled)canvas.setAttribute('aria-describedby',flatMode?'dubRegionLegend':'dub3DAngleKey');
     else canvas.removeAttribute('aria-describedby');
@@ -1781,6 +1784,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const blend=j?(v-a[0])/(b[0]-a[0]):0;
     return a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',');
   });
+  const rainbowRGB=Array.from({length:65},(_,i)=>{
+    // A frequency-band level scale: blue → cyan → green → yellow → orange → red.
+    const stops=[[0,12,25,82],[.18,25,77,232],[.38,20,197,246],
+      [.56,31,208,113],[.73,244,222,55],[.86,255,132,38],[1,255,36,49]];
+    const v=i/64,j=stops.findIndex(x=>x[0]>=v),a=stops[Math.max(0,j-1)],b=stops[j];
+    const blend=j?(v-a[0])/(b[0]-a[0]):0;
+    return a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',');
+  });
+  const selectedSpectrumRGB=()=>rainbow3D?rainbowRGB:heat3D?heatRGB:spectralRGB;
   const regionColors=spectralRGB.map(rgb=>'rgb('+rgb+')');
   const detailRGB=spectralRGB.map(rgb=>rgb.split(',').map(Number));
   // Use identical colors for measured bins everywhere. Only unobserved time
@@ -2016,8 +2028,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         spectrumStage.classList.add('dv-shared-plane');
         c.clearRect(p.x,p.y,p.w,p.h);
       }
-      else if(typeof paintUnwarpedCloth==='function')paintUnwarpedCloth({t,frames,strips,plane,paletteRGB:heat3D?heatRGB:spectralRGB});
-      else paintCloth({t,frames,strips:visibleRuns.map(([first,last])=>surfaceStrip(first,last,axis,coarse)),axis,project,cameraMoved:false,cy:1,colorOnly:true,paletteRGB:heat3D?heatRGB:spectralRGB});
+      else if(typeof paintUnwarpedCloth==='function')paintUnwarpedCloth({t,frames,strips,plane,paletteRGB:selectedSpectrumRGB()});
+      else paintCloth({t,frames,strips:visibleRuns.map(([first,last])=>surfaceStrip(first,last,axis,coarse)),axis,project,cameraMoved:false,cy:1,colorOnly:true,paletteRGB:selectedSpectrumRGB()});
       c.restore();
     }
     paintFlatAxes(p,h,t,frames.length>0,axis,from,end);
@@ -2937,6 +2949,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     return surfaceBlueFaceRGB[Math.min(shade,63)][Math.round(clip(height)*24)];
   }
   const surfaceHeatPigment=heatRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
+  const surfaceRainbowPigment=rainbowRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   function presentSurfaceGPU(time,force=false){
     const g=surfaceGPU;
     if(!g||g.el.hidden||g.builtAt===null)return;
@@ -3203,13 +3216,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
       surfaceGPU.cacheFlat=Boolean(plane)&&!surfaceGPU.software;
       if(surfaceGPU.cacheFlat){
         const memo=surfaceGPU.flatMemo;
-        if(memo&&t>=surfaceGPU.builtAt&&t-surfaceGPU.builtAt<=.12&&memo.heat===heat3D&&
+        if(memo&&t>=surfaceGPU.builtAt&&t-surfaceGPU.builtAt<=.12&&memo.palette===palette3D.value&&
             memo.strips.length===strips.length&&strips.every((strip,i)=>strip===memo.strips[i])&&
             memo.frames.length===frames.length&&frames.every((f,i)=>f===memo.frames[i])){
           presentSurfaceGPU(t,immediate);
           return true;
         }
-        surfaceGPU.flatMemo={heat:heat3D,strips:strips.slice(),frames:frames.slice()};
+        surfaceGPU.flatMemo={palette:palette3D.value,strips:strips.slice(),frames:frames.slice()};
       }else surfaceGPU.flatMemo=null;
       const runs=[];let run=[],previousFrame=null,previousSlot=null;
       const input=frames===history&&surfaceHalo.length?surfaceHalo.concat(frames):frames;
@@ -3222,14 +3235,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const attack=risingSurfaceFrame(previousFrame,f);
         // Preserve the first observation in each fixed bucket, every real rise,
         // and the forming live tip. Older rows never change neighbors by age.
-        const ceilingEdge=!colorOnly&&!heat3D&&surfaceCeilingTransition(previousFrame,f);
+        const ceilingEdge=!colorOnly&&!colorRampSelected()&&surfaceCeilingTransition(previousFrame,f);
         if(slot!==previousSlot||attack||ceilingEdge||measuredSurfaceCrest(previousFrame,f,input[i+1])||f===frames.at(-1))run.push(f);
         previousFrame=f;previousSlot=slot;
       }
       if(run.length>1||(surfaceConePreview&&!colorOnly&&run.length===1&&run[0]===frames.at(-1)))runs.push(run);
       const pos=attrs.position.array,col=attrs.pigment.array,nor=attrs.normal.array,idx=index.array;
-      let count=0,faces=0;const topology=[],stitches=[];const pigmentRamp=heat3D?surfaceHeatPigment:colorOnly?surfacePigment:surfaceRaisedBluePigment;
-      surfaceGPU.blue.value=heat3D?0:1;
+      let count=0,faces=0;const topology=[],stitches=[];const pigmentRamp=rainbow3D?surfaceRainbowPigment:heat3D?surfaceHeatPigment:colorOnly?surfacePigment:surfaceRaisedBluePigment;
+      surfaceGPU.blue.value=colorRampSelected()?0:1;
       surfaceGPU.flat.value=colorOnly?1:0;
       const cone=surfaceConePreview&&!colorOnly&&strips.length===1;
       function drawCone(front){
@@ -3319,7 +3332,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           for(let x=0;x<C;x++){
             const k=3*count++,h=row.h[x];
             pos[k]=row.x[x];pos[k+1]=colorOnly?0:h*.37;pos[k+2]=zz;
-            if(colorOnly)col.set(pigmentRamp[heat3D?measuredColorIndex(h):spectrum2DColorIndex(h)],k);
+            if(colorOnly)col.set(pigmentRamp[colorRampSelected()?measuredColorIndex(h):spectrum2DColorIndex(h)],k);
           }
         }
         let prev={base:base+(R-1)*C,x:trailRows[R-1].x,h:trailRows[R-1].h,t:trailRows[R-1].t};
@@ -3364,7 +3377,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       const {caps,capG,capPositions}=surfaceGPU;
       let capCount=0;
-      if(!colorOnly&&!heat3D){
+      if(!colorOnly&&!colorRampSelected()){
         const roof=Math.fround(.37),points=capPositions.array;
         for(let i=0;i<count*3;i+=3)if(pos[i+1]===roof&&pos[i+2]<surfaceTailEnd){
           const k=3*capCount++;
@@ -3457,7 +3470,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         previousTime=f.t;
         const age=taperPreview&&f===latestFrame?0:Math.max(0,t-f.t);
         const step=age>3?.180:age>1.5?.120:.060;
-        const ceilingEdge=!colorOnly&&!heat3D&&surfaceCeilingTransition(previousMeasured,f);
+        const ceilingEdge=!colorOnly&&!colorRampSelected()&&surfaceCeilingTransition(previousMeasured,f);
         if(f.t-lastDrawn>=step||ceilingEdge||f===latestFrame){run.push({f,age});lastDrawn=f.t;}
         previousMeasured=f;
       }
@@ -3511,7 +3524,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           if(!taperPreview||newestRow<0)return;
           const xs=xsByRow[newestRow],live=H[newestRow],tip=-.028*span,bands=taperBands(live);
           if(!bands.length)return;
-          const tint=heat3D?heatRGB:spectralRGB;
+          const tint=selectedSpectrumRGB();
           const projectStrip=(a,scale)=>xs.map((x,i)=>clothPoint(x,a,live[i]*scale));
           const quad=(a,b,c0,d,ink)=>{
             c.fillStyle=ink;c.beginPath(); c.moveTo(...a);c.lineTo(...b);
@@ -3534,18 +3547,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
           let prior=P[newestRow];
           for(const [u,taper] of surfaceConeProfile){
             const next=projectStrip(tip*u,taper);
-            cover(prior,next,heat3D?'#284522':'#193153');
+            cover(prior,next,rainbow3D?'#152c68':heat3D?'#284522':'#193153');
             for(const i of bands){
               const p=prior[i],q=next[i],height=(live[i]+live[i+1])*.5;
               const k0=Math.round(clip(.14+.76*height*(taper+.24))*64),k1=Math.round(clip(.14+.72*height*taper)*64);
-              let ink='rgb('+(heat3D?tint[k0]:canvasBlueFace(k0,height))+')';
+              let ink='rgb('+(colorRampSelected()?tint[k0]:canvasBlueFace(k0,height))+')';
               if(Math.hypot(p[0]-q[0],p[1]-q[1])>.7){
                 const g=c.createLinearGradient(p[0],p[1],q[0],q[1]);
-                g.addColorStop(0,ink);g.addColorStop(1,'rgb('+(heat3D?tint[k1]:canvasBlueFace(k1,height*taper))+')');ink=g;
+                g.addColorStop(0,ink);g.addColorStop(1,'rgb('+(colorRampSelected()?tint[k1]:canvasBlueFace(k1,height*taper))+')');ink=g;
               }
               quad(p,prior[i+1],next[i+1],q,ink);
             }
-            if(!heat3D&&prior===P[newestRow]){
+            if(!colorRampSelected()&&prior===P[newestRow]){
               // Clip white to the top of the actual taper face. Do not paint
               // a freestanding dot or mark faces that haven't touched the cap.
               for(const i of bands){
@@ -3594,10 +3607,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const colorAt=i=>{
             const j=i+1,h1=H[r][i],h2=H[r][j],h3=H[rr][i],h4=H[rr][j];
             const average=(h1+h2+h3+h4)*.25,high=Math.max(h1,h2,h3,h4);
-            if(colorOnly)return heat3D?measuredColorIndex(average):spectrum2DColorIndex(average);
+            if(colorOnly)return colorRampSelected()?measuredColorIndex(average):spectrum2DColorIndex(average);
             const sheen=(light[r][i]+light[r][j]+light[rr][i]+light[rr][j])*.25;
             const shade=2*Math.round(clip(.14+average*.60+high*.26+(sheen-.83)*.18)*32);
-            return heat3D?shade:shade*25+Math.round(clip(.70*average+.30*high)*24);
+            return colorRampSelected()?shade:shade*25+Math.round(clip(.70*average+.30*high)*24);
           };
           // Merge neighboring same-shade faces without replacing any measured
           // profile knot. Shared cubic borders stay smooth; quiet cloth batches.
@@ -3609,7 +3622,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           }
           if(cameraMoved&&sy<0)groups.reverse();
           for(const [i,j,shade] of groups){
-            const fill=heat3D||colorOnly?paletteRGB[shade]:surfaceBlueFaceRGB[Math.min(Math.floor(shade/25),63)][shade%25];
+            const fill=colorRampSelected()||colorOnly?paletteRGB[shade]:surfaceBlueFaceRGB[Math.min(Math.floor(shade/25),63)][shade%25];
             c.fillStyle='rgba('+fill+','+(colorOnly?1:.86+.12*depth)+')';
             c.beginPath();c.moveTo(P[r][i][0],P[r][i][1]);
             const trace=(row,from,end)=>{
@@ -3625,7 +3638,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
             c.closePath();c.fill();
           }
           // Match the GPU snowcap in the fallback without whitening entire faces.
-          if(!heat3D&&!colorOnly){
+          if(!colorRampSelected()&&!colorOnly){
             const edge=front?r:rr, taper=surfaceTailScale(rows[edge].age/span);
             for(let i=0;i<n;i++){
               const height=H[edge][i]*taper;
@@ -3684,10 +3697,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
     };
     const path=(arr)=>{c.beginPath();arr.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));};
-    const paletteRGB=heat3D?heatRGB:spectralRGB;
+    const paletteRGB=selectedSpectrumRGB();
     // Edge colors are local to their measured endpoints, not the loudest
     // band elsewhere in a row. Used only for selected Heat mesh/contours.
-    function heatEdges(alpha,width,visit){
+    function paletteEdges(alpha,width,visit){
       const buckets=[];
       visit((a,b,u,v,value)=>{
         const shade=Math.round(clip(value)*8)*8;
@@ -3695,7 +3708,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         p.moveTo(a,b);p.lineTo(u,v);
       });
       c.lineWidth=width;
-      buckets.forEach((p,i)=>{c.strokeStyle='rgba('+heatRGB[i]+','+alpha+')';c.stroke(p);});
+      buckets.forEach((p,i)=>{c.strokeStyle='rgba('+paletteRGB[i]+','+alpha+')';c.stroke(p);});
     }
     c.lineWidth=1;c.font='10px ui-monospace, monospace';
     for(const age of [6,4,2,0]){
@@ -3766,8 +3779,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
           values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
         }
         if(useWireframe){
-          if(prior&&heat3D){
-            heatEdges(alpha*.69,.73,add=>{
+          if(prior&&colorRampSelected()){
+            paletteEdges(alpha*.69,.73,add=>{
               for(let a=from;a<ix;a++){
                 const u=2*a;
                 add(prior[u],prior[u+1],pts[u],pts[u+1],Math.max(priorValues[a],values[a]));
@@ -3863,7 +3876,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(left<=right){
           left=strip[0][2]===-2?from:Math.max(from,left-1);
           right=strip.at(-1)[2]===-3?ix-1:Math.min(ix-1,right+1);
-          if(heat3D)heatEdges(alpha,1+.7*near,add=>{
+          if(colorRampSelected())paletteEdges(alpha,1+.7*near,add=>{
             for(let a=left+1;a<=right;a++)add(pts[2*a-2],pts[2*a-1],pts[2*a],pts[2*a+1],Math.max(values[a-1],values[a]));
           });else{
             c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=1+.7*near;
@@ -3926,7 +3939,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         attackNow=Boolean(frame.attackBands?.size);
       }
       if(useSurface&&surfaceGPU&&(frame.attackBands?.size||risingSurfaceFrame(history.at(-1),frame)||
-          (!useColorSurface&&!heat3D&&surfaceCeilingTransition(history.at(-1),frame))))surfaceKickPending=true;
+          (!useColorSurface&&!colorRampSelected()&&surfaceCeilingTransition(history.at(-1),frame))))surfaceKickPending=true;
       history.push(frame);if(!micActive())remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200)){
         const outgoing=history.shift();
@@ -4222,9 +4235,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   surfaceShape.addEventListener('click',toggleSurfaceShape);
   palette3D.addEventListener('change',()=>{
-    heat3D=palette3D.value==='heat';paletteMeaning3D.hidden=!heat3D;
+    heat3D=palette3D.value==='heat';rainbow3D=palette3D.value==='rainbow';paletteMeaning3D.hidden=!colorRampSelected();
     regionLegend.classList.toggle('dv-heat-scale',(flatMode||useColorSurface)&&heat3D);
-    if(!flatMode)paint();
+    regionLegend.classList.toggle('dv-rainbow-scale',(flatMode||useColorSurface)&&rainbow3D);
+    flatControls();paint();
   });
   const signalPanel=byId('dubSignalGenerator'),signalPreset=byId('dubSignalPreset'),signalHz=byId('dubSignalHz'),
     signalLoad=byId('dubSignalLoad'),signalStop=byId('dubSignalStop'),signalMonitor=byId('dubSignalMonitor'),signalStatus=byId('dubSignalStatus');
