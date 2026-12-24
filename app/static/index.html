@@ -3866,8 +3866,18 @@ function classifyScopeClip(e){
         const p=best[i],a=best[i-1];
         if(a&&p.k-a.k>=3&&p.hz/a.hz<1.4){
           let m=a.k+1;for(let k=m+1;k<p.k;k++)if(data[k]<data[m])m=k;
-          if(Math.min(p.db,a.db)-data[m]>=3&&m*step>a.hz&&m*step<p.hz)
-            out.push([m*step,trailHeight(spectrumLevel(data[m]),m*step),data[m],false]);
+          if(Math.min(p.db,a.db)-data[m]>=3&&m*step>a.hz&&m*step<p.hz){
+            // Preserve the exact minimum. When the adjacent measured bins
+            // recover sharply, retain them so the polygon cannot stretch a
+            // one-bin dip all the way across much wider coarse display knots.
+            const addMeasuredValleyKnot=k=>{
+              const hz=k*step,db=data[k];
+              out.push([hz,trailHeight(spectrumLevel(db),hz),db,false]);
+            };
+            if((m-1)*step>a.hz&&data[m-1]-data[m]>=3)addMeasuredValleyKnot(m-1);
+            addMeasuredValleyKnot(m);
+            if((m+1)*step<p.hz&&data[m+1]-data[m]>=3)addMeasuredValleyKnot(m+1);
+          }
         }
         out.push([p.hz,trailHeight(spectrumLevel(p.db),p.hz),p.db,true]);
       }
