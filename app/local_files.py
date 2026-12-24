@@ -1,8 +1,10 @@
 """Decode and convert a bounded user-uploaded media file, without network inputs."""
 import asyncio
 import json
+import logging
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,9 +16,9 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
-from .frequency import analyze_source
-from .beat_bars import estimate as estimate_bars
-from .tempo import detect_bpm_readings
+from .frequency import RATE as BAND_RATE, analyze_pcm as analyze_bands
+from .beat_bars import from_pcm as estimate_bars
+from .tempo import RATE as TEMPO_RATE, estimate_pcm_readings
 
 BYTE_CAP = 25 * 1024**2
 TIME_CAP = 300
@@ -74,9 +76,29 @@ def _webm_packet_duration(path, media_indexes):
     return last - first
 
 
-def probe(path):
+def _source_metadata(first_audio, fallback_duration):
+    if not first_audio:
+        return None
+    codec = first_audio.get("codec_name")
+    rate = _finite_number(first_audio.get("sample_rate"))
+    channels = _finite_number(first_audio.get("channels"))
+    duration = _finite_number(first_audio.get("duration"))
+    if not isinstance(codec, str) or not re.fullmatch(r"[a-zA-Z0-9_]{1,48}", codec):
+        codec = None
+    return {
+        "codec": codec,
+        "sample_rate": int(rate) if rate is not None and 1 <= rate <= 768_000 and rate.is_integer() else None,
+        "channels": int(channels) if channels is not None and 1 <= channels <= 64 and channels.is_integer() else None,
+        "duration": duration if duration is not None and 0 < duration <= TIME_CAP else fallback_duration,
+    }
+
+
+def probe(path, include_source=False):
+    fields = "index,codec_type,width,height"
+    if include_source:
+        fields += ",codec_name,sample_rate,channels,duration"
     args = ["ffprobe", "-v", "error", *INPUT, "-show_entries",
-            "format=format_name,duration:stream=index,codec_type,width,height:stream_disposition=attached_pic",
+            f"format=format_name,duration:stream={fields}:stream_disposition=attached_pic",
             "-of", "json", str(path)]
     try:
         r = subprocess.run(args, capture_output=True, check=True, timeout=8)
@@ -98,7 +120,11 @@ def probe(path):
         raise HTTPException(422, "Dub couldn’t read this file’s duration.")
     if raw > TIME_CAP:
         raise HTTPException(413, "Files must be five minutes or shorter.")
-    return raw, bool(audio), bool(video)
+    result = raw, bool(audio), bool(video)
+    if include_source:
+        return (*result, _source_metadata(audio[0] if audio else None, raw))
+    return result
+
 
 def ffmpeg(args, timeout):
     try:
@@ -110,29 +136,72 @@ def ffmpeg(args, timeout):
     except (subprocess.CalledProcessError, OSError):
         raise HTTPException(422, "Dub couldn’t process this file.") from None
 
+UPLOAD_ANALYSIS_SECONDS = 60
+SAMPLE_WIDTH = 2
+
+
+def decode_upload_analysis(src, duration):
+    """Decode the existing upload excerpt once to bounded full-band mono PCM."""
+    start = min(30, max(0, (duration - UPLOAD_ANALYSIS_SECONDS) / 2))
+    try:
+        pcm = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-v", "error", "-nostdin", "-threads", "1",
+             "-filter_threads", "1", *INPUT, "-ss", str(start), "-i", str(src),
+             "-t", str(UPLOAD_ANALYSIS_SECONDS), "-map", "0:a:0", "-vn", "-ac", "1",
+             "-ar", str(BAND_RATE), "-map_metadata", "-1", "-c:a", "pcm_s16le",
+             "-f", "s16le", "pipe:1"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=14,
+        ).stdout
+    except subprocess.TimeoutExpired:
+        raise HTTPException(422, "This file took too long to process. Try a shorter clip.") from None
+    except (subprocess.CalledProcessError, OSError):
+        raise HTTPException(422, "Dub couldn’t process this file.") from None
+    capacity = UPLOAD_ANALYSIS_SECONDS * BAND_RATE * SAMPLE_WIDTH
+    if len(pcm) > capacity or len(pcm) % SAMPLE_WIDTH:
+        raise HTTPException(422, "Dub couldn’t process this file.")
+    return pcm
+
+
+def tempo_pcm(pcm):
+    """Preserve the legacy 48 → 8 kHz resampling step without a WAV file."""
+    return subprocess.run(
+        ["ffmpeg", "-v", "error", "-nostdin", "-threads", "1", "-f", "s16le",
+         "-ar", str(BAND_RATE), "-ac", "1", "-i", "pipe:0", "-t",
+         str(UPLOAD_ANALYSIS_SECONDS), "-map", "0:a:0", "-vn", "-ac", "1",
+         "-ar", str(TEMPO_RATE), "-f", "s16le", "pipe:1"],
+        input=pcm, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=20,
+    ).stdout
+
+
 def analyze_path(src, duration, has_audio, preview=False):
     if not has_audio:
         raise HTTPException(422, "This file has no audio track to analyze.")
-    wav = src.parent / "analysis.wav"
-    start = min(30, max(0, (duration-60)/2))
-    ffmpeg([*INPUT,"-ss",str(start),"-i",str(src),"-t","60","-map","0:a:0",
-            "-vn","-ac","1","-ar","48000","-map_metadata","-1","-c:a","pcm_s16le",str(wav)], 14)
-    seconds = min(60,max(0,duration-start))
-    stock, consensus = detect_bpm_readings(wav, seconds)
-    tempos = stock or (None, None, None)
+    pcm = decode_upload_analysis(src, duration)
     try:
-        bands = analyze_source(wav, seconds, tempos)
+        stock, consensus = estimate_pcm_readings(tempo_pcm(pcm))
+    except Exception as exc:
+        logging.getLogger("uvicorn.error").info("dub tempo failure=%s", type(exc).__name__)
+        stock, consensus = None, None
+    tempos = stock or (None, None, None)
+    # Once 8 kHz tempo is measured, retain as little of the wide-band
+    # data as the remaining tools need. Only meter preview needs all 60 s.
+    if not any(tempos):
+        pcm = b""
+    elif not preview:
+        pcm = pcm[:32 * BAND_RATE * SAMPLE_WIDTH]
+    try:
+        bands = analyze_bands(pcm, tempos)
     except Exception:
         bands = None
     try:
-        beats_per_bar = estimate_bars(wav, tempos)
+        beats_per_bar = estimate_bars(pcm, tempos)
     except Exception:
         beats_per_bar = None
     result = dict(zip(("bpm","alternate_bpm","bar_bpm"),stock or (consensus, None, None)),
                   frequency_analysis=bands, beats_per_bar=beats_per_bar)
     if preview:
-        from .meter_preview import analyze
-        result["experimental_preview"] = analyze(wav, tempos[0], beats_per_bar)
+        from .meter_preview import analyze_pcm
+        result["experimental_preview"] = analyze_pcm(pcm, tempos[0], beats_per_bar)
         result["analysis_revision"] = os.environ.get("RENDER_GIT_COMMIT", "")
     return result
 
@@ -246,18 +315,21 @@ async def execute(request: Request, operation: str, fmt: str = "", quality: str 
             raise HTTPException(408,"Upload took too long. Try a smaller file.") from None
         if not total:
             raise HTTPException(400,"Choose a nonempty file.")
-        d,a,v = await run_in_threadpool(probe,src)
-        if operation == "bpm" and request.query_params.get("preview") == "anchor-r7":
+        preview = request.query_params.get("preview")
+        include_source = operation == "bpm" and preview not in ("anchor-r7", "golden", "joint-v2")
+        d,a,v,*source = await run_in_threadpool(probe,src,include_source)
+        if operation == "bpm" and preview == "anchor-r7":
             result = await run_in_threadpool(analyze_anchor_r7_path,src,d,a)
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
-        if operation == "bpm" and request.query_params.get("preview") == "golden":
+        if operation == "bpm" and preview == "golden":
             result = await run_in_threadpool(analyze_golden_path,src,d,a)
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
-        if operation == "bpm" and request.query_params.get("preview") == "joint-v2":
+        if operation == "bpm" and preview == "joint-v2":
             result = await run_in_threadpool(analyze_v2_path,src,d,a)
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
         if operation == "bpm":
-            result = await run_in_threadpool(analyze_path,src,d,a,request.query_params.get("preview") == "meter")
+            result = await run_in_threadpool(analyze_path,src,d,a,preview == "meter")
+            result["source_audio"] = source[0]
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
         out = folder/f"converted.{fmt}"
         await run_in_threadpool(convert_path,src,out,fmt,quality,a,v)
