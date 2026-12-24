@@ -270,6 +270,19 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-files {margin-top:3px}
 @media (max-width:480px){.dub-viewer #fileForm{gap:7px}.dub-viewer #sourceFile{flex-basis:170px}.dub-viewer .dv-metric {min-width:99px}}
 
+.dub-viewer .dv-scope-hit[hidden],.dub-viewer .dv-scope-pins[hidden],.dub-viewer .dv-scope-events[hidden]{display:none}
+.dub-viewer .dv-stage:has(.dv-scope-pins:not([hidden])){position:relative}
+.dub-viewer .dv-scope-pins{position:absolute;inset:0 0 auto 0;height:var(--dub-spectrum-height);z-index:3;pointer-events:none;overflow:hidden}
+.dub-viewer .dv-scope-pins button{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);color:#ff4a68;background:#351225;border:1px solid #ff8ea0;border-radius:50%;font-size:13px;height:26px;width:26px;min-height:0;padding:0;line-height:1;margin:0}
+.dub-viewer .dv-scope-pins button:focus-visible{outline:2px solid white}
+.dub-viewer .dv-scope-events{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:6px 8px;color:#b7cbe1;font-size:.77rem}
+.dub-viewer .dv-scope-events button{margin:0;padding:3px 8px;min-height:32px;border:1px solid #ff5671;border-radius:7px;background:#411b2e;color:#ffc4cd;font:inherit;font-weight:700}
+.dub-viewer .dv-scope-events button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.dub-viewer .dv-scope-hit{margin:5px 0 9px;padding:8px 10px;border:1px solid #5d3650;border-radius:9px;background:#141d2d;color:#e5effa}
+.dub-viewer .dv-scope-hit header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0;margin:0;background:none}
+.dub-viewer .dv-scope-hit header button{margin:0;padding:4px 8px;font-size:.8rem;min-height:32px}
+.dub-viewer .dv-scope-hit canvas{display:block;width:100%;height:132px;min-height:0;margin:4px 0;background:#0b1524;border-radius:5px}
+.dub-viewer .dv-scope-hit p{margin:4px 0 0;font-size:.8rem;color:#c6d9ee}
 .dub-viewer .dv-view-label{font-size:.77rem;font-weight:650;color:#b7cbe1}
 .dub-viewer .dv-view{width:auto;max-width:100%;border:1px solid #385674;border-radius:8px;background:#14263e;color:#eaf3ff;font:inherit;font-size:.86rem;padding:7px 26px 7px 9px;min-height:36px}
 .dub-viewer .dv-view:focus-visible {outline:2px solid #8ee2e5;outline-offset:2px}
@@ -584,6 +597,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <small id="dub3DColorMeaning" hidden>Red = strongest frequencies, not clipping.</small>
       </label>
     </div>
+    <section class="dv-scope-hit" id="dubScopeHitDetail" aria-labelledby="dubScopeHitTitle" hidden>
+      <header><strong id="dubScopeHitTitle" tabindex="-1">Ceiling hit</strong><button type="button" id="dubScopeHitClose">Close</button></header>
+      <canvas id="dubScopeHitWave" role="img" aria-label="Waveform around the selected sample ceiling hit."></canvas>
+      <p id="dubScopeHitNote"></p>
+    </section>
     <div id="dubScopeTools" class="dv-scope-tools" hidden>
       <label for="dubScopeTime">Time
         <select id="dubScopeTime" aria-controls="dubViewerCanvas">
@@ -625,6 +643,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <span id="dub2DColorKey" class="dv-2d-key" hidden aria-label="Spectrum levels from minus 83 to minus 14 analyzer decibels. Pure white marks a band at the display ceiling, not waveform clipping." title="Pure white: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.">−83 <i aria-hidden="true"></i> −14 dB</span>
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="3D frequency surface: bass to treble, with connected measured rows of the last six seconds."></canvas>
+      <div id="dubScopePins" class="dv-scope-pins" aria-label="Ceiling hits marked by time along the 3D view" hidden></div>
+      <div id="dubScopeEvents" class="dv-scope-events" aria-label="Ceiling hits within the oscilloscope history" hidden></div>
       <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Linear frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
     </div>
       <aside class="dv-lufs-column dv-meter-pair">
@@ -1427,7 +1447,108 @@ $("#fileForm").addEventListener("submit", async (event) => {
   let scopeOrigin=null,scopeHeight=1,scopeHeldOffset=0,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
   const scopeRows=[],scopeSpan=6,scopeGap=.065;
   const scopeTools=byId('dubScopeTools'),scopeTime=byId('dubScopeTime'),scopeFreeze=byId('dubScopeFreeze'),scopeReading=byId('dubScopeReading');
-  function clearScope(){
+  const scopeEvents=byId('dubScopeEvents'),scopePins=byId('dubScopePins'),scopeDetail=byId('dubScopeHitDetail'),scopeHitWave=byId('dubScopeHitWave');
+  const scopeHitTitle=byId('dubScopeHitTitle'),scopeHitNote=byId('dubScopeHitNote');
+  const scopeHitSource="class DubScopeHits extends AudioWorkletProcessor {\n  constructor(){\n    super();\n    this.half=Math.round(sampleRate*.020);this.size=2*this.half+1;\n    this.ring=[new Float32Array(this.size),new Float32Array(this.size)];\n    this.last=[-Infinity,-Infinity];this.pending=[null,null];\n    this.count=0;this.enabled=false;this.generation=0;\n    this.port.onmessage=({data})=>{\n      if(data.generation===this.generation&&this.enabled&&!data.enabled){\n        for(let ch=0;ch<2;ch++)if(this.pending[ch])this.send(this.pending[ch],ch,this.count-1);\n      }\n      if(data.generation!==this.generation||data.enabled!==this.enabled){\n        this.pending.fill(null);this.last.fill(-Infinity);this.count=0;\n      }\n      this.enabled=data.enabled;this.generation=data.generation;\n    };\n  }\n  send(hit,ch,last){\n    const v=new Float32Array(this.size),first=Math.max(0,hit.start),end=Math.min(last,hit.end);\n    for(let j=first;j<=end;j++)v[j-hit.start]=this.ring[ch][j%this.size];\n    this.port.postMessage({generation:this.generation,ch,channels:hit.channels,frame:hit.frame,rate:sampleRate,a:hit.a,center:this.half,validStart:first-hit.start,validEnd:end-hit.start,v},[v.buffer]);\n  }\n  process(inputs){\n    const x=inputs[0];\n    if(!this.enabled||!x?.length)return true;\n    for(let i=0;i<x[0].length;i++,this.count++){\n      const frame=currentFrame+i,ix=this.count%this.size;\n      for(let ch=0;ch<Math.min(x.length,2);ch++){\n        const a=x[ch][i];this.ring[ch][ix]=a;\n        if(Math.abs(a)>=32767/32768&&frame-this.last[ch]>=.12*sampleRate&&!this.pending[ch]){\n          this.last[ch]=frame;this.pending[ch]={frame,a,channels:x.length,start:this.count-this.half,end:this.count+this.half};\n        }\n        const hit=this.pending[ch];\n        if(hit&&this.count>=hit.end){\n          this.send(hit,ch,this.count);\n          this.pending[ch]=null;\n        }\n      }\n    }\n    return true;\n  }\n}\nregisterProcessor('dub-scope-hits-v1',DubScopeHits);\n";
+  let scopeHitNode=null,scopeHitBroken=false,scopeHitGeneration=0,scopeHitEnabled=false;
+  let scopeHits=[],scopeFrozenHits=null,scopeHitFocus=null,scopeEventKey='',scopeStopAnchor=null,scopeFrozenAt=null;
+  function resetScopeHits(){
+    scopeHits=[];scopeFrozenHits=null;scopeFrozenAt=null;scopeStopAnchor=null;scopeHitFocus=null;scopeDetail.hidden=true;
+    scopeHitGeneration++;syncScopeHits();
+  }
+  function syncScopeHits(){
+    const enabled=Boolean(scopeMode&&viewerRunning()&&!switching&&seekPreview===null);
+    if(!enabled&&scopeHitEnabled&&scopeMode&&ctx)scopeStopAnchor={t:viewerTime(),clock:ctx.currentTime,speed:micActive()?1:audio.playbackRate};
+    if(enabled)scopeStopAnchor=null;
+    scopeHitEnabled=enabled;
+    scopeHitNode?.port.postMessage({generation:scopeHitGeneration,enabled});
+  }
+  async function setupScopeHits(input){
+    if(!ctx.audioWorklet||!window.AudioWorkletNode){scopeHitBroken=true;return;}
+    let url;
+    try{
+      url=URL.createObjectURL(new Blob([scopeHitSource],{type:'text/javascript'}));
+      await ctx.audioWorklet.addModule(url);
+      const node=new AudioWorkletNode(ctx,'dub-scope-hits-v1',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCountMode:'max'});
+      const silent=ctx.createGain();silent.gain.value=0;
+      node.port.onmessage=({data})=>{
+        if(data.generation!==scopeHitGeneration||!scopeMode||switching||!scopeHitEnabled&&!scopeStopAnchor)return;
+        const anchor=scopeStopAnchor??{t:viewerTime(),clock:ctx.currentTime,speed:micActive()?1:audio.playbackRate};
+        const t=anchor.t-Math.max(0,anchor.clock-data.frame/data.rate)*anchor.speed;
+        if(!Number.isFinite(t)||t<-.04)return;
+        const event={...data,t:Math.max(0,t)};scopeHits.push(event);
+        if(scopeFrozenHits&&event.t>=scopeFrozenAt-scopeSpan&&event.t<=scopeFrozenAt)scopeFrozenHits.push(event);
+        if(scopeHits.length>110)scopeHits.shift();
+        scopePaintStamp=null;paint();
+      };
+      node.onprocessorerror=()=>{scopeHitBroken=true;scopePaintStamp=null;paint();};
+      input.connect(node);node.connect(silent);silent.connect(ctx.destination);
+      scopeHitNode=node;syncScopeHits();
+    }catch(_){scopeHitBroken=true;scopePaintStamp=null;paint();}
+    finally{if(url)URL.revokeObjectURL(url);}
+  }
+  const hitChannel=e=>e.channels===1?'Mono':e.ch===0?'Left':'Right';
+  const hitTime=t=>{const ms=Math.round(t*1000);return Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0');};
+  function updateScopeEvents(t,position){
+    scopeEvents.hidden=!scopeMode;scopePins.hidden=!scopeMode;
+    if(!scopeMode)return;
+    const events=(scopeFrozenHits??scopeHits.filter(e=>e.t>=t-scopeSpan&&e.t<=t+.05)).slice(-6);
+    const key=events.map(e=>e.frame+':'+e.ch).join(',')+'|'+scopeHitBroken;
+    if(key===scopeEventKey){
+      for(let j=0;j<events.length;j++)applyPin(scopePins.children[j],events[j],position);
+      return;
+    }
+    scopeEventKey=key;scopeEvents.replaceChildren();scopePins.replaceChildren();
+    const summary=document.createElement('span');
+    summary.textContent=events.length?'Ceiling hits · tap to inspect':scopeHitBroken?'Ceiling-hit capture unavailable on this browser':'No ceiling hits captured in view';
+    scopeEvents.append(summary);
+    for(const event of events){
+      const b=document.createElement('button');b.type='button';
+      b.textContent='● '+hitTime(event.t)+' '+(event.channels===1?'Mono':event.ch===0?'L':'R');
+      b.setAttribute('aria-label','Inspect '+hitChannel(event)+' ceiling hit at '+hitTime(event.t));
+      b.addEventListener('click',()=>openScopeHit(event,b));scopeEvents.append(b);
+      const pin=b.cloneNode();pin.textContent='●';pin.tabIndex=-1;
+      pin.addEventListener('click',()=>openScopeHit(event,b));scopePins.append(pin);
+      applyPin(pin,event,position);
+    }
+  }
+  function applyPin(pin,e,position){
+    if(!pin||!position)return;
+    const [x,y]=position(e);
+    pin.style.left=x+'px';pin.style.top=y+'px';
+  }
+  function openScopeHit(e,b){
+    scopeHitFocus={e,b};scopeDetail.hidden=false;
+    const db=20*Math.log10(Math.abs(e.a));
+    scopeHitTitle.textContent=hitTime(e.t)+' · '+hitChannel(e)+' · '+Math.max(0,db).toFixed(1)+' dBFS ceiling hit';
+    const v=e.v,sign=Math.sign(e.a),rail=k=>k>=e.validStart&&k<=(e.validEnd??v.length-1)&&Math.abs(v[k]-e.a)<1e-7&&Math.sign(v[k])===sign;
+    let lo=e.center,hi=e.center;
+    while(rail(lo-1))lo--;while(rail(hi+1))hi++;
+    scopeHitNote.textContent=hi-lo+1>=3?'Flat run at the ceiling: '+(hi-lo+1)+' samples. Possible clipping, not proof of where it occurred.':'A sample hit the ceiling. This alone does not prove clipping.';
+    paintScopeHit();scopeHitTitle.focus();scopeDetail.scrollIntoView({block:'nearest'});
+  }
+  function paintScopeHit(){
+    if(!scopeHitFocus||scopeDetail.hidden)return;
+    const {e}=scopeHitFocus,el=scopeHitWave,r=el.getBoundingClientRect(),g=el.getContext('2d');
+    if(!g||!r.width)return;
+    const d=Math.min(2,window.devicePixelRatio||1),w=r.width,h=r.height;
+    el.width=Math.round(w*d);el.height=Math.round(h*d);g.setTransform(d,0,0,d,0,0);
+    const L=27,R=w-10,T=11,B=h-20,v=e.v,scale=Math.max(1,Math.abs(e.a));
+    const X=i=>L+i*(R-L)/(v.length-1),Y=a=>(T+B)/2-a/scale*(B-T)/2;
+    g.font='10px system-ui';g.lineWidth=1;
+    for(const a of [1,0,-1]){g.strokeStyle='#48607b';g.beginPath();g.moveTo(L,Y(a));g.lineTo(R,Y(a));g.stroke();g.fillStyle='#bad2ef';g.fillText(a>0?'+1':String(a),5,Y(a)+3);}
+    g.strokeStyle='#ff5873';g.beginPath();g.moveTo(X(e.center),T);g.lineTo(X(e.center),B);g.stroke();
+    g.beginPath();g.strokeStyle='#67ccff';let first=true;
+    for(let i=e.validStart;i<=(e.validEnd??v.length-1);i++){if(first)g.moveTo(X(i),Y(v[i]));else g.lineTo(X(i),Y(v[i]));first=false;}g.stroke();
+    g.fillStyle='#ff5873';g.beginPath();g.arc(X(e.center),Y(e.a),4,0,2*Math.PI);g.fill();
+    g.fillStyle='#bad2ef';g.fillText('−20 ms',L,B+14);g.fillText('Hit',X(e.center)-6,B+14);g.fillText('+20 ms',R-34,B+14);
+  }
+  byId('dubScopeHitClose').addEventListener('click',()=>{
+    const back=scopeHitFocus?.b;scopeHitFocus=null;scopeDetail.hidden=true;
+    if(back?.isConnected)back.focus();else scopeFreeze.focus();
+  });
+  window.addEventListener('resize',paintScopeHit);
+  function clearScope(){resetScopeHits();
     scopeRows.length=0;scopeHeld=null;scopeLast=-Infinity;scopeCleanAt=ctx?.currentTime??0;
     scopeOrigin=null;scopeHeldOffset=0;scopePaintStamp=null;
     if(scopeMode){if(surfaceGPU)surfaceGPU.el.hidden=true;syncScopeButtons();}
@@ -1552,11 +1673,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · +1 / 0 / −1 · 6 s history':'+1 / 0 / −1 · waiting for input';
     if(scopeReading.textContent!==reading)scopeReading.textContent=reading;
-    syncScopeButtons();
+    syncScopeButtons();updateScopeEvents(viewerTime(),e=>{
+      const z=scopeOrigin===null?0:-(e.t-scopeOrigin)/scopeSpan+offset;
+      const [x,y]=proj(1.025,z,0);return [Math.max(13,Math.min(w-13,x)),Math.max(13,Math.min(h-13,y))];
+    });
   }
   scopeTime.addEventListener('change',paint);
   scopeFreeze.addEventListener('click',()=>{
-    if(scopeHeld){scopeHeld=null;scopePaintStamp=null;}else if(scopeRows.length){scopeHeldOffset=scopeOffset();scopeHeld=scopeRows.slice();}
+    if(scopeHeld){scopeHeld=null;scopeFrozenHits=null;scopeFrozenAt=null;scopePaintStamp=null;}else if(scopeRows.length){scopeHeldOffset=scopeOffset();scopeHeld=scopeRows.slice();const t=viewerTime();scopeFrozenAt=t;scopeFrozenHits=scopeHits.filter(e=>e.t>=t-scopeSpan&&e.t<=t+.05);}
     syncScopeButtons();paint();begin();
   });
   const micButton=byId('dubViewerMic');
@@ -2507,6 +2631,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function syncLufs(reset=false,enabled=viewerRunning()&&!switching){
     if(reset){lufsGeneration++;lufsValue=null;lufsUnsupported=false;}
     if(lufsNode)lufsNode.port.postMessage({generation:lufsGeneration,enabled,reset});
+    syncScopeHits();
   }
   async function setupLufs(input){
     if(!ctx.audioWorklet||!window.AudioWorkletNode){lufsBroken=true;return;}
@@ -4535,7 +4660,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     const nextScope=mode==='scope';
     if(nextScope!==scopeMode){scopeMode=nextScope;resetDepth();clearScope();}
-    scopeTools.hidden=!scopeMode;
+    scopeTools.hidden=!scopeMode;scopeEvents.hidden=!scopeMode;scopePins.hidden=!scopeMode;syncScopeHits();
     const nextFlat=mode==='2d';
     const nextSideways=mode==='sideways';
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
@@ -5090,7 +5215,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         });
         // Connect last: if analyser setup fails, leave the native audio route intact.
         ctx.createMediaElementSource(audio).connect(monitorInput);
-        viewerGraphReady=true;setSignalMonitor();setupLufs(input);syncLufs();
+        viewerGraphReady=true;setSignalMonitor();setupLufs(input);setupScopeHits(input);syncLufs();
         return true;
     }catch(_){analyser=bassAnalyser=onsetAnalyser=null;levelTaps=[];levelFrames=[];return false;}
   }
