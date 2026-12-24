@@ -236,6 +236,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-region-legend.dv-heat-scale i{background:linear-gradient(90deg,#070f0f,#137c31 43%,#34a440 64%,#c3db35 77%,#ffd32e 85%,#ff651c 92%,#ff2317)}
 @media(max-width:430px){.dub-viewer .dv-region-on + .dv-band-axis small{display:none}.dub-viewer .dv-region-on + .dv-band-axis{height:35px}.dub-viewer .dv-region-on + .dv-band-axis button{min-height:35px}}
 
+.dub-viewer .dv-scope-tools[hidden]{display:none}
+.dub-viewer .dv-scope-tools{display:flex;gap:7px 10px;align-items:center;flex-wrap:wrap;margin:5px 0 8px}
+.dub-viewer .dv-scope-tools label{display:flex;align-items:center;gap:5px}
+.dub-viewer .dv-scope-tools small{color:#a8c2db;font-size:.72rem}
 .dub-viewer .dv-stage {border-radius:12px;background:#080f1b;border:1px solid #263451;overflow:hidden}
 .dub-viewer canvas {display:block;width:100%;height:clamp(196px,36vw,300px)}
 .dub-viewer .dv-key{padding:7px 12px;background:#0c1627;font-size:clamp(.48rem,1.7vw,.67rem)}
@@ -570,6 +574,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <option value="depth-mesh">3D wireframe</option>
           <option value="depth-surface" selected>3D surface</option>
           <option value="2d">2D Spectrum</option>
+          <option value="scope">Scope Waterfall</option>
         </optgroup>
       </select>
       <button id="dubSurfaceShape" class="dv-surface-shape" type="button" aria-label="Flat Surface" aria-pressed="false" aria-controls="dubViewerCanvas">Surface: 3D</button>
@@ -579,6 +584,16 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         </select>
         <small id="dub3DColorMeaning" hidden>Red = strongest frequencies, not clipping.</small>
       </label>
+    </div>
+    <div id="dubScopeTools" class="dv-scope-tools" hidden>
+      <label for="dubScopeTime">Time
+        <select id="dubScopeTime" aria-controls="dubViewerCanvas">
+          <option value="2">2 ms</option><option value="5">5 ms</option><option value="10" selected>10 ms</option>
+          <option value="20">20 ms</option><option value="50">50 ms</option><option value="100">100 ms</option>
+        </select>
+      </label>
+      <button id="dubScopeFreeze" type="button" aria-pressed="false" disabled>Freeze</button>
+      <small id="dubScopeReading">Mono sample level · waiting for input</small>
     </div>
     <div class="dv-region-tools">
       <button id="dubInspectPeaks" type="button" hidden aria-controls="dubPeakInspector">Inspect peaks</button>
@@ -1406,7 +1421,95 @@ $("#fileForm").addEventListener("submit", async (event) => {
   'use strict';
   const byId = id => document.getElementById(id);
   const audio = byId('dubViewerAudio'), views = byId('dubViewerView'), surfaceShape=byId('dubSurfaceShape');
-  let surfaceFlatMode=false;
+  let surfaceFlatMode=false,scopeMode=false,scopeHeld=null,scopeLast=-Infinity,scopeCleanAt=0,scopeBuffer=null;
+  const scopeRows=[],scopeSpan=3,scopeGap=.065;
+  const scopeTools=byId('dubScopeTools'),scopeTime=byId('dubScopeTime'),scopeFreeze=byId('dubScopeFreeze'),scopeReading=byId('dubScopeReading');
+  function clearScope(){
+    scopeRows.length=0;scopeHeld=null;scopeLast=-Infinity;scopeCleanAt=ctx?.currentTime??0;
+    if(scopeMode)syncScopeButtons();
+  }
+  function syncScopeButtons(){
+    scopeFreeze.disabled=!scopeHeld&&!scopeRows.length;
+    scopeFreeze.textContent=scopeHeld?'Resume live':'Freeze';
+    scopeFreeze.setAttribute('aria-pressed',String(Boolean(scopeHeld)));
+  }
+  function recordScope(time){
+    if(!scopeMode||scopeHeld||!bassAnalyser||ctx?.state!=='running'||seekPreview!==null||audio.seeking&&!micActive())return;
+    if(time<scopeLast)clearScope();
+    if(time-scopeLast<scopeGap)return;
+    const rate=ctx.sampleRate,count=Math.round(.1*rate);
+    // Do not show the analyser's pre-switch waveform after a seek or a new source.
+    if(ctx.currentTime-scopeCleanAt<.105||(!micActive()&&time<.105))return;
+    if(scopeBuffer?.length!==bassAnalyser.fftSize)scopeBuffer=new Float32Array(bassAnalyser.fftSize);
+    bassAnalyser.getFloatTimeDomainData(scopeBuffer);
+    scopeRows.push({t:time,rate,v:scopeBuffer.slice(-count)});
+    scopeLast=time;
+    while(scopeRows.length>52||time-scopeRows[0].t>scopeSpan)scopeRows.shift();
+  }
+  function drawScope(w,h){
+    const rows=scopeHeld??scopeRows,tip=rows.at(-1),ms=Number(scopeTime.value),a=47,b=Math.max(a+10,w-46),dx=Math.min(32,w*.10),root=h*.71,back=h*.48,dy=h*.155;
+    let pk=0,tipPeak=0;
+    const points=rows.map(row=>{
+      const n=Math.min(row.v.length,Math.max(2,Math.round(ms*row.rate/1000))),start=row.v.length-n;
+      let top=0;
+      for(let i=start;i<row.v.length;i++)top=Math.max(top,Math.abs(row.v[i]));
+      pk=Math.max(pk,top);if(row===tip)tipPeak=top;
+      return {row,start,n};
+    });
+    const vertical=[.025,.05,.1,.25,.5,1,2,4].find(v=>v>=pk)??Math.ceil(pk);
+    const proj=(x,age,v)=>[a+(b-a)*x+dx*age,root-back*age-dy*v/vertical];
+    const segment=(p,q)=>{c.beginPath();c.moveTo(...p);c.lineTo(...q);c.stroke();};
+    c.font='10px ui-monospace, monospace';c.fillStyle='#b8cde5';c.lineWidth=1;
+    for(const x of [0,.25,.5,.75,1]){
+      const origin=proj(x,0,0);c.strokeStyle='#294461';segment(origin,proj(x,1,0));
+      c.fillText((ms*x).toLocaleString('en-US')+(x===1?' ms':''),origin[0]-3,h-13);
+    }
+    for(let i=3;i>=0;i--){
+      const l=proj(0,i/3,0),r=proj(1,i/3,0);
+      c.strokeStyle=i?'#213650':'#52637a';segment(l,r);
+      c.fillText(i?'−'+i+' s':'Now',r[0]+4,r[1]+3);
+    }
+    for(const v of [-vertical,0,vertical]){
+      const q=proj(0,0,v);c.strokeStyle='#5c7c91';segment([a-4,q[1]],[a,q[1]]);
+      c.fillText((v>0?'+':'')+String(v),3,q[1]+3);
+    }
+    if(!tip){
+      c.font='13px system-ui,sans-serif';c.textAlign='center';
+      c.fillText('Play a file, test signal, or mic to see a waveform.',w/2,h*.37,w-18);c.textAlign='left';
+    }else{
+      const cols=Math.max(30,Math.min(220,Math.floor(b-a)));
+      for(const {row,start,n} of points){
+        const age=clip((tip.t-row.t)/scopeSpan),recent=row===tip;
+        const series=[];
+        if(n<=cols*1.5){
+          for(let i=0;i<n;i++)series.push([i/(n-1),row.v[start+i]]);
+        }else{
+          // Keep actual minimum and maximum in time order; never invent a peak.
+          for(let j=0;j<cols;j++){
+            const k=Math.floor(j*n/cols),end=Math.floor((j+1)*n/cols);
+            let lo=k,hi=k;
+            for(let i=k+1;i<end;i++){if(row.v[start+i]<row.v[start+lo])lo=i;if(row.v[start+i]>row.v[start+hi])hi=i;}
+            for(const i of lo===hi?[lo]:lo<hi?[lo,hi]:[hi,lo])series.push([i/(n-1),row.v[start+i]]);
+          }
+        }
+        const trace=()=>{
+          c.beginPath();for(const [i,q] of series){const point=proj(i,age,q);if(i===series[0][0])c.moveTo(...point);else c.lineTo(...point);}
+        };
+        trace();c.lineTo(...proj(1,age,0));c.lineTo(...proj(0,age,0));c.closePath();
+        c.fillStyle=recent?'rgba(46,212,225,.12)':'rgba(50,130,237,.028)';c.fill();
+        trace();c.strokeStyle=recent?'#60f7ef':'rgba(71,155,255,'+(.19+.28*(1-age))+')';
+        c.lineWidth=recent?1.65:1;c.stroke();
+      }
+    }
+    const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono sample peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz':'Mono sample level · waiting for input';
+    if(scopeReading.textContent!==reading)scopeReading.textContent=reading;
+    syncScopeButtons();
+  }
+  scopeTime.addEventListener('change',paint);
+  scopeFreeze.addEventListener('click',()=>{
+    if(scopeHeld)clearScope();else if(scopeRows.length)scopeHeld=scopeRows.slice();
+    syncScopeButtons();paint();begin();
+  });
   const micButton=byId('dubViewerMic');
   let liveMic=null,micPending=false,micEpoch=0,analysisInput;
   const micActive=()=>Boolean(liveMic);
@@ -1494,7 +1597,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const id of depthPoints.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
     depthPoints.clear();
   }
-  const canOrbitDepth=()=>!flatMode&&!useColorSurface;
+  const canOrbitDepth=()=>!scopeMode&&!flatMode&&!useColorSurface;
   let flatSwipe=null;
   function openRaisedFromSpectrum(){
     if(!flatMode||regionView)return;
@@ -1739,7 +1842,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(canRotate||useColorSurface)canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
     if(frozen||flatMode||canRotate||useColorSurface)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
-    canvas.setAttribute('aria-label',frozen
+    canvas.setAttribute('aria-label',scopeMode?'Waveform waterfall: milliseconds across, signed sample amplitude up and down, and recent waveform slices receding into the past.':frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
       :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter to return to raised 3D.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
@@ -2391,7 +2494,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const label=micActive()?'LIVE · '+fmt(t):fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -2421,10 +2524,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function scrub(final) {
     const t=Number(seek.value);
     if(!dur()||!Number.isFinite(t))return;
-    clearSamplePeakRail();dragging=!final;seekPreview=t;seekJob={t,final};timer();showDraggedTrail();seekWork();
+    if(scopeMode)clearScope();clearSamplePeakRail();dragging=!final;seekPreview=t;seekJob={t,final};timer();showDraggedTrail();seekWork();
   }
   function settleSeek() {
-    surfaceHalo.length=0;
+    clearScope();surfaceHalo.length=0;
     const t=audio.currentTime, past=recordedAt(t);
     history.splice(0,history.length,...past);
     last=past.length?past[past.length-1].t:-Infinity;
@@ -3692,6 +3795,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     c.fillStyle=shade;c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
     syncVisibleLufsRail(t,frames);
+    if(scopeMode){drawScope(w,h);paintLevel(t,frames);return;}
     if(flatMode)regionSnapshot.disabled=!regionView&&!frames.length;
     const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
@@ -3941,6 +4045,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!viewerRunning()||document.hidden||!visible) return;
     const t=viewerTime();
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
+    recordScope(t);
     let attackNow=false;
     if(t-last>=frameGap-.003){
       const surfaceHz=analyser?new Float32Array(upperFirstCol+upperCells):null;
@@ -4227,11 +4332,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function selectView(){
     flatSwipe=null;
     const mode=views.value.split('+')[0];
+    const nextScope=mode==='scope';
+    if(nextScope!==scopeMode){scopeMode=nextScope;clearScope();}
+    scopeTools.hidden=!scopeMode;
     const nextFlat=mode==='2d';
     const nextSideways=mode==='sideways';
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;useSideways3D=nextSideways;
-    paletteGroup3D.hidden=nextFlat;
+    paletteGroup3D.hidden=nextFlat||scopeMode;
     useWireframe=mode==='depth-mesh';
     useSurface=mode==='depth-surface';
     useColorSurface=useSurface&&surfaceFlatMode;
