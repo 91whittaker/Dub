@@ -1445,7 +1445,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(scopeBuffer?.length!==bassAnalyser.fftSize)scopeBuffer=new Float32Array(bassAnalyser.fftSize);
     bassAnalyser.getFloatTimeDomainData(scopeBuffer);
     if(scopeOrigin===null){scopeOrigin=time;scopeHeight=activeSignal?0.1:1;}
-    const turn=Math.max(0,(time-scopeOrigin)/scopeSpan),z=1-(turn%1);
+    const turn=Math.max(0,(time-scopeOrigin)/scopeSpan),z=turn%1; // Build from the front toward the back; settled slots remain fixed.
     scopeRows.push({t:time,rate,z,v:scopeBuffer.slice(-count)});
     scopeLast=time;
     while(scopeRows.length>100||time-scopeRows[0].t>scopeSpan)scopeRows.shift();
@@ -1454,7 +1454,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const runs=[];
     for(const point of points){
       const current=runs.at(-1),previous=current?.at(-1)?.row;
-      if(!previous||point.row.t-previous.t>.16||point.row.rate!==previous.rate||point.row.z>previous.z)runs.push([point]);
+      if(!previous||point.row.t-previous.t>.16||point.row.rate!==previous.rate||point.row.z<previous.z)runs.push([point]);
       else current.push(point);
     }
     return runs;
@@ -1534,7 +1534,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const [x,txt] of [[0,'0 ms'],[.5,String(ms/2)],[1,ms+' ms']]){
       const p=proj(x,0,-1.2);label(txt,[p[0],p[1]+15]);
     }
-    for(const [age,txt] of [[tip?.z??0,scopeHeld?'Latest':'Now']]){
+    for(const [age,txt] of [[tip?.z??0,scopeHeld?'Held':'Live edge']]){
       const p=proj(1,age,-1.2);label(txt,[p[0]+3,p[1]-5]);
     }
     if(!tip){
@@ -1882,7 +1882,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(canRotate||useColorSurface)canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
     if(frozen||flatMode||canRotate||useColorSurface)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
-    canvas.setAttribute('aria-label',scopeMode?'Solid waveform waterfall: milliseconds across, signed amplitude vertical, and past traces in depth. Drag to rotate; Shift and arrow keys pan.':frozen
+    canvas.setAttribute('aria-label',scopeMode?'Solid waveform waterfall: milliseconds across, signed amplitude vertical, and a live edge that builds from front to back. Drag to rotate; Shift and arrow keys pan.':frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
       :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter to return to raised 3D.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
