@@ -1521,8 +1521,48 @@ function classifyScopeClip(e){
   return best;
 }
 
+  const nativeClipCode="'use strict';\nlet file=null,format=null;\nconst tag=(v,p)=>String.fromCharCode(...new Uint8Array(v.buffer,v.byteOffset+p,4));\nasync function read(p,n){return new DataView(await file.slice(p,p+n).arrayBuffer());}\nasync function wavFormat(){\n  if(file.size<44)return null;\n  const h=await read(0,12);\n  if(tag(h,0)!=='RIFF'||tag(h,8)!=='WAVE')return null;\n  const stop=Math.min(file.size,8+h.getUint32(4,true));\n  let fmt=null,data=null;\n  for(let p=12,i=0;p+8<=stop&&i++<256;){\n    const h=await read(p,8),name=tag(h,0),n=h.getUint32(4,true),start=p+8;\n    if(start+n>stop)return null;\n    if(name==='fmt '&&n>=16){\n      const q=await read(start,Math.min(40,n));\n      let id=q.getUint16(0,true);\n      const ch=q.getUint16(2,true),rate=q.getUint32(4,true),align=q.getUint16(12,true),bits=q.getUint16(14,true);\n      if(id===65534&&n>=40&&q.getUint16(16,true)>=22&&q.getUint16(18,true)===bits){\n        const tail=[0,0,16,0,128,0,0,170,0,56,155,113];\n        if(tail.every((x,i)=>q.getUint8(28+i)===x))id=q.getUint32(24,true);\n      }\n      if(id!==1||![1,2].includes(ch)||![16,24,32].includes(bits)||rate<8000||rate>384000||align!==ch*bits/8)return null;\n      fmt={ch,rate,align,bits,unit:bits/8};\n    }else if(name==='data'&&!data)data={start,n};\n    if(fmt&&data)break;\n    p=start+n+(n&1);\n  }\n  return fmt&&data&&data.n%fmt.align===0?{...fmt,start:data.start,frames:data.n/fmt.align}:null;\n}\nfunction integerSample(d,p,bits){\n  if(bits===16)return d.getInt16(p,true);\n  if(bits===32)return d.getInt32(p,true);\n  return (d.getUint8(p)|d.getUint8(p+1)<<8|d.getInt8(p+2)<<16);\n}\nasync function inspect(bucket){\n  const {rate,align,bits,unit,ch,start,frames}=format;\n  const lo=bucket*rate,hi=Math.min(frames,lo+rate);\n  if(lo>=hi)return [];\n  const half=Math.round(rate*.020), minRun=Math.ceil(rate*.00012);\n  const first=Math.max(0,lo-half),last=Math.min(frames,hi+half);\n  const d=await read(start+first*align,(last-first)*align);\n  const lower=-(2**(bits-1)),upper=-lower-1;\n  const events=[];\n  for(let channel=0;channel<ch;channel++){\n    const at=j=>integerSample(d,(j-first)*align+channel*unit,bits);\n    const shoulder=(j,dir,sign)=>{\n      const near=sign*at(j);\n      if(near<upper*.80)return false;\n      let count=0,prior=near;\n      for(let k=1;k<=Math.max(3,Math.ceil(rate*.00012));k++){\n        const i=j+k*dir;if(i<first||i>=last)break;\n        const a=sign*at(i);if(a<=0||a>prior)break;\n        if(a<prior)count++;\n        if(count>=2&&near-a>upper*.002)return true;\n        prior=a;\n      }\n      return false;\n    };\n    let keepAt=-Infinity;\n    for(let i=lo;i<hi;){\n      const val=at(i);\n      if(val!==lower&&val!==upper){i++;continue;}\n      let head=i,tail=i;\n      while(head>first&&at(head-1)===val)head--;\n      while(tail+1<last&&at(tail+1)===val)tail++;\n      i=tail+1;\n      const c=tail-head+1,sgn=Math.sign(val),center=head;\n      if(head<lo||head<=first||tail+1>=last||c<minRun||center-keepAt<rate*.1||!shoulder(head-1,-1,sgn)||!shoulder(tail+1,1,sgn))continue;\n      keepAt=center;\n      const a=Math.max(first,center-half),b=Math.min(last-1,center+half),v=new Float32Array(2*half+1);\n      for(let j=a;j<=b;j++){const m=at(j);v[j-center+half]=m/(m<0?-lower:upper);}\n      events.push({native:true,proof:{lo:half,hi:half+Math.min(c-1,half),count:c,at:half,distance:0},frame:center,t:center/rate,ch:channel,channels:ch,rate,a:sgn,center:half,validStart:a-center+half,validEnd:b-center+half,v});\n    }\n  }\n  return events.sort((a,b)=>a.frame-b.frame||a.ch-b.ch);\n}\nlet serial=Promise.resolve();\nself.onmessage=({data})=>{\n  serial=serial.then(async()=>{\n    if(data.file){file=data.file;format=await wavFormat();self.postMessage({ready:Boolean(format),rate:format?.rate});return;}\n    if(!format||!Number.isSafeInteger(data.bucket)||data.bucket<0)return;\n    const events=await inspect(data.bucket);\n    self.postMessage({bucket:data.bucket,events},events.map(e=>e.v.buffer));\n  }).catch(()=>self.postMessage({failed:true}));\n};\n";
+  let nativeClip=null;
+  function resetNativeClip(file){
+    if(nativeClip?.worker)nativeClip.worker.terminate();
+    nativeClip=null;
+    if(!file||!window.Worker)return;
+    let url;try{
+      url=URL.createObjectURL(new Blob([nativeClipCode],{type:'text/javascript'}));
+      const worker=new Worker(url),state={file,worker,ready:null,buckets:new Map(),pending:new Set()};
+      nativeClip=state;
+      worker.onmessage=({data})=>{
+        if(nativeClip!==state)return;
+        if(data.failed||data.ready===false){worker.terminate();state.ready=false;state.pending.clear();}
+        else if(data.ready===true){state.ready=true;state.rate=data.rate;requestNativeClip(0,true);}
+        else if(Number.isSafeInteger(data.bucket)){
+          state.pending.delete(data.bucket);state.buckets.set(data.bucket,data.events);
+          while(state.buckets.size>17)state.buckets.delete(state.buckets.keys().next().value);
+        }
+        if(scopeMode){scopePaintStamp=null;paint();}
+      };
+      worker.onerror=()=>{worker.terminate();if(nativeClip===state){state.ready=false;scopePaintStamp=null;if(scopeMode)paint();}};
+      worker.postMessage({file});
+    }catch(_){nativeClip=null;}
+    finally{if(url)URL.revokeObjectURL(url);}
+  }
+  const usingNativeClip=()=>Boolean(nativeClip?.ready&&audio.src===objectURL&&!micActive()&&!activeSignal);
+  function requestNativeClip(t,preflight=false){
+    const n=nativeClip;if(!n?.ready||!preflight&&!usingNativeClip())return;
+    const end=Math.floor(Math.max(0,t))+1,start=Math.max(0,end-7);
+    for(let b=end;b>=start;b--)if(!n.buckets.has(b)&&!n.pending.has(b)&&n.pending.size<12){
+      n.pending.add(b);n.worker.postMessage({bucket:b});
+    }
+  }
+  function nativeEventsAt(t){
+    const n=nativeClip,end=Math.floor(t),start=Math.floor(Math.max(0,t-scopeSpan));
+    const events=[];
+    for(let b=start;b<=end;b++)for(const e of n.buckets.get(b)??[])if(e.t>=t-scopeSpan&&e.t<=t+.001)events.push(e);
+    return events;
+  }
   const scopeClipCache=new WeakMap();
   function eventClip(e){
+    if(e.native)return e.proof;
     if(!scopeClipCache.has(e))scopeClipCache.set(e,classifyScopeClip(e));
     return scopeClipCache.get(e);
   }
@@ -1531,7 +1571,9 @@ function classifyScopeClip(e){
   function updateScopeEvents(t,position){
     scopePins.hidden=!scopeMode;
     if(!scopeMode)return;
-    const windowHits=scopeFrozenHits??scopeHits.filter(e=>e.t>=t-scopeSpan&&e.t<=t+.05);
+    const at=scopeHeld&&scopeFrozenAt!==null?scopeFrozenAt:t;
+    if(usingNativeClip())requestNativeClip(at);
+    const windowHits=usingNativeClip()?nativeEventsAt(at):scopeFrozenHits??scopeHits.filter(e=>e.t>=t-scopeSpan&&e.t<=t+.05);
     const clips=windowHits.filter(e=>eventClip(e)).slice(-6);
     const key=scopeHitGeneration+'|'+clips.map(e=>e.frame+':'+e.ch).join(',');
     if(key!==scopeEventKey){
@@ -1556,7 +1598,7 @@ function classifyScopeClip(e){
     const db=20*Math.log10(Math.abs(e.a)),proof=eventClip(e),label=eventLabel(e);
     scopeDetail.dataset.state=proof?'clip':'hit';
     scopeHitTitle.textContent=label+' · '+hitTime(eventTime(e))+' · '+hitChannel(e)+' · '+(db>=.05?'+':'')+Math.max(0,db).toFixed(1)+' dBFS';
-    scopeHitNote.textContent=proof?'Clipping detected: '+proof.count+' flat samples at full scale. The highlighted segment shows where the waveform flattened.':label==='Over range'?'Above 0 dBFS in the decoded signal. No hard clipping confirmed at this hit.':'Touched full scale. No hard clipping confirmed at this hit.';
+    scopeHitNote.textContent=proof?'Clipping detected: '+proof.count+' flat samples at full scale'+(e.native?' in the original WAV, before playback.':'. The highlighted segment shows where the waveform flattened.'):label==='Over range'?'Above 0 dBFS in the decoded signal. No hard clipping confirmed at this hit.':'Touched full scale. No hard clipping confirmed at this hit.';
     paintScopeHit();scopeHitTitle.focus();scopeDetail.scrollIntoView({block:'nearest'});
   }
   function paintScopeHit(){
@@ -2619,7 +2661,7 @@ function classifyScopeClip(e){
   let localFile=null,summaryEpoch=0,summaryWorker=null,summaryStarted=false,summaryResult=null;
   function resetSummary(file){
     if(summaryWorker){summaryWorker.terminate();summaryWorker=null;}
-    localFile=file;summaryEpoch++;summaryStarted=false;summaryResult=null;
+    localFile=file;resetNativeClip(file);summaryEpoch++;summaryStarted=false;summaryResult=null;
     summaryValues.hidden=true;summaryStatus.textContent='Ready to measure this track.';
   }
   const asLufs=x=>Number.isFinite(x)?x.toFixed(1)+' LUFS':'—';
