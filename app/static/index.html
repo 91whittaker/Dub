@@ -572,6 +572,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <optgroup label="Spectrum">
           <option value="depth">3D waterfall</option>
           <option value="depth-mesh">3D wireframe</option>
+          <option value="depth-hybrid">3D Waterfall + Wireframe</option>
           <option value="depth-surface" selected>3D surface</option>
           <option value="2d">2D Spectrum</option>
           <option value="scope">Scope Waterfall</option>
@@ -1422,12 +1423,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const byId = id => document.getElementById(id);
   const audio = byId('dubViewerAudio'), views = byId('dubViewerView'), surfaceShape=byId('dubSurfaceShape');
   let surfaceFlatMode=false,scopeMode=false,scopeHeld=null,scopeLast=-Infinity,scopeCleanAt=0,scopeBuffer=null;
-  let scopeOrigin=null,scopeHeight=1,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
+  let scopeOrigin=null,scopeHeight=1,scopeHeldOffset=0,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
   const scopeRows=[],scopeSpan=6,scopeGap=.065;
   const scopeTools=byId('dubScopeTools'),scopeTime=byId('dubScopeTime'),scopeFreeze=byId('dubScopeFreeze'),scopeReading=byId('dubScopeReading');
   function clearScope(){
     scopeRows.length=0;scopeHeld=null;scopeLast=-Infinity;scopeCleanAt=ctx?.currentTime??0;
-    scopeOrigin=null;scopePaintStamp=null;
+    scopeOrigin=null;scopeHeldOffset=0;scopePaintStamp=null;
     if(scopeMode){if(surfaceGPU)surfaceGPU.el.hidden=true;syncScopeButtons();}
   }
   function syncScopeButtons(){
@@ -1445,7 +1446,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(scopeBuffer?.length!==bassAnalyser.fftSize)scopeBuffer=new Float32Array(bassAnalyser.fftSize);
     bassAnalyser.getFloatTimeDomainData(scopeBuffer);
     if(scopeOrigin===null){scopeOrigin=time;scopeHeight=activeSignal?0.1:1;}
-    const turn=Math.max(0,(time-scopeOrigin)/scopeSpan),z=turn%1; // Build from the front toward the back; settled slots remain fixed.
+    const z=-(time-scopeOrigin)/scopeSpan; // Immutable birth coordinate; playback updates only the view offset.
     scopeRows.push({t:time,rate,z,wall:performance.now(),v:scopeBuffer.slice(-count)});
     scopeLast=time;
     while(scopeRows.length>100||time-scopeRows[0].t>scopeSpan)scopeRows.shift();
@@ -1454,15 +1455,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const runs=[];
     for(const point of points){
       const current=runs.at(-1),previous=current?.at(-1)?.row;
-      if(!previous||point.row.t-previous.t>.16||point.row.rate!==previous.rate||point.row.z<previous.z)runs.push([point]);
+      if(!previous||point.row.t-previous.t>.16||point.row.rate!==previous.rate||point.row.z>previous.z)runs.push([point]);
       else current.push(point);
     }
     return runs;
   }
+  function scopeOffset(){
+    return scopeHeld?scopeHeldOffset:scopeOrigin===null?0:Math.max(0,(viewerTime()-scopeOrigin)/scopeSpan);
+  }
   function scopeFlow(rows){
     const tip=rows.at(-1),prev=rows.at(-2);
     const span=tip&&prev?tip.t-prev.t:0;
-    if(scopeHeld||!viewerRunning()||!tip||!prev||span<=0||span>.16||tip.z<=prev.z||tip.rate!==prev.rate)return 1;
+    if(scopeHeld||!viewerRunning()||!tip||!prev||span<=0||span>.16||tip.z>=prev.z||tip.rate!==prev.rate)return 1;
     return clip((performance.now()-tip.wall)/Math.min(82,span*1000));
   }
   function drawScope(w,h){
@@ -1483,9 +1487,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return [w*.5+depthX+(u*cs+z*sn)*zoom,h*.49+depthY+(.49*cross-.87*y)*zoom,.87*cross+.49*y];
     };
     const line=(a,b)=>{c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.stroke();};
-    const runs=scopeRuns(points),flow=scopeFlow(rows),prev=rows.at(-2);
-    const edgeZ=flow<1?prev.z+(tip.z-prev.z)*flow:tip?.z??0;
-    const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow);
+    const runs=scopeRuns(points),flow=scopeFlow(rows),prev=rows.at(-2),offset=scopeOffset();
+    const edgeZ=tip?(flow<1?prev.z+(tip.z-prev.z)*flow:tip.z)+offset:0;
+    const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset);
     c.lineWidth=1;c.strokeStyle='#273d58';
     for(let i=0;i<=4;i++)line(proj(i/4,0,-1.2),proj(i/4,1,-1.2));
     for(let i=0;i<=3;i++)line(proj(0,i/3,-1.2),proj(1,i/3,-1.2));
@@ -1496,7 +1500,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!gpu)for(const run of runs){
       if(run.length<2)continue; // Leave a single measured trace as a trace, not a fabricated volume.
       const vertices=run.map(({row,start,n})=>{
-        const forming=row===tip&&flow<1,age=forming?edgeZ:row.z;
+        const forming=row===tip&&flow<1,age=forming?edgeZ:row.z+offset;
         return Array.from({length:cols+1},(_,i)=>{
           const x=i/cols,index=start+Math.round(x*(n-1)),v=(forming?prev.v[index]+(row.v[index]-prev.v[index])*flow:row.v[index])/vertical;
           return {v,top:proj(x,age,v),base:proj(x,age,-1.2)};
@@ -1554,7 +1558,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   scopeTime.addEventListener('change',paint);
   scopeFreeze.addEventListener('click',()=>{
-    if(scopeHeld){scopeHeld=null;scopePaintStamp=null;}else if(scopeRows.length)scopeHeld=scopeRows.slice();
+    if(scopeHeld){scopeHeld=null;scopePaintStamp=null;}else if(scopeRows.length){scopeHeldOffset=scopeOffset();scopeHeld=scopeRows.slice();}
     syncScopeButtons();paint();begin();
   });
   const micButton=byId('dubViewerMic');
@@ -1632,7 +1636,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const spectrumAngleKey=byId('dub3DAngleKey');
   const spectrumStage=canvas.closest('.dv-stage');
   const palette3D=byId('dub3DColors'),paletteGroup3D=byId('dub3DColorGroup'),paletteMeaning3D=byId('dub3DColorMeaning');
-  let useSideways3D=false,useWireframe=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false,rainbow3D=false;
+  let useSideways3D=false,useWireframe=false,useHybrid=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false,rainbow3D=false;
   const colorRampSelected=()=>heat3D||rainbow3D;
   const depthTools=byId('dubDepthTools'),depthHint=byId('dubDepthHint');
   const depthPoints=new Map();
@@ -1889,12 +1893,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(canRotate||useColorSurface)canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
     if(frozen||flatMode||canRotate||useColorSurface)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
-    canvas.setAttribute('aria-label',scopeMode?'Solid waveform waterfall: milliseconds across, signed amplitude vertical, and a live edge that builds from front to back. Drag to rotate; Shift and arrow keys pan.':frozen
+    canvas.setAttribute('aria-label',scopeMode?'Solid waveform waterfall: milliseconds across, signed amplitude vertical, and past slices flowing back from the live front. Drag to rotate; Shift and arrow keys pan.':frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
       :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter to return to raised 3D.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :useColorSurface?'Flat 3D spectrogram: bass to treble, six seconds of scrolling time; color shows measured band energy, not height.'
       :depthExplore?'Interactive frequency waterfall camera'
+      :useHybrid?'3D waterfall with wireframe links between nearby measured spectrum slices.'
       :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.'
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
@@ -2916,13 +2921,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
           uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},
-            surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)}},
+            surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)},scopeScroll:{value:0}},
 
           vertexShader:`
             ${SATIN_LIGHT}
             attribute vec3 pigment;
             uniform vec4 scopeProjection;
             uniform vec3 scopeReveal;
+            uniform float scopeScroll;
             uniform float surfaceSlide;
             uniform float surfaceFlat;
             uniform vec4 surfaceCamera;
@@ -2947,6 +2953,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
                     clothPosition.z=mix(scopeReveal.y,scopeReveal.z,scopeReveal.x);
                   }
                 }
+                clothPosition.z+=scopeScroll;
                 float u=(clothPosition.x-.5)*scopeProjection.x;
                 float lane=(.5-clothPosition.z)*scopeProjection.y;
                 float crossZ=-u*surfaceCamera.y+lane*surfaceCamera.x;
@@ -3020,14 +3027,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
             #endif
             uniform vec4 scopeProjection;
             uniform vec3 scopeReveal;
+            uniform float scopeScroll;
             uniform float surfaceBlue;
             uniform float surfaceFlat;
             uniform vec3 surfacePlane;
             void main(){
               if(scopeProjection.x>0.0){
                 bool cursor=clothPigment.g>.995&&clothPigment.b>.995;
-                if(!cursor&&scopeReveal.x<1.0&&clothPosition.z>mix(scopeReveal.y,scopeReveal.z,scopeReveal.x)+.0001
-                   &&clothPosition.z<=scopeReveal.z+.0001)discard;
+                float fixedZ=clothPosition.z-scopeScroll;
+                if(clothPosition.z>1.0)discard;
+                if(!cursor&&scopeReveal.x<1.0&&fixedZ<mix(scopeReveal.y,scopeReveal.z,scopeReveal.x)-.0001
+                   &&fixedZ>=scopeReveal.z-.0001)discard;
                 #ifdef LOW_SURFACE_GPU
                 gl_FragColor=vec4(clothLighting,1.0);
                 #else
@@ -3125,7 +3135,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           surfaceGPU=null;if(useSurface||flatMode||scopeMode)paint();
         },{once:true});
         canvas.after(el);
-        surfaceGPU={T,el,r,G,attrs,index,scene,caps,capG,capPositions,material,scopeProjection:material.uniforms.scopeProjection,scopeReveal:material.uniforms.scopeReveal,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
+        surfaceGPU={T,el,r,G,attrs,index,scene,caps,capG,capPositions,material,scopeProjection:material.uniforms.scopeProjection,scopeReveal:material.uniforms.scopeReveal,scopeScroll:material.uniforms.scopeScroll,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
         if(useSurface||flatMode||scopeMode)paint();
       }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface||flatMode||scopeMode)paint();}
     }).catch(()=>{surfaceUnavailable=true;if(useSurface||flatMode||scopeMode)paint();});
@@ -3383,7 +3393,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(let i=0;i<heights.length-1;i++)if(Math.max(heights[i],heights[i+1])>1e-5)bands.push(i);
     return bands;
   }
-  function paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow){
+  function paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const g=surfaceGPU,{T,el,r,material,camera}=g;
     try{
@@ -3456,7 +3466,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         ring.leadG.setDrawRange(0,count);ring.leadRow=row;ring.leadMs=ms;
       }
       g.scopeProjection.value.set(worldW/w,worldZ/w,height/h,w/h);
-      g.scopeReveal.value.set(flow,prior?.row.z??0,head?.row.z??0);
+      g.scopeReveal.value.set(flow,prior?.row.z??0,head?.row.z??0);g.scopeScroll.value=offset;
       g.view.value.set(cs,sn,depthScale,1);g.pan.value.set(depthX/w,depthY/h);g.plane.value.set(0,0,1);
       g.slide.value=0;g.blue.value=0;g.flat.value=0;
       const d=Math.min(dpr(),g.software?1:g.edgeAA?1.5:1.6,Math.sqrt(760000/(w*h)),4096/w,4096/h);
@@ -3956,7 +3966,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if (!c) return;
     const r=canvas.getBoundingClientRect(), w=r.width,h=r.height;
     if(scopeMode){
-      const rows=scopeHeld??scopeRows,stamp=[rows[0],rows.at(-1),scopeHeld,w,h,scopeTime.value,depthYaw,depthScale,depthX,depthY,surfaceGPU,surfaceUnavailable,scopeFlow(rows)];
+      const rows=scopeHeld??scopeRows,stamp=[rows[0],rows.at(-1),scopeHeld,w,h,scopeTime.value,depthYaw,depthScale,depthX,depthY,surfaceGPU,surfaceUnavailable,scopeFlow(rows),scopeOffset()];
       if(scopePaintStamp&&stamp.every((v,i)=>v===scopePaintStamp[i]))return;
       scopePaintStamp=stamp;
     }
@@ -4057,7 +4067,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
     }
     else visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
-      if(age===null || (useWireframe&&priorRun!==run)){
+      if(age===null || ((useWireframe||useHybrid)&&priorRun!==run)){
         prior=null;priorValues=null;meshStarted=false;
         if(age===null)return;
       }
@@ -4162,6 +4172,22 @@ $("#fileForm").addEventListener("submit", async (event) => {
             c.fillStyle='rgba('+paletteRGB[shade]+','+opacity+')';
             c.fill(face);
           });
+        }
+        if(useHybrid&&prior&&alpha>.02){
+          // Use the same measured/projected vertices and gap boundaries, not a
+          // second traversal, second canvas, or a duplicate contour.
+          c.strokeStyle='rgba(175,224,255,'+(alpha*.47)+')';c.lineWidth=.72;
+          c.beginPath();
+          const step=w<500?3:2;
+          for(let a=from;a<ix-1;a+=step){
+            const b=Math.min(ix-1,a+step);
+            if(Math.max(values[a],values[b],priorValues[a],priorValues[b])<=.015)continue;
+            const u=2*a,v=2*b;
+            if(Math.max(values[a],priorValues[a])>.015){c.moveTo(prior[u],prior[u+1]);c.lineTo(pts[u],pts[u+1]);}
+            c.moveTo(prior[u],prior[u+1]);c.lineTo(pts[v],pts[v+1]);
+            if(b===ix-1&&Math.max(values[b],priorValues[b])>.015){c.moveTo(prior[v],prior[v+1]);c.lineTo(pts[v],pts[v+1]);}
+          }
+          c.stroke();
         }
         // Copy the original wave's one connected contour, not two layers
         // of differently colored horizontal strokes. Quiet bands sit at
@@ -4516,7 +4542,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;useSideways3D=nextSideways;
     paletteGroup3D.hidden=nextFlat||scopeMode;
-    useWireframe=mode==='depth-mesh';
+    useWireframe=mode==='depth-mesh';useHybrid=mode==='depth-hybrid';
     useSurface=mode==='depth-surface';
     useColorSurface=useSurface&&surfaceFlatMode;
     surfaceShape.hidden=!useSurface;
