@@ -2827,10 +2827,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
                 float height=clothPosition.y/0.37;
                 float frost=smoothstep(${surfaceSnowStart},${surfaceSnowFrost},height);
                 cloth=mix(cloth,vec3(${surfaceIce.map(n=>(n/255).toFixed(8)).join(",")}),frost);
-                // Antialias the tiny core around ceiling-touching vertices
-                // without giving a merely near-ceiling crest a white core.
-                float core=smoothstep(0.08,0.25,clothCeiling)*smoothstep(0.921,0.947,height); if(clothPosition.z<0.0)core=max(core,smoothstep(0.26,0.50,clothCeiling)*smoothstep(0.81,0.865,height));
-                cloth=mix(cloth,vec3(1.0),core);
+                // A cap is a solid white part of a ceiling-contact face,
+                // not a tinted blend through the blue material or lighting.
+                bool cap=(clothCeiling>=0.16&&height>=0.912)
+                  ||(clothPosition.z<0.0&&clothCeiling>=0.24&&height>=0.825);
+                if(cap)cloth=vec3(1.0);
               }
               gl_FragColor=vec4(cloth,exitFade);
             }
@@ -2872,14 +2873,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
                 z=1.30*(age-0.5)-0.20*h;
               }
               gl_Position=age>=${surfaceTailEnd}?vec4(2.0,2.0,2.0,1.0):vec4(2.0*screen.x-1.0,1.0-2.0*screen.y,z-0.004,1.0);
-              gl_PointSize=4.0;
+              gl_PointSize=6.0;
             }
           `,
           fragmentShader:`
             varying float capOpacity;
             void main(){
               vec2 q=abs(gl_PointCoord-0.5);
-              if(q.y>0.37 || q.x+0.42*q.y>0.50) discard;
+              if(q.y>0.34 || q.x+0.37*q.y>0.50) discard;
               gl_FragColor=vec4(1.0,1.0,1.0,capOpacity);
             }
           `});
@@ -3517,7 +3518,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
                 const ring=[[prior[i],a],[prior[i+1],b],[next[i+1],b*taper],[next[i],a*taper]], cap=[];
                 if(a<surfaceSnowWhite&&b<surfaceSnowWhite)continue;
                 for(let j=0;j<ring.length;j++){
-                  const [p,h]=ring[j],[q,k]=ring[(j+1)%ring.length],edge=.865;
+                  const [p,h]=ring[j],[q,k]=ring[(j+1)%ring.length],edge=.84;
                   if(h>=edge)cap.push(p);
                   if((h>=edge)!==(k>=edge)){
                     const w=(edge-h)/(k-h);
@@ -3599,7 +3600,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
               c.beginPath();c.arc(x,y,1.35,0,2*Math.PI);c.fill();
               if(atCap&&!(taperPreview&&edge===newestRow)){
                 c.globalAlpha=1;
-                c.fillStyle='#fff';c.beginPath();c.arc(x,y,1.70,0,2*Math.PI);c.fill();
+                c.fillStyle='#fff';c.beginPath();c.ellipse(x,y,2.30,1.85,0,0,2*Math.PI);c.fill();
               }
             }
             c.globalAlpha=1;
