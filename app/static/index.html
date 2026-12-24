@@ -584,6 +584,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <button id="dub2DLog" type="button" aria-pressed="true" title="Equal spacing per octave">Log</button>
         <button id="dub2DLinear" type="button" aria-pressed="false" title="Equal spacing per hertz">Linear</button>
       </div>
+      <button id="dubFlatQuality" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden>4× pixels</button>
       <button id="dubRegionZoom" type="button" hidden>Zoom selection</button>
       <button id="dubRegionUnzoom" type="button" hidden>Reset zoom</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
@@ -1710,7 +1711,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.classList.toggle('dv-explore',canRotate);
     canvas.classList.toggle('dv-flat-swipe',useColorSurface);
     canvas.classList.toggle('dv-2d-return',flatMode&&!frozen);
-    scale2D.hidden=!flatMode;
+    scale2D.hidden=!flatMode;syncFlatQuality();
     log2D.setAttribute('aria-pressed',String(!linear2DMode));
     linear2D.setAttribute('aria-pressed',String(linear2DMode));
     color2D.hidden=!flatMode;color3D.hidden=flatMode;
@@ -2220,7 +2221,22 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const scrubGap=85;
   const dpr=()=>Math.min(devicePixelRatio||1,1.6);
   // Higher display density for the rectangular view, bounded independently of mesh/FFT detail.
+  let flatSuperSample=false;
+  const flatQuality=byId('dubFlatQuality');
   const spectrumPlaneDpr=(w,h)=>Math.min(devicePixelRatio||1,2,Math.sqrt(1100000/(w*h)));
+  const flatRenderDpr=(w,h)=>Math.min(spectrumPlaneDpr(w,h)*(flatSuperSample?2:1),4096/w,4096/h);
+  function syncFlatQuality(){
+    flatQuality.hidden=!flatMode;
+    flatQuality.disabled=!surfaceGPU||surfaceGPU.software;
+    flatQuality.setAttribute('aria-pressed',String(flatSuperSample&&!flatQuality.disabled));
+    flatQuality.title=flatQuality.disabled?'Higher density needs hardware-accelerated graphics.':
+      'Doubles width and height. Does not change frequency measurements.';
+  }
+  flatQuality.addEventListener('click',()=>{
+    if(flatQuality.disabled)return;
+    flatSuperSample=!flatSuperSample;
+    syncFlatQuality();paint();
+  });
   const spectrumCanvasScale=(w,h)=>regionView?Math.max(dpr(),spectrumPlaneDpr(w,h)):dpr();
   // Limit the display to 20 Hz and up; playback and broadband meters remain full-range.
   const bassCols=14,bassFloor=20,bassSplit=180,trebleTop=20000;
@@ -2938,9 +2954,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     let u=g.unwarp;
     if(!u){
       const gl=r.getContext();
-      const samples=g.edgeAA?Math.min(gl.getParameter(gl.SAMPLES)||0,r.capabilities.maxSamples||0):0;
+      const samples=!flatSuperSample&&g.edgeAA?Math.min(gl.getParameter(gl.SAMPLES)||0,r.capabilities.maxSamples||0):0;
       const target=new T.WebGLRenderTarget(1,1,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true,samples});
-      const uniforms={raster:{value:target.texture},sourceHz:{value:new T.Vector3()},outputHz:{value:new T.Vector3()},times:{value:new T.Vector2()}};
+      const uniforms={raster:{value:target.texture},sourceHz:{value:new T.Vector3()},outputHz:{value:new T.Vector3()},times:{value:new T.Vector2()},shift:{value:0}};
       const m=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,vertexShader:`
         varying vec2 uvPoint;
         void main(){uvPoint=uv;gl_Position=vec4(position.xy,0.0,1.0);}
@@ -2948,32 +2964,45 @@ $("#fileForm").addEventListener("submit", async (event) => {
         uniform sampler2D raster;
         uniform vec3 sourceHz,outputHz;
         uniform vec2 times;
+        uniform float shift;
         varying vec2 uvPoint;
         void main(){
           float age=times.x+(1.0-uvPoint.x)*times.y;
+          float sourceAge=age-shift;
           float frequency=outputHz.z>.5?mix(outputHz.x,outputHz.y,uvPoint.y)
             :outputHz.x*pow(outputHz.y/outputHz.x,uvPoint.y);
           float f=sourceHz.z>.5?(frequency-sourceHz.x)/(sourceHz.y-sourceHz.x)
             :log(frequency/sourceHz.x)/log(sourceHz.y/sourceHz.x);
-          if(age<0.0||age>1.0||f<0.0||f>1.0){gl_FragColor=vec4(0.0);return;}
-          // Sample the already-rendered pixels at the normal Flat Surface camera.
-          vec2 angled=vec2(.50+(f-.50)*.87*(1.0-.53*age)+.045*age,.16+.58*age);
-          gl_FragColor=texture2D(raster,angled);
+          if(age<0.0||age>1.0||sourceAge<0.0||sourceAge>1.0||f<0.0||f>1.0){gl_FragColor=vec4(0.0);return;}
+          vec2 angled=vec2(.50+(f-.50)*.87*(1.0-.53*sourceAge)+.045*sourceAge,.16+.58*sourceAge);
+          vec4 px=texture2D(raster,angled);
+          if(shift>0.0)px.a*=(1.0-smoothstep(.99,1.0,age))/max(.0001,1.0-smoothstep(.99,1.0,sourceAge));
+          gl_FragColor=px;
         }
       `});
       const scene=new T.Scene(),camera=new T.Camera(),mesh=new T.Mesh(new T.PlaneGeometry(2,2),m);
       mesh.frustumCulled=false;scene.add(mesh);
-      u=g.unwarp={target,uniforms,scene,camera};
+      u=g.unwarp={target,uniforms,scene,camera,aaSamples:g.edgeAA?Math.min(gl.getParameter(gl.SAMPLES)||0,r.capabilities.maxSamples||0):0};
     }
     const box=canvas.getBoundingClientRect(),w=box.width,h=box.height;
-    const d=g.software ? Math.min(dpr(),1,Math.sqrt(49500/(w*h))) : spectrumPlaneDpr(w,h);
-    u.target.setSize(Math.max(1,Math.floor(w*d)),Math.max(1,Math.floor(h*d)));
+    const d=g.software ? Math.min(dpr(),1,Math.sqrt(49500/(w*h))) : flatRenderDpr(w,h);
+    const rw=Math.max(1,Math.floor(w*d)),rh=Math.max(1,Math.floor(h*d));
     const set=(o,a)=>o.set(a.lo,a.hi,a.linear?1:0);
     set(u.uniforms.sourceHz.value,p.axis);set(u.uniforms.outputHz.value,p.targetAxis);
+    const desiredSamples=flatSuperSample?0:u.aaSamples;
+    if(u.target.samples!==desiredSamples){u.target.dispose();u.target.samples=desiredSamples;u.revision=null;}
+    const cache=g.cacheFlat,shift=cache?Math.max(0,time-g.builtAt)/span:0;
+    u.uniforms.shift.value=shift;
     u.uniforms.times.value.set((time-p.end)/span,(p.end-p.from)/span);
-    r.setRenderTarget(u.target);
-    r.render(g.scene,g.camera);
-    r.setRenderTarget(null);
+    if(!cache||u.revision!==g.renderRevision||u.target.width!==rw||u.target.height!==rh){
+      u.target.setSize(rw,rh);
+      const slide=g.slide.value;
+      if(cache)g.slide.value=0;
+      r.setRenderTarget(u.target);
+      try{r.render(g.scene,g.camera);}finally{r.setRenderTarget(null);g.slide.value=slide;}
+      u.revision=g.renderRevision;
+      g.sourceRenders=(g.sourceRenders??0)+1;
+    }
     r.render(u.scene,u.camera);
   }
   const surfaceAttacks=new WeakMap(),surfaceCrests=new WeakMap();
@@ -3147,7 +3176,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       surfaceGPU.pan.value.set(depthX/w,depthY/h);
       surfaceGPU.plane.value.set(0,0,1);
       surfaceGPU.unwarpPlane=plane;
-      const d=colorOnly&&!surfaceGPU.software?spectrumPlaneDpr(w,h):
+      const d=colorOnly&&!surfaceGPU.software?(plane?flatRenderDpr(w,h):spectrumPlaneDpr(w,h)):
         Math.min(dpr(),surfaceGPU.software?Math.min(1,Math.sqrt(49500/(w*h))):surfaceGPU.edgeAA?Math.min(w<500?1.38:1.5,Math.sqrt(760000/(w*h))):w<500?1.38:1.6);
       if(surfaceGPU.W!==w||surfaceGPU.H!==h||surfaceGPU.d!==d){
         if(!plane){el.style.left=canvas.offsetLeft+'px';el.style.top=canvas.offsetTop+'px';}
@@ -3155,6 +3184,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
         r.setPixelRatio(d);r.setSize(w,h,false);
         Object.assign(surfaceGPU,{W:w,H:h,d});
       }else if(!plane&&(el.offsetTop!==canvas.offsetTop||el.offsetLeft!==canvas.offsetLeft)){el.style.top=canvas.offsetTop+'px';el.style.left=canvas.offsetLeft+'px';}
+      surfaceGPU.cacheFlat=Boolean(plane)&&!surfaceGPU.software;
+      if(surfaceGPU.cacheFlat){
+        const memo=surfaceGPU.flatMemo;
+        if(memo&&t>=surfaceGPU.builtAt&&t-surfaceGPU.builtAt<=.12&&memo.heat===heat3D&&
+            memo.strips.length===strips.length&&strips.every((strip,i)=>strip===memo.strips[i])&&
+            memo.frames.length===frames.length&&frames.every((f,i)=>f===memo.frames[i])){
+          presentSurfaceGPU(t,immediate);
+          return true;
+        }
+        surfaceGPU.flatMemo={heat:heat3D,strips:strips.slice(),frames:frames.slice()};
+      }else surfaceGPU.flatMemo=null;
       const runs=[];let run=[],previousFrame=null,previousSlot=null;
       const input=frames===history&&surfaceHalo.length?surfaceHalo.concat(frames):frames;
       const bucket=surfaceGPU.software?.096:.075; // Absolute audio-time phase, never age-based.
@@ -3344,6 +3384,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         }
       }
       G.setDrawRange(0,faces);
+      surfaceGPU.renderRevision=(surfaceGPU.renderRevision??0)+1;
       surfaceGPU.builtAt=t;presentSurfaceGPU(t,immediate);
       return true;
     }catch(e){surfaceUnavailable=true;el.hidden=true;r.dispose();surfaceGPU=null;return false;}
@@ -3573,6 +3614,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.restore();
     }
   function paint() {
+    if(flatMode&&flatQuality.disabled!==(!surfaceGPU||surfaceGPU.software))syncFlatQuality();
     if(surfaceGPU&&!useSurface)surfaceGPU.el.hidden=true;
     if(!flatMode)spectrumStage.classList.remove('dv-shared-plane');
     if (!c) return;
