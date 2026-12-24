@@ -4871,8 +4871,9 @@ function classifyScopeClip(e){
     const t=viewerTime();
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     recordScope(t);
-    let attackNow=false;
+    let attackNow=false,sampled=false;
     if(t-last>=frameGap-.003){
+      sampled=true;
       const surfaceHz=analyser?new Float32Array(upperFirstCol+upperCells):null;
       const frame={t,surfaceHz,v:analyser?read(t,surfaceHz):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
       if(analyser){
@@ -4896,8 +4897,25 @@ function classifyScopeClip(e){
       last=t;
     }
     const liveGpu=useSurface&&surfaceGPU&&seekPreview===null;
-    const buildGap=liveGpu?(surfaceKickPending?(surfaceGPU.software?.035:.022):(surfaceGPU.software?.062:.039)):Infinity;
-    const buildSurface=liveGpu&&(t-lastClothPaint>=buildGap||t<lastClothPaint);
+    // A real measured attack may reach the Blue raised front sooner.
+    // The analyzer, ordinary draw cadence and all other views are unchanged.
+    const blueWallKick=liveGpu&&surfaceKickPending&&surfaceWallFront&&!useColorSurface&&!colorRampSelected();
+    const buildGap=liveGpu?(surfaceKickPending
+      ?(surfaceGPU.software?(blueWallKick?.024:.035):(blueWallKick?.016:.022))
+      :(surfaceGPU.software?.062:.039)):Infinity;
+    const wallGPU=liveGpu&&surfaceWallFront&&!useColorSurface&&!colorRampSelected()?surfaceGPU:null;
+    const clock=wallGPU?performance.now():0;
+    if(wallGPU){
+      // Re-Evaluate pacing locally. Other views and ordinary wall redraws
+      // keep their existing rates, including when SwiftShader/Safari is busy.
+      const gap=clock-(wallGPU.wallRAF??clock);
+      wallGPU.wallRAF=clock;
+      wallGPU.wallSlow=gap>24&&gap<150?(wallGPU.wallSlow??0)+1:0;
+      if(wallGPU.wallSlow>=2)wallGPU.wallBlockedUntil=clock+600;
+    }
+    // Never draw a prospective sample: this RAF must just have measured it.
+    const wallFresh=Boolean(wallGPU&&sampled&&clock>=(wallGPU.wallBlockedUntil??0)&&t>lastClothPaint);
+    const buildSurface=liveGpu&&(wallFresh||t-lastClothPaint>=buildGap||t<lastClothPaint);
     if(t-lastPaint>=1/30-.002 || t<lastPaint || flatMode&&attackNow){
       lastPaint=t;
       syncVisibleLufsRail(t,history);
@@ -4913,12 +4931,14 @@ function classifyScopeClip(e){
       timer();
     }
     if(buildSurface){
-      const urgent=surfaceKickPending;surfaceKickPending=false;lastClothPaint=t;
+      const urgent=surfaceKickPending||wallFresh;surfaceKickPending=false;lastClothPaint=t;
       const g=surfaceLayout;
       if(g&&g.hasFrames&&g.axis===spectrumAxis()){
         const currentPeaks=displayedPeaks(history.at(-1));
         if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
+        const buildStart=wallFresh?performance.now():0;
         if(!paintSurfaceGPU(g.w,g.h,t,history,g.strips,g.project,g.cameraMoved,g.cy,g.sy,urgent))paint();
+        if(wallFresh&&performance.now()-buildStart>8)wallGPU.wallBlockedUntil=performance.now()+600;
         if(loudnessView())paintLevel(t,history);
       }else paint();
     }
