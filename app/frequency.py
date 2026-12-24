@@ -59,21 +59,28 @@ def analyze_source(source: Path, duration: float, tempos: tuple) -> dict | None:
              "-ar", str(RATE), "-f", "s16le", "pipe:1"],
             capture_output=True, check=True, timeout=8,
         )
-        bands = extract(run.stdout)
-        if not bands:
-            return None
-        return {
-            "sample_rate_hz": RATE,
-            "bands": {
-                name: {
-                    "peak_dbfs_relative": round(float(20*np.log10(max(1e-6, energy.max(initial=0)))), 1),
-                    "timing_support": [_support(times, flux, b) if b and b > 0 else None for b in tempos],
-                }
-                for name, (times, energy, flux) in bands.items()
-            },
-        }
+        return analyze_pcm(run.stdout, tempos)
     except (OSError, subprocess.SubprocessError, ValueError, FloatingPointError):
         return None
+
+def analyze_pcm(pcm: bytes, tempos: tuple) -> dict | None:
+    """Measure the same 20-second full-band profile from decoded 48 kHz PCM."""
+    if not any(b is not None for b in tempos):
+        return None
+    bands = extract(memoryview(pcm)[:SECONDS * RATE * 2])
+    if not bands:
+        return None
+    return {
+        "sample_rate_hz": RATE,
+        "bands": {
+            name: {
+                "peak_dbfs_relative": round(float(20*np.log10(max(1e-6, energy.max(initial=0)))), 1),
+                "timing_support": [_support(times, flux, b) if b and b > 0 else None for b in tempos],
+            }
+            for name, (times, energy, flux) in bands.items()
+        },
+    }
+
 
 @lru_cache(maxsize=1)
 def self_check() -> bool:
