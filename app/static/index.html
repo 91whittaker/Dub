@@ -4182,6 +4182,84 @@ function classifyScopeClip(e){
       return true;
     }catch(_){g.el.hidden=true;g.scopeProjection.value.set(0,0,0,0);return false;}
   }
+  const adaptiveSurfacePreview=surfacePreviewQuery.get('adaptive-front')!=='no';
+function measuredProfile(raw,n=144,variant=0){
+  const L=raw.length>>1, X=new Float32Array(L),Y=new Float32Array(L);
+  for(let i=0;i<L;i++){X[i]=Math.log(raw[2*i]/20)/Math.log(1000);Y[i]=raw[2*i+1];}
+  if(L<3||!Y.every(Number.isFinite))return null;
+  const chosen=new Set([0,L-1]);
+  const gaps=[];for(let i=0;i<L;){
+    if(Y[i]>0){i++;continue;}
+    const lo=i;while(i<L&&Y[i]===0)i++;
+    if(i-lo>=2&&X[i-1]-X[lo]>=.0015)gaps.push([lo,i-1,X[i-1]-X[lo]]);
+  }
+  gaps.sort((a,b)=>b[2]-a[2]);
+  for(const [i,j] of gaps.slice(0,10)) {chosen.add(i);chosen.add(j);}
+  // Lock distinct strong measured peaks, not peak-held spans.
+  const peak=new Int32Array(16).fill(-1);
+  for(let i=1;i<L-1;i++)if(Y[i]>=.05&&Y[i]>=Y[i-1]&&Y[i]>Y[i+1]){
+    const b=Math.max(0,Math.min(15,Math.floor(16*X[i])));
+    if(peak[b]<0||Y[i]>Y[peak[b]])peak[b]=i;
+  }
+  for(const i of peak)if(i>=0)chosen.add(i);
+  const heap=[];
+  function add(a,b){
+    if(b-a<2)return;
+    const step=(Y[b]-Y[a])/(X[b]-X[a]);let score=0,k=0;
+    for(let i=a+1;i<b;i++){
+      const err=Y[a]+step*(X[i]-X[a])-Y[i];
+      const w=variant===1 ? Math.sqrt(Math.max(.00007,X[Math.min(i+1,L-1)]-X[Math.max(i-1,0)])) : 1;
+      const v=Math.abs(err)*w*(err>0?1.1:variant===2?1.8:variant===3?2.5:1);
+      if(v>score){score=v;k=i;}
+    }
+    if(!k)return;
+    const item={a,b,score,k};let i=heap.length;
+    heap.push(item);while(i>0){const p=(i-1)>>1;if(heap[p].score>=score)break;heap[i]=heap[p];i=p;}heap[i]=item;
+  }
+  const seq=Array.from(chosen).sort((a,b)=>a-b);for(let i=1;i<seq.length;i++)add(seq[i-1],seq[i]);
+  while(heap.length&&chosen.size<n){
+    const top=heap[0],tail=heap.pop();
+    if(heap.length){
+      let i=0;while(2*i+1<heap.length){let j=2*i+1;if(j+1<heap.length&&heap[j+1].score>heap[j].score)j++;
+      if(heap[j].score<=tail.score)break;heap[i]=heap[j];i=j;}heap[i]=tail;
+    }
+    chosen.add(top.k);add(top.a,top.k);add(top.k,top.b);
+  }
+  const keep=Array.from(chosen).sort((a,b)=>a-b);
+  return {x:Float32Array.from(keep,i=>X[i]),h:Float32Array.from(keep,i=>Y[i]),keep,peaks:Array.from(peak).filter(i=>i>=0),gaps:gaps.slice(0,10)};
+}
+  function adaptiveObservedRow(knot){
+    const p=knot.source?.adaptiveProfile;
+    return p?.x?.length>=2?{x:p.x,h:p.h,t:knot.t,source:knot.source}:knot;
+  }
+  function adaptiveHeightAt(row,f){
+    if(!row)return 0;
+    const {x,h}=row;
+    if(f<=x[0])return h[0];
+    if(f>=x[x.length-1])return h[h.length-1];
+    let l=0,r=x.length-1;
+    while(r-l>1){const m=(l+r)>>1;if(x[m]<=f)l=m;else r=m;}
+    return h[l]+(h[r]-h[l])*clip((f-x[l])/Math.max(1e-10,x[r]-x[l]));
+  }
+  // Walk only adjacent captured rows. Faces with three measured zeros are not drawn.
+  function eachAdaptiveTriangle(a,b,visit){
+    let i=0,j=0;
+    while(i<a.x.length-1||j<b.x.length-1){
+      if(j===b.x.length-1||(i<a.x.length-1&&a.x[i+1]<=b.x[j+1])){
+        if(Math.max(a.h[i],b.h[j],a.h[i+1])>0)visit(a,i,b,j,a,i+1);
+        i++;
+      }else{
+        if(Math.max(a.h[i],b.h[j],b.h[j+1])>0)visit(a,i,b,j,b,j+1);
+        j++;
+      }
+    }
+  }
+  function adaptiveSlopes(row,i,previous,next){
+    const l=Math.max(0,i-1),r=Math.min(row.x.length-1,i+1),x=row.x[i];
+    const dx=.37*(row.h[r]-row.h[l])/Math.max(.004,row.x[r]-row.x[l]);
+    const dz=.37*(adaptiveHeightAt(next,x)-adaptiveHeightAt(previous,x))/Math.max(.012,(next.t-previous.t)/span);
+    return [dx,dz];
+  }
   function captureFrontCyanBins(){
     if(!ctx||!analyser||!bassAnalyser)return null;
     const raw=[];
@@ -4235,6 +4313,46 @@ function classifyScopeClip(e){
     }
     line.position.clearUpdateRanges();line.position.addUpdateRange(0,k);line.position.needsUpdate=true;
     line.geometry.setDrawRange(0,need);line.mesh.visible=true;
+  }
+  const adaptiveGpuCachePreview=surfacePreviewQuery.get('adaptive-gpu-cache')!=='off';
+  const adaptiveGpuRows=new Map(),adaptiveGpuPairs=new Map();
+  function boundedGpuCache(cache,key,value){
+    if(cache.size>=140)cache.delete(cache.keys().next().value);
+    cache.set(key,value);return value;
+  }
+  function adaptiveGpuRow(row,a,b,palette){
+    const old=adaptiveGpuRows.get(row.source);
+    if(old?.x===row.x&&old.h===row.h&&old.a===a.source&&old.b===b.source&&old.ah===a.h&&old.bh===b.h&&old.palette===palette)return old;
+    const normals=new Float32Array(row.x.length*3),colors=new Float32Array(normals.length);
+    for(let i=0;i<row.x.length;i++){
+      const [dx,dz]=adaptiveSlopes(row,i,a,b),len=Math.hypot(dx,1,dz),j=3*i;
+      normals[j]=-dx/len;normals[j+1]=1/len;normals[j+2]=-dz/len;
+      colors.set(palette[raisedPigmentIndex(row.h[i])],j);
+    }
+    return boundedGpuCache(adaptiveGpuRows,row.source,{x:row.x,h:row.h,a:a.source,b:b.source,ah:a.h,bh:b.h,palette,normals,colors});
+  }
+  function adaptiveGpuPair(a,b){
+    const old=adaptiveGpuPairs.get(a.source);
+    if(old?.b===b.source&&old.ax===a.x&&old.bx===b.x&&old.ah===a.h&&old.bh===b.h)return old.tri;
+    const indices=[];
+    eachAdaptiveTriangle(a,b,(v,i,w,j,x,k)=>indices.push(v===a?i:~i,w===a?j:~j,x===a?k:~k));
+    const tri=Int16Array.from(indices);
+    boundedGpuCache(adaptiveGpuPairs,a.source,{b:b.source,ax:a.x,bx:b.x,ah:a.h,bh:b.h,tri});
+    return tri;
+  }
+  function adaptiveGpuRanges(attribute,ranges){
+    if(!ranges.length)return 0;
+    const old=attribute.updateRanges.map(({start,count})=>[start,start+count]);
+    const all=old.concat(ranges).sort((a,b)=>a[0]-b[0]);
+    attribute.clearUpdateRanges();
+    let first=all[0][0],last=all[0][1],bytes=0;
+    for(let i=1;i<all.length;i++){
+      const [a,b]=all[i];
+      if(a>last){attribute.addUpdateRange(first,last-first);bytes+=last-first;first=a;last=b;}
+      else last=Math.max(last,b);
+    }
+    attribute.addUpdateRange(first,last-first);bytes+=last-first;
+    attribute.needsUpdate=true;return bytes*attribute.array.BYTES_PER_ELEMENT;
   }
   function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy,immediate=true,plane=null){
     if(!surfaceGPU){startSurfaceGPU();return false;}
@@ -4306,6 +4424,9 @@ function classifyScopeClip(e){
       surfaceGPU.blue.value=rainbow3D?-1:heat3D?0:1;
       surfaceGPU.flat.value=colorOnly?1:0;
       const cone=surfaceConePreview&&!colorOnly&&strips.length===1;
+      const cacheGpu=adaptiveGpuCachePreview&&adaptiveSurfacePreview&&cone;
+      const oldPage=surfaceGPU.adaptiveAttributePage,nextPage=new Map(),dirtyRowRanges=[];
+      let fullAdaptive=cacheGpu,explicitRows=0;
       function drawCone(front,frame,strip,axis){
         const n=front.x.length,bands=taperBands(front.h);
         if(liveWall){
@@ -4355,6 +4476,51 @@ function classifyScopeClip(e){
         if(C<2)continue;
         const axis=plane?.axis??spectrumAxis();
         const knots=rows.map(f=>surfaceMeasuredProfile(f,strip,axis,colorOnly));
+        if(adaptiveSurfacePreview&&cone&&knots.some(k=>k.source?.adaptiveProfile)){
+          const actual=knots.map(adaptiveObservedRow);
+          let required=actual.reduce((sum,row)=>sum+row.x.length,0);
+          const newest=actual.at(-1),wall=newest.source===frames.at(-1);
+          const reserved=wall?4*newest.x.length:0;
+          const triCap=6*(required+reserved);
+          if(count+required+reserved<=pos.length/3&&faces+triCap<=idx.length){
+            for(let rr=0;rr<actual.length;rr++){
+              const row=actual[rr],prior=actual[Math.max(0,rr-1)],next=actual[Math.min(actual.length-1,rr+1)];
+              row.base=count;
+              const zz=row.source===frames.at(-1)?0:Math.max(0,t-row.t)/span;
+              if(cacheGpu){
+                const local=adaptiveGpuRow(row,prior,next,pigmentRamp),i=count*3;
+                nextPage.set(i,local);explicitRows++;
+                if(oldPage?.get(i)!==local){
+                  nor.set(local.normals,i);col.set(local.colors,i);dirtyRowRanges.push([i,i+local.normals.length]);
+                }
+                for(let j=0;j<row.x.length;j++){
+                  const k=3*count++;pos[k]=row.x[j];pos[k+1]=.37*row.h[j];pos[k+2]=zz;
+                }
+              }else for(let i=0;i<row.x.length;i++){
+                const h=row.h[i],k=3*count++,[dx,dz]=adaptiveSlopes(row,i,prior,next),len=Math.hypot(dx,1,dz);
+                pos[k]=row.x[i];pos[k+1]=.37*h;pos[k+2]=zz;
+                nor[k]=-dx/len;nor[k+1]=1/len;nor[k+2]=-dz/len;
+                col.set(pigmentRamp[raisedPigmentIndex(h)],k);
+              }
+              if(rr){
+                if(cacheGpu){
+                  const relative=adaptiveGpuPair(prior,row);
+                  stitches.push([prior,row,{relative}]);faces+=relative.length;
+                }else{
+                  const triangles=[];
+                  eachAdaptiveTriangle(prior,row,(a,i,b,j,c,k)=>triangles.push(a.base+i,b.base+j,c.base+k));
+                  stitches.push([null,null,{triangles}]);faces+=triangles.length;
+                }
+              }
+            }
+            if(wall){
+              const start=count*3;drawCone(newest,newest.source,strip,axis);
+              if(cacheGpu&&count*3>start)dirtyRowRanges.push([start,count*3]);
+            }
+            continue;
+          }
+        }
+        fullAdaptive=false;
         const profile=[];
         for(let i=0;i<knots.length;i++){
           const a=knots[i-1],b=knots[i],dt=a?b.t-a.t:0;
@@ -4464,15 +4630,48 @@ function classifyScopeClip(e){
       if(capCount){
         capPositions.clearUpdateRanges();capPositions.addUpdateRange(0,capCount*3);capPositions.needsUpdate=true;
       }
-      if(count)for(const a of Object.values(attrs)){
-        if(colorOnly&&a===attrs.normal)continue;
-        a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;
+      fullAdaptive=fullAdaptive&&explicitRows>0;
+      surfaceGPU.adaptiveAttributePage=fullAdaptive?nextPage:null;
+      if(fullAdaptive){
+        const pn=adaptiveGpuRanges(attrs.position,[[0,count*3]]);
+        const nc=adaptiveGpuRanges(attrs.normal,dirtyRowRanges)+adaptiveGpuRanges(attrs.pigment,dirtyRowRanges);
+        surfaceGPU.adaptiveUpload={rows:explicitRows,vertexBytes:pn+nc,changedAttributeSpans:dirtyRowRanges.length,indexBytes:0};
+      }else {
+        surfaceGPU.adaptiveUpload=null;
+        if(count)for(const a of Object.values(attrs)){
+          if(colorOnly&&a===attrs.normal)continue;
+          a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;
+        }
       }
       const oldTopology=surfaceGPU.topology;
       const hadStitches=surfaceGPU.hadStitches;
       surfaceGPU.hadStitches=Boolean(stitches.length);
       const coarseChanged=!oldTopology||oldTopology.length!==topology.length||topology.some((v,i)=>v!==oldTopology[i]);
-      if(stitches.length||hadStitches||coarseChanged){
+      if(fullAdaptive){
+        const oldIndex=surfaceGPU.adaptiveIndexPage,nextIndex=new Map(),ranges=[];
+        let at=0;
+        for(const [a,b,steps] of stitches){
+          const start=at;
+          if(steps?.relative){
+            const r=steps.relative,prior=oldIndex?.get(at);
+            nextIndex.set(at,{r,a:a.base,b:b.base});
+            if(prior?.r===r&&prior.a===a.base&&prior.b===b.base)at+=r.length;
+            else{
+              for(const i of r)idx[at++]=i>=0?a.base+i:b.base+~i;
+              if(at>start)ranges.push([start,at]);
+            }
+          }else{
+            for(const i of steps){
+              idx[at++]=a.base+i;idx[at++]=b.base+i;idx[at++]=a.base+i+1;
+              idx[at++]=a.base+i+1;idx[at++]=b.base+i;idx[at++]=b.base+i+1;
+            }
+            if(at>start)ranges.push([start,at]);
+          }
+        }
+        surfaceGPU.adaptiveIndexPage=nextIndex;surfaceGPU.topology=topology;
+        surfaceGPU.adaptiveUpload.indexBytes=adaptiveGpuRanges(index,ranges);
+      }else if(stitches.length||hadStitches||coarseChanged){
+        surfaceGPU.adaptiveIndexPage=null;
         let at=0;
         for(let j=0;j<topology.length;j+=3){
           const C=topology[j],R=topology[j+1],base=topology[j+2];
@@ -4485,6 +4684,8 @@ function classifyScopeClip(e){
         }
         const indexStart=coarseChanged?0:at;
         for(const [a,b,bands] of stitches){
+          if(bands?.triangles){idx.set(bands.triangles,at);at+=bands.triangles.length;continue;}
+          if(bands?.relative){for(const i of bands.relative)idx[at++]=i>=0?a.base+i:b.base+~i;continue;}
           if(!bands){at=stitchFront(idx,at,a,b);continue;}
           for(const i of bands){
             idx[at++]=a.base+i;idx[at++]=b.base+i;idx[at++]=a.base+i+1;
@@ -5188,7 +5389,12 @@ function classifyScopeClip(e){
         // The raised Canvas wall uses the same measured fine extrema as WebGL.
         if(useSurface&&!useColorSurface&&(!surfaceUnavailable||surfaceWallFront))frame.frontExtrema=readFrontExtrema();
         // Same current analyser read as the wall, with no extra FFT or future frame.
-        if(frontCyanPreview&&useSurface&&!useColorSurface)latestFrontCyanCapture={frame,raw:captureFrontCyanBins()};
+        const adaptiveCapture=adaptiveSurfacePreview&&surfaceGPU&&!surfaceUnavailable&&surfaceWallFront;
+        if((frontCyanPreview||adaptiveCapture)&&useSurface&&!useColorSurface){
+          const raw=captureFrontCyanBins();
+          if(adaptiveCapture&&raw?.length){const p=measuredProfile(raw,192,2);if(p)frame.adaptiveProfile={x:p.x,h:p.h};}
+          if(frontCyanPreview)latestFrontCyanCapture={frame,raw};
+        }
         frame.detail=measureDetail(frame.surfaceFine,frame.surfaceFineHz);frame.upper2D=new Uint8Array(upperCells);
         frame.upper=measuredUpper(frame.upper2D,surfaceHz);
         if(seekPreview===null)measureLiveAttacks(frame);
