@@ -3239,7 +3239,10 @@ function classifyScopeClip(e){
               }
               float age=min(clothPosition.z,1.0);
               float x=clothPosition.x;
-              float height=clothPosition.y/0.37;
+              // Ease only the projected ordinate; keep pigment, caps and
+              // lighting anchored to the measured height.
+              float drawY=clothPosition.y*(surfaceFlat>0.5?1.0:smoothstep(0.0,${waterfallRiseSeconds/6},age));
+              float height=drawY/0.37;
               // Compare in mesh coordinates so a float division cannot round
               // a near-ceiling vertex up to the exact ceiling.
               clothCeiling=step(0.37,clothPosition.y);
@@ -3248,12 +3251,12 @@ function classifyScopeClip(e){
               if(surfaceCamera.w>0.0){
                 float rX=(x-0.5)*surfaceCamera.x+(age-0.5)*surfaceCamera.y;
                 float rZ=(age-0.5)*surfaceCamera.x-(x-0.5)*surfaceCamera.y;
-                float distance=1.46+rZ*0.83516465-clothPosition.y*0.55;
-                screen=vec2(0.5,0.47)+surfaceCamera.z*vec2(rX*0.82,-(rZ*0.55+clothPosition.y*0.83516465)*1.12)/distance+surfacePan;
+                float distance=1.46+rZ*0.83516465-drawY*0.55;
+                screen=vec2(0.5,0.47)+surfaceCamera.z*vec2(rX*0.82,-(rZ*0.55+drawY*0.83516465)*1.12)/distance+surfacePan;
                 z=0.87*rZ-0.20*height;
               }else{
                 screen=vec2(0.50+(x-0.50)*0.87*(1.0-0.53*age)+0.045*age,
-                    0.84-0.58*age-height*(0.38-0.15*age));
+                    0.84-0.58*age-height*(0.38*(1.0-0.53*age)));
                 z=1.30*(age-0.5)-0.20*height;
               }
               gl_Position=vec4(2.0*screen.x-1.0,1.0-2.0*screen.y,z,1.0);
@@ -3351,7 +3354,7 @@ function classifyScopeClip(e){
               age+=surfaceSlide/6.0;
               #endif
               capOpacity=1.0-smoothstep(${surfaceTailStart},${surfaceTailEnd},age);
-              float y=position.y*capOpacity, h=y/0.37;
+              float y=position.y*capOpacity*smoothstep(0.0,${waterfallRiseSeconds/6},age), h=y/0.37;
               vec2 screen;float z;
               if(surfaceCamera.w>0.0){
                 float rx=(position.x-0.5)*surfaceCamera.x+(age-0.5)*surfaceCamera.y;
@@ -3361,7 +3364,7 @@ function classifyScopeClip(e){
                 z=0.87*rz-0.20*h;
               }else{
                 screen=vec2(0.50+(position.x-0.50)*0.87*(1.0-0.53*age)+0.045*age,
-                    0.84-0.58*age-h*(0.38-0.15*age));
+                    0.84-0.58*age-h*(0.38*(1.0-0.53*age)));
                 z=1.30*(age-0.5)-0.20*h;
               }
               gl_Position=age>=${surfaceTailEnd}?vec4(2.0,2.0,2.0,1.0):vec4(2.0*screen.x-1.0,1.0-2.0*screen.y,z-0.004,1.0);
@@ -4025,7 +4028,7 @@ function classifyScopeClip(e){
         runs[0].unshift({f:oldest.f,age:span});
       const front=cameraMoved&&cy<0;
       const clothPoint=(x,age,y)=>{
-        return project(x,age,colorOnly?0:y*surfaceTailScale(age/span));
+        return project(x,age,colorOnly?0:y*surfaceTailScale(age/span)*waterfallRise(age));
       };
       function tangent(a,b,da,db){
         // Weighted harmonic derivative: zero at peaks/dips; shared on adjoining faces.
@@ -4243,13 +4246,13 @@ function classifyScopeClip(e){
       // Use the familiar Sideways projection at reset. Orbit rotates only
       // its floor coordinates; pan and zoom affect the camera, never the data.
       const f=frequency-.5,z=age/span-.5;
-      const x=.5+f*cy+z*sy,a=.5+z*cy-f*sy,time=1-a,scale=1/(1+.16*x+.09*a);
+      const x=.5+f*cy+z*sy,a=.5+z*cy-f*sy,time=1-a,scale=1/1.125;
       const zoom=cameraMoved?depthScale:1;
       return [w*(.50+(.085+.73*time+.14*x-.50)*scale*zoom)+(cameraMoved?depthX:0),
-        h*(.50+(.36-.43*x-.09*a-level*(.36-.09*x))*zoom)+(cameraMoved?depthY:0)];
+        h*(.50+(.36-.43*x-.09*a-level*.315)*zoom)+(cameraMoved?depthY:0)];
     }:cameraMoved?exploreProjection(w,h,cy,sy):(x,age,y)=>{
       const a=age/span, width=1-.53*a;
-      return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(.38-.15*a))];
+      return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*.38*width)];
     };
     const path=(arr)=>{c.beginPath();arr.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));};
     const paletteRGB=selectedSpectrumRGB();
@@ -4316,7 +4319,7 @@ function classifyScopeClip(e){
       }
     }
     else visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
-      if(age===null || ((useWireframe||useHybrid)&&priorRun!==run)){
+      if(age===null || priorRun!==run){
         prior=null;priorValues=null;meshStarted=false;
         if(age===null)return;
       }
@@ -4369,7 +4372,7 @@ function classifyScopeClip(e){
           }
           continue;
         }
-        if(prior){
+        if(prior&&!measuredScroll){
           // Use broader surface faces like the original waterfall wherever
           // the projected profile is already straight. Keep genuine local
           // peaks/troughs by splitting if either row would lose its shape.
@@ -4424,18 +4427,15 @@ function classifyScopeClip(e){
           });
         }
         if(useHybrid&&prior&&alpha>.02){
-          // Use the same measured/projected vertices and gap boundaries, not a
-          // second traversal, second canvas, or a duplicate contour.
           c.strokeStyle='rgba(175,224,255,'+(alpha*.47)+')';c.lineWidth=.72;
           c.beginPath();
           const step=w<500?3:2;
-          for(let a=from;a<ix-1;a+=step){
-            const b=Math.min(ix-1,a+step);
-            if(Math.max(values[a],values[b],priorValues[a],priorValues[b])<=.015)continue;
-            const u=2*a,v=2*b;
+          for(let a=from;a<ix;a+=step){
+            const u=2*a;
             if(Math.max(values[a],priorValues[a])>.015){c.moveTo(prior[u],prior[u+1]);c.lineTo(pts[u],pts[u+1]);}
-            c.moveTo(prior[u],prior[u+1]);c.lineTo(pts[v],pts[v+1]);
-            if(b===ix-1&&Math.max(values[b],priorValues[b])>.015){c.moveTo(prior[v],prior[v+1]);c.lineTo(pts[v],pts[v+1]);}
+            if(a+1<ix&&Math.max(priorValues[a],values[a+1])>.015){
+              c.moveTo(prior[u],prior[u+1]);c.lineTo(pts[u+2],pts[u+3]);
+            }
           }
           c.stroke();
         }
@@ -4448,7 +4448,40 @@ function classifyScopeClip(e){
         if(left<=right){
           left=strip[0][2]===-2?from:Math.max(from,left-1);
           right=strip.at(-1)[2]===-3?ix-1:Math.min(ix-1,right+1);
-          if(colorRampSelected())paletteEdges(alpha,1+.7*near,add=>{
+          if(measuredScroll){
+            // Same shape-preserving interpolation as Surface, but draw only
+            // the individual time slices. No faces connect different rows.
+            const x=i=>strip[i-from][0];
+            const slope=i=>{
+              if(i<=left||i>=right)return 0;
+              const d=x(i)-x(i-1),e=x(i+1)-x(i);
+              if(d<=0||e<=0)return 0;
+              const p=(values[i]-values[i-1])/d,q=(values[i+1]-values[i])/e;
+              return p*q<=0?0:3*(d+e)/((2*e+d)/p+(e+2*d)/q);
+            };
+            const edge=(a,b)=>{
+              const f=x(a),g=x(b),d=(g-f)/3;
+              const lo=Math.min(values[a],values[b]),hi=Math.max(values[a],values[b]);
+              const bound=v=>Math.max(lo,Math.min(hi,v));
+              if(d<=0||hi===lo){c.lineTo(pts[2*b],pts[2*b+1]);return;}
+              const p=project(f+d,age,lift*bound(values[a]+slope(a)*d));
+              const q=project(g-d,age,lift*bound(values[b]-slope(b)*d));
+              c.bezierCurveTo(p[0],p[1],q[0],q[1],pts[2*b],pts[2*b+1]);
+            };
+            c.save();
+            let a=left;
+            while(a<right){
+              const colorAt=i=>Math.round(clip(Math.max(values[i],values[i+1]))*64);
+              const shade=colorAt(a);let b=a+1;
+              while(b<right&&colorAt(b)===shade)b++;
+              c.lineWidth=1.35+.85*near;c.lineJoin='round';
+              c.strokeStyle='rgba('+paletteRGB[shade]+','+alpha+')';
+              c.beginPath();c.moveTo(pts[2*a],pts[2*a+1]);
+              for(let i=a;i<b;i++)edge(i,i+1);
+              c.stroke();a=b;
+            }
+            c.restore();
+          }else if(colorRampSelected())paletteEdges(alpha,1+.7*near,add=>{
             for(let a=left+1;a<=right;a++)add(pts[2*a-2],pts[2*a-1],pts[2*a],pts[2*a+1],Math.max(values[a-1],values[a]));
           });else{
             c.strokeStyle='rgba(103,215,255,'+alpha+')';c.lineWidth=1+.7*near;
