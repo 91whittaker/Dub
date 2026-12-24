@@ -1738,6 +1738,10 @@ function classifyScopeClip(e){
   function scopeTailOpacity(age,a,b){
     const q=clip(((age-a)/(b-a)-.24)/.76);return 1-q*q*(3-2*q);
   }
+  const scopeLitPalette=Array.from({length:32},(_,tone)=>Array.from({length:32},(_,light)=>{
+    const sheen=.34*light/31,q=tone/31,base=[21+34*q,58+137*q,115+140*q];
+    return 'rgb('+base.map((v,i)=>Math.round(v+([180,235,255][i]-v)*sheen)).join(',')+')';
+  }));
   function drawScope(w,h){
     const allRows=scopeHeld??scopeRows,rows=scopeTraceOnly?allRows.slice(-1):allRows,tip=rows.at(-1),ms=Number(scopeTime.value);
     if(scopePointMs!==ms){scopePointMs=ms;scopePointCache=new WeakMap();}
@@ -1764,8 +1768,13 @@ function classifyScopeClip(e){
     const gpu=!scopeTraceOnly&&paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset,tailStart,tailEnd);
     c.lineWidth=1;
     const faces=[];
+    // Cosmetics only: brighten either side of the signed waveform equally,
+    // with no projected shadows and no lighting on the rear drop.
+    const scopeInk=(tone,slope,age)=>{
+      const u=clip((age-(tailStart-.20))/.20),weight=1-u*u*(3-2*u);
+      return scopeLitPalette[tone][Math.round(31*weight/Math.hypot(1,slope))];
+    };
     const add=(a,b,c,d,ink,alpha)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,alpha});
-    const palette=Array.from({length:32},(_,j)=>{const q=j/31;return 'rgb('+Math.round(21+34*q)+','+Math.round(58+137*q)+','+Math.round(115+140*q)+')';});
     const cols=Math.max(32,Math.min(93,Math.floor(w*.26)));
     if(!gpu)for(const run of runs){
       if(run.length<2)continue; // Leave a single measured trace as a trace, not a fabricated volume.
@@ -1784,7 +1793,10 @@ function classifyScopeClip(e){
           if(!scopeHasSamples(run[k-1],p.at,q.at)&&!scopeHasSamples(run[k],s.at,r.at))continue;
           const tone=Math.max(0,Math.min(31,Math.round(14+9*(p.v+q.v+r.v+s.v)/4+4*(q.v-p.v)+4*(r.v-q.v))));
           const alpha=scopeTailOpacity((p.age+s.age)*.5,tailStart,tailEnd);
-          if(alpha>0)add(p.top,q.top,r.top,s.top,palette[tone],alpha);
+          if(alpha>0){
+            const slope=(Math.abs(q.v-p.v)+Math.abs(r.v-s.v))*cols*.16;
+            add(p.top,q.top,r.top,s.top,scopeInk(tone,slope,(p.age+s.age)*.5),alpha);
+          }
         }
       }
     }
@@ -3212,6 +3224,11 @@ function classifyScopeClip(e){
         const index=new T.BufferAttribute(new Uint16Array(maxI),1).setUsage(T.DynamicDrawUsage);
         G.setIndex(index);G.setDrawRange(0,0);
         const SATIN_LIGHT=`
+            vec3 scopeHighlight(vec3 n,vec3 pigment,float age,float rear){
+              float weight=1.0-smoothstep(rear-.20,rear,age);
+              float sheen=.34*weight*abs(normalize(n).y);
+              return mix(pigment,vec3(.706,.922,1.0),sheen);
+            }
             vec3 satinShade(vec3 n,vec3 pigment,vec3 cameraRay,float age){
               n=normalize(n);
               vec3 key=normalize(vec3(-0.48,0.76,-0.42));
@@ -3275,7 +3292,7 @@ function classifyScopeClip(e){
                 clothCeiling=0.0;
                 clothRay=normalize(vec3(-surfaceCamera.y*.85,.49,surfaceCamera.x*.85));
                 #ifdef LOW_SURFACE_GPU
-                clothLighting=satinShade(clothNormal,pigment,clothRay,clothPosition.z);
+                clothLighting=cursor?satinShade(clothNormal,pigment,clothRay,clothPosition.z):scopeHighlight(clothNormal,pigment,clothPosition.z,scopeTail.x);
                 #endif
                 gl_Position=vec4(2.0*p.x-1.0,1.0-2.0*p.y,clamp(-.92*crossZ-.49*y-(cursor?.001:0.0),-.99,.99),1.0);
                 return;
@@ -3360,7 +3377,7 @@ function classifyScopeClip(e){
                 #ifdef LOW_SURFACE_GPU
                 gl_FragColor=vec4(clothLighting,alpha);
                 #else
-                gl_FragColor=vec4(satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z),alpha);
+                gl_FragColor=vec4(cursor?satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z):scopeHighlight(clothNormal,clothPigment,clothPosition.z,scopeTail.x),alpha);
                 #endif
                 return;
               }
