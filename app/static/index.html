@@ -1446,7 +1446,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     bassAnalyser.getFloatTimeDomainData(scopeBuffer);
     if(scopeOrigin===null){scopeOrigin=time;scopeHeight=activeSignal?0.1:1;}
     const turn=Math.max(0,(time-scopeOrigin)/scopeSpan),z=turn%1; // Build from the front toward the back; settled slots remain fixed.
-    scopeRows.push({t:time,rate,z,v:scopeBuffer.slice(-count)});
+    scopeRows.push({t:time,rate,z,wall:performance.now(),v:scopeBuffer.slice(-count)});
     scopeLast=time;
     while(scopeRows.length>100||time-scopeRows[0].t>scopeSpan)scopeRows.shift();
   }
@@ -1458,6 +1458,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
       else current.push(point);
     }
     return runs;
+  }
+  function scopeFlow(rows){
+    const tip=rows.at(-1),prev=rows.at(-2);
+    const span=tip&&prev?tip.t-prev.t:0;
+    if(scopeHeld||!viewerRunning()||!tip||!prev||span<=0||span>.16||tip.z<=prev.z||tip.rate!==prev.rate)return 1;
+    return clip((performance.now()-tip.wall)/Math.min(82,span*1000));
   }
   function drawScope(w,h){
     const rows=scopeHeld??scopeRows,tip=rows.at(-1),ms=Number(scopeTime.value);
@@ -1477,8 +1483,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return [w*.5+depthX+(u*cs+z*sn)*zoom,h*.49+depthY+(.49*cross-.87*y)*zoom,.87*cross+.49*y];
     };
     const line=(a,b)=>{c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.stroke();};
-    const runs=scopeRuns(points);
-    const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height);
+    const runs=scopeRuns(points),flow=scopeFlow(rows),prev=rows.at(-2);
+    const edgeZ=flow<1?prev.z+(tip.z-prev.z)*flow:tip?.z??0;
+    const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow);
     c.lineWidth=1;c.strokeStyle='#273d58';
     for(let i=0;i<=4;i++)line(proj(i/4,0,-1.2),proj(i/4,1,-1.2));
     for(let i=0;i<=3;i++)line(proj(0,i/3,-1.2),proj(1,i/3,-1.2));
@@ -1489,9 +1496,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!gpu)for(const run of runs){
       if(run.length<2)continue; // Leave a single measured trace as a trace, not a fabricated volume.
       const vertices=run.map(({row,start,n})=>{
-        const age=row.z;
+        const forming=row===tip&&flow<1,age=forming?edgeZ:row.z;
         return Array.from({length:cols+1},(_,i)=>{
-          const x=i/cols,v=row.v[start+Math.round(x*(n-1))]/vertical;
+          const x=i/cols,index=start+Math.round(x*(n-1)),v=(forming?prev.v[index]+(row.v[index]-prev.v[index])*flow:row.v[index])/vertical;
           return {v,top:proj(x,age,v),base:proj(x,age,-1.2)};
         });
       });
@@ -1518,7 +1525,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     if(tip&&(!gpu||rows.length===1)&&(cs>0||rows.length===1)){
       const {start,n}=points.at(-1),cols=Math.max(35,Math.floor(w*.77));
-      const paintAt=(i,first)=>{const p=proj(i/(n-1),tip.z,tip.v[start+i]/vertical);first?c.moveTo(p[0],p[1]):c.lineTo(p[0],p[1]);};
+      const paintAt=(i,first)=>{const v=flow<1?prev.v[start+i]+(tip.v[start+i]-prev.v[start+i])*flow:tip.v[start+i];const p=proj(i/(n-1),edgeZ,v/vertical);first?c.moveTo(p[0],p[1]):c.lineTo(p[0],p[1]);};
       c.beginPath();
       if(n<=cols){for(let i=0;i<n;i++)paintAt(i,i===0);}
       else for(let j=0;j<cols;j++){
@@ -1534,7 +1541,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const [x,txt] of [[0,'0 ms'],[.5,String(ms/2)],[1,ms+' ms']]){
       const p=proj(x,0,-1.2);label(txt,[p[0],p[1]+15]);
     }
-    for(const [age,txt] of [[tip?.z??0,scopeHeld?'Held':'Live edge']]){
+    for(const [age,txt] of [[edgeZ,scopeHeld?'Held':'Live edge']]){
       const p=proj(1,age,-1.2);label(txt,[p[0]+3,p[1]-5]);
     }
     if(!tip){
@@ -2909,12 +2916,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
           uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},
-            surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()}},
+            surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)}},
 
           vertexShader:`
             ${SATIN_LIGHT}
             attribute vec3 pigment;
             uniform vec4 scopeProjection;
+            uniform vec3 scopeReveal;
             uniform float surfaceSlide;
             uniform float surfaceFlat;
             uniform vec4 surfaceCamera;
@@ -2931,16 +2939,24 @@ $("#fileForm").addEventListener("submit", async (event) => {
             void main(){
               clothNormal=normal;clothPigment=pigment;clothPosition=position;
               if(scopeProjection.x>0.0){
-                float u=(position.x-.5)*scopeProjection.x;
-                float lane=(.5-position.z)*scopeProjection.y;
+                bool cursor=pigment.g>.995&&pigment.b>.995;
+                if(cursor){
+                  clothNormal=vec3(0.0,1.0,0.0);
+                  if(scopeReveal.x<1.0){
+                    clothPosition.y+=normal.z*(1.0-scopeReveal.x);
+                    clothPosition.z=mix(scopeReveal.y,scopeReveal.z,scopeReveal.x);
+                  }
+                }
+                float u=(clothPosition.x-.5)*scopeProjection.x;
+                float lane=(.5-clothPosition.z)*scopeProjection.y;
                 float crossZ=-u*surfaceCamera.y+lane*surfaceCamera.x;
-                float y=position.y*scopeProjection.z;
+                float y=clothPosition.y*scopeProjection.z;
                 vec2 p=vec2(.5,.49)+surfaceCamera.z*vec2(u*surfaceCamera.x+lane*surfaceCamera.y,
                   .49*crossZ*scopeProjection.w-.87*y)+surfacePan;
                 clothCeiling=0.0;
                 clothRay=normalize(vec3(-surfaceCamera.y*.85,.49,surfaceCamera.x*.85));
                 #ifdef LOW_SURFACE_GPU
-                clothLighting=satinShade(clothNormal,pigment,clothRay,position.z);
+                clothLighting=satinShade(clothNormal,pigment,clothRay,clothPosition.z);
                 #endif
                 gl_Position=vec4(2.0*p.x-1.0,1.0-2.0*p.y,clamp(-.92*crossZ-.49*y,-.99,.99),1.0);
                 return;
@@ -3003,11 +3019,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
             varying vec3 clothLighting;
             #endif
             uniform vec4 scopeProjection;
+            uniform vec3 scopeReveal;
             uniform float surfaceBlue;
             uniform float surfaceFlat;
             uniform vec3 surfacePlane;
             void main(){
               if(scopeProjection.x>0.0){
+                bool cursor=clothPigment.g>.995&&clothPigment.b>.995;
+                if(!cursor&&scopeReveal.x<1.0&&clothPosition.z>mix(scopeReveal.y,scopeReveal.z,scopeReveal.x)+.0001
+                   &&clothPosition.z<=scopeReveal.z+.0001)discard;
                 #ifdef LOW_SURFACE_GPU
                 gl_FragColor=vec4(clothLighting,1.0);
                 #else
@@ -3105,7 +3125,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
           surfaceGPU=null;if(useSurface||flatMode||scopeMode)paint();
         },{once:true});
         canvas.after(el);
-        surfaceGPU={T,el,r,G,attrs,index,scene,caps,capG,capPositions,material,scopeProjection:material.uniforms.scopeProjection,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
+        surfaceGPU={T,el,r,G,attrs,index,scene,caps,capG,capPositions,material,scopeProjection:material.uniforms.scopeProjection,scopeReveal:material.uniforms.scopeReveal,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
         if(useSurface||flatMode||scopeMode)paint();
       }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface||flatMode||scopeMode)paint();}
     }).catch(()=>{surfaceUnavailable=true;if(useSurface||flatMode||scopeMode)paint();});
@@ -3363,7 +3383,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(let i=0;i<heights.length-1;i++)if(Math.max(heights[i],heights[i+1])>1e-5)bands.push(i);
     return bands;
   }
-  function paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height){
+  function paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const g=surfaceGPU,{T,el,r,material,camera}=g;
     try{
@@ -3386,7 +3406,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         leadG.setAttribute('position',new T.BufferAttribute(leadP,3).setUsage(T.DynamicDrawUsage));
         leadG.setAttribute('normal',new T.BufferAttribute(leadN,3));leadG.setAttribute('pigment',new T.BufferAttribute(leadC,3));
         leadG.setDrawRange(0,0);const lead=new T.Line(leadG,material);lead.frustumCulled=false;lead.renderOrder=1;scene.add(lead);
-        ring=g.scopeRing={slots,C,mesh,p,n,col,scene,leadG,leadP,leadRow:null,leadMs:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
+        ring=g.scopeRing={slots,C,mesh,p,n,col,scene,leadG,leadP,leadN,leadRow:null,leadMs:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
       }
       const {C,mesh,p,n,col,used,free}=ring,block=4*C+4;
       const pairs=new Map();
@@ -3419,19 +3439,24 @@ $("#fileForm").addEventListener("submit", async (event) => {
         for(const k of dirty)attr.addUpdateRange(k*block*3,block*3);
         attr.needsUpdate=true;
       }
-      const head=runs.at(-1)?.at(-1);
+      const head=runs.at(-1)?.at(-1),prior=runs.at(-1)?.at(-2);
       if(head&&(ring.leadRow!==head.row||ring.leadMs!==ms)){
         let count=0;const {row,start,n}=head,columns=Math.min(230,n);
-        const put=i=>{const j=count++*3;ring.leadP[j]=i/(n-1);ring.leadP[j+1]=row.v[start+i]/vertical+.013;ring.leadP[j+2]=row.z;};
+        const put=i=>{
+          const j=count++*3,sample=row.v[start+i];ring.leadP[j]=i/(n-1);
+          ring.leadP[j+1]=sample/vertical+.013;ring.leadP[j+2]=row.z;
+          ring.leadN[j+2]=prior?(prior.row.v[prior.start+i]-sample)/vertical:0;
+        };
         for(let j=0;j<columns;j++){
           const a=Math.floor(j*n/columns),b=Math.floor((j+1)*n/columns);let lo=a,hi=a;
           for(let k=a+1;k<b;k++){if(row.v[start+k]<row.v[start+lo])lo=k;if(row.v[start+k]>row.v[start+hi])hi=k;}
           put(Math.min(lo,hi));if(lo!==hi)put(Math.max(lo,hi));
         }
-        const attr=ring.leadG.getAttribute('position');attr.addUpdateRange(0,count*3);attr.needsUpdate=true;
+        for(const key of ['position','normal']){const attr=ring.leadG.getAttribute(key);attr.addUpdateRange(0,count*3);attr.needsUpdate=true;}
         ring.leadG.setDrawRange(0,count);ring.leadRow=row;ring.leadMs=ms;
       }
       g.scopeProjection.value.set(worldW/w,worldZ/w,height/h,w/h);
+      g.scopeReveal.value.set(flow,prior?.row.z??0,head?.row.z??0);
       g.view.value.set(cs,sn,depthScale,1);g.pan.value.set(depthX/w,depthY/h);g.plane.value.set(0,0,1);
       g.slide.value=0;g.blue.value=0;g.flat.value=0;
       const d=Math.min(dpr(),g.software?1:g.edgeAA?1.5:1.6,Math.sqrt(760000/(w*h)),4096/w,4096/h);
@@ -3931,7 +3956,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if (!c) return;
     const r=canvas.getBoundingClientRect(), w=r.width,h=r.height;
     if(scopeMode){
-      const rows=scopeHeld??scopeRows,stamp=[rows[0],rows.at(-1),scopeHeld,w,h,scopeTime.value,depthYaw,depthScale,depthX,depthY,surfaceGPU,surfaceUnavailable];
+      const rows=scopeHeld??scopeRows,stamp=[rows[0],rows.at(-1),scopeHeld,w,h,scopeTime.value,depthYaw,depthScale,depthX,depthY,surfaceGPU,surfaceUnavailable,scopeFlow(rows)];
       if(scopePaintStamp&&stamp.every((v,i)=>v===scopePaintStamp[i]))return;
       scopePaintStamp=stamp;
     }
