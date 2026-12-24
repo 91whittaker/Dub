@@ -288,6 +288,13 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-scope-events .dv-scope-event-summary{flex-basis:100%;font-weight:650}
 .dub-viewer .dv-scope-events .dv-scope-event-summary[data-state="clip"],.dub-viewer .dv-scope-hit[data-state="clip"] strong{color:#ff8395}
 .dub-viewer .dv-scope-hit[data-state="hit"] strong{color:#ffd282}
+.dub-viewer .dv-scope-ruler[hidden]{display:none}
+.dub-viewer .dv-scope-ruler{position:absolute;inset:0 0 auto 0;height:var(--dub-spectrum-height);z-index:2;pointer-events:none;overflow:hidden}
+.dub-viewer .dv-scope-ruler span{position:absolute;display:flex;align-items:center;gap:4px;transform:translate(-100%,-50%);color:#edf7ff;white-space:nowrap;font:600 11px ui-monospace,monospace}
+.dub-viewer .dv-scope-ruler b{padding:2px 3px;border-radius:3px;background:#0c1827;border:1px solid #476887}
+.dub-viewer .dv-scope-ruler i{display:inline-block;width:7px;border-top:1px solid #a0c5e5}
+.dub-viewer .dv-scope-ruler span[data-flip="true"]{flex-direction:row-reverse;transform:translate(0,-50%)}
+.dub-viewer .dv-scope-ruler span:nth-child(2) b{border-color:#699ba9}
 .dub-viewer .dv-view-label{font-size:.77rem;font-weight:650;color:#b7cbe1}
 .dub-viewer .dv-view{width:auto;max-width:100%;border:1px solid #385674;border-radius:8px;background:#14263e;color:#eaf3ff;font:inherit;font-size:.86rem;padding:7px 26px 7px 9px;min-height:36px}
 .dub-viewer .dv-view:focus-visible {outline:2px solid #8ee2e5;outline-offset:2px}
@@ -648,6 +655,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <span id="dub2DColorKey" class="dv-2d-key" hidden aria-label="Spectrum levels from minus 83 to minus 14 analyzer decibels. Pure white marks a band at the display ceiling, not waveform clipping." title="Pure white: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.">−83 <i aria-hidden="true"></i> −14 dB</span>
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="3D frequency surface: bass to treble, with connected measured rows of the last six seconds."></canvas>
+      <div id="dubScopeRuler" class="dv-scope-ruler" aria-hidden="true" hidden><span><b>+1</b><i></i></span><span><b>0</b><i></i></span><span><b>−1</b><i></i></span></div>
       <div id="dubScopePins" class="dv-scope-pins" aria-label="Detected clipping marked along the 3D history" hidden></div>
       <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Linear frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
     </div>
@@ -1451,6 +1459,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   let scopeOrigin=null,scopeHeight=1,scopeHeldOffset=0,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
   const scopeRows=[],scopeSpan=6,scopeGap=.065;
   const scopeTools=byId('dubScopeTools'),scopeTime=byId('dubScopeTime'),scopeFreeze=byId('dubScopeFreeze'),scopeReading=byId('dubScopeReading');
+  const scopeRuler=byId('dubScopeRuler'),scopeTicks=Array.from(scopeRuler.children);
   const scopePins=byId('dubScopePins'),scopeDetail=byId('dubScopeHitDetail'),scopeHitWave=byId('dubScopeHitWave');
   const scopeHitTitle=byId('dubScopeHitTitle'),scopeHitNote=byId('dubScopeHitNote');
   const scopeHitSource="class DubScopeHits extends AudioWorkletProcessor {\n  constructor(){\n    super();\n    this.half=Math.round(sampleRate*.020);this.size=2*this.half+1;\n    this.ring=[new Float32Array(this.size),new Float32Array(this.size)];\n    this.last=[-Infinity,-Infinity];this.pending=[null,null];\n    this.count=0;this.enabled=false;this.generation=0;\n    this.port.onmessage=({data})=>{\n      if(data.generation===this.generation&&this.enabled&&!data.enabled){\n        for(let ch=0;ch<2;ch++)if(this.pending[ch])this.send(this.pending[ch],ch,this.count-1);\n      }\n      if(data.generation!==this.generation||data.enabled!==this.enabled){\n        this.pending.fill(null);this.last.fill(-Infinity);this.count=0;\n      }\n      this.enabled=data.enabled;this.generation=data.generation;\n    };\n  }\n  send(hit,ch,last){\n    const v=new Float32Array(this.size),first=Math.max(0,hit.start),end=Math.min(last,hit.end);\n    for(let j=first;j<=end;j++)v[j-hit.start]=this.ring[ch][j%this.size];\n    this.port.postMessage({generation:this.generation,ch,channels:hit.channels,frame:hit.frame,rate:sampleRate,a:hit.a,center:this.half,validStart:first-hit.start,validEnd:end-hit.start,v},[v.buffer]);\n  }\n  process(inputs){\n    const x=inputs[0];\n    if(!this.enabled||!x?.length)return true;\n    for(let i=0;i<x[0].length;i++,this.count++){\n      const frame=currentFrame+i,ix=this.count%this.size;\n      for(let ch=0;ch<Math.min(x.length,2);ch++){\n        const a=x[ch][i];this.ring[ch][ix]=a;\n        if(Math.abs(a)>=32767/32768&&frame-this.last[ch]>=.12*sampleRate&&!this.pending[ch]){\n          this.last[ch]=frame;this.pending[ch]={frame,a,channels:x.length,start:this.count-this.half,end:this.count+this.half};\n        }\n        const hit=this.pending[ch];\n        if(hit&&this.count>=hit.end){\n          this.send(hit,ch,this.count);\n          this.pending[ch]=null;\n        }\n      }\n    }\n    return true;\n  }\n}\nregisterProcessor('dub-scope-hits-v1',DubScopeHits);\n";
@@ -1679,13 +1688,12 @@ function classifyScopeClip(e){
       const point={row,start,n,top};scopePointCache.set(row,point);return point;
     });
     const vertical=scopeHeight,tipPeak=points.at(-1)?.top??0;
-    const yaw=depthYaw*2*Math.PI+.28,cs=Math.cos(yaw),sn=Math.sin(yaw);
+    const yaw=depthYaw*2*Math.PI,cs=Math.cos(yaw),sn=Math.sin(yaw);
     const zoom=depthScale,worldW=w*.74,worldZ=Math.min(w*.46,h*.62),height=h*.29;
     const proj=(x,age,v)=>{
       const u=(x-.5)*worldW,z=(.5-age)*worldZ,cross=-u*sn+z*cs,y=v*height;
       return [w*.5+depthX+(u*cs+z*sn)*zoom,h*.49+depthY+(.49*cross-.87*y)*zoom,.87*cross+.49*y];
     };
-    const line=(a,b)=>{c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.stroke();};
     const runs=scopeRuns(points),flow=scopeFlow(rows),prev=rows.at(-2),offset=scopeOffset();
     const edgeZ=tip?(flow<1?prev.z+(tip.z-prev.z)*flow:tip.z)+offset:0;
     const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset);
@@ -1735,14 +1743,19 @@ function classifyScopeClip(e){
     c.font='10px ui-monospace, monospace';c.fillStyle='#c2daee';
     const label=(txt,p)=>c.fillText(txt,Math.max(3,Math.min(w-c.measureText(txt).width-3,p[0])),Math.max(11,Math.min(h-4,p[1])));
     for(const [x,txt] of [[0,'0 ms'],[.5,String(ms/2)],[1,ms+' ms']]){
-      const p=proj(x,0,0);label(txt,[p[0],p[1]+13]);
+      const p=proj(x,edgeZ,0);label(txt,[p[0]+(x===0?5:0),p[1]+16]);
     }
     for(const [age,txt] of [[edgeZ,scopeHeld?'Held':'Live edge']]){
       const p=proj(1,age,0);label(txt,[p[0]+3,p[1]-5]);
     }
-    for(const [v,txt] of [[1,'+1'],[0,'0'],[-1,'−1']]){
-      const q=proj(0,0,v);c.strokeStyle=v?'#405775':'#63928f';
-      line([q[0]-4,q[1]],[q[0],q[1]]);label(txt,[q[0]-20,q[1]+3]);
+    scopeRuler.hidden=!scopeMode;
+    const grades=[1,0,-1];
+    for(let i=0;i<scopeTicks.length;i++){
+      const tick=scopeTicks[i],q=proj(0,edgeZ,grades[i]);
+      const x=q[0],y=q[1];
+      tick.style.display=x>=0&&x<=w&&y>=8&&y<=h-8?'':'none';
+      tick.dataset.flip=String(x<28);
+      tick.style.left=x+'px';tick.style.top=y+'px';
     }
     if(!tip){
       c.font='13px system-ui,sans-serif';c.textAlign='center';
@@ -4737,7 +4750,7 @@ function classifyScopeClip(e){
     }
     const nextScope=mode==='scope';
     if(nextScope!==scopeMode){scopeMode=nextScope;resetDepth();clearScope();}
-    scopeTools.hidden=!scopeMode;scopePins.hidden=!scopeMode;syncScopeHits();
+    scopeTools.hidden=!scopeMode;scopePins.hidden=!scopeMode;scopeRuler.hidden=!scopeMode;syncScopeHits();
     const nextFlat=mode==='2d';
     const nextSideways=mode==='sideways';
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
