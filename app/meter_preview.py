@@ -102,6 +102,18 @@ def analyze(path,bpm,grouping):
             if (w.getframerate(),w.getnchannels(),w.getsampwidth())!=(48000,1,2):
                 result['reason']='unsupported_pcm'; return result
             pcm=np.frombuffer(w.readframes(min(w.getnframes(),60*48000)),dtype='<i2')
+        return analyze_pcm(pcm,bpm,grouping)
+    except (ValueError,OSError,wave.Error):
+        result['reason']='analysis_error'
+    return result
+
+
+def analyze_pcm(source,bpm,grouping):
+    """Use existing native-width 48 kHz mono PCM for the meter preview."""
+    result={'bpm':bpm,'meter':None,'reason':'invalid_bpm'}
+    if bpm is None or not 35<=bpm<=300: return result
+    try:
+        pcm=np.frombuffer(source,dtype='<i2',count=min(len(source)//2,60*48000)) if not isinstance(source,np.ndarray) else source
         if len(pcm)<48000*4:
             result['reason']='short_audio'; return result
         accent=sparse_accent_meter(pcm,bpm)
