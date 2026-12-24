@@ -2552,6 +2552,12 @@ function classifyScopeClip(e){
     score=max+.014*energy;
     trailImpactMemo.set(frame,score);return score;
   }
+  // Start the spectrum waterfall flush to its floor. This only eases drawn
+  // height; measured peaks, palette values, row timing and history never change.
+  const waterfallRiseSeconds=.28;
+  function waterfallRise(age){
+    const a=clip(age/waterfallRiseSeconds);return a*a*(3-2*a);
+  }
   function visitMeasuredTrailRows(t,frames,visit){
     let best=null,bestScore=-1,key=-1,previous=null,run=0;
     const emit=f=>{if(f&&f.t<=t+.001&&t-f.t<span)visit(Math.max(0,t-f.t),f.v,f.v,0,f.upper,f.upper,run);};
@@ -4213,10 +4219,15 @@ function classifyScopeClip(e){
     const W=Math.round(w*d), H=Math.round(h*d);
     if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
     c.setTransform(d,0,0,d,0,0);
-    const shade=c.createLinearGradient(0,0,0,h);
-    if(useSurface){shade.addColorStop(0,'#172840');shade.addColorStop(.52,'#101d2f');shade.addColorStop(1,'#0a1322');}
-    else{shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');}
-    c.fillStyle=shade;c.fillRect(0,0,w,h);
+    const unlitWaterfall=!scopeMode&&!flatMode&&!useSideways3D&&!useSurface;
+    if(unlitWaterfall)c.fillStyle='#0d1728';
+    else{
+      const shade=c.createLinearGradient(0,0,0,h);
+      if(useSurface){shade.addColorStop(0,'#172840');shade.addColorStop(.52,'#101d2f');shade.addColorStop(1,'#0a1322');}
+      else{shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');}
+      c.fillStyle=shade;
+    }
+    c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
     syncVisibleLufsRail(t,frames);
     if(scopeMode){drawScope(w,h);paintLevel(t,frames);return;}
@@ -4266,9 +4277,9 @@ function classifyScopeClip(e){
     for(const [f] of ticks){c.strokeStyle=useSurface?'#2b4057':'#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
     c.strokeStyle='#486783';
     path([project(0,0,0),project(0,span,0),project(1,span,0),project(1,0,0),project(0,0,0)]);c.stroke();
-    // Sparse/quiet audio still has a full-width zero-height reference plane.
-    // Hidden ranges stay unfilled, and unmeasured times have no audio surface.
-    for(const [first,end] of visibleRuns){
+    // Keep the unlit Waterfall's ruler grid, but remove the tinted floor.
+    // Other spectrum views keep their existing reference plane.
+    if(!unlitWaterfall)for(const [first,end] of visibleRuns){
       c.fillStyle='rgba(72,103,131,.09)';
       path([project(edges[first],span,0),project(edges[end],span,0),
         project(edges[end],0,0),project(edges[first],0,0)]);c.fill();
@@ -4310,7 +4321,8 @@ function classifyScopeClip(e){
         if(age===null)return;
       }
       const rear=measuredScroll?clip((span-age)/.40):1;
-      const alpha=((1-age/span)*.82+.12)*rear*rear*(3-2*rear);
+      const lift=measuredScroll?waterfallRise(age):1;
+      const alpha=(unlitWaterfall?1:((1-age/span)*.82+.12))*rear*rear*(3-2*rear)*(.28+.72*lift);
       const near=measuredScroll?clip((.19-age)/.16):Number(age<.1);
       const pts=xyz[slot],values=magnitudes[slot];slot=1-slot;
       let ix=0;
@@ -4320,7 +4332,7 @@ function classifyScopeClip(e){
           const hz=j<0?bandCentersHz[i]:upperCenters[j];
           const low=j>=0&&loUpper?loUpper[j]:lo[i],high=j>=0&&hiUpper?hiUpper[j]:hi[i];
           const v=j<=-2?0:trailHeight(low+(high-low)*k,hz);
-          values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v);ix++;
+          values[ix]=v;[pts[2*ix],pts[2*ix+1]]=project(f,age,v*lift);ix++;
         }
         if(useWireframe){
           if(prior&&colorRampSelected()){
@@ -4388,7 +4400,7 @@ function classifyScopeClip(e){
             for(let k=a;k<=b;k++)strongest=Math.max(strongest,values[k],priorValues[k]);
             const u=2*a,v=2*b;a=b;
             if(!strongest)continue;
-            const shade=Math.round(clip(strongest)*64),opacity=alpha*(.34+.56*strongest**4);
+            const shade=Math.round(clip(strongest)*64),opacity=unlitWaterfall?alpha:alpha*(.34+.56*strongest**4);
             const face=fillBuckets?(fillBuckets[shade]??=new Path2D()):c;
             if(!fillBuckets){c.fillStyle='rgba('+paletteRGB[shade]+','+opacity+')';c.beginPath();}
             // The measured corners form a 3D patch, not necessarily a
@@ -4406,7 +4418,7 @@ function classifyScopeClip(e){
             face.closePath();if(!fillBuckets)c.fill();
           }
           if(fillBuckets)fillBuckets.forEach((face,shade)=>{
-            const opacity=alpha*(.34+.56*(shade/64)**4);
+            const opacity=unlitWaterfall?alpha:alpha*(.34+.56*(shade/64)**4);
             c.fillStyle='rgba('+paletteRGB[shade]+','+opacity+')';
             c.fill(face);
           });
