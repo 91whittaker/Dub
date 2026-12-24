@@ -283,6 +283,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-scope-hit header button{margin:0;padding:4px 8px;font-size:.8rem;min-height:32px}
 .dub-viewer .dv-scope-hit canvas{display:block;width:100%;height:132px;min-height:0;margin:4px 0;background:#0b1524;border-radius:5px}
 .dub-viewer .dv-scope-hit p{margin:4px 0 0;font-size:.8rem;color:#c6d9ee}
+.dub-viewer .dv-scope-events button[data-state="hit"],.dub-viewer .dv-scope-pins button[data-state="hit"]{border-color:#c7973f;background:#372915;color:#ffd282}
+.dub-viewer .dv-scope-events button[data-state="clip"],.dub-viewer .dv-scope-pins button[data-state="clip"]{border-color:#ff667b;background:#641e32;color:#fff0f2}
+.dub-viewer .dv-scope-events .dv-scope-event-summary{flex-basis:100%;font-weight:650}
+.dub-viewer .dv-scope-events .dv-scope-event-summary[data-state="clip"],.dub-viewer .dv-scope-hit[data-state="clip"] strong{color:#ff8395}
+.dub-viewer .dv-scope-hit[data-state="hit"] strong{color:#ffd282}
 .dub-viewer .dv-view-label{font-size:.77rem;font-weight:650;color:#b7cbe1}
 .dub-viewer .dv-view{width:auto;max-width:100%;border:1px solid #385674;border-radius:8px;background:#14263e;color:#eaf3ff;font:inherit;font-size:.86rem;padding:7px 26px 7px 9px;min-height:36px}
 .dub-viewer .dv-view:focus-visible {outline:2px solid #8ee2e5;outline-offset:2px}
@@ -1476,7 +1481,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const anchor=scopeStopAnchor??{t:viewerTime(),clock:ctx.currentTime,speed:micActive()?1:audio.playbackRate};
         const t=anchor.t-Math.max(0,anchor.clock-data.frame/data.rate)*anchor.speed;
         if(!Number.isFinite(t)||t<-.04)return;
-        const event={...data,t:Math.max(0,t)};scopeHits.push(event);
+        const event={...data,t:Math.max(0,t),speed:anchor.speed};scopeHits.push(event);
         if(scopeFrozenHits&&event.t>=scopeFrozenAt-scopeSpan&&event.t<=scopeFrozenAt)scopeFrozenHits.push(event);
         if(scopeHits.length>110)scopeHits.shift();
         scopePaintStamp=null;paint();
@@ -1489,10 +1494,49 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   const hitChannel=e=>e.channels===1?'Mono':e.ch===0?'Left':'Right';
   const hitTime=t=>{const ms=Math.round(t*1000);return Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0');};
+function classifyScopeClip(e){
+  const v=e.v,first=Math.max(0,e.validStart??0),end=Math.min(v.length-1,e.validEnd??v.length-1);
+  const center=e.center,rate=e.rate,span=Math.round(rate*.002),minRun=Math.ceil(rate*.00012),shoulder=Math.max(3,Math.ceil(rate*.00016));
+  const tol=1e-7;
+  let best=null;
+  for(let i=Math.max(first,center-span);i<=Math.min(end,center+span);){
+    const raw=v[i],rail=Math.abs(raw),sgn=Math.sign(raw);
+    if(rail<32767/32768||rail>1.000001){i++;continue;}
+    let lo=i,hi=i;
+    while(lo>first&&Math.abs(v[lo-1]-raw)<=tol)lo--;
+    while(hi<end&&Math.abs(v[hi+1]-raw)<=tol)hi++;
+    i=hi+1;
+    const count=hi-lo+1;
+    if(count<minRun||lo-shoulder<first||hi+shoulder>end)continue;
+    const edgeOk=(start,dir)=>{
+      const near=sgn*v[start],far=sgn*v[start+dir*(shoulder-1)];
+      if(!(near>rail*.88&&near<rail-tol&&near-far>.002&&far>0))return false;
+      let slope=0;
+      for(let n=1;n<shoulder;n++)if(sgn*(v[start+dir*(n-1)]-v[start+dir*n])>tol)slope++;
+      return slope>=Math.max(2,Math.floor(shoulder*.5));
+    };
+    if(!edgeOk(lo-1,-1)||!edgeOk(hi+1,1))continue;
+    const at=Math.min(hi,Math.max(lo,center)),distance=Math.abs(at-center);
+    if(!best||distance<best.distance)best={lo,hi,count,at,distance};
+  }
+  return best;
+}
+
+  const scopeClipCache=new WeakMap();
+  function eventClip(e){
+    if(!scopeClipCache.has(e))scopeClipCache.set(e,classifyScopeClip(e));
+    return scopeClipCache.get(e);
+  }
+  const eventTime=e=>{const hit=eventClip(e);return Math.max(0,e.t+(hit?(hit.at-e.center)/e.rate*(e.speed??1):0));};
+  const eventLabel=e=>eventClip(e)?'Clipped':Math.abs(e.a)>1.000001?'Over range':'Ceiling hit';
   function updateScopeEvents(t,position){
     scopeEvents.hidden=!scopeMode;scopePins.hidden=!scopeMode;
     if(!scopeMode)return;
-    const events=(scopeFrozenHits??scopeHits.filter(e=>e.t>=t-scopeSpan&&e.t<=t+.05)).slice(-6);
+    const windowHits=scopeFrozenHits??scopeHits.filter(e=>e.t>=t-scopeSpan&&e.t<=t+.05);
+    const clipped=windowHits.filter(e=>eventClip(e));
+    const recent=windowHits.slice(-6);
+    if(clipped.length&&!recent.some(e=>eventClip(e))){recent.shift();recent.unshift(clipped.at(-1));}
+    const events=recent;
     const key=events.map(e=>e.frame+':'+e.ch).join(',')+'|'+scopeHitBroken;
     if(key===scopeEventKey){
       for(let j=0;j<events.length;j++)applyPin(scopePins.children[j],events[j],position);
@@ -1500,14 +1544,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     scopeEventKey=key;scopeEvents.replaceChildren();scopePins.replaceChildren();
     const summary=document.createElement('span');
-    summary.textContent=events.length?'Ceiling hits · tap to inspect':scopeHitBroken?'Ceiling-hit capture unavailable on this browser':'No ceiling hits captured in view';
+    summary.className='dv-scope-event-summary';
+    summary.dataset.state=clipped.length?'clip':'hit';
+    summary.textContent=clipped.length?'Clipping detected · red marks a flat top or bottom':events.length?'No clipping confirmed · amber marks ceiling hits or overs':scopeHitBroken?'Ceiling-hit capture unavailable on this browser':'No ceiling hits captured in view';
     scopeEvents.append(summary);
     for(const event of events){
       const b=document.createElement('button');b.type='button';
-      b.textContent='● '+hitTime(event.t)+' '+(event.channels===1?'Mono':event.ch===0?'L':'R');
-      b.setAttribute('aria-label','Inspect '+hitChannel(event)+' ceiling hit at '+hitTime(event.t));
+      const label=eventLabel(event),at=hitTime(eventTime(event));
+      b.dataset.state=eventClip(event)?'clip':'hit';
+      b.textContent=label+' · '+at+' '+(event.channels===1?'Mono':event.ch===0?'L':'R');
+      b.setAttribute('aria-label','Inspect '+hitChannel(event)+' '+label.toLowerCase()+' at '+at);
       b.addEventListener('click',()=>openScopeHit(event,b));scopeEvents.append(b);
-      const pin=b.cloneNode();pin.textContent='●';pin.tabIndex=-1;
+      const pin=b.cloneNode();pin.textContent=eventClip(event)?'!':'●';pin.tabIndex=-1;
       pin.addEventListener('click',()=>openScopeHit(event,b));scopePins.append(pin);
       applyPin(pin,event,position);
     }
@@ -1519,12 +1567,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   function openScopeHit(e,b){
     scopeHitFocus={e,b};scopeDetail.hidden=false;
-    const db=20*Math.log10(Math.abs(e.a));
-    scopeHitTitle.textContent=hitTime(e.t)+' · '+hitChannel(e)+' · '+Math.max(0,db).toFixed(1)+' dBFS ceiling hit';
-    const v=e.v,sign=Math.sign(e.a),rail=k=>k>=e.validStart&&k<=(e.validEnd??v.length-1)&&Math.abs(v[k]-e.a)<1e-7&&Math.sign(v[k])===sign;
-    let lo=e.center,hi=e.center;
-    while(rail(lo-1))lo--;while(rail(hi+1))hi++;
-    scopeHitNote.textContent=hi-lo+1>=3?'Flat run at the ceiling: '+(hi-lo+1)+' samples. Possible clipping, not proof of where it occurred.':'A sample hit the ceiling. This alone does not prove clipping.';
+    const db=20*Math.log10(Math.abs(e.a)),proof=eventClip(e),label=eventLabel(e);
+    scopeDetail.dataset.state=proof?'clip':'hit';
+    scopeHitTitle.textContent=label+' · '+hitTime(eventTime(e))+' · '+hitChannel(e)+' · '+(db>=.05?'+':'')+Math.max(0,db).toFixed(1)+' dBFS';
+    scopeHitNote.textContent=proof?'Clipping detected: '+proof.count+' flat samples at full scale. The highlighted segment shows where the waveform flattened.':label==='Over range'?'Above 0 dBFS in the decoded signal. No hard clipping confirmed at this hit.':'Touched full scale. No hard clipping confirmed at this hit.';
     paintScopeHit();scopeHitTitle.focus();scopeDetail.scrollIntoView({block:'nearest'});
   }
   function paintScopeHit(){
@@ -1533,15 +1579,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(!g||!r.width)return;
     const d=Math.min(2,window.devicePixelRatio||1),w=r.width,h=r.height;
     el.width=Math.round(w*d);el.height=Math.round(h*d);g.setTransform(d,0,0,d,0,0);
-    const L=27,R=w-10,T=11,B=h-20,v=e.v,scale=Math.max(1,Math.abs(e.a));
+    const L=27,R=w-10,T=11,B=h-20,v=e.v,proof=eventClip(e);
+    let scale=1;for(let i=e.validStart;i<=(e.validEnd??v.length-1);i++)scale=Math.max(scale,Math.abs(v[i]));
+    const marker=proof?.at??e.center,ink=proof?'#ff5873':'#ffd282';
     const X=i=>L+i*(R-L)/(v.length-1),Y=a=>(T+B)/2-a/scale*(B-T)/2;
     g.font='10px system-ui';g.lineWidth=1;
     for(const a of [1,0,-1]){g.strokeStyle='#48607b';g.beginPath();g.moveTo(L,Y(a));g.lineTo(R,Y(a));g.stroke();g.fillStyle='#bad2ef';g.fillText(a>0?'+1':String(a),5,Y(a)+3);}
-    g.strokeStyle='#ff5873';g.beginPath();g.moveTo(X(e.center),T);g.lineTo(X(e.center),B);g.stroke();
+    g.strokeStyle=ink;g.beginPath();g.moveTo(X(marker),T);g.lineTo(X(marker),B);g.stroke();
     g.beginPath();g.strokeStyle='#67ccff';let first=true;
     for(let i=e.validStart;i<=(e.validEnd??v.length-1);i++){if(first)g.moveTo(X(i),Y(v[i]));else g.lineTo(X(i),Y(v[i]));first=false;}g.stroke();
-    g.fillStyle='#ff5873';g.beginPath();g.arc(X(e.center),Y(e.a),4,0,2*Math.PI);g.fill();
-    g.fillStyle='#bad2ef';g.fillText('−20 ms',L,B+14);g.fillText('Hit',X(e.center)-6,B+14);g.fillText('+20 ms',R-34,B+14);
+    if(proof){g.strokeStyle=ink;g.lineWidth=4;g.beginPath();g.moveTo(X(proof.lo),Y(v[proof.lo]));g.lineTo(X(proof.hi),Y(v[proof.hi]));g.stroke();}
+    g.fillStyle=ink;g.beginPath();g.arc(X(marker),Y(v[marker]),4,0,2*Math.PI);g.fill();
+    g.fillStyle='#bad2ef';g.fillText('−20 ms',L,B+14);g.fillText(proof?'Clip':'Hit',X(marker)-7,B+14);g.fillText('+20 ms',R-34,B+14);
   }
   byId('dubScopeHitClose').addEventListener('click',()=>{
     const back=scopeHitFocus?.b;scopeHitFocus=null;scopeDetail.hidden=true;
@@ -1674,7 +1723,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · +1 / 0 / −1 · 6 s history':'+1 / 0 / −1 · waiting for input';
     if(scopeReading.textContent!==reading)scopeReading.textContent=reading;
     syncScopeButtons();updateScopeEvents(viewerTime(),e=>{
-      const z=scopeOrigin===null?0:-(e.t-scopeOrigin)/scopeSpan+offset;
+      const z=scopeOrigin===null?0:-(eventTime(e)-scopeOrigin)/scopeSpan+offset;
       const [x,y]=proj(1.025,z,0);return [Math.max(13,Math.min(w-13,x)),Math.max(13,Math.min(h-13,y))];
     });
   }
