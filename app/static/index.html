@@ -3923,39 +3923,61 @@ function classifyScopeClip(e){
     surfaceMidpoints.set(b,{a,p,row});return row;
   }
   const raisedPigmentIndex=v=>measuredColorIndex(rainbow3D?v:.14+.86*v);
-  function measuredWallBandPalette(frame,palette){
-    // Keep each calibrated band's highest real observation; this array is
-    // separate from the shape, wall height, and every retained history row.
-    const measured=Array.from(frame.v,v=>Number.isFinite(v)?v:0);
-    const band=hz=>{const next=bounds.findIndex(f=>f>hz);return next<0?cols-1:Math.max(0,next-1);};
-    const keep=(i,v)=>{if(Number.isFinite(v)&&v>measured[i])measured[i]=v;};
-    for(let j=0;j<(frame.surfaceFine?.length??0);j++)keep(Math.floor(j/3)+bassCols,frame.surfaceFine[j]);
-    for(let j=0;j<(frame.upper?.length??0);j++)keep(band(upperCenters[j]),frame.upper[j]);
-    for(const [hz,,db,crest] of frame.frontExtrema??[]){
-      if(crest&&hz>=bounds[0]&&hz<=bounds[cols]&&Number.isFinite(db))keep(band(hz),spectrumLevel(db));
+  let wallFineEdges;
+  function wallMeasurementGrid(frame){
+    if(!(frame.detail?.length||frame.surfaceFine?.length||frame.upper?.length))return bounds;
+    // This is the same measured partition as the detail raster: three
+    // lower/mid cells per former band and the 28 existing upper cells.
+    return wallFineEdges??=Object.freeze([
+      ...Array.from({length:upperFirstCol*3},(_,i)=>{
+        const low=bounds[Math.floor(i/3)],high=bounds[Math.floor(i/3)+1];
+        return low*(high/low)**((i%3)/3);
+      }),...upperEdges
+    ]);
+  }
+  function measuredWallBandPalette(frame,palette,edges=wallMeasurementGrid(frame)){
+    const fine=edges!==bounds,count=edges.length-1,split=upperFirstCol*3,measured=new Float32Array(count);
+    const keep=(i,v)=>{if(i>=0&&i<count&&Number.isFinite(v)&&v>measured[i])measured[i]=v;};
+    for(let i=0;i<count;i++){
+      if(!fine){keep(i,frame.v[i]);continue;}
+      const j=i-bassCols*3;
+      if(i>=split)keep(i,frame.upper?.[i-split]);
+      else if(frame.detail?.[i]!==255){
+        const raw=j>=0?frame.surfaceFine?.[j]:undefined;
+        keep(i,Number.isFinite(raw)?raw:(frame.detail?.[i]??0)/64);
+      }
+      // A missing native cell is not replaced with a neighboring peak.
     }
-    return measured.map(v=>palette[raisedPigmentIndex(v)]);
+    for(const [hz,,db,crest] of frame.frontExtrema??[]){
+      if(!crest||hz<edges[0]||hz>edges[count]||!Number.isFinite(db))continue;
+      let lo=0,hi=count;
+      while(lo+1<hi){const mid=(lo+hi)>>>1;if(edges[mid]<=hz)lo=mid;else hi=mid;}
+      keep(lo,spectrumLevel(db));
+    }
+    return Array.from(measured,v=>palette[raisedPigmentIndex(v)]);
   }
   const wallBandSpans=new WeakMap(),wallBandUploads=new WeakMap();
   const wallLittleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
   function mapWallBandTexture(frame,axis,palette,texture){
-    const colors=measuredWallBandPalette(frame,palette),pixels=texture.image.data,n=pixels.length/4;
-    let spans=wallBandSpans.get(axis);
+    const edges=wallMeasurementGrid(frame),count=edges.length-1,colors=measuredWallBandPalette(frame,palette,edges),pixels=texture.image.data,n=pixels.length/4;
+    let byAxis=wallBandSpans.get(edges);
+    if(!byAxis){byAxis=new WeakMap();wallBandSpans.set(edges,byAxis);}
+    let spans=byAxis.get(axis);
     if(!spans){
-      // At x+.5 samples, first pixel for the next exact calibrated band.
-      spans=bounds.map(hz=>Math.max(0,Math.min(n,Math.ceil(frequencyPosition(hz,axis)*n-.5))));
-      spans[0]=0;spans[cols]=n;wallBandSpans.set(axis,spans);
+      spans=edges.map(hz=>Math.max(0,Math.min(n,Math.ceil(frequencyPosition(hz,axis)*n-.5))));
+      spans[0]=0;spans[count]=n;byAxis.set(axis,spans);
     }
     let previous=wallBandUploads.get(texture);
-    if(!previous){previous={ axis:null,colors:[],words:new Uint32Array(pixels.buffer) };wallBandUploads.set(texture,previous);}
-    let changed=previous.axis!==axis;
-    for(let i=0;i<cols;i++){
-      if(previous.axis===axis&&previous.colors[i]===colors[i])continue;
+    if(!previous){previous={ axis:null,edges:null,colors:[],words:new Uint32Array(pixels.buffer) };wallBandUploads.set(texture,previous);}
+    const sameGrid=previous.axis===axis&&previous.edges===edges;
+    let changed=!sameGrid;
+    for(let i=0;i<count;i++){
+      if(sameGrid&&previous.colors[i]===colors[i])continue;
       const [r,g,b]=colors[i].map(x=>Math.round(255*x));
       const ink=wallLittleEndian?(r|g<<8|b<<16|0xff000000):(r<<24|g<<16|b<<8|255);
       previous.words.fill(ink,spans[i],spans[i+1]);changed=true;
     }
-    previous.axis=axis;previous.colors=colors;
+    previous.axis=axis;previous.edges=edges;previous.colors=colors;
     if(changed)texture.needsUpdate=true;
   }
   function surfaceRowData(row,a,b,palette){
@@ -4441,10 +4463,26 @@ function classifyScopeClip(e){
           P.push(track);FX.push(dx);light.push(sh);
         }
         const newestRow=rows.at(-1)?.f===latestFrame?m-1:-1;
+        const frontContour=liveWall&&taperPreview&&newestRow>=0&&latestFrame.frontExtrema?.length?
+          frontWithExtrema(surfaceMeasuredProfile(latestFrame,strip,axis,false),axis,1):null;
+        let frontPoints=null,frontBounds=null;
+        if(frontContour){
+          // Keep the history's previous contour unchanged. Only the newest
+          // boundary gets new knots; Canvas and the wall share that contour.
+          const {x,h}=frontContour;
+          frontPoints=x.map((f,i)=>clothPoint(f,0,h[i]));
+          let k=0;frontBounds=xsByRow[newestRow].map((f,i)=>{
+            while(k+1<x.length&&x[k]<f)k++;
+            let height=h[k];
+            if(k>0&&x[k]>f)height=h[k-1]+(h[k]-h[k-1])*clip((f-x[k-1])/Math.max(1e-9,x[k]-x[k-1]));
+            P[newestRow][i]=clothPoint(f,0,height);
+            return k;
+          });
+        }
         const paintTaper=()=>{
           if(!taperPreview||newestRow<0)return;
           const xs=xsByRow[newestRow],live=H[newestRow],tip=-.028*span,bands=taperBands(live);
-          if(!bands.length)return;
+          if(!bands.length&&!frontContour)return;
           const tint=selectedSpectrumRGB();
           const projectStrip=(a,scale)=>xs.map((x,i)=>clothPoint(x,a,live[i]*scale));
           const quad=(a,b,c0,d,ink)=>{
@@ -4452,16 +4490,20 @@ function classifyScopeClip(e){
             c.lineTo(...c0);c.lineTo(...d);c.closePath();c.fill();
           };
           if(liveWall){
-            const top=P[newestRow],base=projectStrip(0,0);
-            const paints=measuredWallBandPalette(latestFrame,wallBlue?surfaceRaisedBlueRGB:tint);
+            const top=frontPoints??P[newestRow],base=frontContour?
+              frontContour.x.map(f=>clothPoint(f,0,0)):projectStrip(0,0);
+            const wallBands=frontContour?taperBands(frontContour.h):bands;
+            if(!wallBands.length)return;
+            const wallEdges=wallMeasurementGrid(latestFrame);
+            const paints=measuredWallBandPalette(latestFrame,wallBlue?surfaceRaisedBlueRGB:tint,wallEdges);
             // Paint the closed wall shape as one clipping path. A solid
             // backing prevents cracks between neighboring projected band
             // regions, while all real valley/edge geometry remains clipped.
             c.save();c.beginPath();
-            for(let k=0;k<bands.length;){
+            for(let k=0;k<wallBands.length;){
               let end=k+1;
-              while(end<bands.length&&bands[end]===bands[end-1]+1)end++;
-              const first=bands[k],last=bands[end-1]+1;
+              while(end<wallBands.length&&wallBands[end]===wallBands[end-1]+1)end++;
+              const first=wallBands[k],last=wallBands[end-1]+1;
               c.moveTo(...top[first]);
               for(let i=first+1;i<=last;i++)c.lineTo(...top[i]);
               for(let i=last;i>=first;i--)c.lineTo(...base[i]);
@@ -4469,11 +4511,14 @@ function classifyScopeClip(e){
             }
             c.clip();c.fillStyle='rgb('+paints[0]+')';
             c.fillRect(0,0,canvas.clientWidth,canvas.clientHeight);
-            for(let i=0;i<cols;i++){
-              const low=Math.max(axis.lo,bounds[i]),high=Math.min(axis.hi,bounds[i+1]);
+            for(let i=0;i<wallEdges.length-1;){
+              let end=i+1;
+              while(end<wallEdges.length-1&&paints[end]===paints[i])end++;
+              const low=Math.max(axis.lo,wallEdges[i]),high=Math.min(axis.hi,wallEdges[end]),ink=paints[i];
+              i=end;
               if(high<=low)continue;
               const x=frequencyPosition(low,axis),y=frequencyPosition(high,axis);
-              quad(clothPoint(x,0,1.03),clothPoint(y,0,1.03),clothPoint(y,0,-.03),clothPoint(x,0,-.03),'rgb('+paints[i]+')');
+              quad(clothPoint(x,0,1.03),clothPoint(y,0,1.03),clothPoint(y,0,-.03),clothPoint(x,0,-.03),'rgb('+ink+')');
             }
             c.restore();
             return;
@@ -4590,6 +4635,16 @@ function classifyScopeClip(e){
             c.beginPath();c.moveTo(P[r][i][0],P[r][i][1]);
             const trace=(row,from,end)=>{
               const dir=end>from?1:-1;
+              if(frontPoints&&row===newestRow){
+                const x=frontContour.x,xs=xsByRow[row];
+                const lo=Math.min(xs[from],xs[end]),hi=Math.max(xs[from],xs[end]);
+                for(let j=frontBounds[from];j>=0&&j<x.length;j+=dir){
+                  const f=x[j];
+                  if(dir>0?f>=hi:f<=lo)break;
+                  if(f>lo&&f<hi)c.lineTo(...frontPoints[j]);
+                }
+                c.lineTo(...P[row][end]);return;
+              }
               for(let q=from;q!==end;){
                 if(!curves[row][Math.min(q,q+dir)]){
                   do{q+=dir;}while(q!==end&&!curves[row][Math.min(q,q+dir)]);
@@ -4956,7 +5011,8 @@ function classifyScopeClip(e){
       if(analyser){
         frame.surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
         frame.surfaceFineHz=new Float32Array(frame.surfaceFine.length);
-        if(useSurface&&!useColorSurface&&!surfaceUnavailable)frame.frontExtrema=readFrontExtrema();
+        // The raised Canvas wall uses the same measured fine extrema as WebGL.
+        if(useSurface&&!useColorSurface&&(!surfaceUnavailable||surfaceWallFront))frame.frontExtrema=readFrontExtrema();
         frame.detail=measureDetail(frame.surfaceFine,frame.surfaceFineHz);frame.upper2D=new Uint8Array(upperCells);
         frame.upper=measuredUpper(frame.upper2D,surfaceHz);
         if(seekPreview===null)measureLiveAttacks(frame);
