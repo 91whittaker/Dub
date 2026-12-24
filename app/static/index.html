@@ -3583,6 +3583,14 @@ function classifyScopeClip(e){
               if(surfaceBlue>.5&&frontWall)cloth=clothPigment;
               if(surfaceBlue>0.5&&!frontWall){
                 float height=clothPosition.y/0.37;
+                if(surfaceLegacyBlue>0.5){
+                  // Soft reflected light from the side opposite the existing -depth key.
+                  // Work on measured body normals; no new light on the newest edge or wall.
+                  float rearNormal=normalize(clothNormal).z;
+                  float rearReflect=smoothstep(0.08,0.78,rearNormal)*
+                    smoothstep(0.22,0.64,height)*smoothstep(0.025,0.09,clothPosition.z);
+                  cloth+=clothPigment*vec3(0.10,0.19,0.25)*rearReflect;
+                }
                 cloth=surfaceBlueContrast(cloth,height);
                 // The back ramp can be read without a dark facing shadow.
                 float frontLight=1.0-smoothstep(${surfaceTailStart-.06},${surfaceTailStart},clothPosition.z);
@@ -4322,6 +4330,7 @@ function classifyScopeClip(e){
       if(!colorOnly&&oldest&&oldest.age>=span-.18&&oldest.age<span)
         runs[0].unshift({f:oldest.f,age:span});
       const front=cameraMoved&&cy<0;
+      const rearLightEase=(a,b,v)=>{const x=clip((v-a)/(b-a));return x*x*(3-2*x);};
       const clothPoint=(x,age,y)=>{
         return project(x,age,colorOnly?0:y*surfaceTailScale(age/span)*(classicBlue||liveWall?1:waterfallRise(age)));
       };
@@ -4356,7 +4365,15 @@ function classifyScopeClip(e){
             const l=Math.max(0,i-2),u=Math.min(n-1,i+2),a=Math.max(0,r-2),b=Math.min(m-1,r+2);
             const fz=(at(r,u)-at(r,l))*.10/Math.max(.018,xs[u]-xs[l]);
             const tz=(at(b,i)-at(a,i))*.14/Math.max(.025,ts[b]-ts[a]);
-            sh.push((.83-.28*fz-.31*tz)/Math.hypot(1,fz,tz));
+            const norm=Math.hypot(1,fz,tz);
+            let sheen=(.83-.28*fz-.31*tz)/norm;
+            if(classicBlue){
+              // In this fallback's existing light basis, positive tz faces
+              // away from the key. Use the same soft gates as the GPU fill.
+              const rearReflect=rearLightEase(.08,.78,tz/norm)*rearLightEase(.22,.64,at(r,i))*rearLightEase(.025,.09,rows[r].age/span);
+              sheen+=.46*rearReflect;
+            }
+            sh.push(sheen);
           }
           P.push(track);FX.push(dx);light.push(sh);
         }
