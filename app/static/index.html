@@ -1684,6 +1684,22 @@ function classifyScopeClip(e){
   function scopeTailGain(age,a,b){
     const q=clip((age-a)/(b-a));return 1-q*q*(3-2*q);
   }
+  // Exact sample zero, not a gate: quiet signals and signed zero crossings survive.
+  const scopeHasSamples=(point,a,b)=>point.livePrefix[b+1]!==point.livePrefix[a];
+  function scopeTraceSamples(point,columns){
+    const {row,start,n}=point;
+    if(n<=columns)return Array.from({length:n},(_,i)=>i);
+    const ix=[];
+    for(let j=0;j<columns;j++){
+      const a=Math.floor(j*n/columns),b=Math.floor((j+1)*n/columns);let lo=a,hi=a;
+      for(let k=a+1;k<b;k++){if(row.v[start+k]<row.v[start+lo])lo=k;if(row.v[start+k]>row.v[start+hi])hi=k;}
+      ix.push(Math.min(lo,hi));if(lo!==hi)ix.push(Math.max(lo,hi));
+    }
+    return ix;
+  }
+  function scopeTailOpacity(age,a,b){
+    const q=clip(((age-a)/(b-a)-.24)/.76);return 1-q*q*(3-2*q);
+  }
   function drawScope(w,h){
     const rows=scopeHeld??scopeRows,tip=rows.at(-1),ms=Number(scopeTime.value);
     if(scopePointMs!==ms){scopePointMs=ms;scopePointCache=new WeakMap();}
@@ -1691,8 +1707,9 @@ function classifyScopeClip(e){
       const cached=scopePointCache.get(row);if(cached)return cached;
       const n=Math.min(row.v.length,Math.max(2,Math.round(ms*row.rate/1000))),start=row.v.length-n;
       let top=0;
-      for(let i=start;i<row.v.length;i++)top=Math.max(top,Math.abs(row.v[i]));
-      const point={row,start,n,top};scopePointCache.set(row,point);return point;
+      const livePrefix=new Uint32Array(n+1);
+      for(let i=0;i<n;i++){const v=row.v[start+i];top=Math.max(top,Math.abs(v));livePrefix[i+1]=livePrefix[i]+Number(v!==0);}
+      const point={row,start,n,top,livePrefix};scopePointCache.set(row,point);return point;
     });
     const vertical=scopeHeight,tipPeak=points.at(-1)?.top??0;
     const yaw=depthYaw*2*Math.PI,cs=Math.cos(yaw),sn=Math.sin(yaw);
@@ -1707,44 +1724,44 @@ function classifyScopeClip(e){
     const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset,tailStart,tailEnd);
     c.lineWidth=1;
     const faces=[];
-    const add=(a,b,c,d,ink,edge=false)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,edge});
+    const add=(a,b,c,d,ink,alpha)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,alpha});
     const palette=Array.from({length:32},(_,j)=>{const q=j/31;return 'rgb('+Math.round(21+34*q)+','+Math.round(58+137*q)+','+Math.round(115+140*q)+')';});
     const cols=Math.max(32,Math.min(93,Math.floor(w*.26)));
     if(!gpu)for(const run of runs){
       if(run.length<2)continue; // Leave a single measured trace as a trace, not a fabricated volume.
-      const vertices=run.map(({row,start,n})=>{
+      const vertices=run.map(point=>{
+        const {row,start,n}=point;
         const forming=row===tip&&flow<1,age=forming?edgeZ:row.z+offset,tailGain=scopeTailGain(age,tailStart,tailEnd);
         return Array.from({length:cols+1},(_,i)=>{
-          const x=i/cols,index=start+Math.round(x*(n-1)),v=(forming?prev.v[index]+(row.v[index]-prev.v[index])*flow:row.v[index])/vertical;
-          return {v,top:proj(x,age,v*tailGain)};
+          const x=i/cols,at=Math.round(x*(n-1)),index=start+at,v=(forming?prev.v[index]+(row.v[index]-prev.v[index])*flow:row.v[index])/vertical;
+          return {v,at,age,top:proj(x,age,v*tailGain)};
         });
       });
       for(let k=1;k<vertices.length;k++){
         const a=vertices[k-1],b=vertices[k];
         for(let i=0;i<cols;i++){
           const p=a[i],q=a[i+1],r=b[i+1],s=b[i];
+          if(!scopeHasSamples(run[k-1],p.at,q.at)&&!scopeHasSamples(run[k],s.at,r.at))continue;
           const tone=Math.max(0,Math.min(31,Math.round(14+9*(p.v+q.v+r.v+s.v)/4+4*(q.v-p.v)+4*(r.v-q.v))));
-          add(p.top,q.top,r.top,s.top,palette[tone],true);
+          const alpha=scopeTailOpacity((p.age+s.age)*.5,tailStart,tailEnd);
+          if(alpha>0)add(p.top,q.top,r.top,s.top,palette[tone],alpha);
         }
       }
     }
     faces.sort((a,b)=>a.z-b.z);
     for(const f of faces){
       c.beginPath();for(let i=0;i<4;i++){const p=f.p[i];i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]);}
-      c.closePath();c.fillStyle=f.ink;c.fill();
-      // Cover subpixel cracks without a wire grid; edges remain opaque.
-      if(f.edge){c.strokeStyle=f.ink;c.lineWidth=.58;c.stroke();}
+      c.closePath();c.globalAlpha=f.alpha;c.fillStyle=f.ink;c.fill();
+      if(f.alpha===1){c.strokeStyle=f.ink;c.lineWidth=.58;c.stroke();}
     }
-    if(tip&&(!gpu||rows.length===1)&&(cs>0||rows.length===1)){
-      const {start,n}=points.at(-1),cols=Math.max(35,Math.floor(w*.77));
+    c.globalAlpha=1;
+    if(tip&&tipPeak>0&&(!gpu||rows.length===1)&&(cs>0||rows.length===1)){
+      const head=points.at(-1),{start,n}=head,cols=Math.max(35,Math.floor(w*.77));
       const paintAt=(i,first)=>{const v=flow<1?prev.v[start+i]+(tip.v[start+i]-prev.v[start+i])*flow:tip.v[start+i];const p=proj(i/(n-1),edgeZ,v/vertical);first?c.moveTo(p[0],p[1]):c.lineTo(p[0],p[1]);};
+      const ix=scopeTraceSamples(head,cols);
       c.beginPath();
-      if(n<=cols){for(let i=0;i<n;i++)paintAt(i,i===0);}
-      else for(let j=0;j<cols;j++){
-        const k=Math.floor(j*n/cols),end=Math.floor((j+1)*n/cols);
-        let lo=k,hi=k;
-        for(let i=k+1;i<end;i++){if(tip.v[start+i]<tip.v[start+lo])lo=i;if(tip.v[start+i]>tip.v[start+hi])hi=i;}
-        paintAt(Math.min(lo,hi),j===0);if(lo!==hi)paintAt(Math.max(lo,hi),false);
+      for(let j=1;j<ix.length;j++)if(scopeHasSamples(head,ix[j-1],ix[j])){
+        paintAt(ix[j-1],true);paintAt(ix[j],false);
       }
       c.strokeStyle='#78fff0';c.lineWidth=1.25;c.stroke();
     }
@@ -3249,6 +3266,7 @@ function classifyScopeClip(e){
             uniform vec4 scopeProjection;
             uniform vec3 scopeReveal;
             uniform float scopeScroll;
+            uniform vec2 scopeTail;
             uniform float surfaceBlue;
             uniform float surfaceFlat;
             uniform vec3 surfacePlane;
@@ -3259,10 +3277,12 @@ function classifyScopeClip(e){
                 if(clothPosition.z>1.0)discard;
                 if(!cursor&&scopeReveal.x<1.0&&fixedZ<mix(scopeReveal.y,scopeReveal.z,scopeReveal.x)-.0001
                    &&fixedZ>=scopeReveal.z-.0001)discard;
+                float alpha=1.0-smoothstep(mix(scopeTail.x,scopeTail.y,.24),scopeTail.y,clothPosition.z);
+                if(alpha<=0.0)discard;
                 #ifdef LOW_SURFACE_GPU
-                gl_FragColor=vec4(clothLighting,1.0);
+                gl_FragColor=vec4(clothLighting,alpha);
                 #else
-                gl_FragColor=vec4(satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z),1.0);
+                gl_FragColor=vec4(satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z),alpha);
                 #endif
                 return;
               }
@@ -3621,35 +3641,38 @@ function classifyScopeClip(e){
       let ring=g.scopeRing;
       if(!ring){
         const slots=100,C=g.software?58:112,V=2*C*slots;
-        const mesh=new T.BufferGeometry(),p=new Float32Array(V*3),n=new Float32Array(V*3),col=new Float32Array(V*3),indices=[];
+        const mesh=new T.BufferGeometry(),p=new Float32Array(V*3),n=new Float32Array(V*3),col=new Float32Array(V*3),mask=new Uint16Array(6*(C-1)*slots);
         for(const [name,array] of [['position',p],['normal',n],['pigment',col]])mesh.setAttribute(name,new T.BufferAttribute(array,3).setUsage(T.DynamicDrawUsage));
-        for(let k=0;k<slots;k++){
-          const a=k*2*C,b=a+C;
-          const quad=(j,k,l,m)=>indices.push(j,k,l,l,k,m);
-          for(let i=0;i<C-1;i++)quad(a+i,b+i,a+i+1,b+i+1);
-        }
-        mesh.setIndex(indices);
+        const tris=new T.BufferAttribute(mask,1).setUsage(T.DynamicDrawUsage);
+        mesh.setIndex(tris);
         const scene=new T.Scene(),object=new T.Mesh(mesh,material);object.frustumCulled=false;scene.add(object);
-        const leadG=new T.BufferGeometry(),leadP=new Float32Array(464*3),leadN=new Float32Array(464*3),leadC=new Float32Array(464*3);
-        for(let j=0;j<464;j++){leadN[j*3+1]=1;leadC.set([.47,1,1],j*3);}
+        const leadG=new T.BufferGeometry(),leadP=new Float32Array(928*3),leadN=new Float32Array(928*3),leadC=new Float32Array(928*3);
+        for(let j=0;j<928;j++){leadN[j*3+1]=1;leadC.set([.47,1,1],j*3);}
         leadG.setAttribute('position',new T.BufferAttribute(leadP,3).setUsage(T.DynamicDrawUsage));
         leadG.setAttribute('normal',new T.BufferAttribute(leadN,3));leadG.setAttribute('pigment',new T.BufferAttribute(leadC,3));
-        leadG.setDrawRange(0,0);const lead=new T.Line(leadG,material);lead.frustumCulled=false;lead.renderOrder=1;scene.add(lead);
-        ring=g.scopeRing={slots,C,mesh,p,n,col,scene,leadG,leadP,leadN,leadRow:null,leadMs:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
+        leadG.setDrawRange(0,0);const lead=new T.LineSegments(leadG,material);lead.frustumCulled=false;lead.renderOrder=1;scene.add(lead);
+        ring=g.scopeRing={slots,C,mesh,p,n,col,mask,tris,scene,leadG,leadP,leadN,leadRow:null,leadMs:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
       }
-      const {C,mesh,p,n,col,used,free}=ring,block=2*C;
+      const {C,mesh,p,n,col,mask,tris,used,free}=ring,block=2*C,cells=6*(C-1);
       const pairs=new Map();
       for(const run of runs)for(let k=1;k<run.length;k++)pairs.set(run[k].row,[run[k-1],run[k]]);
       if(!pairs.size){el.hidden=true;return false;}
       const dirty=[];
       for(const [row,slot] of used)if(!pairs.has(row)||ring.ms!==ms||ring.vertical!==vertical){
-        p.fill(0,slot*block*3,(slot+1)*block*3);dirty.push(slot);free.push(slot);used.delete(row);
+        p.fill(0,slot*block*3,(slot+1)*block*3);mask.fill(0,slot*cells,(slot+1)*cells);dirty.push(slot);free.push(slot);used.delete(row);
       }
       ring.ms=ms;ring.vertical=vertical;
       for(const [row,[prior,live]] of pairs){
         if(used.has(row))continue;
         const slot=free.pop();if(slot===undefined)break;
         used.set(row,slot);dirty.push(slot);ring.uploads++;
+        const a=slot*block,b=a+C,at=(i,q)=>Math.round(i*(q.n-1)/(C-1));
+        for(let i=0;i<C-1;i++){
+          const k=slot*cells+i*6;
+          if(scopeHasSamples(prior,at(i,prior),at(i+1,prior))||scopeHasSamples(live,at(i,live),at(i+1,live))){
+            mask[k]=a+i;mask[k+1]=b+i;mask[k+2]=a+i+1;mask[k+3]=a+i+1;mask[k+4]=b+i;mask[k+5]=b+i+1;
+          }
+        }
         for(const [j,q] of [[0,prior],[1,live]])for(let i=0;i<C;i++){
           const x=i/(C-1),raw=q.row.v,source=q.start+Math.round(x*(q.n-1)),v=raw[source]/vertical;
           const left=q.start+Math.round(Math.max(0,i-1)*(q.n-1)/(C-1)),right=q.start+Math.round(Math.min(C-1,i+1)*(q.n-1)/(C-1));
@@ -3666,6 +3689,7 @@ function classifyScopeClip(e){
         for(const k of dirty)attr.addUpdateRange(k*block*3,block*3);
         attr.needsUpdate=true;
       }
+      if(dirty.length){for(const k of dirty)tris.addUpdateRange(k*cells,cells);tris.needsUpdate=true;}
       const head=runs.at(-1)?.at(-1),prior=runs.at(-1)?.at(-2);
       if(head&&(ring.leadRow!==head.row||ring.leadMs!==ms)){
         let count=0;const {row,start,n}=head,columns=Math.min(230,n);
@@ -3674,12 +3698,9 @@ function classifyScopeClip(e){
           ring.leadP[j+1]=sample/vertical+.013;ring.leadP[j+2]=row.z;
           ring.leadN[j+2]=prior?(prior.row.v[prior.start+i]-sample)/vertical:0;
         };
-        for(let j=0;j<columns;j++){
-          const a=Math.floor(j*n/columns),b=Math.floor((j+1)*n/columns);let lo=a,hi=a;
-          for(let k=a+1;k<b;k++){if(row.v[start+k]<row.v[start+lo])lo=k;if(row.v[start+k]>row.v[start+hi])hi=k;}
-          put(Math.min(lo,hi));if(lo!==hi)put(Math.max(lo,hi));
-        }
-        for(const key of ['position','normal']){const attr=ring.leadG.getAttribute(key);attr.addUpdateRange(0,count*3);attr.needsUpdate=true;}
+        const ix=head.top>0?scopeTraceSamples(head,columns):[];
+        for(let j=1;j<ix.length;j++)if(scopeHasSamples(head,ix[j-1],ix[j])){put(ix[j-1]);put(ix[j]);}
+        if(count)for(const key of ['position','normal']){const attr=ring.leadG.getAttribute(key);attr.addUpdateRange(0,count*3);attr.needsUpdate=true;}
         ring.leadG.setDrawRange(0,count);ring.leadRow=row;ring.leadMs=ms;
       }
       g.scopeProjection.value.set(worldW/w,worldZ/w,height/h,w/h);
