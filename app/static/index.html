@@ -578,7 +578,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <option value="scope">Scope Waterfall</option>
         </optgroup>
       </select>
-      <button id="dubSurfaceShape" class="dv-surface-shape" type="button" aria-label="Flat Surface" aria-pressed="false" aria-controls="dubViewerCanvas">Surface: 3D</button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
           <option value="blue">Blue</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option>
@@ -1421,7 +1420,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
-  const audio = byId('dubViewerAudio'), views = byId('dubViewerView'), surfaceShape=byId('dubSurfaceShape');
+  const audio = byId('dubViewerAudio'), views = byId('dubViewerView');
   let surfaceFlatMode=false,scopeMode=false,scopeHeld=null,scopeLast=-Infinity,scopeCleanAt=0,scopeBuffer=null;
   let scopeOrigin=null,scopeHeight=1,scopeHeldOffset=0,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
   const scopeRows=[],scopeSpan=6,scopeGap=.065;
@@ -1650,8 +1649,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function openRaisedFromSpectrum(){
     if(!flatMode||regionView)return;
     surfaceFlatMode=false;
-    surfaceShape.setAttribute('aria-pressed','false');
-    surfaceShape.textContent='Surface: 3D';
     views.value='depth-surface';
     selectView();
   }
@@ -4538,7 +4535,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     useWireframe=mode==='depth-mesh';useHybrid=mode==='depth-hybrid';
     useSurface=mode==='depth-surface';
     useColorSurface=useSurface&&surfaceFlatMode;
-    surfaceShape.hidden=!useSurface;
     if(modeChanged)resetRegion();
     else flatControls();
     levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||micActive()||!loudnessView();
@@ -4548,11 +4544,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function toggleSurfaceShape(){
     if(!useSurface)return;
     surfaceFlatMode=!surfaceFlatMode;useColorSurface=surfaceFlatMode;
-    surfaceShape.setAttribute('aria-pressed',String(useColorSurface));
-    surfaceShape.textContent=useColorSurface?'Surface: Flat':'Surface: 3D';
     flatControls();paint();
   }
-  surfaceShape.addEventListener('click',toggleSurfaceShape);
   palette3D.addEventListener('change',()=>{
     heat3D=palette3D.value==='heat';rainbow3D=palette3D.value==='rainbow';paletteMeaning3D.hidden=!colorRampSelected();
     regionLegend.classList.toggle('dv-heat-scale',(flatMode||useColorSurface)&&heat3D);
