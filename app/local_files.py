@@ -24,27 +24,81 @@ GATE = threading.BoundedSemaphore(1)
 DEMUX = "wav,mp3,flac,mov,aac,aiff,ogg,matroska,webm"
 INPUT = ["-protocol_whitelist", "file", "-format_whitelist", DEMUX]
 
+PROBE_PACKET_CAP = 150_000
+INVALID_MEDIA = "Choose a supported, playable audio or video file."
+
+
+def _finite_number(value):
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    return n if math.isfinite(n) else None
+
+
+def _webm_packet_duration(path, media_indexes):
+    """Bounded fallback for streaming WebM that has no container duration."""
+    if not media_indexes:
+        raise HTTPException(422, INVALID_MEDIA)
+    args = [
+        "ffprobe", "-v", "error", *INPUT, "-read_intervals",
+        f"%+#{PROBE_PACKET_CAP + 1}", "-show_packets", "-show_entries",
+        "packet=stream_index,pts_time,dts_time,duration_time",
+        "-of", "compact=p=0:nk=0", str(path),
+    ]
+    try:
+        result = subprocess.run(args, capture_output=True, check=True, timeout=8)
+    except (subprocess.SubprocessError, OSError):
+        raise HTTPException(422, INVALID_MEDIA) from None
+    first, last, count = math.inf, -math.inf, 0
+    for line in result.stdout.decode("ascii", errors="replace").splitlines():
+        if not line.startswith("stream_index="):
+            continue
+        count += 1
+        if count > PROBE_PACKET_CAP:
+            raise HTTPException(422, "Dub couldn’t measure this file within its analysis limits.")
+        packet = dict(field.split("=", 1) for field in line.split("|") if "=" in field)
+        if packet.get("stream_index") not in media_indexes:
+            continue
+        ts = _finite_number(packet.get("pts_time"))
+        if ts is None:
+            ts = _finite_number(packet.get("dts_time"))
+        if ts is None:
+            continue
+        duration = _finite_number(packet.get("duration_time")) or 0
+        first, last = min(first, ts), max(last, ts + max(0, duration))
+        if last - first > TIME_CAP:
+            raise HTTPException(413, "Files must be five minutes or shorter.")
+    if not math.isfinite(last - first) or last <= first:
+        raise HTTPException(422, "Dub couldn’t read this file’s duration.")
+    return last - first
+
+
 def probe(path):
     args = ["ffprobe", "-v", "error", *INPUT, "-show_entries",
-            "format=duration:stream=codec_type,width,height:stream_disposition=attached_pic",
+            "format=format_name,duration:stream=index,codec_type,width,height:stream_disposition=attached_pic",
             "-of", "json", str(path)]
     try:
         r = subprocess.run(args, capture_output=True, check=True, timeout=8)
         data = json.loads(r.stdout)
-        raw = float(data["format"]["duration"])
+        info = data.get("format") or {}
         streams = data["streams"]
     except (ValueError, KeyError, subprocess.SubprocessError, OSError):
-        raise HTTPException(422, "Choose a supported, playable audio or video file.") from None
-    if not math.isfinite(raw) or raw <= 0:
+        raise HTTPException(422, INVALID_MEDIA) from None
+    video = [s for s in streams if s.get("codec_type") == "video" and
+             not s.get("disposition", {}).get("attached_pic")]
+    if any(s.get("width", 0) > 4096 or s.get("height", 0) > 4096 for s in video):
+        raise HTTPException(422, "Video up to 4K is supported.")
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    value = info.get("duration")
+    raw = _finite_number(value)
+    if raw is None and value in (None, "", "N/A") and "webm" in info.get("format_name", "").split(","):
+        raw = _webm_packet_duration(path, {str(s["index"]) for s in audio + video if "index" in s})
+    if raw is None or raw <= 0:
         raise HTTPException(422, "Dub couldn’t read this file’s duration.")
     if raw > TIME_CAP:
         raise HTTPException(413, "Files must be five minutes or shorter.")
-    audio = any(s.get("codec_type") == "audio" for s in streams)
-    v = next((s for s in streams if s.get("codec_type") == "video" and
-              not s.get("disposition", {}).get("attached_pic")), None)
-    if v and (v.get("width",0)>4096 or v.get("height",0)>4096):
-        raise HTTPException(422, "Video up to 4K is supported.")
-    return raw, audio, v is not None
+    return raw, bool(audio), bool(video)
 
 def ffmpeg(args, timeout):
     try:

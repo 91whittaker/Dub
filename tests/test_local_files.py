@@ -63,6 +63,31 @@ class LocalFileTests(unittest.TestCase):
         self.assertEqual(r.status_code,200,r.text if r.status_code!=200 else "")
         self.assertIn(b"ftyp",r.content[:32])
 
+    def test_streaming_webm_without_container_duration(self):
+        with tempfile.TemporaryDirectory() as d:
+            recording = Path(d) / "recording.webm"
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-i", "pipe:0", "-c:a", "libopus",
+                 "-live", "1", str(recording)],
+                input=self.wav, check=True, capture_output=True, timeout=10,
+            )
+            data = recording.read_bytes()
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=nw=1:nk=1", str(recording)],
+                check=True, capture_output=True, timeout=10,
+            )
+            self.assertIn(probe.stdout.strip(), (b"", b"N/A"))
+        r = self.client.post("/api/file/bpm", content=data, headers=HEADERS)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertAlmostEqual(r.json()["bpm"], 120, delta=1)
+        r = self.client.post("/api/file/convert?format=wav&quality=16-44", content=data, headers=HEADERS)
+        self.assertEqual(r.status_code, 200, r.text if r.status_code != 200 else "")
+        self.assertTrue(r.content.startswith(b"RIFF"))
+        with patch.object(local_files, "TIME_CAP", 1):
+            r = self.client.post("/api/file/bpm", content=data, headers=HEADERS)
+        self.assertEqual(r.status_code, 413)
+
     def test_invalid_and_oversized_inputs(self):
         r=self.client.post("/api/file/bpm",content=b"not media",headers=HEADERS)
         self.assertEqual(r.status_code,422)
