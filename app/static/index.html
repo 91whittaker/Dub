@@ -485,6 +485,15 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 @media(max-width:610px){#dubStereoPanel .st-grid{grid-template-columns:1fr 1fr}#dubStereoPanel article:last-child{grid-column:1/-1}}
 @media(max-width:370px){#dubStereoPanel .st-grid{grid-template-columns:1fr}}
 </style>
+<style>#dubFullMonoPanel{margin:12px 0;border:1px solid #37556e;border-radius:12px;padding:14px;background:#111d2a;color:#eef6ff}
+#dubFullMonoPanel[hidden],#dubFullMono[hidden]{display:none}
+#dubFullMonoPanel header,#dubFullMonoPanel .dm-controls{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+#dubFullMonoPanel button{min-height:40px}#dubFullMonoPanel canvas{width:100%;height:clamp(195px,31vw,335px);display:block;touch-action:pan-y;cursor:crosshair;margin:6px 0}
+#dubFullMonoPanel output{font-variant-numeric:tabular-nums;color:#c5f4ff}#dubMonoInfo{margin-left:auto}
+#dubFullMonoPanel p,#dubFullMonoPanel label{font-size:.92rem;color:#b9cada;margin:5px 0}
+#dubFullMonoPanel .dm-controls label{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#dubFullMonoPanel input[type=range]{width:clamp(90px,16vw,180px)}#dubMonoHz{width:92px}
+</style>
 </head>
 <body>
 <main class="wrap">
@@ -624,7 +633,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         </optgroup>
       </select>
       <button id="dubWaterfallMode" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden><span id="dubWaterfallModeText">Waterfall + Wireframe</span> <span aria-hidden="true">↻</span></button>
-      <button id="dubStereoCompare" class="dv-surface-shape" type="button" aria-expanded="false" aria-controls="dubStereoPanel">Stereo compare</button>
+      <button id="dubFullMono" class="dv-surface-shape" type="button" aria-expanded="false" aria-controls="dubFullMonoPanel">Full Detail</button>
       <button id="dubFrontCyanToggle" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" title="Trace the newest measured spectrum on the front of 3D Surface." hidden>Cyan trace</button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
@@ -728,17 +737,16 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <span id="dubViewerClock">0:00 / 0:00</span>
     </div>
     <p id="dubViewerStatus" class="dv-status" role="status"></p>
-    <section id="dubStereoPanel" aria-label="Stereo spectrum comparison" hidden>
-      <header><strong>Stereo comparison</strong><button id="dubStereoFreeze" type="button" class="quiet" aria-pressed="false" disabled>Freeze view</button><button id="dubStereoClose" type="button" class="quiet">Close</button><output id="dubStereoTime">—</output></header>
-      <p id="dubStereoHint" class="st-note">Play audio to compare the same moment across all four views.</p>
-      <div class="st-grid">
-        <article><h3>Stereo Layers <span style="color:#65e6f4">L</span> <span style="color:#ff8edb">R</span></h3><p class="st-note">Both channels overlaid without cancellation.</p><canvas id="dubStereoBoth" tabindex="0" aria-label="Separate left and right spectrum traces together"></canvas></article>
-        <article><h3 style="color:#65e6f4">Left</h3><canvas id="dubStereoL" tabindex="0" aria-label="Left-channel spectrum"></canvas></article>
-        <article><h3 style="color:#ff8edb">Right</h3><canvas id="dubStereoR" tabindex="0" aria-label="Right-channel spectrum"></canvas></article>
-        <article><h3 style="color:#ffcf82">Mono Sum</h3><canvas id="dubStereoM" tabindex="0" aria-label="Average of left and right before spectrum measurement"></canvas></article>
-      </div>
-      <p class="st-note"><output id="dubStereoReadout">Tap a chart to compare a frequency on all four views.</output></p>
+    <section id="dubFullMonoPanel" aria-label="Full detail mono spectrum" hidden>
+      <header><strong>Full Detail · Mono</strong><button id="dubMonoHold" type="button" class="quiet" aria-pressed="false" disabled>Freeze frame</button><button id="dubMonoClose" class="quiet" type="button">Close</button><output id="dubMonoInfo">No frame yet</output></header>
+      <p id="dubMonoHint">Press Play to inspect every measured bin in the 20 Hz to 20 kHz view. Freeze or seek to inspect a moment. Audio plays unchanged.</p>
+      <div class="dm-controls"><label>Zoom <select id="dubMonoZoom"><option value="1">Full range</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
+        <label>Center (Hz) <input type="number" id="dubMonoHz" min="20" max="20000" value="1000" step="any" inputmode="decimal"></label>
+        <label>Recent frames <input type="range" id="dubMonoHistory" min="0" max="0" step="1" value="0" disabled></label></div>
+      <canvas id="dubMonoPlot" tabindex="0" aria-label="Full measured mono spectrum; tap or use arrow keys to inspect individual bins"></canvas>
+      <output id="dubMonoReadout">Tap the chart or use arrow keys to read a measured bin.</output>
     </section>
+
     <details id="dubSignalGenerator" class="dv-guide dv-signal-generator">
       <summary>Signal generator</summary>
       <div class="dv-signal-controls">
@@ -786,6 +794,20 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <div><dt>Highest sample peak</dt><dd id="dubTrackPeak">—</dd></div>
       </dl>
       <p class="dv-level-note">Integrated averages the whole file with very quiet passages gated out. The last-window readings end at the track’s final sample. Sample peak is not true peak.</p>
+    </section>
+    </details>
+    <details id="dubStereoDetails" class="dv-guide">
+      <summary id="dubStereoCompare" aria-controls="dubStereoPanel">Stereo compare</summary>
+    <section id="dubStereoPanel" aria-label="Stereo spectrum comparison" hidden>
+      <header><strong>Stereo comparison</strong><button id="dubStereoFreeze" type="button" class="quiet" aria-pressed="false" disabled>Freeze view</button><button id="dubStereoClose" type="button" class="quiet">Close</button><output id="dubStereoTime">—</output></header>
+      <p id="dubStereoHint" class="st-note">Play audio to compare the same moment across all four views.</p>
+      <div class="st-grid">
+        <article><h3>Stereo Layers <span style="color:#65e6f4">L</span> <span style="color:#ff8edb">R</span></h3><p class="st-note">Both channels overlaid without cancellation.</p><canvas id="dubStereoBoth" tabindex="0" aria-label="Separate left and right spectrum traces together"></canvas></article>
+        <article><h3 style="color:#65e6f4">Left</h3><canvas id="dubStereoL" tabindex="0" aria-label="Left-channel spectrum"></canvas></article>
+        <article><h3 style="color:#ff8edb">Right</h3><canvas id="dubStereoR" tabindex="0" aria-label="Right-channel spectrum"></canvas></article>
+        <article><h3 style="color:#ffcf82">Mono Sum</h3><canvas id="dubStereoM" tabindex="0" aria-label="Average of left and right before spectrum measurement"></canvas></article>
+      </div>
+      <p class="st-note"><output id="dubStereoReadout">Tap a chart to compare a frequency on all four views.</output></p>
     </section>
     </details>
     <details class="dv-guide">
@@ -3074,7 +3096,7 @@ function classifyScopeClip(e){
     const label=micActive()?'LIVE · '+fmt(t):fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {monoReset();resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -5492,8 +5514,9 @@ function measuredProfile(raw,n=144,variant=0){
     paintStereoComparison();
     stereoPanel.scrollIntoView({block:'nearest'});
   }
-  stereoButton.addEventListener('click',()=>toggleStereoComparison(stereoPanel.hidden));
-  byId('dubStereoClose').addEventListener('click',()=>{toggleStereoComparison(false);stereoButton.focus();});
+  const stereoDetails=byId('dubStereoDetails');
+  stereoDetails.addEventListener('toggle',()=>toggleStereoComparison(stereoDetails.open));
+  byId('dubStereoClose').addEventListener('click',()=>{stereoDetails.open=false;toggleStereoComparison(false);stereoButton.focus();});
   stereoFreeze.addEventListener('click',()=>{
     if(stereoHeld){stereoHeld=null;stereoLast=-Infinity;}else if(stereoLatest)
       stereoHeld={...stereoLatest,bins:stereoLatest.bins.map(a=>new Float32Array(a))};
@@ -5512,6 +5535,122 @@ function measuredProfile(raw,n=144,variant=0){
   }
   if(typeof ResizeObserver==='function')new ResizeObserver(paintStereoComparison).observe(stereoPanel);
 
+
+  const monoClamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+  const monoButton=byId('dubFullMono'),monoPanel=byId('dubFullMonoPanel'),monoHold=byId('dubMonoHold'),monoPlot=byId('dubMonoPlot'),
+    monoZoom=byId('dubMonoZoom'),monoHz=byId('dubMonoHz'),monoHistory=byId('dubMonoHistory'),monoInfo=byId('dubMonoInfo'),monoReadout=byId('dubMonoReadout');
+  let monoProfile=null,monoRecent=[],monoPinned=null,monoIndex=null,monoDrawAt=-Infinity;
+  function monoReset(){
+    monoProfile=null;monoRecent=[];monoPinned=null;monoIndex=null;monoDrawAt=-Infinity;
+    monoHold.disabled=true;monoHold.textContent='Freeze frame';monoHold.setAttribute('aria-pressed','false');
+    monoHistory.disabled=true;monoHistory.max=0;monoHistory.value=0;
+    if(!monoPanel.hidden)paintMonoDetail();
+  }
+  function monoFullProfile(){
+    if(!ctx||!analyser||!bassAnalyser||!bins||!bassBins)return null;
+    const signature=[ctx.sampleRate,bassAnalyser.fftSize,analyser.fftSize,bassBins.length,bins.length].join('/');
+    if(monoProfile?.signature===signature)return monoProfile;
+    const hz=[],ranges=[];
+    for(const [data,fft,lo,hi] of [[bassBins,bassAnalyser.fftSize,bassFloor,bassSplit],[bins,analyser.fftSize,bassSplit,trebleTop+1e-8]]){
+      const step=ctx.sampleRate/fft,start=Math.max(1,Math.ceil(lo/step)),end=Math.min(data.length,Math.ceil(hi/step));
+      ranges.push([start,end]);
+      for(let i=start;i<end;i++)hz.push(i*step);
+    }
+    return monoProfile={signature,hz:Float64Array.from(hz),ranges};
+  }
+  function captureMonoDetail(t){
+    if(monoPanel.hidden)return;
+    const prof=monoFullProfile();if(!prof?.hz.length)return;
+    const db=new Float32Array(prof.hz.length);let offset=0;
+    for(const [i,data] of [bassBins,bins].entries()){
+      const [a,b]=prof.ranges[i];db.set(data.subarray(a,b),offset);offset+=Math.max(0,b-a);
+    }
+    monoRecent.push({t,prof,db});
+    while(monoRecent.length>160||t-monoRecent[0].t>5)monoRecent.shift();
+    monoHold.disabled=false;
+    if(!monoPinned&&t-monoDrawAt>=.048){monoDrawAt=t;paintMonoDetail();}
+  }
+  function monoFrame(){return monoPinned?.[Number(monoHistory.value)]??monoRecent.at(-1)??null;}
+  function monoPick(hz,want){
+    let l=0,r=hz.length-1;
+    while(r-l>1){const m=(l+r)>>1;if(hz[m]<want)l=m;else r=m;}
+    return Math.abs(hz[l]-want)<=Math.abs(hz[r]-want)?l:r;
+  }
+  function monoBounds(){
+    const total=Math.log(1000),span=total/Number(monoZoom.value),desired=Math.log(monoClamp(Number(monoHz.value)||1000,20,20000)/20);
+    const left=monoClamp(desired-span/2,0,total-span);return [left,left+span];
+  }
+  function paintMonoDetail(){
+    if(monoPanel.hidden)return;
+    const f=monoFrame(),w=monoPlot.clientWidth,h=monoPlot.clientHeight;
+    if(w<58||h<50)return;
+    const d=Math.min(devicePixelRatio||1,2),W=Math.round(w*d),H=Math.round(h*d);
+    if(monoPlot.width!==W||monoPlot.height!==H){monoPlot.width=W;monoPlot.height=H;}
+    const g=monoPlot.getContext('2d');if(!g)return;
+    const [lo,hi]=monoBounds(),left=41,right=w-12,top=9,bottom=h-24;
+    const xx=f=>left+(Math.log(f/20)-lo)/(hi-lo)*(right-left);
+    const rangeLow=20*Math.exp(lo),rangeHigh=20*Math.exp(hi);
+    g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
+    let mn=-100,mx=0,first=0,end=0;
+    if(f){
+      const {hz}=f.prof;
+      first=monoPick(hz,rangeLow);while(first<hz.length&&hz[first]<rangeLow-1e-6)first++;
+      end=monoPick(hz,rangeHigh)+1;while(end>0&&hz[end-1]>rangeHigh+1e-6)end--;
+      for(let i=first;i<end;i++){const a=f.db[i];if(Number.isFinite(a)){mn=Math.min(mn,a);mx=Math.max(mx,a);}}
+    }
+    mn=Math.floor(mn/20)*20;mx=Math.ceil(mx/20)*20;const yy=a=>top+(mx-a)/(mx-mn)*(bottom-top);
+    g.strokeStyle='#30445c';g.fillStyle='#b8cadf';g.font='11px system-ui';g.lineWidth=1;
+    for(let j=0;j<=4;j++){const value=mx-j*(mx-mn)/4,y=yy(value);g.beginPath();g.moveTo(left,y);g.lineTo(right,y);g.stroke();g.fillText(String(Math.round(value)),1,y+3);}
+    for(let j=0;j<=4;j++){
+      const freq=20*Math.exp(lo+j*(hi-lo)/4),x=xx(freq),l=freq>=1000?(freq/1000).toPrecision(3)+'k':freq.toPrecision(3);
+      g.beginPath();g.moveTo(x,top);g.lineTo(x,bottom);g.stroke();g.fillText(l,monoClamp(x-10,3,w-g.measureText(l).width),h-6);
+    }
+    if(!f){monoInfo.textContent='No frame yet';monoReadout.textContent='Tap the chart or use arrow keys to read a measured bin.';return;}
+    const {hz}=f.prof;monoInfo.textContent=f.t.toFixed(3)+' s · '+(Math.max(0,end-first)).toLocaleString()+' / '+hz.length.toLocaleString()+' bins';
+    g.save();g.beginPath();g.rect(left,top,right-left,bottom-top);g.clip();
+    g.strokeStyle='#70f4ed';g.lineWidth=1.1;g.beginPath();let pen=false;
+    for(let i=first;i<end;i++){
+      const a=f.db[i];if(!Number.isFinite(a)){pen=false;continue;}
+      const x=xx(hz[i]),y=yy(a);
+      if(pen)g.lineTo(x,y);else{g.moveTo(x,y);g.lineTo(x+.4,y);pen=true;}
+    }
+    g.stroke();
+    if(monoIndex!==null&&monoIndex<hz.length){
+      const a=f.db[monoIndex],x=xx(hz[monoIndex]);
+      g.setLineDash([3,4]);g.strokeStyle='#fff';g.beginPath();g.moveTo(x,top);g.lineTo(x,bottom);g.stroke();g.setLineDash([]);
+      if(Number.isFinite(a)){g.fillStyle='#fff';g.beginPath();g.arc(x,yy(a),3,0,Math.PI*2);g.fill();}
+      monoReadout.textContent=hz[monoIndex].toFixed(4)+' Hz · '+(Number.isFinite(a)?a.toFixed(4)+' dB (FFT)':'−∞ dB (no measured magnitude)')+' · bin '+(monoIndex+1)+' / '+hz.length;
+    }else monoReadout.textContent='Tap the chart or use arrow keys to read a measured bin.';
+    g.restore();
+  }
+  function toggleFullMono(open){
+    monoPanel.hidden=!open;monoButton.setAttribute('aria-expanded',String(open));
+    if(!open){monoReset();return;}
+    paintMonoDetail();monoPanel.scrollIntoView({block:'nearest'});
+  }
+  monoButton.addEventListener('click',()=>toggleFullMono(monoPanel.hidden));
+  byId('dubMonoClose').addEventListener('click',()=>{toggleFullMono(false);monoButton.focus();});
+  monoHold.addEventListener('click',()=>{
+    if(monoPinned)monoPinned=null;else if(monoRecent.length)monoPinned=monoRecent.slice();
+    monoHold.textContent=monoPinned?'Resume live':'Freeze frame';monoHold.setAttribute('aria-pressed',String(Boolean(monoPinned)));
+    monoHistory.max=Math.max(0,(monoPinned?.length??1)-1);monoHistory.value=monoHistory.max;monoHistory.disabled=!monoPinned;
+    paintMonoDetail();
+  });
+  monoHistory.addEventListener('input',paintMonoDetail);monoZoom.addEventListener('change',paintMonoDetail);
+  monoHz.addEventListener('change',()=>{const f=monoFrame();if(f)monoIndex=monoPick(f.prof.hz,Number(monoHz.value)||1000);paintMonoDetail();});
+  monoPlot.addEventListener('pointerdown',e=>{const f=monoFrame();if(!f)return;
+    const r=monoPlot.getBoundingClientRect(),[lo,hi]=monoBounds(),x=monoClamp((e.clientX-r.left-41)/(r.width-53));
+    monoIndex=monoPick(f.prof.hz,20*Math.exp(lo+x*(hi-lo)));
+    if(Number(monoZoom.value)===1)monoHz.value=Number(f.prof.hz[monoIndex].toFixed(4));
+    paintMonoDetail();
+  });
+  monoPlot.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;const f=monoFrame();if(!f)return;
+    e.preventDefault();
+    monoIndex=monoClamp((monoIndex??monoPick(f.prof.hz,Number(monoHz.value)||1000))+(e.key==='ArrowRight'?1:-1),0,f.db.length-1);
+    monoHz.value=Number(f.prof.hz[monoIndex].toFixed(4));paintMonoDetail();
+  });
+  if(typeof ResizeObserver==='function')new ResizeObserver(paintMonoDetail).observe(monoPanel);
+
   function draw() {
     raf=0;
     if(!viewerRunning()||document.hidden||!visible) return;
@@ -5524,6 +5663,7 @@ function measuredProfile(raw,n=144,variant=0){
       if(!stereoPanel.hidden)captureStereoComparison(t);
       const surfaceHz=analyser?new Float32Array(upperFirstCol+upperCells):null;
       const frame={t,surfaceHz,v:analyser?read(t,surfaceHz):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
+      if(!monoPanel.hidden)captureMonoDetail(t);
       if(analyser){
         frame.surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
         frame.surfaceFineHz=new Float32Array(frame.surfaceFine.length);
