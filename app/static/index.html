@@ -1422,11 +1422,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const byId = id => document.getElementById(id);
   const audio = byId('dubViewerAudio'), views = byId('dubViewerView'), surfaceShape=byId('dubSurfaceShape');
   let surfaceFlatMode=false,scopeMode=false,scopeHeld=null,scopeLast=-Infinity,scopeCleanAt=0,scopeBuffer=null;
-  const scopeRows=[],scopeSpan=3,scopeGap=.065;
+  let scopeOrigin=null,scopeHeight=1,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
+  const scopeRows=[],scopeSpan=6,scopeGap=.065;
   const scopeTools=byId('dubScopeTools'),scopeTime=byId('dubScopeTime'),scopeFreeze=byId('dubScopeFreeze'),scopeReading=byId('dubScopeReading');
   function clearScope(){
     scopeRows.length=0;scopeHeld=null;scopeLast=-Infinity;scopeCleanAt=ctx?.currentTime??0;
-    if(scopeMode)syncScopeButtons();
+    scopeOrigin=null;scopePaintStamp=null;
+    if(scopeMode){if(surfaceGPU)surfaceGPU.el.hidden=true;syncScopeButtons();}
   }
   function syncScopeButtons(){
     scopeFreeze.disabled=!scopeHeld&&!scopeRows.length;
@@ -1442,30 +1444,32 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(ctx.currentTime-scopeCleanAt<.105||(!micActive()&&time<.105))return;
     if(scopeBuffer?.length!==bassAnalyser.fftSize)scopeBuffer=new Float32Array(bassAnalyser.fftSize);
     bassAnalyser.getFloatTimeDomainData(scopeBuffer);
-    scopeRows.push({t:time,rate,v:scopeBuffer.slice(-count)});
+    if(scopeOrigin===null){scopeOrigin=time;scopeHeight=activeSignal?0.1:1;}
+    const turn=Math.max(0,(time-scopeOrigin)/scopeSpan),z=1-(turn%1);
+    scopeRows.push({t:time,rate,z,v:scopeBuffer.slice(-count)});
     scopeLast=time;
-    while(scopeRows.length>52||time-scopeRows[0].t>scopeSpan)scopeRows.shift();
+    while(scopeRows.length>100||time-scopeRows[0].t>scopeSpan)scopeRows.shift();
   }
   function scopeRuns(points){
     const runs=[];
     for(const point of points){
       const current=runs.at(-1),previous=current?.at(-1)?.row;
-      if(!previous||point.row.t-previous.t>.16||point.row.rate!==previous.rate)runs.push([point]);
+      if(!previous||point.row.t-previous.t>.16||point.row.rate!==previous.rate||point.row.z>previous.z)runs.push([point]);
       else current.push(point);
     }
     return runs;
   }
   function drawScope(w,h){
     const rows=scopeHeld??scopeRows,tip=rows.at(-1),ms=Number(scopeTime.value);
-    let pk=0,tipPeak=0;
+    if(scopePointMs!==ms){scopePointMs=ms;scopePointCache=new WeakMap();}
     const points=rows.map(row=>{
+      const cached=scopePointCache.get(row);if(cached)return cached;
       const n=Math.min(row.v.length,Math.max(2,Math.round(ms*row.rate/1000))),start=row.v.length-n;
       let top=0;
       for(let i=start;i<row.v.length;i++)top=Math.max(top,Math.abs(row.v[i]));
-      pk=Math.max(pk,top);if(row===tip)tipPeak=top;
-      return {row,start,n};
+      const point={row,start,n,top};scopePointCache.set(row,point);return point;
     });
-    const vertical=[.025,.05,.1,.25,.5,1,2,4].find(v=>v>=pk)??Math.ceil(pk);
+    const vertical=scopeHeight,tipPeak=points.at(-1)?.top??0;
     const yaw=depthYaw*2*Math.PI+.28,cs=Math.cos(yaw),sn=Math.sin(yaw);
     const zoom=depthScale,worldW=w*.74,worldZ=Math.min(w*.46,h*.65),height=h*.185;
     const proj=(x,age,v)=>{
@@ -1473,6 +1477,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return [w*.5+depthX+(u*cs+z*sn)*zoom,h*.49+depthY+(.49*cross-.87*y)*zoom,.87*cross+.49*y];
     };
     const line=(a,b)=>{c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.stroke();};
+    const runs=scopeRuns(points);
+    const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height);
     c.lineWidth=1;c.strokeStyle='#273d58';
     for(let i=0;i<=4;i++)line(proj(i/4,0,-1.2),proj(i/4,1,-1.2));
     for(let i=0;i<=3;i++)line(proj(0,i/3,-1.2),proj(1,i/3,-1.2));
@@ -1480,10 +1486,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const add=(a,b,c,d,ink,edge=false)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,edge});
     const palette=Array.from({length:32},(_,j)=>{const q=j/31;return 'rgb('+Math.round(21+34*q)+','+Math.round(58+137*q)+','+Math.round(115+140*q)+')';});
     const cols=Math.max(32,Math.min(93,Math.floor(w*.26)));
-    for(const run of scopeRuns(points)){
+    if(!gpu)for(const run of runs){
       if(run.length<2)continue; // Leave a single measured trace as a trace, not a fabricated volume.
       const vertices=run.map(({row,start,n})=>{
-        const age=clip((tip.t-row.t)/scopeSpan);
+        const age=row.z;
         return Array.from({length:cols+1},(_,i)=>{
           const x=i/cols,v=row.v[start+Math.round(x*(n-1))]/vertical;
           return {v,top:proj(x,age,v),base:proj(x,age,-1.2)};
@@ -1510,9 +1516,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
       // Cover subpixel cracks without a wire grid; edges remain opaque.
       if(f.edge){c.strokeStyle=f.ink;c.lineWidth=.58;c.stroke();}
     }
-    if(tip&&(cs>0||rows.length===1)){
+    if(tip&&(!gpu||rows.length===1)&&(cs>0||rows.length===1)){
       const {start,n}=points.at(-1),cols=Math.max(35,Math.floor(w*.77));
-      const paintAt=(i,first)=>{const p=proj(i/(n-1),0,tip.v[start+i]/vertical);first?c.moveTo(p[0],p[1]):c.lineTo(p[0],p[1]);};
+      const paintAt=(i,first)=>{const p=proj(i/(n-1),tip.z,tip.v[start+i]/vertical);first?c.moveTo(p[0],p[1]):c.lineTo(p[0],p[1]);};
       c.beginPath();
       if(n<=cols){for(let i=0;i<n;i++)paintAt(i,i===0);}
       else for(let j=0;j<cols;j++){
@@ -1528,20 +1534,20 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const [x,txt] of [[0,'0 ms'],[.5,String(ms/2)],[1,ms+' ms']]){
       const p=proj(x,0,-1.2);label(txt,[p[0],p[1]+15]);
     }
-    for(const [age,txt] of [[0,scopeHeld?'Latest':'Now'],[1,'−3 s']]){
+    for(const [age,txt] of [[tip?.z??0,scopeHeld?'Latest':'Now']]){
       const p=proj(1,age,-1.2);label(txt,[p[0]+3,p[1]-5]);
     }
     if(!tip){
       c.font='13px system-ui,sans-serif';c.textAlign='center';
       c.fillText('Play audio, a test signal, or mic to see a waveform.',w/2,h*.36,w-18);c.textAlign='left';
     }
-    const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · Height ±'+vertical:'Mono sample level · waiting for input';
+    const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · Height ±'+vertical+' · 6 s history':'Mono sample level · waiting for input';
     if(scopeReading.textContent!==reading)scopeReading.textContent=reading;
     syncScopeButtons();
   }
   scopeTime.addEventListener('change',paint);
   scopeFreeze.addEventListener('click',()=>{
-    if(scopeHeld)clearScope();else if(scopeRows.length)scopeHeld=scopeRows.slice();
+    if(scopeHeld){scopeHeld=null;scopePaintStamp=null;}else if(scopeRows.length)scopeHeld=scopeRows.slice();
     syncScopeButtons();paint();begin();
   });
   const micButton=byId('dubViewerMic');
@@ -2903,11 +2909,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
           uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},
-            surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()}},
+            surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()}},
 
           vertexShader:`
             ${SATIN_LIGHT}
             attribute vec3 pigment;
+            uniform vec4 scopeProjection;
             uniform float surfaceSlide;
             uniform float surfaceFlat;
             uniform vec4 surfaceCamera;
@@ -2923,6 +2930,21 @@ $("#fileForm").addEventListener("submit", async (event) => {
             #endif
             void main(){
               clothNormal=normal;clothPigment=pigment;clothPosition=position;
+              if(scopeProjection.x>0.0){
+                float u=(position.x-.5)*scopeProjection.x;
+                float lane=(.5-position.z)*scopeProjection.y;
+                float crossZ=-u*surfaceCamera.y+lane*surfaceCamera.x;
+                float y=position.y*scopeProjection.z;
+                vec2 p=vec2(.5,.49)+surfaceCamera.z*vec2(u*surfaceCamera.x+lane*surfaceCamera.y,
+                  .49*crossZ*scopeProjection.w-.87*y)+surfacePan;
+                clothCeiling=0.0;
+                clothRay=normalize(vec3(-surfaceCamera.y*.85,.49,surfaceCamera.x*.85));
+                #ifdef LOW_SURFACE_GPU
+                clothLighting=satinShade(clothNormal,pigment,clothRay,position.z);
+                #endif
+                gl_Position=vec4(2.0*p.x-1.0,1.0-2.0*p.y,clamp(-.92*crossZ-.49*y,-.99,.99),1.0);
+                return;
+              }
               #ifdef CLOSED_SURFACE_CONE
               if(surfaceFlat>0.5||position.z>0.0)clothPosition.z+=surfaceSlide/6.0;
               #else
@@ -2980,10 +3002,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
             #ifdef LOW_SURFACE_GPU
             varying vec3 clothLighting;
             #endif
+            uniform vec4 scopeProjection;
             uniform float surfaceBlue;
             uniform float surfaceFlat;
             uniform vec3 surfacePlane;
             void main(){
+              if(scopeProjection.x>0.0){
+                #ifdef LOW_SURFACE_GPU
+                gl_FragColor=vec4(clothLighting,1.0);
+                #else
+                gl_FragColor=vec4(satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z),1.0);
+                #endif
+                return;
+              }
               if(surfacePlane.x>0.5){gl_FragColor=vec4(clothPigment,1.0);return;}
               if(clothPosition.z>=1.0)discard;
               float exitFade=1.0-smoothstep(0.990,1.0,clothPosition.z);
@@ -3071,13 +3102,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const caps=new T.Points(capG,capM);caps.frustumCulled=false;caps.renderOrder=1;caps.visible=false;scene.add(caps);
         el.addEventListener('webglcontextlost',event=>{
           event.preventDefault();surfaceUnavailable=true;el.hidden=true;
-          surfaceGPU=null;if(useSurface||flatMode)paint();
+          surfaceGPU=null;if(useSurface||flatMode||scopeMode)paint();
         },{once:true});
         canvas.after(el);
-        surfaceGPU={T,el,r,G,attrs,index,scene,caps,capG,capPositions,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
-        if(useSurface||flatMode)paint();
-      }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface||flatMode)paint();}
-    }).catch(()=>{surfaceUnavailable=true;if(useSurface||flatMode)paint();});
+        surfaceGPU={T,el,r,G,attrs,index,scene,caps,capG,capPositions,material,scopeProjection:material.uniforms.scopeProjection,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
+        if(useSurface||flatMode||scopeMode)paint();
+      }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface||flatMode||scopeMode)paint();}
+    }).catch(()=>{surfaceUnavailable=true;if(useSurface||flatMode||scopeMode)paint();});
   }
   const surfacePigment=spectralRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   // Raised Blue only: pale blue through the top palette bin, with white reserved
@@ -3332,10 +3363,91 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(let i=0;i<heights.length-1;i++)if(Math.max(heights[i],heights[i+1])>1e-5)bands.push(i);
     return bands;
   }
+  function paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height){
+    if(!surfaceGPU){startSurfaceGPU();return false;}
+    const g=surfaceGPU,{T,el,r,material,camera}=g;
+    try{
+      let ring=g.scopeRing;
+      if(!ring){
+        const slots=100,C=g.software?58:112,V=(4*C+4)*slots;
+        const mesh=new T.BufferGeometry(),p=new Float32Array(V*3),n=new Float32Array(V*3),col=new Float32Array(V*3),indices=[];
+        for(const [name,array] of [['position',p],['normal',n],['pigment',col]])mesh.setAttribute(name,new T.BufferAttribute(array,3).setUsage(T.DynamicDrawUsage));
+        for(let k=0;k<slots;k++){
+          const o=k*(4*C+4),a=o,b=o+C,c=o+2*C,d=o+3*C;
+          const quad=(j,k,l,m)=>indices.push(j,k,l,l,k,m);
+          for(let i=0;i<C-1;i++){quad(a+i,b+i,a+i+1,b+i+1);quad(c+i,c+i+1,d+i,d+i+1);
+            quad(a+i,a+i+1,c+i,c+i+1);quad(b+i,d+i,b+i+1,d+i+1);}
+          for(const i of [0,C-1])quad(a+i,c+i,b+i,d+i);
+        }
+        mesh.setIndex(indices);
+        const scene=new T.Scene(),object=new T.Mesh(mesh,material);object.frustumCulled=false;scene.add(object);
+        const leadG=new T.BufferGeometry(),leadP=new Float32Array(464*3),leadN=new Float32Array(464*3),leadC=new Float32Array(464*3);
+        for(let j=0;j<464;j++){leadN[j*3+1]=1;leadC.set([.47,1,1],j*3);}
+        leadG.setAttribute('position',new T.BufferAttribute(leadP,3).setUsage(T.DynamicDrawUsage));
+        leadG.setAttribute('normal',new T.BufferAttribute(leadN,3));leadG.setAttribute('pigment',new T.BufferAttribute(leadC,3));
+        leadG.setDrawRange(0,0);const lead=new T.Line(leadG,material);lead.frustumCulled=false;lead.renderOrder=1;scene.add(lead);
+        ring=g.scopeRing={slots,C,mesh,p,n,col,scene,leadG,leadP,leadRow:null,leadMs:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
+      }
+      const {C,mesh,p,n,col,used,free}=ring,block=4*C+4;
+      const pairs=new Map();
+      for(const run of runs)for(let k=1;k<run.length;k++)pairs.set(run[k].row,[run[k-1],run[k]]);
+      if(!pairs.size){el.hidden=true;return false;}
+      const dirty=[];
+      for(const [row,slot] of used)if(!pairs.has(row)||ring.ms!==ms||ring.vertical!==vertical){
+        p.fill(0,slot*block*3,(slot+1)*block*3);dirty.push(slot);free.push(slot);used.delete(row);
+      }
+      ring.ms=ms;ring.vertical=vertical;
+      for(const [row,[prior,live]] of pairs){
+        if(used.has(row))continue;
+        const slot=free.pop();if(slot===undefined)break;
+        used.set(row,slot);dirty.push(slot);ring.uploads++;
+        for(const [j,q] of [[0,prior],[1,live]])for(let i=0;i<C;i++){
+          const x=i/(C-1),raw=q.row.v,source=q.start+Math.round(x*(q.n-1)),v=raw[source]/vertical;
+          const left=q.start+Math.round(Math.max(0,i-1)*(q.n-1)/(C-1)),right=q.start+Math.round(Math.min(C-1,i+1)*(q.n-1)/(C-1));
+          const slope=(raw[right]-raw[left])/vertical*C*.16,nn=Math.hypot(slope,1);
+          const color=surfaceRaisedBluePigment[Math.round(clip(.62+.23*v)*64)];
+          const k=(slot*block+j*C+i)*3,k0=k+2*C*3;
+          p[k]=p[k0]=x;p[k+1]=v;p[k0+1]=-1.2;p[k+2]=p[k0+2]=q.row.z;
+          n[k]=-slope/nn;n[k+1]=1/nn;n[k+2]=0;
+          n[k0]=0;n[k0+1]=-1;n[k0+2]=0;
+          col[k]=color[0];col[k+1]=color[1];col[k+2]=color[2];
+          col[k0]=.08;col[k0+1]=.22;col[k0+2]=.38;
+        }
+      }
+      if(dirty.length)for(const key of ['position','normal','pigment']){
+        const attr=mesh.getAttribute(key);
+        for(const k of dirty)attr.addUpdateRange(k*block*3,block*3);
+        attr.needsUpdate=true;
+      }
+      const head=runs.at(-1)?.at(-1);
+      if(head&&(ring.leadRow!==head.row||ring.leadMs!==ms)){
+        let count=0;const {row,start,n}=head,columns=Math.min(230,n);
+        const put=i=>{const j=count++*3;ring.leadP[j]=i/(n-1);ring.leadP[j+1]=row.v[start+i]/vertical+.013;ring.leadP[j+2]=row.z;};
+        for(let j=0;j<columns;j++){
+          const a=Math.floor(j*n/columns),b=Math.floor((j+1)*n/columns);let lo=a,hi=a;
+          for(let k=a+1;k<b;k++){if(row.v[start+k]<row.v[start+lo])lo=k;if(row.v[start+k]>row.v[start+hi])hi=k;}
+          put(Math.min(lo,hi));if(lo!==hi)put(Math.max(lo,hi));
+        }
+        const attr=ring.leadG.getAttribute('position');attr.addUpdateRange(0,count*3);attr.needsUpdate=true;
+        ring.leadG.setDrawRange(0,count);ring.leadRow=row;ring.leadMs=ms;
+      }
+      g.scopeProjection.value.set(worldW/w,worldZ/w,height/h,w/h);
+      g.view.value.set(cs,sn,depthScale,1);g.pan.value.set(depthX/w,depthY/h);g.plane.value.set(0,0,1);
+      g.slide.value=0;g.blue.value=0;g.flat.value=0;
+      const d=Math.min(dpr(),g.software?1:g.edgeAA?1.5:1.6,Math.sqrt(760000/(w*h)),4096/w,4096/h);
+      if(g.W!==Math.round(w*d)||g.H!==Math.round(h*d)||g.d!==d||ring.w!==w||ring.h!==h){
+        r.setPixelRatio(d);r.setSize(w,h,false);g.W=Math.round(w*d);g.H=Math.round(h*d);g.d=d;ring.w=w;ring.h=h;
+      }
+      el.style.left=canvas.offsetLeft+'px';el.style.top=canvas.offsetTop+'px';
+      el.style.width=w+'px';el.style.height=h+'px';el.hidden=false;
+      r.setRenderTarget(null);r.render(ring.scene,camera);ring.paints++;
+      return true;
+    }catch(_){g.el.hidden=true;g.scopeProjection.value.set(0,0,0,0);return false;}
+  }
   function paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy,immediate=true,plane=null){
     if(!surfaceGPU){startSurfaceGPU();return false;}
     const {el,r,G,attrs,index,scene,camera}=surfaceGPU;
-    el.hidden=false;
+    el.hidden=false;surfaceGPU.scopeProjection.value.set(0,0,0,0);
     spectrumStage.classList.toggle('dv-shared-plane',Boolean(plane));
     if(plane){
       el.style.left=canvas.offsetLeft+plane.rect.x+'px';
@@ -3814,10 +3926,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.restore();
     }
   function paint() {
-    if(surfaceGPU&&!useSurface)surfaceGPU.el.hidden=true;
+    if(surfaceGPU&&!useSurface&&!scopeMode)surfaceGPU.el.hidden=true;
     if(!flatMode)spectrumStage.classList.remove('dv-shared-plane');
     if (!c) return;
     const r=canvas.getBoundingClientRect(), w=r.width,h=r.height;
+    if(scopeMode){
+      const rows=scopeHeld??scopeRows,stamp=[rows[0],rows.at(-1),scopeHeld,w,h,scopeTime.value,depthYaw,depthScale,depthX,depthY,surfaceGPU,surfaceUnavailable];
+      if(scopePaintStamp&&stamp.every((v,i)=>v===scopePaintStamp[i]))return;
+      scopePaintStamp=stamp;
+    }
     const d=flatMode?(surfaceUnavailable?Math.min(2*spectrumCanvasScale(w,h),4096/w,4096/h):spectrumCanvasScale(w,h)):dpr();
     if (w<1 || h<1) return;
     const W=Math.round(w*d), H=Math.round(h*d);
