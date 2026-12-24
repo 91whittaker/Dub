@@ -1912,6 +1912,19 @@ function classifyScopeClip(e){
   function scopeTailOpacity(age,a,b){
     const q=clip(((age-a)/(b-a)-.24)/.76);return 1-q*q*(3-2*q);
   }
+  // Scope 3D material shade only. Keep the leading slice and trace identical.
+  const scopeShadeBegin=.10,scopeShadeFull=.93,scopeShadeDrop=.26,scopeShadeSteps=24;
+  const scopeAgePalette=Array.from({length:scopeShadeSteps+1},(_,u)=>{
+    const gain=1-scopeShadeDrop*u/scopeShadeSteps;
+    return Array.from({length:32},(_,j)=>{
+      const q=j/31,channel=v=>Math.round(Math.round(v)*gain);
+      return 'rgb('+channel(21+34*q)+','+channel(58+137*q)+','+channel(115+140*q)+')';
+    });
+  });
+  function scopeAgeShadeIndex(age,edge){
+    const q=clip((age-edge-scopeShadeBegin)/(scopeShadeFull-scopeShadeBegin));
+    return Math.round(scopeShadeSteps*q*q*(3-2*q));
+  }
   function drawScope(w,h){
     const allRows=scopeHeld??scopeRows,rows=scopeTraceOnly?allRows.slice(-1):allRows,tip=rows.at(-1),ms=Number(scopeTime.value);
     if(scopePointMs!==ms){scopePointMs=ms;scopePointCache=new WeakMap();}
@@ -1939,7 +1952,6 @@ function classifyScopeClip(e){
     c.lineWidth=1;
     const faces=[];
     const add=(a,b,c,d,ink,alpha)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,alpha});
-    const palette=Array.from({length:32},(_,j)=>{const q=j/31;return 'rgb('+Math.round(21+34*q)+','+Math.round(58+137*q)+','+Math.round(115+140*q)+')';});
     const cols=Math.max(32,Math.min(93,Math.floor(w*.26)));
     if(!gpu)for(const run of runs){
       if(run.length<2)continue; // Leave a single measured trace as a trace, not a fabricated volume.
@@ -1957,8 +1969,8 @@ function classifyScopeClip(e){
           const p=a[i],q=a[i+1],r=b[i+1],s=b[i];
           if(!scopeHasSamples(run[k-1],p.at,q.at)&&!scopeHasSamples(run[k],s.at,r.at))continue;
           const tone=Math.max(0,Math.min(31,Math.round(14+9*(p.v+q.v+r.v+s.v)/4+4*(q.v-p.v)+4*(r.v-q.v))));
-          const alpha=scopeTailOpacity((p.age+s.age)*.5,tailStart,tailEnd);
-          if(alpha>0)add(p.top,q.top,r.top,s.top,palette[tone],alpha);
+          const age=(p.age+s.age)*.5,alpha=scopeTailOpacity(age,tailStart,tailEnd);
+          if(alpha>0)add(p.top,q.top,r.top,s.top,scopeAgePalette[scopeAgeShadeIndex(age,edgeZ)][tone],alpha);
         }
       }
     }
@@ -3562,10 +3574,12 @@ function classifyScopeClip(e){
                    &&fixedZ>=scopeReveal.z-.0001)discard;
                 float alpha=1.0-smoothstep(mix(scopeTail.x,scopeTail.y,.24),scopeTail.y,clothPosition.z);
                 if(alpha<=0.0)discard;
+                float edge=mix(scopeReveal.y,scopeReveal.z,scopeReveal.x)+scopeScroll;
+                float shade=cursor?1.0:1.0-${scopeShadeDrop}*smoothstep(${scopeShadeBegin},${scopeShadeFull},clothPosition.z-edge);
                 #ifdef LOW_SURFACE_GPU
-                gl_FragColor=vec4(clothLighting,alpha);
+                gl_FragColor=vec4(clothLighting*shade,alpha);
                 #else
-                gl_FragColor=vec4(satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z),alpha);
+                gl_FragColor=vec4(satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z)*shade,alpha);
                 #endif
                 return;
               }
@@ -3945,18 +3959,40 @@ function classifyScopeClip(e){
       }),...upperEdges
     ]);
   }
+  const wallBlueToneCache=new WeakMap();
+  function wallSwatches(palette){
+    if(palette!==surfaceRaisedBlueRGB&&palette!==surfaceRaisedBluePigment)return palette;
+    const memo=wallBlueToneCache.get(palette);if(memo)return memo;
+    const css=palette===surfaceRaisedBlueRGB;
+    const smooth=(a,b,x)=>{const u=clip((x-a)/(b-a));return u*u*(3-2*u);};
+    const mapped=palette.map((color,i)=>{
+      const level=(i/64-.14)/.86;
+      // Match the bright Blue shoulder on the cloth. Move toward neutral
+      // light in RGB equally, preserving the swatch hue and the ice endpoint.
+      const light=.07*smooth(.59,.73,level)*(1-smooth(.78,.905,level));
+      if(light<=0)return color;
+      const rgb=css?color.split(',').map(Number):color.map(v=>v*255);
+      const next=rgb.map(v=>Math.round(v+(255-v)*light));
+      return css?next.join(','):next.map(v=>v/255);
+    });
+    wallBlueToneCache.set(palette,mapped);return mapped;
+  }
   function measuredWallBandPalette(frame,palette,edges=wallMeasurementGrid(frame)){
     const fine=edges!==bounds,count=edges.length-1,split=upperFirstCol*3,measured=new Float32Array(count);
     const keep=(i,v)=>{if(i>=0&&i<count&&Number.isFinite(v)&&v>measured[i])measured[i]=v;};
     for(let i=0;i<count;i++){
       if(!fine){keep(i,frame.v[i]);continue;}
-      const j=i-bassCols*3;
-      if(i>=split)keep(i,frame.upper?.[i-split]);
-      else if(frame.detail?.[i]!==255){
-        const raw=j>=0?frame.surfaceFine?.[j]:undefined;
-        keep(i,Number.isFinite(raw)?raw:(frame.detail?.[i]??0)/64);
+      if(i>=split){
+        const v=frame.upper?.[i-split];
+        if(Number.isFinite(v))keep(i,v);
+        else keep(i,frame.v[(edges[i]+edges[i+1])/2<bounds[35]?34:35]);
+        continue;
       }
-      // A missing native cell is not replaced with a neighboring peak.
+      const j=i-bassCols*3,detail=frame.detail?.[i],raw=j>=0?frame.surfaceFine?.[j]:undefined;
+      // 255 means no FFT bin, not silence. Use only this cell's existing
+      // parent measurement at its coarser resolution, not adjacent data.
+      if(detail===255||(!Number.isFinite(raw)&&!Number.isFinite(detail)))keep(i,frame.v[Math.floor(i/3)]);
+      else keep(i,Number.isFinite(raw)?raw:detail/64);
     }
     for(const [hz,,db,crest] of frame.frontExtrema??[]){
       if(!crest||hz<edges[0]||hz>edges[count]||!Number.isFinite(db))continue;
@@ -3964,7 +4000,8 @@ function classifyScopeClip(e){
       while(lo+1<hi){const mid=(lo+hi)>>>1;if(edges[mid]<=hz)lo=mid;else hi=mid;}
       keep(lo,spectrumLevel(db));
     }
-    return Array.from(measured,v=>palette[raisedPigmentIndex(v)]);
+    const colors=wallSwatches(palette);
+    return Array.from(measured,v=>colors[raisedPigmentIndex(v)]);
   }
   const wallBandSpans=new WeakMap(),wallBandUploads=new WeakMap();
   const wallLittleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
