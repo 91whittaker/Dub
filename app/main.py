@@ -9,6 +9,7 @@ YouTube's Terms of Service or copyright law.
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import re
@@ -43,7 +44,22 @@ RATE_LIMIT = int(os.environ.get("DUB_RATE_LIMIT", 10))  # jobs per window per IP
 RATE_WINDOW = int(os.environ.get("DUB_RATE_WINDOW", 600))  # seconds
 WORKERS = int(os.environ.get("DUB_WORKERS", 2))
 COOKIES_FILE = os.environ.get("DUB_COOKIES_FILE")  # optional, see README
+def _networks(value: str) -> tuple:
+    return tuple(ipaddress.ip_network(part.strip()) for part in value.split(",") if part.strip())
+
+
 TRUST_PROXY = os.environ.get("DUB_TRUST_PROXY") == "1"
+TRUSTED_PROXY_NETWORKS = _networks(os.environ.get("DUB_TRUSTED_PROXY_NETWORKS", "")) if TRUST_PROXY else ()
+RENDER_EDGE_HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").lower()
+# Opt in only on a verified Render free web service that cannot receive
+# private-network connections; reassess before changing hosting or plan.
+RENDER_EDGE_IPS = (
+    os.environ.get("DUB_RENDER_EDGE_MODE") == "free-web-v1"
+    and os.environ.get("RENDER", "").lower() == "true"
+    and RENDER_EDGE_HOST.endswith(".onrender.com")
+)
+RENDER_PRIVATE_PEERS = _networks("10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7")
+
 
 QUALITIES = {
     "mp3": {"128", "192", "256", "320"},
@@ -70,6 +86,8 @@ media_fetch_lock = threading.Lock()
 active_videos: set[str] = set()
 rate_lock = threading.Lock()
 hits: dict[tuple[str, str], deque] = defaultdict(deque)
+last_rate_sweep = 0.0
+rate_identity_modes: set[str] = set()
 
 
 # ---------------------------------------------------------------- models
@@ -84,18 +102,69 @@ class JobRequest(BaseModel):
 
 
 # ---------------------------------------------------------------- helpers
+def _parse_ip(value: str):
+    if not value or "%" in value or len(value) > 45:
+        return None
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    return getattr(address, "ipv4_mapped", None) or address
+
+
+def _in_networks(address, networks) -> bool:
+    return address is not None and any(address.version == net.version and address in net for net in networks)
+
+
+def _client_identity(request: Request) -> tuple[str, str]:
+    peer_text = request.client.host if request.client else "unknown"
+    peer = _parse_ip(peer_text)
+    forward = request.headers.getlist("x-forwarded-for")
+    hops = ",".join(forward).split(",") if len(forward) <= 2 and sum(map(len, forward)) <= 2048 else []
+    if len(hops) > 16:
+        hops = []
+    if (
+        RENDER_EDGE_IPS and hops and len(forward) == 1
+        and _in_networks(peer, RENDER_PRIVATE_PEERS)
+        and [h.lower() for h in request.headers.getlist("host")] == [RENDER_EDGE_HOST]
+    ):
+        ray = request.headers.getlist("cf-ray")
+        sources = request.headers.getlist("cf-connecting-ip")
+        edge_ip = _parse_ip(sources[0].strip()) if len(sources) == 1 else None
+        first_hop = _parse_ip(hops[0].strip())
+        # Render documents the first address as the client; additionally
+        # require the Cloudflare edge's independent client address to agree.
+        if len(ray) == 1 and re.fullmatch(r"[0-9a-fA-F]{16,32}-[A-Z]{3}", ray[0]):
+            if edge_ip is not None and edge_ip.is_global and edge_ip == first_hop:
+                return str(edge_ip), "render_edge"
+    if _in_networks(peer, TRUSTED_PROXY_NETWORKS):
+        for hop in reversed(hops):
+            address = _parse_ip(hop.strip())
+            if address is None:
+                break
+            if not _in_networks(address, TRUSTED_PROXY_NETWORKS):
+                return str(address), "configured_edge"
+    return str(peer) if peer is not None else peer_text, "connection"
+
+
 def client_ip(request: Request) -> str:
-    if TRUST_PROXY:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    return _client_identity(request)[0]
 
 
 def check_rate(request: Request, bucket: str, limit: int) -> None:
-    key = (client_ip(request), bucket)
-    now = time.time()
+    global last_rate_sweep
+    client, mode = _client_identity(request)
+    key = (client, bucket)
+    now = time.monotonic()
     with rate_lock:
+        if mode not in rate_identity_modes:
+            rate_identity_modes.add(mode)
+            # No request values or client addresses are written to logs.
+            logging.getLogger("uvicorn.error").info("dub rate-limit identity mode=%s", mode)
+        if now - last_rate_sweep >= min(60, RATE_WINDOW):
+            for stale in [k for k, entries in hits.items() if not entries or now - entries[-1] >= RATE_WINDOW]:
+                hits.pop(stale, None)
+            last_rate_sweep = now
         q = hits[key]
         while q and now - q[0] >= RATE_WINDOW:
             q.popleft()
