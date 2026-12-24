@@ -2510,7 +2510,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     });
   }
   function syncVisibleLufsRail(t,frames){
-    const finalWindows=!editPair&&audio.ended&&seekPreview===null&&summaryResult?{m:summaryResult.finalM,s:summaryResult.finalS}:null;
+    const finalWindows=!micActive()&&!editPair&&audio.ended&&seekPreview===null&&summaryResult?{m:summaryResult.finalM,s:summaryResult.finalS}:null;
     const measuredFrame=frames.at(-1);
     const recent=measuredFrame&&measuredFrame.t<=t+.001&&t-measuredFrame.t<=.24;
     showLufs(finalWindows??(recent?measuredFrame.lufs:null));
@@ -2553,7 +2553,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const [x,y]=at(selectedPeak.t,0);mc.strokeStyle='#f4fbff';mc.lineWidth=1;
       mc.beginPath();mc.moveTo(x-4,y+18);mc.lineTo(x+4,y+18);mc.stroke();
     }
-    if(audio.ended&&seekPreview===null&&lastPoint&&frames.length&&t-frames[frames.length-1].t<=.10){
+    if(!micActive()&&audio.ended&&seekPreview===null&&lastPoint&&frames.length&&t-frames[frames.length-1].t<=.10){
       const [endX]=at(t,0);mc.strokeStyle=chartRmsCyan;mc.beginPath();mc.moveTo(...lastPoint);mc.lineTo(endX,lastPoint[1]);mc.stroke();
     }
     const rms=latest===null?'— dBFS':latest<=-90?'≤ −90 dBFS':Math.round(latest)+' dBFS';
@@ -4554,6 +4554,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
     switching=false;resetSeek();play.disabled=seek.disabled=true;
     status.textContent='This browser cannot play that file. Try MP3, M4A or WAV.';cancel();
   });
+  function resetMicPeakMarks(){
+    selectedPeak=null;visiblePeakMarks=[];peakDetail.textContent='Tap a peak mark to see its time and level.';
+  }
   function setMicButton(){
     micButton.textContent=liveMic?'Stop Mic':micPending?'Cancel Mic':'Mic';
     micButton.setAttribute('aria-pressed',String(micActive()));
@@ -4566,7 +4569,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(saved){
       saved.node.disconnect();
       saved.stream.getTracks().forEach(track=>track.stop());
-      cancel();clear();resetRegion();syncLufs(true,false);
+      cancel();clear();resetMicPeakMarks();resetRegion();syncLufs(true,false);
       peakInspector.hidden=true;
       const hasFile=Boolean(audio.getAttribute('src'))&&!primingPickerMedia()&&!audio.error;
       play.disabled=!hasFile||audio.readyState<1;
@@ -4603,7 +4606,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       // Analysis only: microphone audio never enters the speaker/monitor bus.
       node.connect(analysisInput);
       waitingForFile=null;clearTimeout(playbackWatch);
-      audio.pause();cancel();resetSeek();clear();
+      audio.pause();cancel();resetSeek();clear();resetMicPeakMarks();
       liveMic={node,stream,t0:ctx.currentTime};micPending=false;
       for(const track of tracks)track.addEventListener('ended',()=>{
         if(liveMic?.stream===stream&&!tracks.some(t=>t.readyState==='live'))stopMic('Microphone disconnected.');
