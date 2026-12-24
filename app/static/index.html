@@ -1446,8 +1446,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
     scopeLast=time;
     while(scopeRows.length>52||time-scopeRows[0].t>scopeSpan)scopeRows.shift();
   }
+  function scopeRuns(points){
+    const runs=[];
+    for(const point of points){
+      const current=runs.at(-1),previous=current?.at(-1)?.row;
+      if(!previous||point.row.t-previous.t>.16||point.row.rate!==previous.rate)runs.push([point]);
+      else current.push(point);
+    }
+    return runs;
+  }
   function drawScope(w,h){
-    const rows=scopeHeld??scopeRows,tip=rows.at(-1),ms=Number(scopeTime.value),a=47,b=Math.max(a+10,w-46),dx=Math.min(32,w*.10),root=h*.71,back=h*.48,dy=h*.155;
+    const rows=scopeHeld??scopeRows,tip=rows.at(-1),ms=Number(scopeTime.value);
     let pk=0,tipPeak=0;
     const points=rows.map(row=>{
       const n=Math.min(row.v.length,Math.max(2,Math.round(ms*row.rate/1000))),start=row.v.length-n;
@@ -1457,51 +1466,76 @@ $("#fileForm").addEventListener("submit", async (event) => {
       return {row,start,n};
     });
     const vertical=[.025,.05,.1,.25,.5,1,2,4].find(v=>v>=pk)??Math.ceil(pk);
-    const proj=(x,age,v)=>[a+(b-a)*x+dx*age,root-back*age-dy*v/vertical];
-    const segment=(p,q)=>{c.beginPath();c.moveTo(...p);c.lineTo(...q);c.stroke();};
-    c.font='10px ui-monospace, monospace';c.fillStyle='#b8cde5';c.lineWidth=1;
-    for(const x of [0,.25,.5,.75,1]){
-      const origin=proj(x,0,0);c.strokeStyle='#294461';segment(origin,proj(x,1,0));
-      c.fillText((ms*x).toLocaleString('en-US')+(x===1?' ms':''),origin[0]-3,h-13);
+    const yaw=depthYaw*2*Math.PI+.28,cs=Math.cos(yaw),sn=Math.sin(yaw);
+    const zoom=depthScale,worldW=w*.74,worldZ=Math.min(w*.46,h*.65),height=h*.185;
+    const proj=(x,age,v)=>{
+      const u=(x-.5)*worldW,z=(.5-age)*worldZ,cross=-u*sn+z*cs,y=v*height;
+      return [w*.5+depthX+(u*cs+z*sn)*zoom,h*.49+depthY+(.49*cross-.87*y)*zoom,.87*cross+.49*y];
+    };
+    const line=(a,b)=>{c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.stroke();};
+    c.lineWidth=1;c.strokeStyle='#273d58';
+    for(let i=0;i<=4;i++)line(proj(i/4,0,-1.2),proj(i/4,1,-1.2));
+    for(let i=0;i<=3;i++)line(proj(0,i/3,-1.2),proj(1,i/3,-1.2));
+    const faces=[];
+    const add=(a,b,c,d,ink,edge=false)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,edge});
+    const palette=Array.from({length:32},(_,j)=>{const q=j/31;return 'rgb('+Math.round(21+34*q)+','+Math.round(58+137*q)+','+Math.round(115+140*q)+')';});
+    const cols=Math.max(32,Math.min(93,Math.floor(w*.26)));
+    for(const run of scopeRuns(points)){
+      if(run.length<2)continue; // Leave a single measured trace as a trace, not a fabricated volume.
+      const vertices=run.map(({row,start,n})=>{
+        const age=clip((tip.t-row.t)/scopeSpan);
+        return Array.from({length:cols+1},(_,i)=>{
+          const x=i/cols,v=row.v[start+Math.round(x*(n-1))]/vertical;
+          return {v,top:proj(x,age,v),base:proj(x,age,-1.2)};
+        });
+      });
+      for(let k=1;k<vertices.length;k++){
+        const a=vertices[k-1],b=vertices[k];
+        for(let i=0;i<cols;i++){
+          const p=a[i],q=a[i+1],r=b[i+1],s=b[i];
+          const tone=Math.max(0,Math.min(31,Math.round(14+9*(p.v+q.v+r.v+s.v)/4+4*(q.v-p.v)+4*(r.v-q.v))));
+          add(p.top,q.top,r.top,s.top,palette[tone],true);
+        }
+        for(const i of [0,cols])add(a[i].top,b[i].top,b[i].base,a[i].base,'#123657',true);
+        add(a[0].base,a[cols].base,b[cols].base,b[0].base,'#10253d');
+      }
+      for(const edge of [vertices[0],vertices.at(-1)]){
+        for(let i=0;i<cols;i++){const a=edge[i],b=edge[i+1];add(a.top,b.top,b.base,a.base,'#163d63',true);}
+      }
     }
-    for(let i=3;i>=0;i--){
-      const l=proj(0,i/3,0),r=proj(1,i/3,0);
-      c.strokeStyle=i?'#213650':'#52637a';segment(l,r);
-      c.fillText(i?'−'+i+' s':'Now',r[0]+4,r[1]+3);
+    faces.sort((a,b)=>a.z-b.z);
+    for(const f of faces){
+      c.beginPath();for(let i=0;i<4;i++){const p=f.p[i];i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]);}
+      c.closePath();c.fillStyle=f.ink;c.fill();
+      // Cover subpixel cracks without a wire grid; edges remain opaque.
+      if(f.edge){c.strokeStyle=f.ink;c.lineWidth=.58;c.stroke();}
     }
-    for(const v of [-vertical,0,vertical]){
-      const q=proj(0,0,v);c.strokeStyle='#5c7c91';segment([a-4,q[1]],[a,q[1]]);
-      c.fillText((v>0?'+':'')+String(v),3,q[1]+3);
+    if(tip&&(cs>0||rows.length===1)){
+      const {start,n}=points.at(-1),cols=Math.max(35,Math.floor(w*.77));
+      const paintAt=(i,first)=>{const p=proj(i/(n-1),0,tip.v[start+i]/vertical);first?c.moveTo(p[0],p[1]):c.lineTo(p[0],p[1]);};
+      c.beginPath();
+      if(n<=cols){for(let i=0;i<n;i++)paintAt(i,i===0);}
+      else for(let j=0;j<cols;j++){
+        const k=Math.floor(j*n/cols),end=Math.floor((j+1)*n/cols);
+        let lo=k,hi=k;
+        for(let i=k+1;i<end;i++){if(tip.v[start+i]<tip.v[start+lo])lo=i;if(tip.v[start+i]>tip.v[start+hi])hi=i;}
+        paintAt(Math.min(lo,hi),j===0);if(lo!==hi)paintAt(Math.max(lo,hi),false);
+      }
+      c.strokeStyle='#78fff0';c.lineWidth=1.25;c.stroke();
+    }
+    c.font='10px ui-monospace, monospace';c.fillStyle='#c2daee';
+    const label=(txt,p)=>c.fillText(txt,Math.max(3,Math.min(w-c.measureText(txt).width-3,p[0])),Math.max(11,Math.min(h-4,p[1])));
+    for(const [x,txt] of [[0,'0 ms'],[.5,String(ms/2)],[1,ms+' ms']]){
+      const p=proj(x,0,-1.2);label(txt,[p[0],p[1]+15]);
+    }
+    for(const [age,txt] of [[0,scopeHeld?'Latest':'Now'],[1,'−3 s']]){
+      const p=proj(1,age,-1.2);label(txt,[p[0]+3,p[1]-5]);
     }
     if(!tip){
       c.font='13px system-ui,sans-serif';c.textAlign='center';
-      c.fillText('Play a file, test signal, or mic to see a waveform.',w/2,h*.37,w-18);c.textAlign='left';
-    }else{
-      const cols=Math.max(30,Math.min(220,Math.floor(b-a)));
-      for(const {row,start,n} of points){
-        const age=clip((tip.t-row.t)/scopeSpan),recent=row===tip;
-        const series=[];
-        if(n<=cols*1.5){
-          for(let i=0;i<n;i++)series.push([i/(n-1),row.v[start+i]]);
-        }else{
-          // Keep actual minimum and maximum in time order; never invent a peak.
-          for(let j=0;j<cols;j++){
-            const k=Math.floor(j*n/cols),end=Math.floor((j+1)*n/cols);
-            let lo=k,hi=k;
-            for(let i=k+1;i<end;i++){if(row.v[start+i]<row.v[start+lo])lo=i;if(row.v[start+i]>row.v[start+hi])hi=i;}
-            for(const i of lo===hi?[lo]:lo<hi?[lo,hi]:[hi,lo])series.push([i/(n-1),row.v[start+i]]);
-          }
-        }
-        const trace=()=>{
-          c.beginPath();for(const [i,q] of series){const point=proj(i,age,q);if(i===series[0][0])c.moveTo(...point);else c.lineTo(...point);}
-        };
-        trace();c.lineTo(...proj(1,age,0));c.lineTo(...proj(0,age,0));c.closePath();
-        c.fillStyle=recent?'rgba(46,212,225,.12)':'rgba(50,130,237,.028)';c.fill();
-        trace();c.strokeStyle=recent?'#60f7ef':'rgba(71,155,255,'+(.19+.28*(1-age))+')';
-        c.lineWidth=recent?1.65:1;c.stroke();
-      }
+      c.fillText('Play audio, a test signal, or mic to see a waveform.',w/2,h*.36,w-18);c.textAlign='left';
     }
-    const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono sample peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz':'Mono sample level · waiting for input';
+    const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · Height ±'+vertical:'Mono sample level · waiting for input';
     if(scopeReading.textContent!==reading)scopeReading.textContent=reading;
     syncScopeButtons();
   }
@@ -1597,7 +1631,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     for(const id of depthPoints.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
     depthPoints.clear();
   }
-  const canOrbitDepth=()=>!scopeMode&&!flatMode&&!useColorSurface;
+  const canOrbitDepth=()=>!flatMode&&!useColorSurface;
   let flatSwipe=null;
   function openRaisedFromSpectrum(){
     if(!flatMode||regionView)return;
@@ -1807,7 +1841,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const canRotate=canOrbitDepth();
     if(!canRotate&&depthExplore)resetDepth();
     depthTools.hidden=!canRotate&&!useColorSurface;
-    const gestureHint=useColorSurface
+    const gestureHint=scopeMode?'Drag to rotate. Two fingers (or Shift + drag) to pan. Pinch to zoom. Tap to reset.':useColorSurface
       ?'Swipe sideways (or press Left or Right) for 2D Spectrum. Tap to return to raised.'
       :useSurface
       ?'Swipe to rotate. Two fingers to pan or zoom. Tap to reset, or switch raised/flat at the default angle.'
@@ -1842,7 +1876,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     if(canRotate||useColorSurface)canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
     if(frozen||flatMode||canRotate||useColorSurface)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
-    canvas.setAttribute('aria-label',scopeMode?'Waveform waterfall: milliseconds across, signed sample amplitude up and down, and recent waveform slices receding into the past.':frozen
+    canvas.setAttribute('aria-label',scopeMode?'Solid waveform waterfall: milliseconds across, signed amplitude vertical, and past traces in depth. Drag to rotate; Shift and arrow keys pan.':frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
       :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter to return to raised 3D.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
@@ -4333,7 +4367,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     flatSwipe=null;
     const mode=views.value.split('+')[0];
     const nextScope=mode==='scope';
-    if(nextScope!==scopeMode){scopeMode=nextScope;clearScope();}
+    if(nextScope!==scopeMode){scopeMode=nextScope;resetDepth();clearScope();}
     scopeTools.hidden=!scopeMode;
     const nextFlat=mode==='2d';
     const nextSideways=mode==='sideways';
