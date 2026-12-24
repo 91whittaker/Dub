@@ -2829,7 +2829,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
                 cloth=mix(cloth,vec3(${surfaceIce.map(n=>(n/255).toFixed(8)).join(",")}),frost);
                 // Antialias the tiny core around ceiling-touching vertices
                 // without giving a merely near-ceiling crest a white core.
-                float core=smoothstep(0.26,0.49,clothCeiling)*smoothstep(0.921,0.947,height); if(clothPosition.z<0.0)core=max(core,smoothstep(0.26,0.50,clothCeiling)*smoothstep(0.81,0.865,height));
+                float core=smoothstep(0.08,0.25,clothCeiling)*smoothstep(0.921,0.947,height); if(clothPosition.z<0.0)core=max(core,smoothstep(0.26,0.50,clothCeiling)*smoothstep(0.81,0.865,height));
                 cloth=mix(cloth,vec3(1.0),core);
               }
               gl_FragColor=vec4(cloth,exitFade);
@@ -2838,12 +2838,58 @@ $("#fileForm").addEventListener("submit", async (event) => {
         });
         const mesh=new T.Mesh(G,material);mesh.frustumCulled=false;
         const scene=new T.Scene();scene.add(mesh);
+        // Depth-tested minimum cap footprint. Tiny real hits must not vanish
+        // when the bevel lands between pixels on a low-res WebGL buffer.
+        const capG=new T.BufferGeometry(),capPositions=new T.BufferAttribute(new Float32Array(maxV*3),3).setUsage(T.DynamicDrawUsage);
+        capG.setAttribute('position',capPositions);capG.setDrawRange(0,0);
+        const capM=new T.ShaderMaterial({transparent:true,depthTest:true,depthWrite:false,
+          defines:{...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
+          uniforms:{surfaceSlide:material.uniforms.surfaceSlide,surfaceCamera:material.uniforms.surfaceCamera,surfacePan:material.uniforms.surfacePan},
+          vertexShader:`
+            uniform float surfaceSlide;
+            uniform vec4 surfaceCamera;
+            uniform vec2 surfacePan;
+            varying float capOpacity;
+            void main(){
+              float age=position.z;
+              #ifdef CLOSED_SURFACE_CONE
+              if(age>0.0)age+=surfaceSlide/6.0;
+              #else
+              age+=surfaceSlide/6.0;
+              #endif
+              capOpacity=1.0-smoothstep(${surfaceTailStart},${surfaceTailEnd},age);
+              float y=position.y*capOpacity, h=y/0.37;
+              vec2 screen;float z;
+              if(surfaceCamera.w>0.0){
+                float rx=(position.x-0.5)*surfaceCamera.x+(age-0.5)*surfaceCamera.y;
+                float rz=(age-0.5)*surfaceCamera.x-(position.x-0.5)*surfaceCamera.y;
+                float distance=1.46+rz*0.83516465-y*0.55;
+                screen=vec2(0.5,0.47)+surfaceCamera.z*vec2(rx*0.82,-(rz*0.55+y*0.83516465)*1.12)/distance+surfacePan;
+                z=0.87*rz-0.20*h;
+              }else{
+                screen=vec2(0.50+(position.x-0.50)*0.87*(1.0-0.53*age)+0.045*age,
+                    0.84-0.58*age-h*(0.38-0.15*age));
+                z=1.30*(age-0.5)-0.20*h;
+              }
+              gl_Position=age>=${surfaceTailEnd}?vec4(2.0,2.0,2.0,1.0):vec4(2.0*screen.x-1.0,1.0-2.0*screen.y,z-0.004,1.0);
+              gl_PointSize=4.0;
+            }
+          `,
+          fragmentShader:`
+            varying float capOpacity;
+            void main(){
+              vec2 q=abs(gl_PointCoord-0.5);
+              if(q.y>0.37 || q.x+0.42*q.y>0.50) discard;
+              gl_FragColor=vec4(1.0,1.0,1.0,capOpacity);
+            }
+          `});
+        const caps=new T.Points(capG,capM);caps.frustumCulled=false;caps.renderOrder=1;caps.visible=false;scene.add(caps);
         el.addEventListener('webglcontextlost',event=>{
           event.preventDefault();surfaceUnavailable=true;el.hidden=true;
           surfaceGPU=null;if(useSurface||flatMode)paint();
         },{once:true});
         canvas.after(el);
-        surfaceGPU={T,el,r,G,attrs,index,scene,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
+        surfaceGPU={T,el,r,G,attrs,index,scene,caps,capG,capPositions,camera:new T.Camera(),software,slide:material.uniforms.surfaceSlide,blue:material.uniforms.surfaceBlue,flat:material.uniforms.surfaceFlat,view:material.uniforms.surfaceCamera,pan:material.uniforms.surfacePan,plane:material.uniforms.surfacePlane,edgeAA,W:0,H:0,d:0,builtAt:null,lastPresent:-Infinity};
         if(useSurface||flatMode)paint();
       }catch(e){r?.dispose();el.remove();surfaceGPU=null;surfaceUnavailable=true;if(useSurface||flatMode)paint();}
     }).catch(()=>{surfaceUnavailable=true;if(useSurface||flatMode)paint();});
@@ -2923,7 +2969,23 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     r.render(u.scene,u.camera);
   }
-  const surfaceAttacks=new WeakMap(),surfaceCrests=new WeakMap();
+  const surfaceAttacks=new WeakMap(),surfaceCrests=new WeakMap(),surfaceCeilings=new WeakMap();
+  function surfaceCeilingSignature(frame){
+    if(!frame)return '';
+    const prev=surfaceCeilings.get(frame);if(prev!==undefined)return prev;
+    // Use the uncompressed measurements. Motion thresholds intentionally
+    // saturate much earlier and cannot tell a near-peak from a ceiling hit.
+    let sig='';
+    for(const key of ['v','surfaceFine','upper']){
+      const values=frame[key];sig+='|';
+      if(values)for(let i=0;i<values.length;i++)if(values[i]>=1)sig+=i+',';
+    }
+    surfaceCeilings.set(frame,sig);
+    return sig;
+  }
+  function surfaceCeilingTransition(previous,frame){
+    return Boolean(previous&&frame&&surfaceCeilingSignature(previous)!==surfaceCeilingSignature(frame));
+  }
   function measuredSurfaceCrest(previous,frame,next){
     if(!previous||!next||frame.t-previous.t>.18||next.t-frame.t>.18)return false;
     const cached=surfaceCrests.get(frame);
@@ -3124,7 +3186,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const attack=risingSurfaceFrame(previousFrame,f);
         // Preserve the first observation in each fixed bucket, every real rise,
         // and the forming live tip. Older rows never change neighbors by age.
-        if(slot!==previousSlot||attack||measuredSurfaceCrest(previousFrame,f,input[i+1])||f===frames.at(-1))run.push(f);
+        const ceilingEdge=!colorOnly&&!heat3D&&surfaceCeilingTransition(previousFrame,f);
+        if(slot!==previousSlot||attack||ceilingEdge||measuredSurfaceCrest(previousFrame,f,input[i+1])||f===frames.at(-1))run.push(f);
         previousFrame=f;previousSlot=slot;
       }
       if(run.length>1||(surfaceConePreview&&!colorOnly&&run.length===1&&run[0]===frames.at(-1)))runs.push(run);
@@ -3263,6 +3326,19 @@ $("#fileForm").addEventListener("submit", async (event) => {
           }
         }
       }
+      const {caps,capG,capPositions}=surfaceGPU;
+      let capCount=0;
+      if(!colorOnly&&!heat3D){
+        const roof=Math.fround(.37),points=capPositions.array;
+        for(let i=0;i<count*3;i+=3)if(pos[i+1]===roof&&pos[i+2]<surfaceTailEnd){
+          const k=3*capCount++;
+          points[k]=pos[i];points[k+1]=pos[i+1];points[k+2]=pos[i+2];
+        }
+      }
+      caps.visible=capCount>0;capG.setDrawRange(0,capCount);
+      if(capCount){
+        capPositions.clearUpdateRanges();capPositions.addUpdateRange(0,capCount*3);capPositions.needsUpdate=true;
+      }
       if(count)for(const a of Object.values(attrs)){
         if(colorOnly&&a===attrs.normal)continue;
         a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;
@@ -3336,16 +3412,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
       // Retain measured knots and split at discontinuities before evaluating any derivative.
       const runs=[];let run=[],previousTime=null,lastDrawn=-Infinity;
       const taperPreview=surfaceConePreview&&!colorOnly&&strips.length===1;
-      const latestFrame=frames.at(-1);
+      const latestFrame=frames.at(-1);let previousMeasured=null;
       for(const f of frames){
         if(!Number.isFinite(f.t)||f.t<t-span||f.t>t+.001)continue;
         if(previousTime!==null&&f.t-previousTime>.18){
-          if(run.length>1)runs.push(run);run=[];lastDrawn=-Infinity;
+          if(run.length>1)runs.push(run);run=[];lastDrawn=-Infinity;previousMeasured=null;
         }
         previousTime=f.t;
         const age=taperPreview&&f===latestFrame?0:Math.max(0,t-f.t);
         const step=age>3?.180:age>1.5?.120:.060;
-        if(f.t-lastDrawn>=step||f===latestFrame){run.push({f,age});lastDrawn=f.t;}
+        const ceilingEdge=!colorOnly&&!heat3D&&surfaceCeilingTransition(previousMeasured,f);
+        if(f.t-lastDrawn>=step||ceilingEdge||f===latestFrame){run.push({f,age});lastDrawn=f.t;}
+        previousMeasured=f;
       }
       if(run.length>1||(taperPreview&&run.length===1&&run[0].f===latestFrame))runs.push(run);
       const oldest=runs[0]?.[0];
@@ -3809,7 +3887,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         if(seekPreview===null)measureLiveAttacks(frame);
         attackNow=Boolean(frame.attackBands?.size);
       }
-      if(useSurface&&surfaceGPU&&(frame.attackBands?.size||risingSurfaceFrame(history.at(-1),frame)))surfaceKickPending=true;
+      if(useSurface&&surfaceGPU&&(frame.attackBands?.size||risingSurfaceFrame(history.at(-1),frame)||
+          (!useColorSurface&&!heat3D&&surfaceCeilingTransition(history.at(-1),frame))))surfaceKickPending=true;
       history.push(frame);remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200)){
         const outgoing=history.shift();
