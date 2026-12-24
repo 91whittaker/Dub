@@ -649,17 +649,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <details id="dubSignalGenerator" class="dv-guide dv-signal-generator">
       <summary>Signal generator</summary>
       <div class="dv-signal-controls">
-        <label for="dubSignalPreset">Signal
-          <select id="dubSignalPreset">
-            <option value="tone">Live tone</option>
-            <option value="1000">1 kHz</option>
-            <option value="15000">15 kHz</option>
-            <option value="17500">17.5 kHz</option>
-            <option value="19500">19.5 kHz</option>
-            <option value="19900">19.9 kHz</option>
-            <option value="sweep">Sweep · 10–19.9 kHz</option>
-          </select>
-        </label>
         <label for="dubSignalWave">Waveform
           <select id="dubSignalWave">
             <option value="sine">Sine</option>
@@ -674,7 +663,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
           <input id="dubSignalSwipe" type="range" min="0" max="2000" step="1" value="1133" aria-valuetext="1,000 hertz" aria-label="Live signal frequency">
           <output id="dubSignalSwipeValue" for="dubSignalSwipe">1,000 Hz</output>
         </label>
-        <button id="dubSignalLoad" type="button">Load test signal</button>
+        <button id="dubSignalLoad" type="button">Play test</button>
+        <button id="dubSignalSweep" type="button">10–19.9 kHz Sweep</button>
         <button id="dubSignalStop" type="button" disabled>Stop test</button>
         <label class="dv-signal-monitor"><input id="dubSignalMonitor" type="checkbox" disabled> Listen quietly</label>
       </div>
@@ -4266,7 +4256,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     regionLegend.classList.toggle('dv-rainbow-scale',(flatMode||useColorSurface)&&rainbow3D);
     flatControls();paint();
   });
-  const signalPanel=byId('dubSignalGenerator'),signalPreset=byId('dubSignalPreset'),signalHz=byId('dubSignalHz'),
+  const signalPanel=byId('dubSignalGenerator'),signalSweep=byId('dubSignalSweep'),signalHz=byId('dubSignalHz'),
     signalLoad=byId('dubSignalLoad'),signalStop=byId('dubSignalStop'),signalMonitor=byId('dubSignalMonitor'),signalStatus=byId('dubSignalStatus');
   const signalSwipe=byId('dubSignalSwipe'),signalSwipeRow=byId('dubSignalSwipeRow'),signalSwipeValue=byId('dubSignalSwipeValue');
   const signalWave=byId('dubSignalWave');
@@ -4356,8 +4346,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     signalLoad.disabled=Boolean(activeSignal)||signalBusy;
     signalStop.disabled=!activeSignal||signalBusy;
     signalMonitor.disabled=!activeSignal||signalBusy;
-    const sweep=activeSignal?!activeSignal.live:signalPreset.value==='sweep';
-    signalPreset.disabled=Boolean(activeSignal)||signalBusy;
+    const sweep=Boolean(activeSignal&&!activeSignal.live);
+    signalSweep.disabled=Boolean(activeSignal)||signalBusy;
     signalWave.disabled=signalBusy||sweep;
     const noise=signalWave.value==='white';
     signalHz.disabled=signalBusy||sweep||noise;
@@ -4380,30 +4370,23 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     describeSignal(false);signalControls();
   });
-  signalPreset.addEventListener('change',()=>{
-    if(signalPreset.value!=='tone'&&signalPreset.value!=='sweep')updateSignalFrequency(Number(signalPreset.value));
-    if(!activeSignal)startSignal();
-    signalControls();
-  });
   function activateToneControl(){
     if(!activeSignal)startSignal();
     else if(activeSignal.live&&audio.paused&&!signalBusy)void startViewerPlayback();
   }
   signalHz.addEventListener('input',()=>{
-    if(!activeSignal)signalPreset.value='tone';
     updateSignalFrequency(signalHz.valueAsNumber);
   });
   signalHz.addEventListener('change',activateToneControl);
   signalSwipe.addEventListener('input',()=>{
-    if(!activeSignal)signalPreset.value='tone';
     updateSignalFrequency(Math.round(signalMin*Math.exp(Number(signalSwipe.value)*signalLog/signalSteps)),true);
     activateToneControl();
   });
   updateSignalFrequency(signalHz.valueAsNumber);
   signalMonitor.addEventListener('change',setSignalMonitor);
-  function startSignal(){
+  function startSignal(sweep=false){
     if(activeSignal||signalBusy||!bpmMode()||localRequest?.mode==='convert')return;
-    const sweep=signalPreset.value==='sweep',wave=signalWave.value,hz=signalHz.valueAsNumber;
+    const wave=signalWave.value,hz=signalHz.valueAsNumber;
     if(!sweep&&wave!=='white'&&(!Number.isInteger(hz)||hz<20||hz>20000)){
       signalStatus.textContent='Enter a whole frequency from 20 to 20,000 Hz.';signalHz.focus();return;
     }
@@ -4422,7 +4405,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
     void startViewerPlayback();
     void unlock.then(ok=>{if(ok&&epoch===signalEpoch&&activeSignal?.url===url)setSignalMonitor();});
   }
-  signalLoad.addEventListener('click',startSignal);
+  signalLoad.addEventListener('click',()=>startSignal());
+  signalSweep.addEventListener('click',()=>startSignal(true));
   function discardSignal(parkFile){
     const saved=activeSignal;if(!saved)return;
     const epoch=++signalEpoch;
