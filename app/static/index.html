@@ -1490,9 +1490,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const runs=scopeRuns(points),flow=scopeFlow(rows),prev=rows.at(-2),offset=scopeOffset();
     const edgeZ=tip?(flow<1?prev.z+(tip.z-prev.z)*flow:tip.z)+offset:0;
     const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset);
-    c.lineWidth=1;c.strokeStyle='#273d58';
-    for(let i=0;i<=4;i++)line(proj(i/4,0,0),proj(i/4,1,0));
-    for(let i=0;i<=3;i++)line(proj(0,i/3,0),proj(1,i/3,0));
+    c.lineWidth=1;
     const faces=[];
     const add=(a,b,c,d,ink,edge=false)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,edge});
     const palette=Array.from({length:32},(_,j)=>{const q=j/31;return 'rgb('+Math.round(21+34*q)+','+Math.round(58+137*q)+','+Math.round(115+140*q)+')';});
@@ -1503,7 +1501,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         const forming=row===tip&&flow<1,age=forming?edgeZ:row.z+offset;
         return Array.from({length:cols+1},(_,i)=>{
           const x=i/cols,index=start+Math.round(x*(n-1)),v=(forming?prev.v[index]+(row.v[index]-prev.v[index])*flow:row.v[index])/vertical;
-          return {v,top:proj(x,age,v),base:proj(x,age,0)};
+          return {v,top:proj(x,age,v)};
         });
       });
       for(let k=1;k<vertices.length;k++){
@@ -1513,10 +1511,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const tone=Math.max(0,Math.min(31,Math.round(14+9*(p.v+q.v+r.v+s.v)/4+4*(q.v-p.v)+4*(r.v-q.v))));
           add(p.top,q.top,r.top,s.top,palette[tone],true);
         }
-        for(const i of [0,cols])add(a[i].top,b[i].top,b[i].base,a[i].base,'#123657',true);
-      }
-      for(const edge of [vertices[0],vertices.at(-1)]){
-        for(let i=0;i<cols;i++){const a=edge[i],b=edge[i+1];add(a.top,b.top,b.base,a.base,'#163d63',true);}
       }
     }
     faces.sort((a,b)=>a.z-b.z);
@@ -3402,15 +3396,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
     try{
       let ring=g.scopeRing;
       if(!ring){
-        const slots=100,C=g.software?58:112,V=(4*C+4)*slots;
+        const slots=100,C=g.software?58:112,V=2*C*slots;
         const mesh=new T.BufferGeometry(),p=new Float32Array(V*3),n=new Float32Array(V*3),col=new Float32Array(V*3),indices=[];
         for(const [name,array] of [['position',p],['normal',n],['pigment',col]])mesh.setAttribute(name,new T.BufferAttribute(array,3).setUsage(T.DynamicDrawUsage));
         for(let k=0;k<slots;k++){
-          const o=k*(4*C+4),a=o,b=o+C,c=o+2*C,d=o+3*C;
+          const a=k*2*C,b=a+C;
           const quad=(j,k,l,m)=>indices.push(j,k,l,l,k,m);
-          for(let i=0;i<C-1;i++){quad(a+i,b+i,a+i+1,b+i+1);
-            quad(a+i,a+i+1,c+i,c+i+1);quad(b+i,d+i,b+i+1,d+i+1);}
-          for(const i of [0,C-1])quad(a+i,c+i,b+i,d+i);
+          for(let i=0;i<C-1;i++)quad(a+i,b+i,a+i+1,b+i+1);
         }
         mesh.setIndex(indices);
         const scene=new T.Scene(),object=new T.Mesh(mesh,material);object.frustumCulled=false;scene.add(object);
@@ -3421,7 +3413,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
         leadG.setDrawRange(0,0);const lead=new T.Line(leadG,material);lead.frustumCulled=false;lead.renderOrder=1;scene.add(lead);
         ring=g.scopeRing={slots,C,mesh,p,n,col,scene,leadG,leadP,leadN,leadRow:null,leadMs:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
       }
-      const {C,mesh,p,n,col,used,free}=ring,block=4*C+4;
+      const {C,mesh,p,n,col,used,free}=ring,block=2*C;
       const pairs=new Map();
       for(const run of runs)for(let k=1;k<run.length;k++)pairs.set(run[k].row,[run[k-1],run[k]]);
       if(!pairs.size){el.hidden=true;return false;}
@@ -3439,12 +3431,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
           const left=q.start+Math.round(Math.max(0,i-1)*(q.n-1)/(C-1)),right=q.start+Math.round(Math.min(C-1,i+1)*(q.n-1)/(C-1));
           const slope=(raw[right]-raw[left])/vertical*C*.16,nn=Math.hypot(slope,1);
           const color=surfaceRaisedBluePigment[Math.round(clip(.62+.23*v)*64)];
-          const k=(slot*block+j*C+i)*3,k0=k+2*C*3;
-          p[k]=p[k0]=x;p[k+1]=v;p[k0+1]=0;p[k+2]=p[k0+2]=q.row.z;
+          const k=(slot*block+j*C+i)*3;
+          p[k]=x;p[k+1]=v;p[k+2]=q.row.z;
           n[k]=-slope/nn;n[k+1]=1/nn;n[k+2]=0;
-          n[k0]=0;n[k0+1]=-1;n[k0+2]=0;
           col[k]=color[0];col[k+1]=color[1];col[k+2]=color[2];
-          col[k0]=.08;col[k0+1]=.22;col[k0+2]=.38;
         }
       }
       if(dirty.length)for(const key of ['position','normal','pigment']){
