@@ -648,8 +648,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <span id="dub2DColorKey" class="dv-2d-key" hidden aria-label="Spectrum levels from minus 83 to minus 14 analyzer decibels. Pure white marks a band at the display ceiling, not waveform clipping." title="Pure white: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.">−83 <i aria-hidden="true"></i> −14 dB</span>
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="3D frequency surface: bass to treble, with connected measured rows of the last six seconds."></canvas>
-      <div id="dubScopePins" class="dv-scope-pins" aria-label="Ceiling hits marked by time along the 3D view" hidden></div>
-      <div id="dubScopeEvents" class="dv-scope-events" aria-label="Ceiling hits within the oscilloscope history" hidden></div>
+      <div id="dubScopePins" class="dv-scope-pins" aria-label="Detected clipping marked along the 3D history" hidden></div>
       <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Linear frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
     </div>
       <aside class="dv-lufs-column dv-meter-pair">
@@ -1452,7 +1451,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   let scopeOrigin=null,scopeHeight=1,scopeHeldOffset=0,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
   const scopeRows=[],scopeSpan=6,scopeGap=.065;
   const scopeTools=byId('dubScopeTools'),scopeTime=byId('dubScopeTime'),scopeFreeze=byId('dubScopeFreeze'),scopeReading=byId('dubScopeReading');
-  const scopeEvents=byId('dubScopeEvents'),scopePins=byId('dubScopePins'),scopeDetail=byId('dubScopeHitDetail'),scopeHitWave=byId('dubScopeHitWave');
+  const scopePins=byId('dubScopePins'),scopeDetail=byId('dubScopeHitDetail'),scopeHitWave=byId('dubScopeHitWave');
   const scopeHitTitle=byId('dubScopeHitTitle'),scopeHitNote=byId('dubScopeHitNote');
   const scopeHitSource="class DubScopeHits extends AudioWorkletProcessor {\n  constructor(){\n    super();\n    this.half=Math.round(sampleRate*.020);this.size=2*this.half+1;\n    this.ring=[new Float32Array(this.size),new Float32Array(this.size)];\n    this.last=[-Infinity,-Infinity];this.pending=[null,null];\n    this.count=0;this.enabled=false;this.generation=0;\n    this.port.onmessage=({data})=>{\n      if(data.generation===this.generation&&this.enabled&&!data.enabled){\n        for(let ch=0;ch<2;ch++)if(this.pending[ch])this.send(this.pending[ch],ch,this.count-1);\n      }\n      if(data.generation!==this.generation||data.enabled!==this.enabled){\n        this.pending.fill(null);this.last.fill(-Infinity);this.count=0;\n      }\n      this.enabled=data.enabled;this.generation=data.generation;\n    };\n  }\n  send(hit,ch,last){\n    const v=new Float32Array(this.size),first=Math.max(0,hit.start),end=Math.min(last,hit.end);\n    for(let j=first;j<=end;j++)v[j-hit.start]=this.ring[ch][j%this.size];\n    this.port.postMessage({generation:this.generation,ch,channels:hit.channels,frame:hit.frame,rate:sampleRate,a:hit.a,center:this.half,validStart:first-hit.start,validEnd:end-hit.start,v},[v.buffer]);\n  }\n  process(inputs){\n    const x=inputs[0];\n    if(!this.enabled||!x?.length)return true;\n    for(let i=0;i<x[0].length;i++,this.count++){\n      const frame=currentFrame+i,ix=this.count%this.size;\n      for(let ch=0;ch<Math.min(x.length,2);ch++){\n        const a=x[ch][i];this.ring[ch][ix]=a;\n        if(Math.abs(a)>=32767/32768&&frame-this.last[ch]>=.12*sampleRate&&!this.pending[ch]){\n          this.last[ch]=frame;this.pending[ch]={frame,a,channels:x.length,start:this.count-this.half,end:this.count+this.half};\n        }\n        const hit=this.pending[ch];\n        if(hit&&this.count>=hit.end){\n          this.send(hit,ch,this.count);\n          this.pending[ch]=null;\n        }\n      }\n    }\n    return true;\n  }\n}\nregisterProcessor('dub-scope-hits-v1',DubScopeHits);\n";
   let scopeHitNode=null,scopeHitBroken=false,scopeHitGeneration=0,scopeHitEnabled=false;
@@ -1530,35 +1529,22 @@ function classifyScopeClip(e){
   const eventTime=e=>{const hit=eventClip(e);return Math.max(0,e.t+(hit?(hit.at-e.center)/e.rate*(e.speed??1):0));};
   const eventLabel=e=>eventClip(e)?'Clipped':Math.abs(e.a)>1.000001?'Over range':'Ceiling hit';
   function updateScopeEvents(t,position){
-    scopeEvents.hidden=!scopeMode;scopePins.hidden=!scopeMode;
+    scopePins.hidden=!scopeMode;
     if(!scopeMode)return;
     const windowHits=scopeFrozenHits??scopeHits.filter(e=>e.t>=t-scopeSpan&&e.t<=t+.05);
-    const clipped=windowHits.filter(e=>eventClip(e));
-    const recent=windowHits.slice(-6);
-    if(clipped.length&&!recent.some(e=>eventClip(e))){recent.shift();recent.unshift(clipped.at(-1));}
-    const events=recent;
-    const key=events.map(e=>e.frame+':'+e.ch).join(',')+'|'+scopeHitBroken;
-    if(key===scopeEventKey){
-      for(let j=0;j<events.length;j++)applyPin(scopePins.children[j],events[j],position);
-      return;
+    const clips=windowHits.filter(e=>eventClip(e)).slice(-6);
+    const key=scopeHitGeneration+'|'+clips.map(e=>e.frame+':'+e.ch).join(',');
+    if(key!==scopeEventKey){
+      scopeEventKey=key;scopePins.replaceChildren();
+      for(const event of clips){
+        const pin=document.createElement('button');pin.type='button';pin.dataset.state='clip';pin.textContent='●';
+        const at=hitTime(eventTime(event));
+        pin.setAttribute('aria-label','Inspect '+hitChannel(event)+' clipping at '+at);
+        pin.title='Clipped · '+at+' · '+hitChannel(event);
+        pin.addEventListener('click',()=>openScopeHit(event,pin));scopePins.append(pin);
+      }
     }
-    scopeEventKey=key;scopeEvents.replaceChildren();scopePins.replaceChildren();
-    const summary=document.createElement('span');
-    summary.className='dv-scope-event-summary';
-    summary.dataset.state=clipped.length?'clip':'hit';
-    summary.textContent=clipped.length?'Clipping detected · red marks a flat top or bottom':events.length?'No clipping confirmed · amber marks ceiling hits or overs':scopeHitBroken?'Ceiling-hit capture unavailable on this browser':'No ceiling hits captured in view';
-    scopeEvents.append(summary);
-    for(const event of events){
-      const b=document.createElement('button');b.type='button';
-      const label=eventLabel(event),at=hitTime(eventTime(event));
-      b.dataset.state=eventClip(event)?'clip':'hit';
-      b.textContent=label+' · '+at+' '+(event.channels===1?'Mono':event.ch===0?'L':'R');
-      b.setAttribute('aria-label','Inspect '+hitChannel(event)+' '+label.toLowerCase()+' at '+at);
-      b.addEventListener('click',()=>openScopeHit(event,b));scopeEvents.append(b);
-      const pin=b.cloneNode();pin.textContent=eventClip(event)?'!':'●';pin.tabIndex=-1;
-      pin.addEventListener('click',()=>openScopeHit(event,b));scopePins.append(pin);
-      applyPin(pin,event,position);
-    }
+    for(let j=0;j<clips.length;j++)applyPin(scopePins.children[j],clips[j],position);
   }
   function applyPin(pin,e,position){
     if(!pin||!position)return;
@@ -4709,7 +4695,7 @@ function classifyScopeClip(e){
     }
     const nextScope=mode==='scope';
     if(nextScope!==scopeMode){scopeMode=nextScope;resetDepth();clearScope();}
-    scopeTools.hidden=!scopeMode;scopeEvents.hidden=!scopeMode;scopePins.hidden=!scopeMode;syncScopeHits();
+    scopeTools.hidden=!scopeMode;scopePins.hidden=!scopeMode;syncScopeHits();
     const nextFlat=mode==='2d';
     const nextSideways=mode==='sideways';
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
