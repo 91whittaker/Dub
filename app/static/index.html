@@ -580,11 +580,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <div class="dv-region-tools">
       <button id="dubInspectPeaks" type="button" hidden aria-controls="dubPeakInspector">Inspect peaks</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
-      <div id="dub2DScale" class="dv-range-choices dv-2d-scale" role="group" aria-label="2D frequency scale" hidden>
-        <button id="dub2DLog" type="button" aria-pressed="true" title="Equal spacing per octave">Log</button>
-        <button id="dub2DLinear" type="button" aria-pressed="false" title="Equal spacing per hertz">Linear</button>
-      </div>
-      <button id="dubFlatQuality" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden>4× pixels</button>
       <button id="dubRegionZoom" type="button" hidden>Zoom selection</button>
       <button id="dubRegionUnzoom" type="button" hidden>Reset zoom</button>
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
@@ -1610,37 +1605,21 @@ $("#fileForm").addEventListener("submit", async (event) => {
   });
 
   const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
-  const scale2D=byId('dub2DScale'),log2D=byId('dub2DLog'),linear2D=byId('dub2DLinear'),
-    zoom2D=byId('dubRegionZoom'),unzoom2D=byId('dubRegionUnzoom'),
+  const zoom2D=byId('dubRegionZoom'),unzoom2D=byId('dubRegionUnzoom'),
     color2D=byId('dub2DColorKey'),color3D=byId('dub3DColorKey');
-  let linear2DMode=false;
-  const linear2DAxes=new WeakMap();
-  function scaleAxis2D(axis){
-    if(!linear2DMode||axis.linear)return axis;
-    if(!linear2DAxes.has(axis))linear2DAxes.set(axis,Object.freeze({...axis,linear:true}));
-    return linear2DAxes.get(axis);
-  }
-  function setScale2D(linear){
-    if(linear2DMode===linear)return;
-    linear2DMode=linear;
-    if(regionView)regionView.axis=scaleAxis2D(regionView.zoomAxis??regionView.baseAxis);
-    flatControls();paint();
-  }
-  log2D.addEventListener('click',()=>setScale2D(false));
-  linear2D.addEventListener('click',()=>setScale2D(true));
   zoom2D.addEventListener('click',()=>{
     const b=regionBounds(),v=regionView;
     if(!v||!b||b[3]-b[2]<.04)return;
     const lo=Math.max(v.axis.lo,bounds[b[0]]),hi=Math.min(v.axis.hi,bounds[b[1]]);
     if(!(hi>lo))return;
-    v.zoomAxis=Object.freeze({lo,hi});v.axis=scaleAxis2D(v.zoomAxis);
+    v.zoomAxis=Object.freeze({lo,hi});v.axis=v.zoomAxis;
     v.from=b[2];v.end=b[3];
     resetRegion(true);paint();
   });
   unzoom2D.addEventListener('click',()=>{
     const v=regionView;if(!v)return;
     delete v.zoomAxis;delete v.from;delete v.end;
-    v.axis=scaleAxis2D(v.baseAxis);
+    v.axis=v.baseAxis;
     resetRegion(true);paint();
   });
   const inspectPeaks=byId('dubInspectPeaks'),peakInspector=byId('dubPeakInspector');
@@ -1711,9 +1690,6 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.classList.toggle('dv-explore',canRotate);
     canvas.classList.toggle('dv-flat-swipe',useColorSurface);
     canvas.classList.toggle('dv-2d-return',flatMode&&!frozen);
-    scale2D.hidden=!flatMode;syncFlatQuality();
-    log2D.setAttribute('aria-pressed',String(!linear2DMode));
-    linear2D.setAttribute('aria-pressed',String(linear2DMode));
     color2D.hidden=!flatMode;color3D.hidden=flatMode;
     if(flatMode){
       color2D.title=heat3D?'Bright red: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.':
@@ -1741,7 +1717,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
     canvas.setAttribute('aria-label',frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
-      :flatMode?'Detailed live 2D spectrogram: time left to right, bass at bottom, treble at top. Tap or press Enter to return to raised 3D.'
+      :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter to return to raised 3D.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :useColorSurface?'Flat 3D spectrogram: bass to treble, six seconds of scrolling time; color shows measured band energy, not height.'
       :depthExplore?'Interactive frequency waterfall camera'
@@ -1763,7 +1739,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const {t,frames}=snapshot();
     if(!frames.length)return;
     const baseAxis=baseSpectrumAxis();
-    regionView={t,frames:frames.slice(),baseAxis,axis:scaleAxis2D(baseAxis)};
+    regionView={t,frames:frames.slice(),baseAxis,axis:baseAxis};
     flatControls();paint();canvas.focus({preventScroll:true});
   }
   const regionMinHz=20,regionMaxHz=20000,regionHzSpan=regionMaxHz-regionMinHz;
@@ -2004,57 +1980,16 @@ $("#fileForm").addEventListener("submit", async (event) => {
     }
     c.restore();
   }
-  let flatWarpSource=null,flatWarpOutput=null,flatWarpOutputPixels=null,flatWarpFreq=null;
   function paintUnwarpedCloth({t,frames,strips,plane,paletteRGB}){
-    const r=canvas.getBoundingClientRect(),w=r.width,h=r.height,p=plane.rect;
-    if(w<=0||h<=0||plane.end<=plane.from)return;
-    const d=spectrumCanvasScale(w,h),W=Math.max(1,Math.round(w*d)),H=Math.max(1,Math.round(h*d));
-    const px=Math.max(1,Math.min(regionView?960:480,Math.round(p.w*d)));
-    const py=Math.max(1,Math.min(regionView?1000:600,Math.round(p.h*d)));
-    if(!flatWarpSource){
-      const node=document.createElement('canvas'),g=node.getContext('2d',{willReadFrequently:true});
-      const out=document.createElement('canvas'),dst=out.getContext('2d');
-      if(!g||!dst)return;
-      flatWarpSource={node,g};flatWarpOutput={node:out,g:dst};
-    }
-    const {node,g}=flatWarpSource;
-    if(node.width!==W||node.height!==H){node.width=W;node.height=H;}
-    if(flatWarpOutput.node.width!==px||flatWarpOutput.node.height!==py||!flatWarpOutputPixels){
-      flatWarpOutput.node.width=px;flatWarpOutput.node.height=py;
-      flatWarpOutputPixels=flatWarpOutput.g.createImageData(px,py);
-    }
-    g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
-    // Draw the actual Flat Surface into its usual perspective first.
-    const shade=g.createLinearGradient(0,0,0,h);
-    shade.addColorStop(0,'#172840');shade.addColorStop(.52,'#101d2f');shade.addColorStop(1,'#0a1322');
-    g.fillStyle=shade;g.fillRect(0,0,w,h);
-    const project=(f,age)=>{
-      const a=age/span;
-      return [w*(.5+(f-.5)*.87*(1-.53*a)+.045*a),h*(.84-.58*a)];
-    };
-    paintCloth({t,frames,strips,axis:plane.axis,project,cameraMoved:false,cy:1,colorOnly:true,paletteRGB,target:g});
-    const src=new Uint32Array(g.getImageData(0,0,W,H).data.buffer);
-    const dst=new Uint32Array(flatWarpOutputPixels.data.buffer);
-    const to=plane.targetAxis??plane.axis;
-    if(!flatWarpFreq||flatWarpFreq.height!==py||flatWarpFreq.from!==plane.axis||flatWarpFreq.to!==to){
-      flatWarpFreq={height:py,from:plane.axis,to,data:Float32Array.from({length:py},(_,i)=>
-        frequencyPosition(frequencyAt(1-(i+.5)/py,to),plane.axis))};
-    }
-    const freqs=flatWarpFreq.data;
-    for(let x=0;x<px;x++){
-      const when=plane.from+(x+.5)*(plane.end-plane.from)/px,a=(t-when)/span;
-      if(a<0||a>1){
-        for(let y=0,k=x;y<py;y++,k+=px)dst[k]=0;
-        continue;
-      }
-      const iy=Math.floor(h*d*(.84-.58*a)),start=w*d*(.5+.045*a),spread=w*d*.87*(1-.53*a);
-      for(let y=0,k=x;y<py;y++,k+=px){
-        const f=freqs[y],ix=Math.floor(start+(f-.5)*spread);
-        dst[k]=f>=0&&f<=1&&ix>=0&&ix<W&&iy>=0&&iy<H ? src[iy*W+ix] : 0;
-      }
-    }
-    flatWarpOutput.g.putImageData(flatWarpOutputPixels,0,0);
-    c.save();c.imageSmoothingEnabled=false;c.drawImage(flatWarpOutput.node,p.x,p.y,p.w,p.h);c.restore();
+    const p=plane.rect;
+    if(p.w<=0||p.h<=0||plane.end<=plane.from)return;
+    // Project the same measured Flat Surface faces straight into the plot.
+    // This avoids a full Canvas pixel readback, JavaScript warp and writeback.
+    const project=(f,age)=>[
+      p.x+p.w*(t-age-plane.from)/(plane.end-plane.from),
+      p.y+p.h*(1-frequencyPosition(frequencyAt(f,plane.axis),plane.targetAxis))
+    ];
+    paintCloth({t,frames,strips,axis:plane.axis,project,cameraMoved:false,cy:1,colorOnly:true,paletteRGB});
   }
   function paintRegion(w,h,{t,frames,axis=spectrumAxis(),from=t-span,end=t}){
     const p=regionRect(w,h),b=regionBounds();
@@ -2221,22 +2156,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const scrubGap=85;
   const dpr=()=>Math.min(devicePixelRatio||1,1.6);
   // Higher display density for the rectangular view, bounded independently of mesh/FFT detail.
-  let flatSuperSample=false;
-  const flatQuality=byId('dubFlatQuality');
   const spectrumPlaneDpr=(w,h)=>Math.min(devicePixelRatio||1,2,Math.sqrt(1100000/(w*h)));
-  const flatRenderDpr=(w,h)=>Math.min(spectrumPlaneDpr(w,h)*(flatSuperSample?2:1),4096/w,4096/h);
-  function syncFlatQuality(){
-    flatQuality.hidden=!flatMode;
-    flatQuality.disabled=!surfaceGPU||surfaceGPU.software;
-    flatQuality.setAttribute('aria-pressed',String(flatSuperSample&&!flatQuality.disabled));
-    flatQuality.title=flatQuality.disabled?'Higher density needs hardware-accelerated graphics.':
-      'Doubles width and height. Does not change frequency measurements.';
-  }
-  flatQuality.addEventListener('click',()=>{
-    if(flatQuality.disabled)return;
-    flatSuperSample=!flatSuperSample;
-    syncFlatQuality();paint();
-  });
+  const flatRenderDpr=(w,h,software=false)=>Math.min(2*(software?Math.min(dpr(),1,Math.sqrt(49500/(w*h))):spectrumPlaneDpr(w,h)),4096/w,4096/h);
   const spectrumCanvasScale=(w,h)=>regionView?Math.max(dpr(),spectrumPlaneDpr(w,h)):dpr();
   // Limit the display to 20 Hz and up; playback and broadband meters remain full-range.
   const bassCols=14,bassFloor=20,bassSplit=180,trebleTop=20000;
@@ -2254,7 +2175,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const bandCentersHz=bounds.slice(0,-1).map((hz,i)=>(hz+bounds[i+1])*.5);
   const spectrumCenters=bandCentersHz.map(hz=>frequencyPosition(hz,fixedSpectrumAxis));
   function baseSpectrumAxis(){return fixedSpectrumAxis;}
-  function spectrumAxis(){return flatMode?scaleAxis2D(fixedSpectrumAxis):fixedSpectrumAxis;}
+  function spectrumAxis(){return fixedSpectrumAxis;}
   function frequencyPosition(hz,axis){
     return axis.linear?(hz-axis.lo)/(axis.hi-axis.lo):Math.log(hz/axis.lo)/Math.log(axis.hi/axis.lo);
   }
@@ -2953,8 +2874,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const {T,r}=g;
     let u=g.unwarp;
     if(!u){
-      const gl=r.getContext();
-      const samples=!flatSuperSample&&g.edgeAA?Math.min(gl.getParameter(gl.SAMPLES)||0,r.capabilities.maxSamples||0):0;
+      const samples=0; // Supersampling already smooths the rectangular image.
       const target=new T.WebGLRenderTarget(1,1,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true,samples});
       const uniforms={raster:{value:target.texture},sourceHz:{value:new T.Vector3()},outputHz:{value:new T.Vector3()},times:{value:new T.Vector2()},shift:{value:0}};
       const m=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,vertexShader:`
@@ -2982,15 +2902,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
       `});
       const scene=new T.Scene(),camera=new T.Camera(),mesh=new T.Mesh(new T.PlaneGeometry(2,2),m);
       mesh.frustumCulled=false;scene.add(mesh);
-      u=g.unwarp={target,uniforms,scene,camera,aaSamples:g.edgeAA?Math.min(gl.getParameter(gl.SAMPLES)||0,r.capabilities.maxSamples||0):0};
+      u=g.unwarp={target,uniforms,scene,camera};
     }
     const box=canvas.getBoundingClientRect(),w=box.width,h=box.height;
-    const d=g.software ? Math.min(dpr(),1,Math.sqrt(49500/(w*h))) : flatRenderDpr(w,h);
+    const d=flatRenderDpr(w,h,g.software);
     const rw=Math.max(1,Math.floor(w*d)),rh=Math.max(1,Math.floor(h*d));
     const set=(o,a)=>o.set(a.lo,a.hi,a.linear?1:0);
     set(u.uniforms.sourceHz.value,p.axis);set(u.uniforms.outputHz.value,p.targetAxis);
-    const desiredSamples=flatSuperSample?0:u.aaSamples;
-    if(u.target.samples!==desiredSamples){u.target.dispose();u.target.samples=desiredSamples;u.revision=null;}
     const cache=g.cacheFlat,shift=cache?Math.max(0,time-g.builtAt)/span:0;
     u.uniforms.shift.value=shift;
     u.uniforms.times.value.set((time-p.end)/span,(p.end-p.from)/span);
@@ -3176,7 +3094,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       surfaceGPU.pan.value.set(depthX/w,depthY/h);
       surfaceGPU.plane.value.set(0,0,1);
       surfaceGPU.unwarpPlane=plane;
-      const d=colorOnly&&!surfaceGPU.software?(plane?flatRenderDpr(w,h):spectrumPlaneDpr(w,h)):
+      const d=plane?flatRenderDpr(w,h,surfaceGPU.software):colorOnly&&!surfaceGPU.software?spectrumPlaneDpr(w,h):
         Math.min(dpr(),surfaceGPU.software?Math.min(1,Math.sqrt(49500/(w*h))):surfaceGPU.edgeAA?Math.min(w<500?1.38:1.5,Math.sqrt(760000/(w*h))):w<500?1.38:1.6);
       if(surfaceGPU.W!==w||surfaceGPU.H!==h||surfaceGPU.d!==d){
         if(!plane){el.style.left=canvas.offsetLeft+'px';el.style.top=canvas.offsetTop+'px';}
@@ -3614,12 +3532,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
       c.restore();
     }
   function paint() {
-    if(flatMode&&flatQuality.disabled!==(!surfaceGPU||surfaceGPU.software))syncFlatQuality();
     if(surfaceGPU&&!useSurface)surfaceGPU.el.hidden=true;
     if(!flatMode)spectrumStage.classList.remove('dv-shared-plane');
     if (!c) return;
     const r=canvas.getBoundingClientRect(), w=r.width,h=r.height;
-    const d=flatMode?spectrumCanvasScale(w,h):dpr();
+    const d=flatMode?(surfaceUnavailable?Math.min(2*spectrumCanvasScale(w,h),4096/w,4096/h):spectrumCanvasScale(w,h)):dpr();
     if (w<1 || h<1) return;
     const W=Math.round(w*d), H=Math.round(h*d);
     if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
