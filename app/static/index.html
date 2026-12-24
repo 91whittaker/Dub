@@ -4003,6 +4003,29 @@ function classifyScopeClip(e){
     const colors=wallSwatches(palette);
     return Array.from(measured,v=>colors[raisedPigmentIndex(v)]);
   }
+  // Color-only experiment. Interpolate in exact displayed log Hz between native
+  // nonzero measurements, never across silence or an unmeasured cell.
+  function wallInkModel(frame,axis,edges,colors){
+    if(!wallInkLogPreview||axis.linear)return null;
+    const split=upperFirstCol*3,fine=edges!==bounds;
+    const centers=edges.slice(0,-1).map((f,i)=>frequencyPosition(Math.sqrt(f*edges[i+1]),axis));
+    const support=centers.map((_,i)=>{
+      if(!fine)return Number.isFinite(frame.v[i])&&frame.v[i]>0;
+      if(i>=split){const v=frame.upper?.[i-split];return Number.isFinite(v)&&v>0;}
+      const q=frame.detail?.[i],j=i-bassCols*3,v=j>=0?frame.surfaceFine?.[j]:undefined;
+      if(q===255)return false;
+      if(Number.isFinite(v))return v>0;
+      return Number.isFinite(q)&&q>0;
+    });
+    const bytes=colors.map(c=>typeof c==="string"?c.split(",").map(Number):c.map(x=>Math.round(x*255)));
+    const sample=(i,x)=>{
+      const base=bytes[i],j=i+(x<centers[i]?-1:1);
+      if(!support[i]||!support[j])return base;
+      const u=clip((x-centers[i])/(centers[j]-centers[i]));
+      return base.map((v,k)=>Math.round(v+(bytes[j][k]-v)*u));
+    };
+    return {support,centers,sample};
+  }
   const wallBandSpans=new WeakMap(),wallBandUploads=new WeakMap();
   const wallLittleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
   function mapWallBandTexture(frame,axis,palette,texture){
@@ -4016,15 +4039,25 @@ function classifyScopeClip(e){
     }
     let previous=wallBandUploads.get(texture);
     if(!previous){previous={ axis:null,edges:null,colors:[],words:new Uint32Array(pixels.buffer) };wallBandUploads.set(texture,previous);}
+    const linearInk=wallInkModel(frame,axis,edges,colors);
     const sameGrid=previous.axis===axis&&previous.edges===edges;
     let changed=!sameGrid;
     for(let i=0;i<count;i++){
+      if(linearInk){
+        const adjacent=[i-1,i,i+1];
+        if(sameGrid&&previous.support&&adjacent.every(j=>previous.colors[j]===colors[j]&&previous.support[j]===linearInk.support[j]))continue;
+        for(let ix=spans[i];ix<spans[i+1];ix++){
+          const [r,g,b]=linearInk.sample(i,(ix+.5)/n);
+          previous.words[ix]=wallLittleEndian?(r|g<<8|b<<16|0xff000000):(r<<24|g<<16|b<<8|255);
+        }
+        changed=true;continue;
+      }
       if(sameGrid&&previous.colors[i]===colors[i])continue;
       const [r,g,b]=colors[i].map(x=>Math.round(255*x));
       const ink=wallLittleEndian?(r|g<<8|b<<16|0xff000000):(r<<24|g<<16|b<<8|255);
       previous.words.fill(ink,spans[i],spans[i+1]);changed=true;
     }
-    previous.axis=axis;previous.edges=edges;previous.colors=colors;
+    previous.axis=axis;previous.edges=edges;previous.colors=colors;previous.support=linearInk?.support;
     if(changed)texture.needsUpdate=true;
   }
   function surfaceRowData(row,a,b,palette){
@@ -4042,6 +4075,7 @@ function classifyScopeClip(e){
     const result={a,b,palette,col,normal};surfaceRowAttributes.set(row,result);return result;
   }
   const surfacePreviewQuery=new URLSearchParams(location.search);
+  const wallInkLogPreview=surfacePreviewQuery.get("wall-ink")!=="cell";
   const requestedSurfaceFront=surfacePreviewQuery.get("front");
   const surfaceBevelPreview=requestedSurfaceFront!=="taper"&&surfacePreviewQuery.get("bevel")==="1";
   const surfaceConePreview=!surfaceBevelPreview&&requestedSurfaceFront!=="plain";
@@ -4543,6 +4577,7 @@ function classifyScopeClip(e){
             if(!wallBands.length)return;
             const wallEdges=wallMeasurementGrid(latestFrame);
             const paints=measuredWallBandPalette(latestFrame,wallBlue?surfaceRaisedBlueRGB:tint,wallEdges);
+            const linearInk=wallInkModel(latestFrame,axis,wallEdges,paints);
             // Paint the closed wall shape as one clipping path. A solid
             // backing prevents cracks between neighboring projected band
             // regions, while all real valley/edge geometry remains clipped.
@@ -4558,7 +4593,19 @@ function classifyScopeClip(e){
             }
             c.clip();c.fillStyle='rgb('+paints[0]+')';
             c.fillRect(0,0,canvas.clientWidth,canvas.clientHeight);
-            for(let i=0;i<wallEdges.length-1;){
+            if(linearInk){
+              for(let i=0;i<wallEdges.length-1;i++){
+                const low=Math.max(axis.lo,wallEdges[i]),high=Math.min(axis.hi,wallEdges[i+1]);
+                if(high<=low)continue;
+                const x0=frequencyPosition(low,axis),x1=frequencyPosition(high,axis);
+                const steps=Math.max(1,Math.ceil((x1-x0)*canvas.clientWidth*.72));
+                for(let k=0;k<steps;k++){
+                  const x=x0+(x1-x0)*k/steps,y=x0+(x1-x0)*(k+1)/steps;
+                  const ink=linearInk.sample(i,(x+y)*.5).join(",");
+                  quad(clothPoint(x,0,1.03),clothPoint(y,0,1.03),clothPoint(y,0,-.03),clothPoint(x,0,-.03),'rgb('+ink+')');
+                }
+              }
+            }else for(let i=0;i<wallEdges.length-1;){
               let end=i+1;
               while(end<wallEdges.length-1&&paints[end]===paints[i])end++;
               const low=Math.max(axis.lo,wallEdges[i]),high=Math.min(axis.hi,wallEdges[end]),ink=paints[i];
