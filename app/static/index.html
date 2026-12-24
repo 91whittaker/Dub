@@ -2827,6 +2827,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
                 float height=clothPosition.y/0.37;
                 float frost=smoothstep(${surfaceSnowStart},${surfaceSnowFrost},height);
                 cloth=mix(cloth,vec3(${surfaceIce.map(n=>(n/255).toFixed(8)).join(",")}),frost);
+                // Angle-dependent satin light must not make a mid-level
+                // valley read as bright as a stronger measured crest.
+                float gain=0.60+0.40*smoothstep(0.42,0.86,height);
+                float maxLight=0.16+0.67*smoothstep(0.23,0.92,height);
+                float lightLevel=dot(cloth,vec3(0.2126,0.7152,0.0722));
+                cloth*=min(gain,maxLight/max(0.001,lightLevel));
                 // A cap is a solid white part of a ceiling-contact face,
                 // not a tinted blend through the blue material or lighting.
                 bool cap=(clothCeiling>=0.16&&height>=0.912)
@@ -2901,6 +2907,17 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const surfaceIce=[172,214,248],surfaceIceCSS='#acd6f8';
   const surfaceRaisedBlueRGB=spectralRGB.map((rgb,i)=>i<58?rgb:rgb.split(',').map((n,k)=>Math.min(Number(n),surfaceIce[k])).join(','));
   const surfaceRaisedBluePigment=surfaceRaisedBlueRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
+  const surfaceBlueFaceRGB=surfaceRaisedBlueRGB.map(rgb=>{
+    const v=rgb.split(',').map(Number),level=(.2126*v[0]+.7152*v[1]+.0722*v[2])/255;
+    const ease=(a,b,h)=>{const t=clip((h-a)/(b-a));return t*t*(3-2*t);};
+    return Array.from({length:25},(_,i)=>{
+      const h=i/24,k=Math.min(.60+.40*ease(.42,.86,h),(.16+.67*ease(.23,.92,h))/Math.max(.001,level));
+      return v.map(ch=>Math.round(ch*k)).join(',');
+    });
+  });
+  function canvasBlueFace(shade,height){
+    return surfaceBlueFaceRGB[Math.min(shade,63)][Math.round(clip(height)*24)];
+  }
   const surfaceHeatPigment=heatRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   function presentSurfaceGPU(time,force=false){
     const g=surfaceGPU;
@@ -3503,10 +3520,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
             for(const i of bands){
               const p=prior[i],q=next[i],height=(live[i]+live[i+1])*.5;
               const k0=Math.round(clip(.14+.76*height*(taper+.24))*64),k1=Math.round(clip(.14+.72*height*taper)*64);
-              let ink='rgb('+tint[heat3D?k0:Math.min(k0,63)]+')';
+              let ink='rgb('+(heat3D?tint[k0]:canvasBlueFace(k0,height))+')';
               if(Math.hypot(p[0]-q[0],p[1]-q[1])>.7){
                 const g=c.createLinearGradient(p[0],p[1],q[0],q[1]);
-                g.addColorStop(0,ink);g.addColorStop(1,'rgb('+tint[k1]+')');ink=g;
+                g.addColorStop(0,ink);g.addColorStop(1,'rgb('+(heat3D?tint[k1]:canvasBlueFace(k1,height*taper))+')');ink=g;
               }
               quad(p,prior[i+1],next[i+1],q,ink);
             }
@@ -3561,7 +3578,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
             const average=(h1+h2+h3+h4)*.25,high=Math.max(h1,h2,h3,h4);
             if(colorOnly)return heat3D?measuredColorIndex(average):spectrum2DColorIndex(average);
             const sheen=(light[r][i]+light[r][j]+light[rr][i]+light[rr][j])*.25;
-            return 2*Math.round(clip(.14+average*.60+high*.26+(sheen-.83)*.18)*32);
+            const shade=2*Math.round(clip(.14+average*.60+high*.26+(sheen-.83)*.18)*32);
+            return heat3D?shade:shade*25+Math.round(clip(.70*average+.30*high)*24);
           };
           // Merge neighboring same-shade faces without replacing any measured
           // profile knot. Shared cubic borders stay smooth; quiet cloth batches.
@@ -3573,7 +3591,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
           }
           if(cameraMoved&&sy<0)groups.reverse();
           for(const [i,j,shade] of groups){
-            c.fillStyle='rgba('+(heat3D||colorOnly?paletteRGB[shade]:surfaceRaisedBlueRGB[Math.min(shade,63)])+','+(colorOnly?1:.86+.12*depth)+')';
+            const fill=heat3D||colorOnly?paletteRGB[shade]:surfaceBlueFaceRGB[Math.min(Math.floor(shade/25),63)][shade%25];
+            c.fillStyle='rgba('+fill+','+(colorOnly?1:.86+.12*depth)+')';
             c.beginPath();c.moveTo(P[r][i][0],P[r][i][1]);
             const trace=(row,from,end)=>{
               const dir=end>from?1:-1;
