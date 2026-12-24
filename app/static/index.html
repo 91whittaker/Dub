@@ -597,7 +597,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <optgroup label="Spectrum">
           <option value="depth">3D Waterfall</option>
           <option value="depth-surface" selected>3D surface</option>
-          <option value="2d" hidden disabled>2D Spectrum</option>
           <option value="scope">Oscilloscope Waterfall</option>
         </optgroup>
       </select>
@@ -1455,7 +1454,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const waterfallMode=byId('dubWaterfallMode'),waterfallModeText=byId('dubWaterfallModeText');
   const waterfallModes=['Waterfall + Wireframe','Waterfall','Wireframe'];
   let waterfallStep=0;
-  let surfaceFlatMode=false,scopeMode=false,scopeHeld=null,scopeLast=-Infinity,scopeCleanAt=0,scopeBuffer=null;
+  let surfaceFlatMode=false,scopeMode=false,scopeTraceOnly=false,scopeHeld=null,scopeLast=-Infinity,scopeCleanAt=0,scopeBuffer=null;
   let scopeOrigin=null,scopeHeight=1,scopeHeldOffset=0,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
   const scopeRows=[],scopeSpan=6,scopeGap=.065;
   const scopeTools=byId('dubScopeTools'),scopeTime=byId('dubScopeTime'),scopeFreeze=byId('dubScopeFreeze'),scopeReading=byId('dubScopeReading');
@@ -1577,13 +1576,13 @@ function classifyScopeClip(e){
   }
   const eventTime=e=>{const hit=eventClip(e);return Math.max(0,e.t+(hit?(hit.at-e.center)/e.rate*(e.speed??1):0));};
   const eventLabel=e=>eventClip(e)?'Clipped':Math.abs(e.a)>1.000001?'Over range':'Ceiling hit';
-  function updateScopeEvents(t,position){
+  function updateScopeEvents(t,position,inView=()=>true){
     scopePins.hidden=!scopeMode;
     if(!scopeMode)return;
     const at=scopeHeld&&scopeFrozenAt!==null?scopeFrozenAt:t;
     if(usingNativeClip())requestNativeClip(at);
     const windowHits=usingNativeClip()?nativeEventsAt(at):scopeFrozenHits??scopeHits.filter(e=>e.t>=t-scopeSpan&&e.t<=t+.05);
-    const clips=windowHits.filter(e=>eventClip(e)).slice(-6);
+    const clips=windowHits.filter(e=>eventClip(e)&&inView(e)).slice(-6);
     const key=scopeHitGeneration+'|'+clips.map(e=>e.frame+':'+e.ch).join(',');
     if(key!==scopeEventKey){
       scopeEventKey=key;scopePins.replaceChildren();
@@ -1701,7 +1700,7 @@ function classifyScopeClip(e){
     const q=clip(((age-a)/(b-a)-.24)/.76);return 1-q*q*(3-2*q);
   }
   function drawScope(w,h){
-    const rows=scopeHeld??scopeRows,tip=rows.at(-1),ms=Number(scopeTime.value);
+    const allRows=scopeHeld??scopeRows,rows=scopeTraceOnly?allRows.slice(-1):allRows,tip=rows.at(-1),ms=Number(scopeTime.value);
     if(scopePointMs!==ms){scopePointMs=ms;scopePointCache=new WeakMap();}
     const points=rows.map(row=>{
       const cached=scopePointCache.get(row);if(cached)return cached;
@@ -1715,13 +1714,15 @@ function classifyScopeClip(e){
     const yaw=depthYaw*2*Math.PI,cs=Math.cos(yaw),sn=Math.sin(yaw);
     const zoom=depthScale,worldW=w*.74,worldZ=Math.min(w*.46,h*.62),height=h*.29;
     const proj=(x,age,v)=>{
+      if(scopeTraceOnly)return [w*.5+(x-.5)*worldW,h*.49-v*height*.87,0];
       const u=(x-.5)*worldW,z=(.5-age)*worldZ,cross=-u*sn+z*cs,y=v*height;
       return [w*.5+depthX+(u*cs+z*sn)*zoom,h*.49+depthY+(.49*cross-.87*y)*zoom,.87*cross+.49*y];
     };
     const runs=scopeRuns(points),flow=scopeFlow(rows),prev=rows.at(-2),offset=scopeOffset();
     const edgeZ=tip?(flow<1?prev.z+(tip.z-prev.z)*flow:tip.z)+offset:0;
     const [tailStart,tailEnd]=scopeTailFrame(edgeZ,(rows[0]?.z??0)+offset);
-    const gpu=paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset,tailStart,tailEnd);
+    if(scopeTraceOnly&&surfaceGPU)surfaceGPU.el.hidden=true;
+    const gpu=!scopeTraceOnly&&paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset,tailStart,tailEnd);
     c.lineWidth=1;
     const faces=[];
     const add=(a,b,c,d,ink,alpha)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,alpha});
@@ -1786,12 +1787,17 @@ function classifyScopeClip(e){
       c.font='13px system-ui,sans-serif';c.textAlign='center';
       c.fillText('Play audio, a test signal, or mic to see a waveform.',w/2,h*.36,w-18);c.textAlign='left';
     }
-    const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · +1 / 0 / −1 · 6 s history':'+1 / 0 / −1 · waiting for input';
+    const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · +1 / 0 / −1 · '+(scopeTraceOnly?'Waveform':'6 s history'):'+1 / 0 / −1 · waiting for input';
     if(scopeReading.textContent!==reading)scopeReading.textContent=reading;
+    const rate=micActive()?1:audio.playbackRate,traceStart=(tip?.t??0)-ms*rate/1000;
     syncScopeButtons();updateScopeEvents(viewerTime(),e=>{
+      if(scopeTraceOnly){
+        const pos=clip((eventTime(e)-traceStart)/Math.max(.000001,ms*rate/1000));
+        const [x,y]=proj(pos,0,Math.sign(e.a));return [x,y];
+      }
       const z=scopeOrigin===null?0:-(eventTime(e)-scopeOrigin)/scopeSpan+offset;
       const [x,y]=proj(1.025,z,0);return [Math.max(13,Math.min(w-13,x)),Math.max(13,Math.min(h-13,y))];
-    });
+    },e=>!scopeTraceOnly||Boolean(tip&&eventTime(e)>=traceStart&&eventTime(e)<=tip.t));
   }
   scopeTime.addEventListener('change',paint);
   scopeFreeze.addEventListener('click',()=>{
@@ -1895,12 +1901,18 @@ function classifyScopeClip(e){
   }
   function openSpectrumFromFlat(){
     if(!useColorSurface)return;
-    views.value='2d';
-    selectView();
+    selectView('2d');
   }
   function resetDepth(){
     clearDepthPointers();
     depthExplore=false;depthYaw=depthX=depthY=0;depthScale=1;
+  }
+  function toggleCenteredScope(){
+    const centered=depthYaw===0&&depthScale===1&&depthX===0&&depthY===0;
+    if(!centered){resetDepth();paint();return;}
+    scopeTraceOnly=!scopeTraceOnly;
+    scopePaintStamp=null;
+    flatControls();paint();
   }
   function engageDepth(){depthExplore=true;}
   // One complete turn per full canvas width, with no pitch change.
@@ -1916,10 +1928,10 @@ function classifyScopeClip(e){
   // Keep ordinary one-finger page scroll. Two-finger chart gestures belong
   // to the camera, including pure vertical pans that would otherwise scroll.
   for(const name of ['touchstart','touchmove'])canvas.addEventListener(name,e=>{
-    if(canOrbitDepth()&&e.touches.length>=2&&e.cancelable)e.preventDefault();
+    if(canOrbitDepth()&&!scopeTraceOnly&&e.touches.length>=2&&e.cancelable)e.preventDefault();
   },{passive:false});
   canvas.addEventListener('wheel',e=>{
-    if(!canOrbitDepth()||!e.shiftKey||e.ctrlKey)return;
+    if(!canOrbitDepth()||scopeTraceOnly||!e.shiftKey||e.ctrlKey)return;
     e.preventDefault();engageDepth();
     zoomDepth(Math.exp(-depthClamp(e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1),-120,120)*.0025));
     showDraggedTrail();
@@ -1951,6 +1963,7 @@ function classifyScopeClip(e){
       if(Math.hypot(x-depthTap.x,y-depthTap.y)<depthTapSlop)return;
       depthTap=null;
     }
+    if(scopeTraceOnly)return;
     if(!depthExplore&&e.pointerType==='touch'&&depthPoints.size===1&&Math.abs(dy)>Math.abs(dx))return;
     if(!dx&&!dy)return;
     engageDepth();
@@ -1980,7 +1993,8 @@ function classifyScopeClip(e){
     const hadPointer=depthPoints.delete(e.pointerId);
     if(!hadPointer||!canOrbitDepth()||tap?.id!==e.pointerId||depthPoints.size)return;
     if(e.timeStamp-tap.time<=depthTapTime&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<depthTapSlop){
-      if(depthExplore){resetDepth();paint();}
+      if(scopeMode)toggleCenteredScope();
+      else if(depthExplore){resetDepth();paint();}
       else if(useSurface)toggleSurfaceShape();
     }
   });
@@ -2000,6 +2014,8 @@ function classifyScopeClip(e){
       return;
     }
     if(!canOrbitDepth())return;
+    if(scopeMode&&(e.key==='Enter'||e.key===' ')&&!e.repeat){e.preventDefault();toggleCenteredScope();return;}
+    if(scopeTraceOnly)return;
     const moves={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
     if(e.shiftKey&&moves[e.key])panDepth(...moves[e.key]);
     else if(e.key==='ArrowLeft'||e.key==='ArrowRight')orbitDepth((e.key==='ArrowLeft'?-1:1)/360);
@@ -2093,7 +2109,7 @@ function classifyScopeClip(e){
     const canRotate=canOrbitDepth();
     if(!canRotate&&depthExplore)resetDepth();
     depthTools.hidden=!canRotate&&!useColorSurface;
-    const gestureHint=scopeMode?'Drag to rotate. Two fingers (or Shift + drag) to pan. Pinch to zoom. Tap to reset.':useColorSurface
+    const gestureHint=scopeMode?(scopeTraceOnly?'Tap to return to 3D history.':'Tap at the centered angle for a single waveform. Drag to rotate; tap again to reset the camera.'):useColorSurface
       ?'Swipe sideways (or press Left or Right) for 2D Spectrum. Tap to return to raised.'
       :useSurface
       ?'Swipe to rotate. Two fingers to pan or zoom. Tap to reset, or switch raised/flat at the default angle.'
@@ -2128,7 +2144,7 @@ function classifyScopeClip(e){
     if(canRotate||useColorSurface)canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
     if(frozen||flatMode||canRotate||useColorSurface)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
-    canvas.setAttribute('aria-label',scopeMode?'Solid waveform waterfall: milliseconds across, amplitude +1 and −1 around a zero center, and past slices flowing back from the live front. Drag to rotate; Shift and arrow keys pan.':frozen
+    canvas.setAttribute('aria-label',scopeMode?(scopeTraceOnly?'Single waveform. Milliseconds across, amplitude from minus one to plus one. Tap or press Enter for 3D history.':'3D oscilloscope with waveform history. Tap or press Enter at the centered angle for the single waveform.'):frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
       :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter to return to raised 3D.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
@@ -4213,7 +4229,7 @@ function classifyScopeClip(e){
     if (!c) return;
     const r=canvas.getBoundingClientRect(), w=r.width,h=r.height;
     if(scopeMode){
-      const rows=scopeHeld??scopeRows,stamp=[rows[0],rows.at(-1),scopeHeld,w,h,scopeTime.value,depthYaw,depthScale,depthX,depthY,surfaceGPU,surfaceUnavailable,scopeFlow(rows),scopeOffset()];
+      const rows=scopeHeld??scopeRows,stamp=[scopeTraceOnly,rows[0],rows.at(-1),scopeHeld,w,h,scopeTime.value,depthYaw,depthScale,depthX,depthY,surfaceGPU,surfaceUnavailable,scopeFlow(rows),scopeOffset()];
       if(scopePaintStamp&&stamp.every((v,i)=>v===scopePaintStamp[i]))return;
       scopePaintStamp=stamp;
     }
@@ -4814,9 +4830,9 @@ function classifyScopeClip(e){
   });
   window.addEventListener('pagehide',event=>{if(!event.persisted){stopEditWork();disposePair(editPair);}});
 
-  function selectView(){
+  function selectView(override){
     flatSwipe=null;
-    const mode=views.value.split('+')[0];
+    const mode=override==='2d'?'2d':views.value.split('+')[0];
     const inWaterfall=mode==='depth';
     if(!inWaterfall)waterfallStep=0;
     waterfallMode.hidden=!inWaterfall;
@@ -4825,7 +4841,7 @@ function classifyScopeClip(e){
       waterfallMode.setAttribute('aria-label',waterfallModes[waterfallStep]+'. Switch to '+waterfallModes[(waterfallStep+1)%waterfallModes.length]);
     }
     const nextScope=mode==='scope';
-    if(nextScope!==scopeMode){scopeMode=nextScope;resetDepth();clearScope();}
+    if(nextScope!==scopeMode){scopeMode=nextScope;scopeTraceOnly=false;resetDepth();clearScope();}
     scopeTools.hidden=!scopeMode;scopePins.hidden=!scopeMode;scopeRuler.hidden=!scopeMode;syncScopeHits();
     const nextFlat=mode==='2d';
     const nextSideways=mode==='sideways';
