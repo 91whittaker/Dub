@@ -637,10 +637,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <p id="dubPeakInspectorData" class="dv-preview-help" role="status"></p>
     </section>
     <div class="dv-transport">
-      <button type="button" id="dubViewerPlay" disabled>Play</button>
+      <button type="button" id="dubViewerPlay" disabled aria-describedby="dubViewerStatus">Play</button>
       <input type="range" id="dubViewerSeek" aria-label="Seek in audio" min="0" max="0" step=".01" value="0" disabled>
       <span id="dubViewerClock">0:00 / 0:00</span>
     </div>
+    <p id="dubViewerStatus" class="dv-status" role="status"></p>
     <details id="dubSignalGenerator" class="dv-guide dv-signal-generator">
       <summary>Signal generator</summary>
       <div class="dv-signal-controls">
@@ -700,7 +701,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <dt>Peaks &amp; clipping</dt><dd>Peak dBFS shows the highest measured sample peak over 0.75 seconds and holds when paused. Yellow means near full scale; red means the samples reached full scale. That alone does not prove the recording clipped.</dd>
       </dl>
     </details>
-    <p id="dubViewerStatus" class="dv-status" role="status"></p>
     <audio id="dubViewerAudio" preload="metadata" hidden></audio>
   </section>
 
@@ -3860,11 +3860,18 @@ $("#fileForm").addEventListener("submit", async (event) => {
     selectedPeak=null;visiblePeakMarks=[];peakDetail.textContent='Tap a peak mark to see its time and level.';
     audio.pause();cancel();clear();
     if(objectURL) URL.revokeObjectURL(objectURL);
-    objectURL=URL.createObjectURL(newFile);
+    const mediaTypes={mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav',wave:'audio/wav',
+      aif:'audio/aiff',aiff:'audio/aiff',flac:'audio/flac',ogg:'audio/ogg',opus:'audio/ogg',mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm'};
+    const type=mediaTypes[newFile.name?.split('.').at(-1)?.toLowerCase()];
+    const fileForPlayback=type&&(!newFile.type||newFile.type==='application/octet-stream')?
+      newFile.slice(0,newFile.size,type):newFile;
+    objectURL=URL.createObjectURL(fileForPlayback);
     seek.disabled=play.disabled=true;
     seek.value='0';seek.max='0';clock.textContent='0:00 / 0:00';
     status.textContent='Loading audio…';play.textContent='Play';
-    audio.src=objectURL;audio.load();play.disabled=false;paint();
+    audio.src=objectURL;audio.load();play.disabled=false;
+    if(pickerPrimerUrl){URL.revokeObjectURL(pickerPrimerUrl);pickerPrimerUrl=null;}
+    paint();
   }
     const editPopup=byId('dubEditPopup'),editGain=byId('dubEditGain'),editGainRead=byId('dubEditGainRead'),
     editApply=byId('dubEditApply'),editAB=byId('dubEditAB'),editUndo=byId('dubEditUndo'),editStatus=byId('dubEditStatus'),
@@ -4251,12 +4258,56 @@ $("#fileForm").addEventListener("submit", async (event) => {
   window.addEventListener('pagehide',e=>{if(activeSignal&&!e.persisted){disposeSignalTone();URL.revokeObjectURL(activeSignal.url);}});
   const bpmMode=()=>document.querySelector('[data-mode="bpm"][aria-pressed="true"]')!==null;
   const form=byId('fileForm');
-  let autoplayBlockedUrl=null;
+  let autoplayBlockedUrl=null, pickerPrimerUrl=null, pickerPrimed=false, playbackWatch=0;
+  let waitingForFile=null;
+  function primingPickerMedia(){return Boolean(pickerPrimerUrl&&audio.src===pickerPrimerUrl);}
+  function preparePickerPlayback(){
+    void warmViewerAudio();
+    if(pickerPrimed||audio.getAttribute('src'))return;
+    // A real Choose-file tap can authorize this same media element before
+    // the picker takes over. The short transport is silent and never analyzed.
+    const rate=8000,n=960,wav=new ArrayBuffer(44+n*2),d=new DataView(wav);
+    const put=(i,str)=>{for(let k=0;k<str.length;k++)d.setUint8(i+k,str.charCodeAt(k));};
+    put(0,'RIFF');d.setUint32(4,36+n*2,true);put(8,'WAVE');put(12,'fmt ');d.setUint32(16,16,true);
+    d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,rate,true);
+    d.setUint32(28,2*rate,true);d.setUint16(32,2,true);d.setUint16(34,16,true);put(36,'data');d.setUint32(40,n*2,true);
+    pickerPrimerUrl=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));
+    const url=pickerPrimerUrl;audio.src=url;
+    try{
+      void Promise.resolve(audio.play()).then(()=>{
+        pickerPrimed=true;
+      },()=>{
+        if(audio.src!==url)return;
+        audio.removeAttribute('src');audio.load();
+        URL.revokeObjectURL(url);pickerPrimerUrl=null;
+      });
+    }catch(_){audio.removeAttribute('src');URL.revokeObjectURL(url);pickerPrimerUrl=null;}
+  }
+  function markTapToPlay(source,bringIntoView=false){
+    if(source!==audio.src||audio.error)return;
+    autoplayBlockedUrl=source;play.disabled=false;play.textContent='Play';
+    status.textContent='Tap Play to start this track.';
+    if(bringIntoView&&!document.hidden)play.scrollIntoView({block:'nearest'});
+  }
+  function queueFilePlayback(source,bringIntoView=false){
+    waitingForFile={source,bringIntoView,readyRetried:false,starting:false};
+    clearTimeout(playbackWatch);
+    playbackWatch=setTimeout(()=>{
+      if(waitingForFile?.source===source&&audio.currentTime<.04&&audio.readyState>=1&&!audio.error)
+        markTapToPlay(source,bringIntoView);
+    },2600);
+    void startViewerPlayback(source);
+  }
   if(sourceFile){
     // The native picker can return without a fresh gesture (notably on iOS).
     // Unlock audio while the user's original click is still active.
     sourceFile.addEventListener('click',()=>{
-      if(bpmMode()&&!activeSignal&&!localBusy)warmViewerAudio();
+      if(bpmMode()&&!activeSignal&&!localBusy)preparePickerPlayback();
+    });
+    sourceFile.addEventListener('cancel',()=>{
+      if(!primingPickerMedia())return;
+      const url=pickerPrimerUrl;audio.pause();audio.removeAttribute('src');audio.load();
+      pickerPrimerUrl=null;pickerPrimed=false;URL.revokeObjectURL(url);
     });
     sourceFile.addEventListener('change',()=>{
       const selected=sourceFile.files[0];
@@ -4265,7 +4316,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       load(selected);
       autoplayBlockedUrl=null;
       // Ask inside the file-picker gesture, without waiting for BPM or metadata.
-      void startViewerPlayback(objectURL);
+      queueFilePlayback(objectURL,true);
       if(typeof form.requestSubmit==='function')form.requestSubmit();
       else byId('fileSubmit').click();
     });
@@ -4327,7 +4378,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       linkedAudioFile=new File(chunks,filename,{type});sourceFile.value='';sourceFile.required=false;
       load(linkedAudioFile);autoplayBlockedUrl=null;
       linkStatus.textContent='Loaded '+filename+'. Playback stays in this browser.';
-      void startViewerPlayback(objectURL);
+      queueFilePlayback(objectURL);
       if(fromDub)byId('audioViewer').scrollIntoView({block:'start',behavior:'smooth'});
     }catch(e){
       if(job===linkJob){
@@ -4362,12 +4413,27 @@ $("#fileForm").addEventListener("submit", async (event) => {
       void loadLinkedMedia(p,e.currentTarget.dataset.filename||'YouTube audio',true);
   });
   audio.addEventListener('loadedmetadata',()=>{
+    if(primingPickerMedia())return;
     switching=false;seek.max=String(dur());seek.disabled=!dur();play.disabled=false;
     // Autoplay can emit play before metadata clears the switching guard.
     syncLufs();
     status.textContent=autoplayBlockedUrl===audio.src?'Tap Play to start this track.':'';beginSummary();timer();paint();
   });
-  audio.addEventListener('error',()=>{switching=false;resetSeek();play.disabled=seek.disabled=true;status.textContent='This browser cannot play that file. Try MP3, M4A or WAV.';cancel();});
+  audio.addEventListener('canplay',()=>{
+    const auto=waitingForFile;
+    if(!auto||auto.source!==audio.src||auto.readyRetried||auto.starting||!audio.paused||autoplayBlockedUrl===auto.source)return;
+    auto.readyRetried=true;void startViewerPlayback(auto.source);
+  });
+  audio.addEventListener('playing',()=>{
+    if(primingPickerMedia()||waitingForFile?.source!==audio.src)return;
+    waitingForFile=null;clearTimeout(playbackWatch);
+  });
+  audio.addEventListener('error',()=>{
+    if(primingPickerMedia()||!audio.getAttribute('src'))return;
+    waitingForFile=null;clearTimeout(playbackWatch);
+    switching=false;resetSeek();play.disabled=seek.disabled=true;
+    status.textContent='This browser cannot play that file. Try MP3, M4A or WAV.';cancel();
+  });
   let viewerGraphReady=false;
   const resumeViewerHint='Tap Play to restore sound.';
   function warmViewerAudio(){
@@ -4378,9 +4444,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
         ctx=new Audio();
         ctx.addEventListener('statechange',()=>{
           if(ctx.state==='running'){
-            if(audio.getAttribute('src')&&!audio.paused)tryConnectViewerGraph();
+            if(audio.getAttribute('src')&&!audio.paused&&!primingPickerMedia())tryConnectViewerGraph();
             if(status.textContent===resumeViewerHint)status.textContent='';
-            if(!audio.paused){play.textContent='Pause';runSignalTone(true);begin();}
+            if(!audio.paused&&!primingPickerMedia()){play.textContent='Pause';runSignalTone(true);begin();}
           }else if(viewerGraphReady&&!audio.paused&&!switching){
             play.textContent='Play';status.textContent=resumeViewerHint;
           }
@@ -4431,7 +4497,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   async function startViewerPlayback(uploadUrl=null){
     const source=audio.src;
-    if(!audio.getAttribute('src'))return;
+    if(!audio.getAttribute('src')||primingPickerMedia())return;
+    const auto=uploadUrl&&waitingForFile?.source===source?waitingForFile:null;
+    if(auto){
+      if(auto.starting)return;
+      auto.starting=true;
+    }
     try{
       const unlock=warmViewerAudio();
       // Playback must not wait for the AudioContext or the BPM request.
@@ -4456,27 +4527,26 @@ $("#fileForm").addEventListener("submit", async (event) => {
       play.textContent=interrupted?'Play':'Pause';
       status.textContent=interrupted?resumeViewerHint:'';beginSummary();begin();
     }catch(e){
-      if(audio.src!==source||e.name==='AbortError')return;
-      if(e.name==='NotAllowedError'){
-        autoplayBlockedUrl=uploadUrl||source;
-        play.textContent='Play';
-        status.textContent='Tap Play to start this track.';
-      }else if(!audio.error)status.textContent=e.message||'Could not start playback.';
-    }
+      if(audio.src!==source)return;
+      if(e.name==='NotAllowedError')markTapToPlay(source,auto?.bringIntoView);
+      else if(e.name!=='AbortError'&&!audio.error)status.textContent=e.message||'Could not start playback.';
+    }finally{if(auto)auto.starting=false;}
   }
   play.addEventListener('click',()=>{
-    if(!audio.paused&&(!viewerGraphReady||ctx.state==='running')){audio.pause();return;}
+    waitingForFile=null;clearTimeout(playbackWatch);
+    if(!audio.paused&&(!viewerGraphReady||ctx.state==='running')&&autoplayBlockedUrl!==audio.src){audio.pause();return;}
     void startViewerPlayback();
   });
   audio.addEventListener('play',()=>{
+    if(primingPickerMedia())return;
     tryConnectViewerGraph();
     play.textContent=viewerGraphReady&&ctx.state!=='running'?'Play':'Pause';
     runSignalTone(true);syncLufs();begin();
   });
-  audio.addEventListener('pause',()=>{runSignalTone(false);play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
-  audio.addEventListener('ended',()=>{play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
-  audio.addEventListener('seeking',()=>{clearSamplePeakRail();syncLufs(true,false);cancel();timer();});
-  audio.addEventListener('seeked',()=>{syncLufs();settleSeek();});
+  audio.addEventListener('pause',()=>{if(primingPickerMedia())return;runSignalTone(false);play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
+  audio.addEventListener('ended',()=>{if(primingPickerMedia())return;play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
+  audio.addEventListener('seeking',()=>{if(primingPickerMedia())return;clearSamplePeakRail();syncLufs(true,false);cancel();timer();});
+  audio.addEventListener('seeked',()=>{if(primingPickerMedia())return;syncLufs();settleSeek();});
   seek.addEventListener('input',()=>scrub(false));
   seek.addEventListener('change',()=>scrub(true));
   seek.addEventListener('pointercancel',()=>{if(dragging)scrub(true);});
