@@ -239,6 +239,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer canvas {display:block;width:100%;height:clamp(196px,36vw,300px)}
 .dub-viewer .dv-key{padding:7px 12px;background:#0c1627;font-size:clamp(.48rem,1.7vw,.67rem)}
 .dub-viewer .dv-transport {margin-top:10px}
+.dub-viewer #dubViewerMic {white-space:nowrap;flex:none}
+.dub-viewer #dubViewerSeek {min-width:0}
 .dub-viewer input[type=range]{width:auto;flex:1;min-width:40px;accent-color:#75d6f8;margin:0;padding:0}
 .dub-viewer #dubViewerClock{font: .75rem ui-monospace,monospace;white-space:nowrap;color:#d0deed}
 .dub-viewer .dv-status{margin:7px 0 0}
@@ -637,6 +639,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <p id="dubPeakInspectorData" class="dv-preview-help" role="status"></p>
     </section>
     <div class="dv-transport">
+      <button type="button" id="dubViewerMic" class="quiet" aria-pressed="false" aria-describedby="dubViewerStatus">Mic</button>
       <button type="button" id="dubViewerPlay" disabled aria-describedby="dubViewerStatus">Play</button>
       <input type="range" id="dubViewerSeek" aria-label="Seek in audio" min="0" max="0" step=".01" value="0" disabled>
       <span id="dubViewerClock">0:00 / 0:00</span>
@@ -1390,6 +1393,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const byId = id => document.getElementById(id);
   const audio = byId('dubViewerAudio'), views = byId('dubViewerView'), surfaceShape=byId('dubSurfaceShape');
   let surfaceFlatMode=false;
+  const micButton=byId('dubViewerMic');
+  let liveMic=null,micPending=false,micEpoch=0,analysisInput;
+  const micActive=()=>Boolean(liveMic);
+  const viewerTime=()=>liveMic?Math.max(0,ctx.currentTime-liveMic.t0):audio.currentTime;
+  const viewerRunning=()=>liveMic?ctx.state==='running':!audio.paused&&!audio.ended&&!audio.seeking;
   const levelPanel=byId('dubViewerLevelPanel'), meter=byId('dubViewerLevelNow'), lufsMeter=byId('dubViewerLufs');
   const momentaryLufsRail=byId('dubMomentaryLufsRail'), momentaryLufsRailValue=byId('dubMomentaryLufsRailValue');
   const momentaryLufsSegments=Array.from(momentaryLufsRail.querySelectorAll('b'));
@@ -1631,7 +1639,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     byId('dubPeakInspectorTitle').textContent=peaks.length?'Measured spectrum at '+regionTime(f.t):'Measured spectrum';
     byId('dubPeakInspectorData').textContent=peaks.length
       ?peaks.map(([hz,,db])=>hz.toLocaleString('en-US',{maximumFractionDigits:1})+' Hz · '+db.toFixed(1)+' dB spectrum').join('  |  ')
-      :'No measured peaks in this slice. Play audio or scrub to a part you played.';
+      :micActive()?'No measured peaks in this slice. Check the microphone input.':'No measured peaks in this slice. Play audio or scrub to a part you played.';
     peakInspector.hidden=false;
   });
   const cols = 36, history = [], surfaceHalo = [], span = 6, frameGap = 1/30;
@@ -2083,7 +2091,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     return out;
   }
   function snapshot(){
-    const t=seekPreview===null?(audio.ended&&dur()?dur():audio.currentTime):seekPreview;
+    const t=seekPreview===null?(!micActive()&&audio.ended&&dur()?dur():viewerTime()):seekPreview;
     return {t,frames:seekPreview===null?history:recordedAt(t)};
   }
   // Fixed render depths eliminate row-selection shimmer, without smoothing the measurements.
@@ -2267,7 +2275,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const loudnessDetails=byId('dubLoudnessDetails');
   const loudnessView=()=>loudnessDetails.open;
   loudnessDetails.addEventListener('toggle',()=>{
-    levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||!loudnessView();
+    levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||micActive()||!loudnessView();
     if(loudnessView())beginSummary();
     paint();
   });
@@ -2283,7 +2291,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const exactTime=t=>{const cs=Math.round(100*t),sec=Math.floor(cs/100);
     return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')+'.'+String(cs%100).padStart(2,'0');};
   async function beginSummary(){
-    if(activeSignal||!loudnessView()||summaryStarted||!localFile||!dur())return;
+    if(activeSignal||micActive()||!loudnessView()||summaryStarted||!localFile||!dur())return;
     summaryStarted=true;const epoch=summaryEpoch,file=localFile;
     if(dur()>300||file.size>25*1024*1024){summaryStatus.textContent='Whole-track analysis is limited to 5 minutes and 25 MB. Live meters still work.';return;}
     const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
@@ -2320,7 +2328,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   let lufsNode=null,lufsGeneration=0,lufsValue=null,lufsUnsupported=false,lufsBroken=false;
   const lufsSource="/* ITU BS.1770 K-weighting, EBU momentary/short-term rectangular windows.\n   Monitoring only: the worklet output stays silent. */\nclass DubLoudnessProcessor extends AudioWorkletProcessor {\n  constructor(){\n    super();\n    const k1=Math.tan(Math.PI*1681.974450955533/sampleRate),q1=.7071752369554196;\n    const vh=10**(3.999843853973347/20),vb=vh**.4996667741545416,d1=1+k1/q1+k1*k1;\n    this.shelf=[(vh+vb*k1/q1+k1*k1)/d1,2*(k1*k1-vh)/d1,(vh-vb*k1/q1+k1*k1)/d1,2*(k1*k1-1)/d1,(1-k1/q1+k1*k1)/d1];\n    const k2=Math.tan(Math.PI*38.13547087602444/sampleRate),q2=.5003270373238773,d2=1+k2/q2+k2*k2;\n    this.high=[1,-2,1,2*(k2*k2-1)/d2,(1-k2/q2+k2*k2)/d2];\n    this.memory=new Float64Array(8);this.nM=Math.round(.4*sampleRate);\n    this.buffer=new Float64Array(Math.round(3*sampleRate));this.cadence=Math.round(.1*sampleRate);\n    this.generation=0;this.enabled=false;this.reset();\n    this.port.onmessage=({data})=>{\n      if(data.reset||this.generation!==data.generation)this.reset();\n      this.generation=data.generation;this.enabled=data.enabled;\n    };\n  }\n  reset(){this.memory.fill(0);this.cursor=this.count=this.sumM=this.sumS=this.since=0;this.channels=0;}\n  filter(x,f,i){\n    const m=this.memory,y=f[0]*x+m[i];\n    m[i]=f[1]*x-f[3]*y+m[i+1];m[i+1]=f[2]*x-f[4]*y;\n    return y;\n  }\n  value(sum,n){return this.count>=n&&sum>1e-12?-0.691+10*Math.log10(sum/n):null;}\n  process(inputs,outputs){\n    for(const bus of outputs)for(const ch of bus)ch.fill(0);\n    if(!this.enabled)return true;\n    const input=inputs[0],n=input.length;\n    if(n<1)return true;\n    if(n!==this.channels){\n      this.reset();this.channels=n;\n      if(n>2){this.port.postMessage({generation:this.generation,unsupported:true});return true;}\n    }\n    if(n>2)return true;\n    const buf=this.buffer,N=buf.length,M=this.nM,l=input[0],r=input[1];\n    for(let i=0;i<l.length;i++){\n      const a=this.filter(this.filter(l[i],this.shelf,0),this.high,2);\n      const b=r?this.filter(this.filter(r[i],this.shelf,4),this.high,6):0;\n      const e=a*a+b*b,p=this.cursor;\n      if(this.count>=M)this.sumM-=buf[p>=M?p-M:p+N-M];\n      if(this.count>=N)this.sumS-=buf[p];else this.count++;\n      buf[p]=e;this.sumM+=e;this.sumS+=e;\n      this.cursor=p+1===N?0:p+1;\n    }\n    this.since+=l.length;\n    if(this.since>=this.cadence){\n      this.since%=this.cadence;\n      this.port.postMessage({generation:this.generation,m:this.value(this.sumM,M),s:this.value(this.sumS,N)});\n    }\n    return true;\n  }\n}\nregisterProcessor('dub-local-loudness-v1',DubLoudnessProcessor);\n";
-  function syncLufs(reset=false,enabled=!audio.paused&&!audio.seeking&&!switching){
+  function syncLufs(reset=false,enabled=viewerRunning()&&!switching){
     if(reset){lufsGeneration++;lufsValue=null;lufsUnsupported=false;}
     if(lufsNode)lufsNode.port.postMessage({generation:lufsGeneration,enabled,reset});
   }
@@ -2332,12 +2340,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
       await ctx.audioWorklet.addModule(workletURL);
       const node=new window.AudioWorkletNode(ctx,'dub-local-loudness-v1',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCountMode:'max'});
       node.port.onmessage=({data})=>{
-        if(data.generation!==lufsGeneration||audio.seeking||switching||audio.paused)return;
+        if(data.generation!==lufsGeneration||switching||!viewerRunning())return;
         lufsUnsupported=Boolean(data.unsupported);
         lufsValue=data.unsupported?null:{m:data.m,s:data.s};
       };
       node.onprocessorerror=()=>{lufsBroken=true;lufsValue=null;};
-      input.connect(node);node.connect(ctx.destination);
+      const silentLufs=ctx.createGain();silentLufs.gain.value=0;
+      input.connect(node);node.connect(silentLufs);silentLufs.connect(ctx.destination);
       lufsNode=node;syncLufs();
     }catch(_){lufsBroken=true;}
     finally{if(workletURL)URL.revokeObjectURL(workletURL);}
@@ -2352,9 +2361,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const dur = () => Number.isFinite(audio.duration) ? audio.duration : 0;
   const fmt = t => { const n = Math.floor(Math.max(0, t || 0)); return Math.floor(n/60)+':'+String(n%60).padStart(2,'0'); };
   function timer() {
-    const t = seekPreview===null?audio.currentTime:seekPreview;
-    if(seekPreview===null)seek.value=String(t);
-    const label=fmt(t)+' / '+fmt(dur());
+    const t = seekPreview===null?viewerTime():seekPreview;
+    if(!micActive()&&seekPreview===null)seek.value=String(t);
+    const label=micActive()?'LIVE · '+fmt(t):fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
   function clear() {onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
@@ -3893,15 +3902,15 @@ $("#fileForm").addEventListener("submit", async (event) => {
     c.textAlign='left';
     if(!frames.length){
       c.fillStyle='#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
-      c.fillText(!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
+      c.fillText(micActive()?'Waiting for microphone input…':!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
       c.textAlign='left';
     }
     paintLevel(t,frames);
   }
   function draw() {
     raf=0;
-    if(audio.paused||audio.ended||audio.seeking||document.hidden||!visible) return;
-    const t=audio.currentTime;
+    if(!viewerRunning()||document.hidden||!visible) return;
+    const t=viewerTime();
     if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     let attackNow=false;
     if(t-last>=frameGap-.003){
@@ -3918,7 +3927,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       if(useSurface&&surfaceGPU&&(frame.attackBands?.size||risingSurfaceFrame(history.at(-1),frame)||
           (!useColorSurface&&!heat3D&&surfaceCeilingTransition(history.at(-1),frame))))surfaceKickPending=true;
-      history.push(frame);remember(frame);updateSamplePeakRail(t,history);
+      history.push(frame);if(!micActive())remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200)){
         const outgoing=history.shift();
         if((useSurface||flatMode)&&surfaceGPU)surfaceHalo.push(outgoing);
@@ -3957,10 +3966,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     else if(liveGpu)presentSurfaceGPU(t);
     raf=requestAnimationFrame(draw);
   }
-  function begin() {if(!raf && !audio.paused && !document.hidden && visible)raf=requestAnimationFrame(draw);}
+  function begin() {if(!raf && viewerRunning() && !document.hidden && visible)raf=requestAnimationFrame(draw);}
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
   function load(newFile) {
     if(!newFile)return;
+    stopMic();
     peakInspector.hidden=true;
     endEditFile();
     resetDepth();
@@ -4015,6 +4025,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   }
   const maxEditSeconds=180, maxEditBytes=25*1024*1024;
   function editSourceBlocked(){
+    if(micActive())return 'Gain preview is for audio files, not microphone input.';
     if(activeSignal)return 'Stop the test signal to edit your track.';
     if(!localFile||!objectURL)return 'Choose an audio file above to preview gain.';
     if(dur()>maxEditSeconds+.05||localFile.size>maxEditBytes)return 'Gain preview supports local mono/stereo audio up to 3 minutes and 25 MB. You can still play this file unchanged.';
@@ -4027,7 +4038,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     editGain.disabled=busy||!editSelection||blocked;editWhole.disabled=editGain.disabled;
     editApply.disabled=editGain.disabled;
     editApply.textContent=editRendering?'Rendering…':'Preview gain';
-    editAB.disabled=Boolean(activeSignal)||busy||!editPair;editUndo.disabled=Boolean(activeSignal)||editSwapping||(!editPair&&!editRendering);
+    editAB.disabled=Boolean(activeSignal)||micActive()||busy||!editPair;editUndo.disabled=Boolean(activeSignal)||micActive()||editSwapping||(!editPair&&!editRendering);
     editAB.textContent=editSide==='B'?'Listen to original (A)':'Listen to edit (B)';
     editMode.textContent=editPair?(editSide==='B'?'B · Edit':'A · Original')+(editPair.whole?' · Whole track':' · Selected time'):'One edit · no export';
   }
@@ -4198,7 +4209,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     surfaceShape.hidden=!useSurface;
     if(modeChanged)resetRegion();
     else flatControls();
-    levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||!loudnessView();
+    levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||micActive()||!loudnessView();
     beginSummary();paint();begin();
   }
   views.addEventListener('change',selectView);
@@ -4316,6 +4327,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   signalMonitor.addEventListener('change',setSignalMonitor);
   signalLoad.addEventListener('click',async()=>{
     if(activeSignal||signalBusy)return;
+    if(micActive()||micPending){signalStatus.textContent='Stop the microphone before loading a test signal.';return;}
     if(switching||localBusy||editRendering||editSwapping){signalStatus.textContent='Finish the current file action before loading a test signal.';return;}
     const sweep=signalPreset.value==='sweep',hz=signalHz.valueAsNumber;
     if(!sweep&&(!Number.isInteger(hz)||hz<20||hz>20000)){
@@ -4410,7 +4422,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     // The native picker can return without a fresh gesture (notably on iOS).
     // Unlock audio while the user's original click is still active.
     sourceFile.addEventListener('click',()=>{
-      if(bpmMode()&&!activeSignal&&!localBusy)preparePickerPlayback();
+      if(bpmMode()&&!activeSignal&&!localBusy&&!micActive()&&!micPending)preparePickerPlayback();
     });
     sourceFile.addEventListener('cancel',()=>{
       if(!primingPickerMedia())return;
@@ -4521,7 +4533,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
       void loadLinkedMedia(p,e.currentTarget.dataset.filename||'YouTube audio',true);
   });
   audio.addEventListener('loadedmetadata',()=>{
-    if(primingPickerMedia())return;
+    if(primingPickerMedia()||micActive())return;
     switching=false;seek.max=String(dur());seek.disabled=!dur();play.disabled=false;
     // Autoplay can emit play before metadata clears the switching guard.
     syncLufs();
@@ -4537,11 +4549,85 @@ $("#fileForm").addEventListener("submit", async (event) => {
     waitingForFile=null;clearTimeout(playbackWatch);
   });
   audio.addEventListener('error',()=>{
-    if(primingPickerMedia()||!audio.getAttribute('src'))return;
+    if(micActive()||primingPickerMedia()||!audio.getAttribute('src'))return;
     waitingForFile=null;clearTimeout(playbackWatch);
     switching=false;resetSeek();play.disabled=seek.disabled=true;
     status.textContent='This browser cannot play that file. Try MP3, M4A or WAV.';cancel();
   });
+  function setMicButton(){
+    micButton.textContent=liveMic?'Stop Mic':micPending?'Cancel Mic':'Mic';
+    micButton.setAttribute('aria-pressed',String(micActive()));
+  }
+  function stopMic(message=''){
+    if(!liveMic&&!micPending)return;
+    micEpoch++;micPending=false;
+    const saved=liveMic;
+    liveMic=null;
+    if(saved){
+      saved.node.disconnect();
+      saved.stream.getTracks().forEach(track=>track.stop());
+      cancel();clear();resetRegion();syncLufs(true,false);
+      peakInspector.hidden=true;
+      const hasFile=Boolean(audio.getAttribute('src'))&&!primingPickerMedia()&&!audio.error;
+      play.disabled=!hasFile||audio.readyState<1;
+      seek.disabled=!hasFile||!dur();play.textContent='Play';
+      trackSummary.hidden=!loudnessView();syncEditControls();timer();paint();
+    }
+    setMicButton();status.textContent=message;
+  }
+  async function startMic(){
+    if(activeSignal||signalBusy||localBusy||editRendering||editSwapping||linkJob){
+      status.textContent='Finish the current action before starting the microphone.';return;
+    }
+    if(!navigator.mediaDevices?.getUserMedia){
+      status.textContent='Microphone access needs a supported browser on HTTPS.';return;
+    }
+    const epoch=++micEpoch;
+    micPending=true;setMicButton();status.textContent='Allow microphone access to see your live spectrum.';
+    let stream,node;
+    try{
+      // Start both requests in the button gesture, before Safari can expire it.
+      const unlock=warmViewerAudio();
+      stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{
+        echoCancellation:{ideal:false},noiseSuppression:{ideal:false},autoGainControl:{ideal:false}
+      }});
+      if(epoch!==micEpoch||!bpmMode())return;
+      const ready=ctx?.state==='running'||await Promise.race([
+        unlock.then(ok=>ok||warmViewerAudio()),new Promise(resolve=>setTimeout(()=>resolve(false),1800))
+      ]);
+      if(epoch!==micEpoch||!bpmMode())return;
+      if(!ready||!tryConnectViewerGraph())throw Error('Could not start the live analyzer. Tap Mic to try again.');
+      const tracks=stream.getAudioTracks();
+      if(!tracks.some(track=>track.readyState==='live'))throw Error('No live microphone is available.');
+      node=ctx.createMediaStreamSource(stream);
+      // Analysis only: microphone audio never enters the speaker/monitor bus.
+      node.connect(analysisInput);
+      waitingForFile=null;clearTimeout(playbackWatch);
+      audio.pause();cancel();resetSeek();clear();
+      liveMic={node,stream,t0:ctx.currentTime};micPending=false;
+      for(const track of tracks)track.addEventListener('ended',()=>{
+        if(liveMic?.stream===stream&&!tracks.some(t=>t.readyState==='live'))stopMic('Microphone disconnected.');
+      });
+      switching=false;peakInspector.hidden=true;trackSummary.hidden=true;
+      play.disabled=seek.disabled=true;play.textContent='Play';
+      resetRegion();syncLufs(true);syncEditControls();setMicButton();
+      status.textContent='Microphone live · on this device only · no recording';
+      timer();paint();begin();
+    }catch(e){
+      if(epoch!==micEpoch)return;
+      const message=e.name==='NotAllowedError'||e.name==='SecurityError'
+        ?'Microphone access was blocked. Allow it in your browser settings, then tap Mic again.'
+        :e.name==='NotFoundError'?'No microphone found.'
+        :e.name==='NotReadableError'?'The microphone is unavailable. Close other apps using it and try again.'
+        :e.message||'Could not start the microphone.';
+      stopMic(message);
+    }finally{
+      if(liveMic?.stream!==stream){node?.disconnect();stream?.getTracks().forEach(track=>track.stop());}
+      if(epoch===micEpoch&&micPending)stopMic();
+    }
+  }
+  micButton.addEventListener('click',()=>{if(liveMic||micPending)stopMic();else void startMic();});
+  document.querySelector('[data-mode="convert"]')?.addEventListener('click',()=>{if(!bpmMode())stopMic();});
   let viewerGraphReady=false;
   const resumeViewerHint='Tap Play to restore sound.';
   function warmViewerAudio(){
@@ -4552,9 +4638,12 @@ $("#fileForm").addEventListener("submit", async (event) => {
         ctx=new Audio();
         ctx.addEventListener('statechange',()=>{
           if(ctx.state==='running'){
+            if(micActive()){status.textContent='Microphone live · on this device only · no recording';begin();return;}
             if(audio.getAttribute('src')&&!audio.paused&&!primingPickerMedia())tryConnectViewerGraph();
             if(status.textContent===resumeViewerHint)status.textContent='';
             if(!audio.paused&&!primingPickerMedia()){play.textContent='Pause';runSignalTone(true);begin();}
+          }else if(micActive()){
+            stopMic('Microphone paused by the browser. Tap Mic to restart.');
           }else if(viewerGraphReady&&!audio.paused&&!switching){
             play.textContent='Play';status.textContent=resumeViewerHint;
           }
@@ -4574,7 +4663,8 @@ $("#fileForm").addEventListener("submit", async (event) => {
         input.connect(analyser);input.connect(bassAnalyser);
         onsetAnalyser=ctx.createAnalyser();onsetAnalyser.fftSize=4096;onsetAnalyser.smoothingTimeConstant=0;
         input.connect(onsetAnalyser);onsetBins=new Float32Array(onsetAnalyser.frequencyBinCount);
-        monitorInput=input;monitorDry=ctx.createGain();monitorOut=ctx.createGain();
+        analysisInput=input;monitorInput=ctx.createGain();monitorInput.connect(input);
+        monitorDry=ctx.createGain();monitorOut=ctx.createGain();
         monitorInput.connect(monitorDry);monitorDry.connect(monitorOut);monitorOut.connect(ctx.destination);
         setSignalMonitor();
         syncMonitor(true);
@@ -4598,14 +4688,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
             last:Math.min(fft.frequencyBinCount,Math.ceil(detailBounds[i+1]/step))};
         });
         // Connect last: if analyser setup fails, leave the native audio route intact.
-        ctx.createMediaElementSource(audio).connect(input);
+        ctx.createMediaElementSource(audio).connect(monitorInput);
         viewerGraphReady=true;setupLufs(input);syncLufs();
         return true;
     }catch(_){analyser=bassAnalyser=onsetAnalyser=null;levelTaps=[];levelFrames=[];return false;}
   }
   async function startViewerPlayback(uploadUrl=null){
     const source=audio.src;
-    if(!audio.getAttribute('src')||primingPickerMedia())return;
+    if(micActive()||!audio.getAttribute('src')||primingPickerMedia())return;
     const auto=uploadUrl&&waitingForFile?.source===source?waitingForFile:null;
     if(auto){
       if(auto.starting)return;
@@ -4628,14 +4718,14 @@ $("#fileForm").addEventListener("submit", async (event) => {
       }
       if(audio.ended || (dur() && audio.currentTime>=dur()-.05)){resetSeek();clear();audio.currentTime=0;seek.value='0';timer();paint();}
       await audio.play();
-      if(audio.src!==source)return;
+      if(audio.src!==source||micActive())return;
       syncLufs();
       autoplayBlockedUrl=null;
       const interrupted=viewerGraphReady&&ctx.state!=='running';
       play.textContent=interrupted?'Play':'Pause';
       status.textContent=interrupted?resumeViewerHint:'';beginSummary();begin();
     }catch(e){
-      if(audio.src!==source)return;
+      if(audio.src!==source||micActive())return;
       if(e.name==='NotAllowedError')markTapToPlay(source,auto?.bringIntoView);
       else if(e.name!=='AbortError'&&!audio.error)status.textContent=e.message||'Could not start playback.';
     }finally{if(auto)auto.starting=false;}
@@ -4646,28 +4736,29 @@ $("#fileForm").addEventListener("submit", async (event) => {
     void startViewerPlayback();
   });
   audio.addEventListener('play',()=>{
+    if(micActive()){audio.pause();return;}
     if(primingPickerMedia())return;
     tryConnectViewerGraph();
     play.textContent=viewerGraphReady&&ctx.state!=='running'?'Play':'Pause';
     runSignalTone(true);syncLufs();begin();
   });
-  audio.addEventListener('pause',()=>{if(primingPickerMedia())return;runSignalTone(false);play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
-  audio.addEventListener('ended',()=>{if(primingPickerMedia())return;play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
-  audio.addEventListener('seeking',()=>{if(primingPickerMedia())return;clearSamplePeakRail();syncLufs(true,false);cancel();timer();});
-  audio.addEventListener('seeked',()=>{if(primingPickerMedia())return;syncLufs();settleSeek();});
+  audio.addEventListener('pause',()=>{if(micActive()||primingPickerMedia())return;runSignalTone(false);play.textContent='Play';syncLufs(false,false);cancel();if(!switching){timer();paint();}});
+  audio.addEventListener('ended',()=>{if(micActive()||primingPickerMedia())return;play.textContent='Play';syncLufs(false,false);cancel();resetSeek();timer();paint();});
+  audio.addEventListener('seeking',()=>{if(micActive()||primingPickerMedia())return;clearSamplePeakRail();syncLufs(true,false);cancel();timer();});
+  audio.addEventListener('seeked',()=>{if(micActive()||primingPickerMedia())return;syncLufs();settleSeek();});
   seek.addEventListener('input',()=>scrub(false));
   seek.addEventListener('change',()=>scrub(true));
   seek.addEventListener('pointercancel',()=>{if(dragging)scrub(true);});
   seek.addEventListener('blur',()=>{if(dragging)scrub(true);});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else{if(audio.currentTime-last>.35)clear();paint();begin();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else{if(viewerTime()-last>.35)clear();paint();begin();}});
   if('IntersectionObserver' in window)new IntersectionObserver(entries=>{
     visible=entries.some(e=>e.isIntersecting);
     if(!visible)cancel();
-    else{if(audio.currentTime-last>.35)clear();paint();begin();}
+    else{if(viewerTime()-last>.35)clear();paint();begin();}
   },{rootMargin:'80px 0px'}).observe(byId('audioViewer'));
   if('ResizeObserver' in window)new ResizeObserver(paint).observe(canvas);
   else window.addEventListener('resize',paint);
-  window.addEventListener('pagehide',event=>{if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
+  window.addEventListener('pagehide',event=>{stopMic();if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
   paint();
   const warmVisibleSurface=()=>{if(useSurface&&visible&&!document.hidden)startSurfaceGPU();};
   if('requestIdleCallback' in window)window.requestIdleCallback(warmVisibleSurface,{timeout:700});
