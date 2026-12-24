@@ -570,14 +570,13 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <label class="dv-view-label" for="dubViewerView">View</label>
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas">
         <optgroup label="Spectrum">
-          <option value="depth">3D waterfall</option>
-          <option value="depth-mesh">3D wireframe</option>
-          <option value="depth-hybrid">3D Waterfall + Wireframe</option>
+          <option value="depth">3D Waterfall</option>
           <option value="depth-surface" selected>3D surface</option>
           <option value="2d">2D Spectrum</option>
           <option value="scope">Oscilloscope Waterfall</option>
         </optgroup>
       </select>
+      <button id="dubWaterfallMode" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden><span id="dubWaterfallModeText">Waterfall + Wireframe</span> <span aria-hidden="true">↻</span></button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
           <option value="blue">Blue</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option>
@@ -1421,6 +1420,9 @@ $("#fileForm").addEventListener("submit", async (event) => {
   'use strict';
   const byId = id => document.getElementById(id);
   const audio = byId('dubViewerAudio'), views = byId('dubViewerView');
+  const waterfallMode=byId('dubWaterfallMode'),waterfallModeText=byId('dubWaterfallModeText');
+  const waterfallModes=['Waterfall + Wireframe','Waterfall','Wireframe'];
+  let waterfallStep=0;
   let surfaceFlatMode=false,scopeMode=false,scopeHeld=null,scopeLast=-Infinity,scopeCleanAt=0,scopeBuffer=null;
   let scopeOrigin=null,scopeHeight=1,scopeHeldOffset=0,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
   const scopeRows=[],scopeSpan=6,scopeGap=.065;
@@ -4524,6 +4526,13 @@ $("#fileForm").addEventListener("submit", async (event) => {
   function selectView(){
     flatSwipe=null;
     const mode=views.value.split('+')[0];
+    const inWaterfall=mode==='depth';
+    if(!inWaterfall)waterfallStep=0;
+    waterfallMode.hidden=!inWaterfall;
+    if(inWaterfall){
+      waterfallModeText.textContent=waterfallModes[waterfallStep];
+      waterfallMode.setAttribute('aria-label',waterfallModes[waterfallStep]+'. Switch to '+waterfallModes[(waterfallStep+1)%waterfallModes.length]);
+    }
     const nextScope=mode==='scope';
     if(nextScope!==scopeMode){scopeMode=nextScope;resetDepth();clearScope();}
     scopeTools.hidden=!scopeMode;
@@ -4532,7 +4541,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;useSideways3D=nextSideways;
     paletteGroup3D.hidden=nextFlat||scopeMode;
-    useWireframe=mode==='depth-mesh';useHybrid=mode==='depth-hybrid';
+    useWireframe=inWaterfall&&waterfallStep===2;useHybrid=inWaterfall&&waterfallStep===0;
     useSurface=mode==='depth-surface';
     useColorSurface=useSurface&&surfaceFlatMode;
     if(modeChanged)resetRegion();
@@ -4541,6 +4550,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
     beginSummary();paint();begin();
   }
   views.addEventListener('change',selectView);
+  waterfallMode.addEventListener('click',()=>{
+    if(views.value!=='depth')return;
+    waterfallStep=(waterfallStep+1)%waterfallModes.length;
+    selectView();
+  });
   function toggleSurfaceShape(){
     if(!useSurface)return;
     surfaceFlatMode=!surfaceFlatMode;useColorSurface=surfaceFlatMode;
