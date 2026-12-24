@@ -3443,11 +3443,13 @@ function classifyScopeClip(e){
             varying vec3 clothPosition;
             varying vec3 clothRay;
             varying float clothCeiling;
+            varying vec2 solidWall;
             #ifdef LOW_SURFACE_GPU
             varying vec3 clothLighting;
             #endif
             void main(){
-              clothNormal=normal;clothPigment=pigment;clothPosition=position;
+              solidWall=vec2(step(normal.x,-1.5),step(-2.5,normal.x));
+              clothNormal=vec3(solidWall.x>0.5?0.0:normal.x,normal.yz);clothPigment=pigment;clothPosition=position;
               if(scopeProjection.x>0.0){
                 bool cursor=pigment.g>.995&&pigment.b>.995;
                 if(cursor){
@@ -3489,7 +3491,8 @@ function classifyScopeClip(e){
               clothRay=normalize(vec3(surfaceCamera.w>0.0?surfaceCamera.y*.80:0.0,.59,
                 surfaceCamera.w>0.0?-surfaceCamera.x*.80:-.80));
               #ifdef LOW_SURFACE_GPU
-              clothLighting=surfaceFlat>0.5?pigment:satinShade(clothNormal,pigment,clothRay,clothPosition.z);
+              // Use the same light strength throughout raised Blue; normals still shape the folds.
+              clothLighting=surfaceFlat>0.5?pigment:satinShade(clothNormal,pigment,clothRay,surfaceLegacyBlue>0.5?0.0:clothPosition.z);
               #endif
               if(surfacePlane.x>0.5){
                 // The same flat knot mesh, with a rectangular time/frequency camera.
@@ -3529,6 +3532,7 @@ function classifyScopeClip(e){
             varying vec3 clothPosition;
             varying vec3 clothRay;
             varying float clothCeiling;
+            varying vec2 solidWall;
             #ifdef LOW_SURFACE_GPU
             varying vec3 clothLighting;
             #endif
@@ -3561,10 +3565,16 @@ function classifyScopeClip(e){
               if(clothPosition.z>=1.0)discard;
               float exitFade=1.0-smoothstep(0.990,1.0,clothPosition.z);
               if(surfaceFlat>0.5){gl_FragColor=vec4(clothPigment,exitFade);return;}
+              if(solidWall.x>0.5){
+                vec3 base=surfaceBlue>0.5?vec3(22.0,59.0,109.0)/255.0:vec3(20.0,80.0,51.0)/255.0;
+                float tint=smoothstep(0.78,1.0,solidWall.y);
+                gl_FragColor=vec4(mix(base,clothPigment,tint),1.0);
+                return;
+              }
               #ifdef LOW_SURFACE_GPU
               vec3 cloth=clothLighting;
               #else
-              vec3 cloth=satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z);
+              vec3 cloth=satinShade(clothNormal,clothPigment,normalize(clothRay),surfaceLegacyBlue>0.5?0.0:clothPosition.z);
               #endif
               if(surfaceBlue<-.5)cloth=mix(clothPigment,cloth,.28);
 
@@ -4070,7 +4080,9 @@ function classifyScopeClip(e){
             const from=(front.base+i)*3,k=3*count++;
             const h=front.h[i],ramp=pigmentRamp[raisedPigmentIndex(h)];
             pos[k]=pos[from];pos[k+1]=pos[from+1]*scale;pos[k+2]=pos[from+2];
-            nor[k]=0;nor[k+1]=0;nor[k+2]=-1;
+            // Only Blue/Heat wall vertices carry a face/profile marker.
+            // Rainbow and all measured body geometry retain their normals.
+            nor[k]=rainbow3D?0:scale?-2:-3;nor[k+1]=0;nor[k+2]=-1;
             col[k]=ramp[0];col[k+1]=ramp[1];col[k+2]=ramp[2];
           }
           stitches.push([rim,floor,bands]);faces+=6*bands.length;return;
@@ -4361,24 +4373,40 @@ function classifyScopeClip(e){
           };
           if(liveWall){
             const top=P[newestRow],base=projectStrip(0,0);
-            // Paint each contiguous Blue wall as one path. Adjacent polygons
-            // otherwise show antialiased strip joins even at the same depth.
-            if(wallBlue&&!cameraMoved){
+            if(!rainbow3D){
+              // One opaque path per actual measured envelope, not a strip
+              // fill per band. Preserve any true zero-energy intervals.
+              c.fillStyle=wallBlue?'#163b6d':'#145033';
               for(let k=0;k<bands.length;){
                 let end=k+1;
                 while(end<bands.length&&bands[end]===bands[end-1]+1)end++;
-                const first=bands[k],last=bands[end-1]+1,x0=base[first][0],x1=base[last][0];
-                if(x1-x0>.05){
-                  const ramp=c.createLinearGradient(x0,0,x1,0);
-                  for(let i=first;i<=last;i++){
-                    ramp.addColorStop(clip((base[i][0]-x0)/(x1-x0)),'rgb('+surfaceRaisedBlueRGB[raisedPigmentIndex(live[i])]+')');
-                  }
-                  c.fillStyle=ramp;c.beginPath();c.moveTo(...top[first]);
-                  for(let i=first+1;i<=last;i++)c.lineTo(...top[i]);
-                  for(let i=last;i>=first;i--)c.lineTo(...base[i]);
-                  c.closePath();c.fill();
+                const first=bands[k],last=bands[end-1]+1;
+                c.beginPath();c.moveTo(...top[first]);
+                for(let i=first+1;i<=last;i++)c.lineTo(...top[i]);
+                for(let i=last;i>=first;i--)c.lineTo(...base[i]);
+                c.closePath();c.fill();k=end;
+              }
+              // Frequency-local color is legible only near the crest; never
+              // let adjacent gradients create a stripe through the wall.
+              for(const i of bands){
+                const a=top[i],b=top[i+1],u=base[i],v=base[i+1];
+                const p=[a[0]+.22*(u[0]-a[0]),a[1]+.22*(u[1]-a[1])];
+                const q=[b[0]+.22*(v[0]-b[0]),b[1]+.22*(v[1]-b[1])];
+                const topMid=[(a[0]+b[0])*.5,(a[1]+b[1])*.5],botMid=[(p[0]+q[0])*.5,(p[1]+q[1])*.5];
+                if(Math.hypot(topMid[0]-botMid[0],topMid[1]-botMid[1])<.5)continue;
+                const shade=raisedPigmentIndex((live[i]+live[i+1])*.5);
+                const ink=wallBlue?surfaceRaisedBlueRGB[shade]:tint[shade];
+                const g=c.createLinearGradient(...topMid,...botMid);
+                g.addColorStop(0,'rgba('+ink+',0.5)');g.addColorStop(1,'rgba('+ink+',0)');
+                quad(a,b,q,p,g);
+                if(Math.hypot(b[0]-a[0],b[1]-a[1])>.1){
+                  const ramp=c.createLinearGradient(...a,...b);
+                  const colors=wallBlue?surfaceRaisedBlueRGB:tint;
+                  ramp.addColorStop(0,'rgb('+colors[raisedPigmentIndex(live[i])]+')');
+                  ramp.addColorStop(1,'rgb('+colors[raisedPigmentIndex(live[i+1])]+')');
+                  c.save();c.strokeStyle=ramp;c.lineWidth=.75;
+                  c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke();c.restore();
                 }
-                k=end;
               }
               return;
             }
@@ -4498,7 +4526,8 @@ function classifyScopeClip(e){
             while(j<n-1&&colorAt(j)===shade)j++;
             groups.push([i,j,shade]);i=j;
           }
-          if(cameraMoved&&sy<0)groups.reverse();
+          // Raised Blue fallback has the same yaw source as its camera projection.
+          if(cameraMoved&&((liveWall&&!colorOnly&&!rainbow3D)?Math.sin(depthYaw*2*Math.PI):(classicBlue?Math.sin(depthYaw*2*Math.PI):sy))<0)groups.reverse();
           for(const [i,j,shade] of groups){
             const litIndex=blueUnlit?Math.floor(shade/65):shade;
             const lit=surfaceBlueFaceRGB[Math.min(Math.floor(litIndex/25),63)][litIndex%25];
@@ -4508,7 +4537,9 @@ function classifyScopeClip(e){
             if(blueUnlit)fill=frontLight===0?plain:frontLight===1?lit:
               plain.split(',').map((n,k)=>Math.round(Number(n)+(Number(lit.split(',')[k])-Number(n))*frontLight)).join(',');
             const ageFade=clip((age/span-.99)/.01);
-            const opacity=colorOnly?1:blueUnlit?(.86+.12*depth)*frontLight+(1-ageFade*ageFade*(3-2*ageFade))*(1-frontLight):.86+.12*depth;
+            // Keep uniform Blue face opacity until the physical rear exit.
+            const exitFade=1-ageFade*ageFade*(3-2*ageFade);
+            const opacity=colorOnly?1:classicBlue?.98*exitFade:blueUnlit?(.86+.12*depth)*frontLight+exitFade*(1-frontLight):.86+.12*depth;
             c.fillStyle='rgba('+fill+','+opacity+')';
             c.beginPath();c.moveTo(P[r][i][0],P[r][i][1]);
             const trace=(row,from,end)=>{

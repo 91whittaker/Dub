@@ -27,6 +27,12 @@ The deployed app runs from `app/`. A public oEmbed preview does not establish do
 
 Tempo detection uses up to 60 seconds of audio, analyzing repeating onsets between 60 and 200 BPM. Very short clips and weak rhythms may have no estimate. Half-time and double-time are possible. The meter measures tempo without changing playback speed. Lossless formats preserve the decoded signal at the selected settings and cannot restore detail missing from the source.
 
+## Maintainer notes
+
+- The live Docker entry point is `app.main:app`; its page is `app/static/index.html`.
+- Root `main.py`, `index.html`, and `dub.zip` are legacy snapshots, not inputs to the current Docker or Wrangler entry points. Leave them untouched unless a specific legacy consumer has been ruled out and an archive ref plus file inventory has been recorded. Any later removal should be a separate change verified against the Docker build and Worker entry point.
+- Failed background jobs log a fixed stage and category, not the source URL, an upstream error body, or media metadata.
+
 ## Offline checks
 
     pip install httpx
@@ -66,7 +72,7 @@ These tests generate a local signal, exercise all 25 settings and inspect the fi
 ## Deploy on Cloudflare (Containers)
 
 Workers and Pages can't run yt-dlp or ffmpeg, so Dub runs in a Cloudflare
-Container with a small Worker in front of it (`src/index.ts`, `wrangler.jsonc`).
+Container with a small Worker in front of it (`index.ts`, `wrangler.jsonc`).
 
 1. Push this folder to a GitHub repo.
 2. In the Cloudflare dashboard, go to Workers & Pages, create a Worker from

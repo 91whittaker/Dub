@@ -208,6 +208,51 @@ def friendly_error(exc: Exception) -> str:
     return "Dub couldn’t finish the conversion. No file was created."
 
 
+def _job_error_category(exc: Exception, stage: str) -> str:
+    """Classify locally, but emit only fixed codes, never user/upstream text."""
+    detail = str(exc).lower()
+    if "http error 429" in detail or detail == LIMITED.lower():
+        return "upstream_rate_limited"
+    if any(term in detail for term in ("sign in to confirm", "not a bot", "verification required")):
+        return "verification_required"
+    if any(term in detail for term in ("http error 401", "http error 403")) or detail == REFUSED.lower():
+        return "upstream_refused"
+    if "player response" in detail:
+        return "player_response_invalid"
+    if "requested format is not available" in detail:
+        return "format_unavailable"
+    if "private video" in detail:
+        return "private_source"
+    if "age" in detail and "confirm" in detail:
+        return "age_restricted"
+    if "unavailable" in detail and stage == "fetch":
+        return "upstream_unavailable"
+    if isinstance(exc, subprocess.TimeoutExpired) or isinstance(exc.__cause__, subprocess.TimeoutExpired) or "timed out" in detail:
+        return "conversion_timeout" if stage == "convert" else "upstream_timeout" if stage == "fetch" else "processing_timeout"
+    if isinstance(exc, SourceStopped):
+        return "source_rejected"
+    if detail in ("no file was produced", "empty output") or isinstance(exc, FileNotFoundError) and stage == "output":
+        return "no_output"
+    if stage == "fetch":
+        return "upstream_failed"
+    if stage == "convert":
+        return "conversion_failed"
+    if isinstance(exc, OSError):
+        return "storage_failed"
+    return "internal_error"
+
+
+def _log_job_failure(exc: Exception, stage: str) -> None:
+    # The class name is allowlisted too; custom classes can use arbitrary names.
+    kind = type(exc).__name__
+    if kind not in {"DownloadError", "SourceStopped", "RuntimeError", "TimeoutExpired",
+                    "CalledProcessError", "FileNotFoundError", "OSError", "ValueError"}:
+        kind = "Error"
+    logging.getLogger("uvicorn.error").info(
+        "dub job failure=%s stage=%s category=%s", kind, stage, _job_error_category(exc, stage),
+    )
+
+
 def base_opts() -> dict:
     opts = {
         "quiet": True,
@@ -292,6 +337,7 @@ def convert_audio(src: Path, out: Path, fmt: str, quality: str, meta: dict, *, l
 
 def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
     folder = WORK_DIR / job_id
+    stage = "prepare"
     try:
         folder.mkdir(parents=True, exist_ok=True)
         update(job_id, status="checking")
@@ -317,6 +363,7 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
 
         # Serialize upstream media across video IDs. Recheck after waiting, not
         # just at submission. Leave analysis and conversion outside this gate.
+        stage = "fetch"
         with media_fetch_lock:
             if remaining("media"):
                 raise SourceStopped(LIMITED)
@@ -340,6 +387,7 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
                     pause("media", None)
                 raise
 
+        stage = "output"
         title = safe_name(info.get("title", ""))
         files = [p for p in folder.glob("media.*") if p.name.count(".") == 1
                  and p.suffix not in {".part", ".ytdl", ".temp"} and p.stat().st_size]
@@ -347,6 +395,7 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
             raise RuntimeError("No file was produced")
 
         media = files[0]
+        stage = "analyze"
         update(job_id, status="analyzing", progress=89)
         stock, consensus = detect_bpm_readings(media, info.get("duration") or 0)
         bpm, alternate, bar_bpm = stock or (None, None, None)
@@ -359,6 +408,7 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
                frequency_analysis=frequency_data, status="converting", progress=91)
         filename = f"{title}.{fmt}"
         final = folder / f"output.{fmt}"
+        stage = "convert"
         if fmt == "mp4":
             if media.suffix == ".mp4":
                 media.rename(final)
@@ -368,6 +418,7 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
             convert_audio(media, final, fmt, quality, {**info, "bpm": bpm})
             media.unlink(missing_ok=True)
 
+        stage = "output"
         if final.stat().st_size == 0:
             raise RuntimeError("Empty output")
         update(
@@ -378,7 +429,7 @@ def run_job(job_id: str, url: str, fmt: str, quality: str) -> None:
             size=final.stat().st_size,
         )
     except Exception as exc:  # noqa: BLE001 - surface a friendly message
-        logging.getLogger("uvicorn.error").info("dub job failure=%s", type(exc).__name__)
+        _log_job_failure(exc, stage)
         update(job_id, status="error", error=friendly_error(exc))
         shutil.rmtree(folder, ignore_errors=True)
     finally:
@@ -514,6 +565,14 @@ def job_file(job_id: str):
         raise HTTPException(404, "File not ready or expired.")
     return FileResponse(
         path, filename=job["filename"], media_type=MEDIA_TYPES[job["format"]]
+    )
+
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+def favicon() -> FileResponse:
+    return FileResponse(
+        BASE_DIR / "static" / "favicon.ico", media_type="image/x-icon",
+        headers={"Cache-Control": "public, max-age=86400"},
     )
 
 
