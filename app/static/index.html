@@ -1606,7 +1606,7 @@ function classifyScopeClip(e){
     const db=20*Math.log10(Math.abs(e.a)),proof=eventClip(e),label=eventLabel(e);
     scopeDetail.dataset.state=proof?'clip':'hit';
     scopeHitTitle.textContent=label+' · '+hitTime(eventTime(e))+' · '+hitChannel(e)+' · '+(db>=.05?'+':'')+Math.max(0,db).toFixed(1)+' dBFS';
-    scopeHitNote.textContent=proof?'Clipping detected: '+proof.count+' flat samples at full scale'+(e.native?' in the original WAV, before playback.':'. The highlighted segment shows where the waveform flattened.'):label==='Over range'?'Above 0 dBFS in the decoded signal. No hard clipping confirmed at this hit.':'Touched full scale. No hard clipping confirmed at this hit.';
+    scopeHitNote.textContent=proof?'Clipping detected: '+proof.count+' flat samples at full scale'+(e.native?' in the original PCM samples, before playback.':'. The highlighted segment shows where the waveform flattened.'):label==='Over range'?'Above 0 dBFS in the decoded signal. No hard clipping confirmed at this hit.':'Touched full scale. No hard clipping confirmed at this hit.';
     paintScopeHit();scopeHitTitle.focus();scopeDetail.scrollIntoView({block:'nearest'});
   }
   function paintScopeHit(){
@@ -4603,28 +4603,100 @@ function classifyScopeClip(e){
   }
   function begin() {if(!raf && viewerRunning() && !document.hidden && visible)raf=requestAnimationFrame(draw);}
   function cancel() {if(raf)cancelAnimationFrame(raf);raf=0;}
-  function load(newFile) {
+  const dubAiffLimit=25*1024*1024;
+  const isAiff=file=>/\.aiff?$/i.test(file.name??'')||/^audio\/(?:x-)?aiff?$/i.test(file.type??'');
+  // Preserve the exact PCM codes, channel order and sample rate; only swap
+  // byte order and the container so browsers without an AIFF codec can play.
+  function repackAiff(bytes,name){
+    const view=new DataView(bytes),raw=new Uint8Array(bytes);
+    const tag=(v,p)=>String.fromCharCode(v.getUint8(p),v.getUint8(p+1),v.getUint8(p+2),v.getUint8(p+3));
+    const invalid=()=>Error('This AIFF file is damaged or incomplete. Export it again as PCM WAV.');
+    const unsupported=()=>Error('Local AIFF playback needs mono or stereo integer PCM AIFF. Export this file as PCM WAV.');
+    if(view.byteLength<12||tag(view,0)!=='FORM')throw invalid();
+    const form=tag(view,8),end=8+view.getUint32(4);
+    if(form!=='AIFF'&&form!=='AIFC')throw unsupported();
+    if(end>view.byteLength||end<12)throw invalid();
+    let channels,frames,bits,rate,little=false,pcmStart,pcmEnd,chunks=0;
+    for(let p=12;p+8<=end;){
+      if(++chunks>65536)throw invalid();
+      const id=tag(view,p),length=view.getUint32(p+4),start=p+8,stop=start+length;
+      if(stop>end)throw invalid();
+      if(id==='COMM'){
+        if(channels!==undefined||length<(form==='AIFC'?22:18))throw invalid();
+        channels=view.getUint16(start);frames=view.getUint32(start+2);bits=view.getUint16(start+6);
+        const exp=view.getUint16(start+8),hi=view.getUint32(start+10),lo=view.getUint32(start+14);
+        rate=(hi+lo/4294967296)*2**(exp-16383-31);
+        const codec=form==='AIFC'?tag(view,start+18):'NONE';little=codec==='sowt';
+        if(![1,2].includes(channels)||![8,16,24,32].includes(bits)||![ 'NONE','twos','sowt' ].includes(codec)
+           ||exp&0x8000||!(hi&0x80000000)||!Number.isInteger(rate)||rate<8000||rate>384000)throw unsupported();
+      }else if(id==='SSND'){
+        if(pcmStart!==undefined||length<8)throw invalid();
+        pcmStart=start+8+view.getUint32(start);pcmEnd=stop;
+        if(pcmStart>pcmEnd)throw invalid();
+      }
+      p=stop+(length&1);
+    }
+    const width=bits/8,align=channels*width,length=frames*align;
+    if(!(frames>0)||pcmStart===undefined||!Number.isSafeInteger(length)||pcmStart+length>pcmEnd)throw invalid();
+    if(width===1){
+      for(let p=pcmStart;p<pcmStart+length;p++)raw[p]^=128; // signed AIFF to unsigned 8-bit WAV
+    }else if(!little){
+      for(let p=pcmStart;p<pcmStart+length;p+=width)
+        for(let a=p,b=p+width-1;a<b;a++,b--){const v=raw[a];raw[a]=raw[b];raw[b]=v;}
+    }
+    const header=new Uint8Array(44),wav=new DataView(header.buffer);
+    const put=(p,id)=>{for(let i=0;i<4;i++)header[p+i]=id.charCodeAt(i);};
+    const u16=(p,x)=>wav.setUint16(p,x,true),u32=(p,x)=>wav.setUint32(p,x,true);
+    put(0,'RIFF');u32(4,36+length+(length&1));put(8,'WAVE');put(12,'fmt ');u32(16,16);
+    u16(20,1);u16(22,channels);u32(24,rate);u32(28,rate*align);u16(32,align);u16(34,bits);
+    put(36,'data');u32(40,length);
+    const parts=[header,raw.subarray(pcmStart,pcmStart+length)];
+    if(length&1)parts.push(new Uint8Array(1));
+    return new File(parts,(name??'Audio').replace(/\.aiff?$/i,'')+'.wav',{type:'audio/wav'});
+  }
+  let viewerFileEpoch=0;
+  function load(newFile,bringIntoView=false) {
     if(!newFile)return;
+    const epoch=++viewerFileEpoch;
     stopMic();
     peakInspector.hidden=true;
     endEditFile();
     resetDepth();
-    switching=true;resetSeek();resetRegion();played.clear();syncLufs(true,false);resetSummary(newFile);
+    switching=true;resetSeek();resetRegion();played.clear();syncLufs(true,false);resetSummary(null);
     selectedPeak=null;visiblePeakMarks=[];peakDetail.textContent='Tap a peak mark to see its time and level.';
     audio.pause();cancel();clear();
-    if(objectURL) URL.revokeObjectURL(objectURL);
-    const mediaTypes={mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav',wave:'audio/wav',
-      aif:'audio/aiff',aiff:'audio/aiff',flac:'audio/flac',ogg:'audio/ogg',opus:'audio/ogg',mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm'};
-    const type=mediaTypes[newFile.name?.split('.').at(-1)?.toLowerCase()];
-    const fileForPlayback=type&&(!newFile.type||newFile.type==='application/octet-stream')?
-      newFile.slice(0,newFile.size,type):newFile;
-    objectURL=URL.createObjectURL(fileForPlayback);
+    if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}
     seek.disabled=play.disabled=true;
     seek.value='0';seek.max='0';clock.textContent='0:00 / 0:00';
     status.textContent='Loading audio…';play.textContent='Play';
-    audio.src=objectURL;audio.load();play.disabled=false;
-    if(pickerPrimerUrl){URL.revokeObjectURL(pickerPrimerUrl);pickerPrimerUrl=null;}
-    paint();
+    const setFile=file=>{
+      if(epoch!==viewerFileEpoch)return;
+      resetSummary(file);
+      const mediaTypes={mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav',wave:'audio/wav',
+        flac:'audio/flac',ogg:'audio/ogg',opus:'audio/ogg',mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm'};
+      const type=mediaTypes[file.name?.split('.').at(-1)?.toLowerCase()];
+      const playable=type&&(!file.type||file.type==='application/octet-stream')?file.slice(0,file.size,type):file;
+      objectURL=URL.createObjectURL(playable);
+      audio.src=objectURL;audio.load();play.disabled=false;
+      if(pickerPrimerUrl){URL.revokeObjectURL(pickerPrimerUrl);pickerPrimerUrl=null;}
+      autoplayBlockedUrl=null;queueFilePlayback(objectURL,bringIntoView);paint();return true;
+    };
+    if(!isAiff(newFile))return setFile(newFile);
+    audio.removeAttribute('src');audio.load();timer();paint();
+    return (async()=>{
+      try{
+        if(newFile.size>dubAiffLimit)throw Error('Local AIFF playback is limited to 25 MB. Try an exported WAV instead.');
+        status.textContent='Preparing AIFF on this device…';
+        const bytes=await newFile.arrayBuffer();
+        if(epoch!==viewerFileEpoch)return;
+        return setFile(repackAiff(bytes,newFile.name));
+      }catch(error){
+        if(epoch!==viewerFileEpoch)return;
+        if(pickerPrimerUrl){URL.revokeObjectURL(pickerPrimerUrl);pickerPrimerUrl=null;}
+        switching=false;status.textContent=error.message;
+        summaryStatus.textContent='Whole-track loudness unavailable for this file.';
+      }
+    })();
   }
     const editPopup=byId('dubEditPopup'),editGain=byId('dubEditGain'),editGainRead=byId('dubEditGainRead'),
     editApply=byId('dubEditApply'),editAB=byId('dubEditAB'),editUndo=byId('dubEditUndo'),editStatus=byId('dubEditStatus'),
@@ -5132,10 +5204,8 @@ function classifyScopeClip(e){
       if(!bpmMode()||!selected||!selected.size)return;
       beginInputSwitch('file');
       linkStatus.textContent='';
-      load(selected);
-      autoplayBlockedUrl=null;
-      // Ask inside the file-picker gesture, without waiting for BPM or metadata.
-      queueFilePlayback(objectURL,true);
+      // Ordinary files start during the gesture; AIFF is rewrapped locally first.
+      void load(selected,true);
       if(typeof form.requestSubmit==='function')form.requestSubmit();
       else byId('fileSubmit').click();
     });
@@ -5143,6 +5213,7 @@ function classifyScopeClip(e){
   const linkField=byId('dubAudioLink'),linkStatus=byId('dubLinkStatus'),linkOpen=byId('dubLinkOpen');
   let linkJob=null;
   function beginInputSwitch(next){
+    viewerFileEpoch++;
     const priorLink=linkJob;linkJob=null;priorLink?.abort();linkOpen.disabled=false;
     waitingForFile=null;clearTimeout(playbackWatch);autoplayBlockedUrl=null;
     cancelBpmAnalysis();stopEditWork();editSwapping=false;
@@ -5203,9 +5274,10 @@ function classifyScopeClip(e){
       if(job!==linkJob)return;
       showAudioViewer();clearLocalResult();
       linkedAudioFile=new File(chunks,filename,{type});sourceFile.value='';sourceFile.required=false;
-      load(linkedAudioFile);autoplayBlockedUrl=null;
+      const result=load(linkedAudioFile);
+      if(result instanceof Promise && !await result){if(job===linkJob)linkStatus.textContent=status.textContent;return;}
+      if(job!==linkJob)return;
       linkStatus.textContent='Loaded '+filename+'. Playback stays in this browser.';
-      queueFilePlayback(objectURL);
       if(fromDub)byId('audioViewer').scrollIntoView({block:'start',behavior:'smooth'});
     }catch(e){
       if(job===linkJob){
