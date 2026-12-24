@@ -3446,6 +3446,7 @@ function classifyScopeClip(e){
             varying vec3 clothPosition;
             varying vec3 clothRay;
             varying float clothCeiling;
+            varying float clothMeasuredHeight;
             varying vec2 solidWall;
             #ifdef LOW_SURFACE_GPU
             varying vec3 clothLighting;
@@ -3453,6 +3454,8 @@ function classifyScopeClip(e){
             void main(){
               solidWall=vec2(step(normal.x,-1.5),step(-2.5,normal.x));
               clothNormal=vec3(solidWall.x>0.5?0.0:normal.x,normal.yz);clothPigment=pigment;clothPosition=position;
+              // Preserve magnitude separately from the cosmetic rear lowering.
+              clothMeasuredHeight=clamp(position.y/0.37,0.0,1.0);
               if(scopeProjection.x>0.0){
                 bool cursor=pigment.g>.995&&pigment.b>.995;
                 if(cursor){
@@ -3535,6 +3538,7 @@ function classifyScopeClip(e){
             varying vec3 clothPosition;
             varying vec3 clothRay;
             varying float clothCeiling;
+            varying float clothMeasuredHeight;
             varying vec2 solidWall;
             #ifdef LOW_SURFACE_GPU
             varying vec3 clothLighting;
@@ -3585,23 +3589,30 @@ function classifyScopeClip(e){
               if(surfaceBlue>.5&&frontWall)cloth=clothPigment;
               if(surfaceBlue>0.5&&!frontWall){
                 float height=clothPosition.y/0.37;
+                float measuredHeight=surfaceLegacyBlue>0.5?clothMeasuredHeight:height;
                 if(surfaceLegacyBlue>0.5){
                   // A full secondary key opposed on the depth axis. Reuse
                   // the original satin response reflected in world depth, so
                   // equal opposing inclines carry equal measured-color light.
                   vec3 n=normalize(clothNormal),ray=normalize(clothRay);
                   float rearGate=smoothstep(0.015,0.16,n.z)*
-                    smoothstep(0.19,0.36,height)*smoothstep(0.025,0.09,clothPosition.z);
+                    smoothstep(0.19,0.36,measuredHeight)*smoothstep(0.025,0.09,clothPosition.z);
                   float priorGate=smoothstep(0.08,0.78,n.z)*
-                    smoothstep(0.22,0.64,height)*smoothstep(0.025,0.09,clothPosition.z);
+                    smoothstep(0.22,0.64,measuredHeight)*smoothstep(0.025,0.09,clothPosition.z);
                   vec3 softRear=cloth+clothPigment*vec3(0.10,0.19,0.25)*priorGate;
                   if(rearGate>0.0){
                     vec3 mirrorDepth=vec3(1.0,1.0,-1.0);
                     vec3 rearKey=satinShade(n*mirrorDepth,clothPigment,ray*mirrorDepth,0.0)*1.055;
                     cloth=max(softRear,mix(cloth,max(cloth,rearKey),rearGate));
                   }else cloth=softRear;
+                  // Area light reaches the entire lowering rear slope regardless
+                  // of its changing normal. Genuine quiet bands do not gain light.
+                  float areaLight=smoothstep(0.58,0.80,clothPosition.z)*
+                    smoothstep(0.22,0.49,measuredHeight);
+                  vec3 broadRear=clothPigment*(0.95+0.10*measuredHeight);
+                  cloth=mix(cloth,max(cloth,broadRear),areaLight);
                 }
-                cloth=surfaceBlueContrast(cloth,height);
+                cloth=surfaceBlueContrast(cloth,measuredHeight);
                 // The back ramp can be read without a dark facing shadow.
                 float frontLight=1.0-smoothstep(${surfaceTailStart-.06},${surfaceTailStart},clothPosition.z);
                 if(surfaceLegacyBlue<0.5)cloth=mix(clothPigment,cloth,frontLight);
@@ -4419,6 +4430,11 @@ function classifyScopeClip(e){
               const rearKey=(.83-.28*fz+.31*tz)/norm*1.055;
               const softRear=.46*rearLightEase(.08,.78,tz/norm)*rearLightEase(.22,.64,at(r,i))*rearLightEase(.025,.09,rows[r].age/span);
               sheen+=Math.max(softRear,Math.max(0,rearKey-sheen)*rearGate);
+              // Canvas H already holds pre-taper data; use the same broad rear
+              // light for the otherwise unsupported falling-ramp normals.
+              const measured=at(r,i);
+              const areaLight=rearLightEase(.58,.80,rows[r].age/span)*rearLightEase(.22,.49,measured);
+              sheen+=Math.max(0,.95+.10*measured-sheen)*areaLight;
             }
             sh.push(sheen);
           }
