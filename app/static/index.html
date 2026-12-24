@@ -270,11 +270,17 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-files {margin-top:3px}
 @media (max-width:480px){.dub-viewer #fileForm{gap:7px}.dub-viewer #sourceFile{flex-basis:170px}.dub-viewer .dv-metric {min-width:99px}}
 
-.dub-viewer .dv-scope-hit[hidden],.dub-viewer .dv-scope-pins[hidden],.dub-viewer .dv-scope-events[hidden]{display:none}
+.dub-viewer .dv-track-clips[hidden],.dub-viewer .dv-track-clip-controls[hidden],.dub-viewer .dv-track-clips progress[hidden],.dub-viewer .dv-scope-hit[hidden],.dub-viewer .dv-scope-pins[hidden],.dub-viewer .dv-scope-events[hidden]{display:none}
 .dub-viewer .dv-stage:has(.dv-scope-pins:not([hidden])){position:relative}
 .dub-viewer .dv-scope-pins{position:absolute;inset:0 0 auto 0;height:var(--dub-spectrum-height);z-index:3;pointer-events:none;overflow:hidden}
 .dub-viewer .dv-scope-pins button{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);color:#ff4a68;background:#351225;border:1px solid #ff8ea0;border-radius:50%;font-size:13px;height:26px;width:26px;min-height:0;padding:0;line-height:1;margin:0}
 .dub-viewer .dv-scope-pins button:focus-visible{outline:2px solid white}
+.dub-viewer .dv-track-clips{margin:4px 0 8px}
+.dub-viewer .dv-track-clip-controls{display:flex;gap:6px 9px;align-items:center;flex-wrap:wrap}
+.dub-viewer .dv-track-clip-controls small{color:#a8c2db;font-size:.72rem}
+.dub-viewer .dv-track-clip-controls progress{max-width:100%;width:124px;height:8px;accent-color:#61c7f5}
+.dub-viewer .dv-track-clips .dv-scope-events{padding:5px 0}
+.dub-viewer .dv-track-clips .dv-scope-events:empty{display:none}
 .dub-viewer .dv-scope-events{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:6px 8px;color:#b7cbe1;font-size:.77rem}
 .dub-viewer .dv-scope-events button{margin:0;padding:3px 8px;min-height:32px;border:1px solid #ff5671;border-radius:7px;background:#411b2e;color:#ffc4cd;font:inherit;font-weight:700}
 .dub-viewer .dv-scope-events button:focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -623,6 +629,18 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <button id="dubScopeFreeze" type="button" aria-pressed="false" disabled>Freeze</button>
       <small id="dubScopeReading">Mono sample level · waiting for input</small>
     </div>
+    <section id="dubTrackClipPanel" class="dv-track-clips" aria-label="Track clipping" hidden>
+      <div class="dv-track-clip-controls">
+        <button type="button" id="dubTrackClipScan" aria-controls="dubTrackClipRows">Find clips</button>
+        <small id="dubTrackClipStatus" role="status">Scan this file for confirmed hard-clipping evidence.</small>
+        <progress id="dubTrackClipProgress" aria-label="Track scan progress" hidden max="1" value="0"></progress>
+      </div>
+      <div id="dubTrackClipRows" class="dv-scope-events" aria-label="Confirmed clip locations"></div>
+      <div id="dubTrackClipPages" class="dv-track-clip-controls" hidden>
+        <button type="button" id="dubTrackClipPrev">Previous clips</button>
+        <button type="button" id="dubTrackClipNext">Next clips</button>
+      </div>
+    </section>
     <div class="dv-region-tools">
       <button id="dubInspectPeaks" type="button" hidden aria-controls="dubPeakInspector">Inspect peaks</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
@@ -1530,9 +1548,150 @@ function classifyScopeClip(e){
   return best;
 }
 
-  const nativeClipCode="'use strict';\nlet file=null,format=null,flacHeader=null;\nconst tag=(v,p)=>String.fromCharCode(...new Uint8Array(v.buffer,v.byteOffset+p,4));\nasync function read(p,n){return new DataView(await file.slice(p,p+n).arrayBuffer());}\nasync function wavFormat(){\n  if(file.size<44)return null;\n  const h=await read(0,12);\n  if(tag(h,0)!=='RIFF'||tag(h,8)!=='WAVE')return null;\n  const stop=Math.min(file.size,8+h.getUint32(4,true));\n  let fmt=null,data=null;\n  for(let p=12,i=0;p+8<=stop&&i++<256;){\n    const h=await read(p,8),name=tag(h,0),n=h.getUint32(4,true),start=p+8;\n    if(start+n>stop)return null;\n    if(name==='fmt '&&n>=16){\n      const q=await read(start,Math.min(40,n));\n      let id=q.getUint16(0,true);\n      const ch=q.getUint16(2,true),rate=q.getUint32(4,true),align=q.getUint16(12,true),bits=q.getUint16(14,true);\n      if(id===65534&&n>=40&&q.getUint16(16,true)>=22&&q.getUint16(18,true)===bits){\n        const tail=[0,0,16,0,128,0,0,170,0,56,155,113];\n        if(tail.every((x,i)=>q.getUint8(28+i)===x))id=q.getUint32(24,true);\n      }\n      const floating=id===3&&bits===32;\n      if(!(floating||id===1&&[16,24,32].includes(bits))||![1,2].includes(ch)||rate<8000||rate>384000||align!==ch*bits/8)return null;\n      fmt={ch,rate,align,bits,unit:bits/8,floating};\n    }else if(name==='data'&&!data)data={start,n};\n    if(fmt&&data)break;\n    p=start+n+(n&1);\n  }\n  return fmt&&data&&data.n%fmt.align===0?{...fmt,start:data.start,frames:data.n/fmt.align}:null;\n}\nasync function flacFormat(){\n  if(file.size<42||file.size>25*1024*1024)return null;\n  const h=await read(0,42);\n  if(tag(h,0)!=='fLaC'||(h.getUint8(4)&127)!==0||h.getUint8(5)!==0||h.getUint16(6)!==34)return null;\n  const hi=h.getUint32(18),rate=hi>>>12,ch=((hi>>>9)&7)+1,bits=((hi>>>4)&31)+1,frames=(hi&15)*2**32+h.getUint32(22);\n  if(![1,2].includes(ch)||![16,24].includes(bits)||rate<8000||rate>192000||!frames||frames*ch>16_000_000)return null;\n  const digest=new Uint8Array(h.buffer,26,16).slice();\n  // An omitted FLAC PCM checksum is legal. Do not claim bit-exact source\n  // evidence for it; use the existing playback detector instead.\n  if(!digest.some(Boolean))return null;\n  return {ch,rate,bits,frames,digest};\n}\nfunction flacPCMMatches(channels,{bits,frames,digest},neg,pos){\n  // FLAC STREAMINFO measures the exact signed, interleaved, little-endian\n  // sample bytes. Match that checksum for decoder interoperability, not security.\n  const block=new Uint8Array(64),view=new DataView(block.buffer);\n  const shifts=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];\n  const keys=Array.from({length:64},(_,i)=>Math.floor(Math.abs(Math.sin(i+1))*2**32)|0);\n  let next=0,h0=0x67452301,h1=0xefcdab89,h2=0x98badcfe,h3=0x10325476;\n  const add=x=>{\n    block[next++]=x;\n    if(next!==64)return;\n    next=0;\n    let a=h0,b=h1,c=h2,d=h3;\n    for(let i=0;i<64;i++){\n      let f,j;\n      if(i<16){f=(b&c)|(~b&d);j=i;}\n      else if(i<32){f=(d&b)|(~d&c);j=(5*i+1)%16;}\n      else if(i<48){f=b^c^d;j=(3*i+5)%16;}\n      else{f=c^(b|~d);j=(7*i)%16;}\n      let t=(a+f+keys[i]+view.getInt32(j*4,true))|0;\n      const s=shifts[(i>>4)*4+(i&3)];\n      a=d;d=c;c=b;b=(b+((t<<s)|(t>>>(32-s))))|0;\n    }\n    h0=(h0+a)|0;h1=(h1+b)|0;h2=(h2+c)|0;h3=(h3+d)|0;\n  };\n  const lim=2**(bits-1);\n  for(let i=0;i<frames;i++)for(let c=0;c<channels.length;c++){\n    const x=channels[c][i],n=Math.round(x*(x<0?neg:pos));\n    if(!Number.isFinite(n)||n<-lim||n>=lim)return false;\n    add(n);add(n>>>8);if(bits===24)add(n>>>16);\n  }\n  const total=frames*channels.length*bits;\n  add(0x80);while(next!==56)add(0);\n  for(let i=0;i<4;i++)add(total>>>(8*i));\n  for(let i=0;i<4;i++)add(0); // 16M × 24 bits < 2^32\n  const hash=[h0,h1,h2,h3];\n  return digest.every((x,i)=>x===((hash[i>>2]>>>((i&3)*8))&255));\n}\nfunction integerSample(d,p,bits){\n  if(bits===16)return d.getInt16(p,true);\n  if(bits===32)return d.getInt32(p,true);\n  return (d.getUint8(p)|d.getUint8(p+1)<<8|d.getInt8(p+2)<<16);\n}\nfunction periodicRail(at,lower,upper,rate,first,last,head,tail,sign){\n  // Fit a single local repeating waveform using unsaturated samples only.\n  // Then predict both rails, including an independent later half-window.\n  // This is deliberately a fallback for high-confidence, short integer-PCM rails.\n  if(rate>96000||tail-head+1>Math.ceil(rate*.00065))return false;\n  const n=Math.round(rate*.0075),lo=Math.max(first,head-n),hi=Math.min(last,head+n+1);\n  if(head-lo<n*.55||hi-head<n*.55)return false;\n  const scale=v=>v/(v<0?-lower:upper);\n  const obs=[],cross=[];let lastV=0,obsAbs=0,levels=0,plus=0,minus=0,lastRail=0,shortest=Infinity,longest=0;\n  for(let i=lo;i<hi;i++){\n    const raw=at(i),v=scale(raw),rail=raw===lower?-1:raw===upper?1:0,t=i-head;\n    if(i>lo&&((lastV<0&&v>=0)||(lastV>=0&&v<0))){\n      const point=t-1+lastV/(lastV-v);\n      if(cross.length){\n        const delta=point-cross[cross.length-1];\n        shortest=Math.min(shortest,delta);longest=Math.max(longest,delta);\n        if(longest-shortest>Math.max(2.34,(shortest+longest)*.26))return false;\n      }\n      cross.push(point);\n    }\n    if(rail&&rail===lastRail){if(rail>0)plus++;else minus++;}\n    lastV=v;lastRail=rail;\n    if(!rail){\n      obs.push([t,v]);obsAbs=Math.max(obsAbs,Math.abs(v));\n      if(Math.abs(v)>.06)levels|=1<<Math.min(9,Math.floor(Math.abs(v)*10));\n    }\n  }\n  if(cross.length<16||plus<4||minus<4||obs.length<24||obsAbs<.35||!levels)return false;\n  let diverse=0;for(let k=0;k<10;k++)if(levels&(1<<k))diverse++;\n  if(diverse<3)return false;\n  let xx=0,xy=0;const mid=(cross.length-1)/2;\n  for(let k=0;k<cross.length;k++){const i=k-mid;xx+=i*i;xy+=i*cross[k];}\n  const half=xy/xx,nom=Math.PI/half;\n  const hz=rate/(half*2);\n  if(hz<750||hz>Math.min(12000,rate*.22))return false;\n  for(let i=1;i<cross.length;i++)if(Math.abs(cross[i]-cross[i-1]-half)>Math.max(1.15,half*.23))return false;\n  const split=obs.filter(([t])=>t<0);\n  const validate=obs.length-split.length;\n  if(split.length<12||validate<12)return false;\n  let best=null;\n  function fit(w){\n    let ss=0,cc=0,sc=0,ys=0,yc=0;\n    for(const [t,v] of split){const s=Math.sin(w*t),c=Math.cos(w*t);ss+=s*s;cc+=c*c;sc+=s*c;ys+=s*v;yc+=c*v;}\n    const det=ss*cc-sc*sc;\n    if(det<ss*cc*.03||det<1e-8)return;\n    const a=(ys*cc-yc*sc)/det,b=(yc*ss-ys*sc)/det;\n    const amp=Math.hypot(a,b);if(amp<1.085||amp>16)return;\n    let err=0;\n    for(const [t,v] of split)err+=(a*Math.sin(w*t)+b*Math.cos(w*t)-v)**2;\n    if(!best||err<best.err)best={w,a,b,err};\n  }\n  for(let k=-6;k<=6;k++)fit(nom*(1+k*.0006));\n  if(!best)return false;\n  const center=best.w;\n  for(let k=-5;k<=5;k++)fit(center+nom*k*.00010);\n  if(best.err/split.length>.00022)return false;\n  const {a,b,w}=best,predict=t=>a*Math.sin(t*w)+b*Math.cos(t*w);\n  for(let i=head;i<=tail;i++)if(sign*predict(i-head)<1.018)return false;\n  let error=0,proofPos=0,proofNeg=0,passedTrain=0;\n  for(const [t,v] of obs){const d=predict(t)-v;if(Math.abs(d)>.047)return false;error+=d*d;if(t<0)passedTrain++;}\n  if(error/obs.length>.00028||passedTrain<12)return false;\n  let runSign=0,active=0,peak=0;\n  const close=()=>{if(active>=2&&peak>1.06){if(runSign>0)proofPos++;else proofNeg++;}};\n  for(let i=lo;i<hi;i++){\n    const value=at(i),s=value===lower?-1:value===upper?1:0;\n    if(s!==runSign){close();runSign=s;active=0;peak=0;}\n    if(!s)continue;\n    const pred=s*predict(i-head);\n    if(pred<.975)return false;\n    active++;peak=Math.max(peak,pred);\n  }\n  close();\n  return proofPos>=3&&proofNeg>=3;\n}\n\nasync function inspect(bucket){\n  const {rate,align,bits,unit,ch,start,frames,floating,pcm,neg,pos}=format;\n  const lo=bucket*rate,hi=Math.min(frames,lo+rate);\n  if(lo>=hi)return [];\n  const half=Math.round(rate*.020), minRun=Math.ceil(rate*.00012);\n  const first=Math.max(0,lo-half),last=Math.min(frames,hi+half);\n  const d=pcm?null:await read(start+first*align,(last-first)*align);\n  const lower=floating?-1:-(2**(bits-1)),upper=floating?1:-lower-1;\n  const events=[];\n  for(let channel=0;channel<ch;channel++){\n    const at=pcm?j=>{const x=pcm[channel][j];return floating?x:Math.round(x*(x<0?neg:pos));}:j=>floating?d.getFloat32((j-first)*align+channel*unit,true):integerSample(d,(j-first)*align+channel*unit,bits);\n    const shoulder=(j,dir,sign)=>{\n      const near=sign*at(j);\n      if(near<upper*.80)return false;\n      let count=0,prior=near;\n      for(let k=1;k<=Math.max(3,Math.ceil(rate*.00012));k++){\n        const i=j+k*dir;if(i<first||i>=last)break;\n        const a=sign*at(i);if(a<=0||a>prior)break;\n        if(a<prior)count++;\n        if(count>=2&&near-a>upper*.002)return true;\n        prior=a;\n      }\n      return false;\n    };\n    // Short native runs: extrapolate each measured shoulder independently.\n    // A rounded near-peak can quantize to the rails briefly; require real headroom\n    // beyond the limit on both extrapolated sides, not just three equal samples.\n    const predictsRail=(j,dir,sign,count)=>{\n      if(j+2*dir<first||j+2*dir>=last)return false;\n      const a=sign*at(j)/upper,b=sign*at(j+dir)/upper,c=sign*at(j+2*dir)/upper;\n      const d=a-b,prev=b-c,curvature=d-prev;\n      if(d<.009||prev<.009||d>1.35||prev>1.35||curvature>d*.75||curvature<-d*.8)return false;\n      const next=a+d+curvature;\n      if(next<.965||next>1.65)return false;\n      const n=Math.min(3,count),further=a+n*d+n*(n+1)*curvature/2;\n      return further>1.010;\n    };\n    const edgeEvidence=(start,dir,sign,count,test)=>{\n      // Inspect only real, same-signed samples outside the plateau.\n      if(start+3*dir<first||start+3*dir>=last)return null;\n      const rail=sign>0?upper:-lower;\n      const a=sign*at(start)/rail,b=sign*at(start+dir)/rail,c=sign*at(start+2*dir)/rail,d=sign*at(start+3*dir)/rail;\n      if(c<=0||d<=0||a<=b||b<=c||c<=d)return null;\n      const s=a-b,t=b-c,u=c-d;\n      if(Math.min(s,t,u)<Math.max(3/rail,.00007))return null;\n      // Blend two independent observed differences to tolerate quantization.\n      const previous=.65*t+.35*u;\n      if(test==='slope')return s>=previous*.54;\n      const slope=s,curvature=.70*(s-t)+.30*(t-u);\n      // Probe inside the plateau, not an arbitrary fixed time. Projecting\n      // far past the first 3 clipped samples would amplify estimation noise.\n      const forward=Math.min(3,Math.max(1.5,count*.40));\n      const next=a+slope*forward+curvature*forward*(forward+1)/2;\n      return next>1.0015 && s>=previous*.40;\n    };\n\n    const roundedRepeatMemo=[null,null];\n    function naturalShoulderRepetition(head,tail,sign,count){\n      // Treat a rounded shoulder as a veto only if it repeats as a stable\n      // waveform across several nearby cycles, not on a lone strike onset.\n      const rail=sign>0?upper:lower,w=Math.ceil(rate*.012),lo=Math.max(first+4,head-w),hi=Math.min(last-4,head+w);\n      const pos=sign>0?1:0,rec=roundedRepeatMemo[pos],absRail=Math.abs(rail);\n      if(rec&&head>rec.head&&head<=rec.expiry&&Math.abs(count-rec.count)<=1&&head-4>=first&&tail+4<last){\n        const shift=head-rec.head,cycles=Math.round(shift/rec.period);\n        if(cycles>=1&&Math.abs(shift-cycles*rec.period)<=1){\n          let fit=true;\n          for(let j=1;j<=4;j++)if(Math.abs(at(head-j)-rec.signature[j-1])>absRail*.012||Math.abs(at(tail+j)-rec.signature[j+3])>absRail*.012){fit=false;break;}\n          if(fit)return true;\n        }\n      }\n      const similar=[],slack=Math.max(1,Math.round(count*.08)),abs=Math.abs(rail);\n      for(let h=lo;h<hi;){\n        if(at(h)!==rail||at(h-1)===rail){h++;continue;}\n        let t=h;while(t+1<last&&at(t+1)===rail)t++;\n        if(Math.abs(t-h+1-count)<=slack&&t+4<last&&head-4>=first&&tail+4<last){\n          let e=0,valid=true;\n          for(let j=1;j<=4;j++){\n            const l=(at(h-j)-at(head-j))/abs,r=(at(t+j)-at(tail+j))/abs;\n            if(Math.abs(l)>.155||Math.abs(r)>.155){valid=false;break;}\n            e+=l*l+r*r;\n          }\n          if(valid&&e<.0384)similar.push(h);\n        }\n        h=t+1;\n      }\n      if(similar.length<4)return false;\n      const gaps=similar.slice(1).map((h,i)=>h-similar[i]);\n      if(!gaps.length)return false;\n      const center=gaps.slice().sort((a,b)=>a-b)[gaps.length>>1];\n      if(center<4||gaps.filter(n=>Math.abs(n-center)<=Math.max(2,center*.03)).length<3)return false;\n      // Reuse only a verified pattern inside the observed lookahead, in\n      // the same phase and with materially identical measured shoulders.\n      const expiry=Math.min(similar.at(-1),head+Math.floor(rate*.008));\n      if(expiry>head){\n        const signature=[...Array.from({length:4},(_,j)=>at(head-j-1)),...Array.from({length:4},(_,j)=>at(tail+j+1))];\n        roundedRepeatMemo[pos]={head,count,period:center,expiry,signature};\n      }\n      return true;\n    }\n\n    let keepAt=-Infinity,attemptAt=-Infinity;\n    for(let i=lo;i<hi;){\n      const val=at(i);\n      if(val!==lower&&val!==upper){i++;continue;}\n      let head=i,tail=i;\n      while(head>first&&at(head-1)===val)head--;\n      while(tail+1<last&&at(tail+1)===val)tail++;\n      i=tail+1;\n      const c=tail-head+1,sgn=Math.sign(val),center=head;\n      if(head<lo||head<=first||tail+1>=last||c<2||center-keepAt<rate*.1)continue;\n      const longEvidence=c>=3&&c>=minRun&&shoulder(head-1,-1,sgn)&&shoulder(tail+1,1,sgn);\n      const shortEvidence=c>=3&&predictsRail(head-1,-1,sgn,c)&&predictsRail(tail+1,1,sgn,c);\n      const rejectRounded=(longEvidence||shortEvidence)&&!floating&&rate>=32000&&\n        edgeEvidence(head-1,-1,sgn,c,'extrap')===false&&edgeEvidence(tail+1,1,sgn,c,'extrap')===false&&naturalShoulderRepetition(head,tail,sgn,c);\n      if(rejectRounded)continue;\n      if(!longEvidence&&!shortEvidence){\n        if(floating||rate>96000||center-attemptAt<rate*.012)continue;\n        attemptAt=center;\n        if(!periodicRail(at,lower,upper,rate,first,last,head,tail,sgn))continue;\n      }\n      keepAt=center;\n      const a=Math.max(first,center-half),b=Math.min(last-1,center+half),v=new Float32Array(2*half+1);\n      let valid=true;\n      for(let j=a;j<=b;j++){const m=at(j);if(!Number.isFinite(m)){valid=false;break;}v[j-center+half]=m/(m<0?-lower:upper);}\n      if(!valid)continue;\n      events.push({native:true,source:format.source??'WAV',proof:{lo:half,hi:half+Math.min(c-1,half),count:c,at:half,distance:0},frame:center,t:center/rate,ch:channel,channels:ch,rate,a:sgn,center:half,validStart:a-center+half,validEnd:b-center+half,v});\n    }\n  }\n  return events.sort((a,b)=>a.frame-b.frame||a.ch-b.ch);\n}\nlet serial=Promise.resolve();\nself.onmessage=({data})=>{\n  serial=serial.then(async()=>{\n    if(data.file){\n      file=data.file;format=await wavFormat();\n      if(!format&&(flacHeader=await flacFormat())){\n        const {rate,ch,frames}=flacHeader;\n        self.postMessage({decodeFlac:{rate,ch,frames}});\n      }else self.postMessage({ready:Boolean(format),rate:format?.rate});\n      return;\n    }\n    if(data.decoded&&data.channels){\n      const m=data.decoded,pcm=data.channels,frames=pcm[0]?.length??0;\n      if(![1,2].includes(m.ch)||pcm.length!==m.ch||!Number.isInteger(m.rate)\n        ||m.rate<8000||m.rate>192000||frames===0||frames*m.ch>16_000_000\n        ||pcm.some(x=>!(x instanceof Float32Array)||x.length!==frames)){\n        self.postMessage({ready:false});return;\n      }\n      format={rate:m.rate,ch:m.ch,bits:32,frames,pcm,floating:true,source:'Decoded'};\n      self.postMessage({ready:true,rate:m.rate,source:'Decoded'});return;\n    }\n    if(data.channels&&flacHeader){\n      const pcm=data.channels,m=flacHeader;flacHeader=null;\n      if(pcm.length!==m.ch||pcm.some(x=>!(x instanceof Float32Array)||x.length!==m.frames)){\n        self.postMessage({ready:false});return;\n      }\n      const lim=2**(m.bits-1);\n      const choices=m.bits===16?[[lim,lim-1],[lim,lim]]:[[lim,lim],[lim,lim-1]];\n      choices.push([lim-1,lim-1]);\n      const scale=choices.find(([a,b])=>flacPCMMatches(pcm,m,a,b));\n      if(scale)format={rate:m.rate,ch:m.ch,bits:m.bits,frames:m.frames,pcm,neg:scale[0],pos:scale[1],source:'FLAC'};\n      self.postMessage({ready:Boolean(format),rate:format?.rate});return;\n    }\n    if(!format||!Number.isSafeInteger(data.bucket)||data.bucket<0)return;\n    const events=await inspect(data.bucket);\n    self.postMessage({bucket:data.bucket,events},events.map(e=>e.v.buffer));\n  }).catch(()=>self.postMessage({failed:true}));\n};\n";
+  const nativeClipCode="'use strict';\nlet file=null,format=null,flacHeader=null;\nconst tag=(v,p)=>String.fromCharCode(...new Uint8Array(v.buffer,v.byteOffset+p,4));\nasync function read(p,n){return new DataView(await file.slice(p,p+n).arrayBuffer());}\nasync function wavFormat(){\n  if(file.size<44)return null;\n  const h=await read(0,12);\n  if(tag(h,0)!=='RIFF'||tag(h,8)!=='WAVE')return null;\n  const stop=Math.min(file.size,8+h.getUint32(4,true));\n  let fmt=null,data=null;\n  for(let p=12,i=0;p+8<=stop&&i++<256;){\n    const h=await read(p,8),name=tag(h,0),n=h.getUint32(4,true),start=p+8;\n    if(start+n>stop)return null;\n    if(name==='fmt '&&n>=16){\n      const q=await read(start,Math.min(40,n));\n      let id=q.getUint16(0,true);\n      const ch=q.getUint16(2,true),rate=q.getUint32(4,true),align=q.getUint16(12,true),bits=q.getUint16(14,true);\n      if(id===65534&&n>=40&&q.getUint16(16,true)>=22&&q.getUint16(18,true)===bits){\n        const tail=[0,0,16,0,128,0,0,170,0,56,155,113];\n        if(tail.every((x,i)=>q.getUint8(28+i)===x))id=q.getUint32(24,true);\n      }\n      const floating=id===3&&bits===32;\n      if(!(floating||id===1&&[16,24,32].includes(bits))||![1,2].includes(ch)||rate<8000||rate>384000||align!==ch*bits/8)return null;\n      fmt={ch,rate,align,bits,unit:bits/8,floating};\n    }else if(name==='data'&&!data)data={start,n};\n    if(fmt&&data)break;\n    p=start+n+(n&1);\n  }\n  return fmt&&data&&data.n%fmt.align===0?{...fmt,start:data.start,frames:data.n/fmt.align}:null;\n}\nasync function flacFormat(){\n  if(file.size<42||file.size>25*1024*1024)return null;\n  const h=await read(0,42);\n  if(tag(h,0)!=='fLaC'||(h.getUint8(4)&127)!==0||h.getUint8(5)!==0||h.getUint16(6)!==34)return null;\n  const hi=h.getUint32(18),rate=hi>>>12,ch=((hi>>>9)&7)+1,bits=((hi>>>4)&31)+1,frames=(hi&15)*2**32+h.getUint32(22);\n  if(![1,2].includes(ch)||![16,24].includes(bits)||rate<8000||rate>192000||!frames||frames*ch>16_000_000)return null;\n  const digest=new Uint8Array(h.buffer,26,16).slice();\n  // An omitted FLAC PCM checksum is legal. Do not claim bit-exact source\n  // evidence for it; use the existing playback detector instead.\n  if(!digest.some(Boolean))return null;\n  return {ch,rate,bits,frames,digest};\n}\nfunction flacPCMMatches(channels,{bits,frames,digest},neg,pos){\n  // FLAC STREAMINFO measures the exact signed, interleaved, little-endian\n  // sample bytes. Match that checksum for decoder interoperability, not security.\n  const block=new Uint8Array(64),view=new DataView(block.buffer);\n  const shifts=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];\n  const keys=Array.from({length:64},(_,i)=>Math.floor(Math.abs(Math.sin(i+1))*2**32)|0);\n  let next=0,h0=0x67452301,h1=0xefcdab89,h2=0x98badcfe,h3=0x10325476;\n  const add=x=>{\n    block[next++]=x;\n    if(next!==64)return;\n    next=0;\n    let a=h0,b=h1,c=h2,d=h3;\n    for(let i=0;i<64;i++){\n      let f,j;\n      if(i<16){f=(b&c)|(~b&d);j=i;}\n      else if(i<32){f=(d&b)|(~d&c);j=(5*i+1)%16;}\n      else if(i<48){f=b^c^d;j=(3*i+5)%16;}\n      else{f=c^(b|~d);j=(7*i)%16;}\n      let t=(a+f+keys[i]+view.getInt32(j*4,true))|0;\n      const s=shifts[(i>>4)*4+(i&3)];\n      a=d;d=c;c=b;b=(b+((t<<s)|(t>>>(32-s))))|0;\n    }\n    h0=(h0+a)|0;h1=(h1+b)|0;h2=(h2+c)|0;h3=(h3+d)|0;\n  };\n  const lim=2**(bits-1);\n  for(let i=0;i<frames;i++)for(let c=0;c<channels.length;c++){\n    const x=channels[c][i],n=Math.round(x*(x<0?neg:pos));\n    if(!Number.isFinite(n)||n<-lim||n>=lim)return false;\n    add(n);add(n>>>8);if(bits===24)add(n>>>16);\n  }\n  const total=frames*channels.length*bits;\n  add(0x80);while(next!==56)add(0);\n  for(let i=0;i<4;i++)add(total>>>(8*i));\n  for(let i=0;i<4;i++)add(0); // 16M × 24 bits < 2^32\n  const hash=[h0,h1,h2,h3];\n  return digest.every((x,i)=>x===((hash[i>>2]>>>((i&3)*8))&255));\n}\nfunction integerSample(d,p,bits){\n  if(bits===16)return d.getInt16(p,true);\n  if(bits===32)return d.getInt32(p,true);\n  return (d.getUint8(p)|d.getUint8(p+1)<<8|d.getInt8(p+2)<<16);\n}\nfunction periodicRail(at,lower,upper,rate,first,last,head,tail,sign){\n  // Fit a single local repeating waveform using unsaturated samples only.\n  // Then predict both rails, including an independent later half-window.\n  // This is deliberately a fallback for high-confidence, short integer-PCM rails.\n  if(rate>96000||tail-head+1>Math.ceil(rate*.00065))return false;\n  const n=Math.round(rate*.0075),lo=Math.max(first,head-n),hi=Math.min(last,head+n+1);\n  if(head-lo<n*.55||hi-head<n*.55)return false;\n  const scale=v=>v/(v<0?-lower:upper);\n  const obs=[],cross=[];let lastV=0,obsAbs=0,levels=0,plus=0,minus=0,lastRail=0,shortest=Infinity,longest=0;\n  for(let i=lo;i<hi;i++){\n    const raw=at(i),v=scale(raw),rail=raw===lower?-1:raw===upper?1:0,t=i-head;\n    if(i>lo&&((lastV<0&&v>=0)||(lastV>=0&&v<0))){\n      const point=t-1+lastV/(lastV-v);\n      if(cross.length){\n        const delta=point-cross[cross.length-1];\n        shortest=Math.min(shortest,delta);longest=Math.max(longest,delta);\n        if(longest-shortest>Math.max(2.34,(shortest+longest)*.26))return false;\n      }\n      cross.push(point);\n    }\n    if(rail&&rail===lastRail){if(rail>0)plus++;else minus++;}\n    lastV=v;lastRail=rail;\n    if(!rail){\n      obs.push([t,v]);obsAbs=Math.max(obsAbs,Math.abs(v));\n      if(Math.abs(v)>.06)levels|=1<<Math.min(9,Math.floor(Math.abs(v)*10));\n    }\n  }\n  if(cross.length<16||plus<4||minus<4||obs.length<24||obsAbs<.35||!levels)return false;\n  let diverse=0;for(let k=0;k<10;k++)if(levels&(1<<k))diverse++;\n  if(diverse<3)return false;\n  let xx=0,xy=0;const mid=(cross.length-1)/2;\n  for(let k=0;k<cross.length;k++){const i=k-mid;xx+=i*i;xy+=i*cross[k];}\n  const half=xy/xx,nom=Math.PI/half;\n  const hz=rate/(half*2);\n  if(hz<750||hz>Math.min(12000,rate*.22))return false;\n  for(let i=1;i<cross.length;i++)if(Math.abs(cross[i]-cross[i-1]-half)>Math.max(1.15,half*.23))return false;\n  const split=obs.filter(([t])=>t<0);\n  const validate=obs.length-split.length;\n  if(split.length<12||validate<12)return false;\n  let best=null;\n  function fit(w){\n    let ss=0,cc=0,sc=0,ys=0,yc=0;\n    for(const [t,v] of split){const s=Math.sin(w*t),c=Math.cos(w*t);ss+=s*s;cc+=c*c;sc+=s*c;ys+=s*v;yc+=c*v;}\n    const det=ss*cc-sc*sc;\n    if(det<ss*cc*.03||det<1e-8)return;\n    const a=(ys*cc-yc*sc)/det,b=(yc*ss-ys*sc)/det;\n    const amp=Math.hypot(a,b);if(amp<1.085||amp>16)return;\n    let err=0;\n    for(const [t,v] of split)err+=(a*Math.sin(w*t)+b*Math.cos(w*t)-v)**2;\n    if(!best||err<best.err)best={w,a,b,err};\n  }\n  for(let k=-6;k<=6;k++)fit(nom*(1+k*.0006));\n  if(!best)return false;\n  const center=best.w;\n  for(let k=-5;k<=5;k++)fit(center+nom*k*.00010);\n  if(best.err/split.length>.00022)return false;\n  const {a,b,w}=best,predict=t=>a*Math.sin(t*w)+b*Math.cos(t*w);\n  for(let i=head;i<=tail;i++)if(sign*predict(i-head)<1.018)return false;\n  let error=0,proofPos=0,proofNeg=0,passedTrain=0;\n  for(const [t,v] of obs){const d=predict(t)-v;if(Math.abs(d)>.047)return false;error+=d*d;if(t<0)passedTrain++;}\n  if(error/obs.length>.00028||passedTrain<12)return false;\n  let runSign=0,active=0,peak=0;\n  const close=()=>{if(active>=2&&peak>1.06){if(runSign>0)proofPos++;else proofNeg++;}};\n  for(let i=lo;i<hi;i++){\n    const value=at(i),s=value===lower?-1:value===upper?1:0;\n    if(s!==runSign){close();runSign=s;active=0;peak=0;}\n    if(!s)continue;\n    const pred=s*predict(i-head);\n    if(pred<.975)return false;\n    active++;peak=Math.max(peak,pred);\n  }\n  close();\n  return proofPos>=3&&proofNeg>=3;\n}\n\nasync function inspect(bucket,summary=false,pick=null){\n  const {rate,align,bits,unit,ch,start,frames,floating,pcm,neg,pos}=format;\n  const lo=bucket*rate,hi=Math.min(frames,lo+rate);\n  if(lo>=hi)return [];\n  const half=Math.round(rate*.020), minRun=Math.ceil(rate*.00012);\n  const first=Math.max(0,lo-half),last=Math.min(frames,hi+half);\n  const d=pcm?null:await read(start+first*align,(last-first)*align);\n  const lower=floating?-1:-(2**(bits-1)),upper=floating?1:-lower-1;\n  const events=[];\n  for(let channel=0;channel<ch;channel++){\n    const at=pcm?j=>{const x=pcm[channel][j];return floating?x:Math.round(x*(x<0?neg:pos));}:j=>floating?d.getFloat32((j-first)*align+channel*unit,true):integerSample(d,(j-first)*align+channel*unit,bits);\n    const shoulder=(j,dir,sign)=>{\n      const near=sign*at(j);\n      if(near<upper*.80)return false;\n      let count=0,prior=near;\n      for(let k=1;k<=Math.max(3,Math.ceil(rate*.00012));k++){\n        const i=j+k*dir;if(i<first||i>=last)break;\n        const a=sign*at(i);if(a<=0||a>prior)break;\n        if(a<prior)count++;\n        if(count>=2&&near-a>upper*.002)return true;\n        prior=a;\n      }\n      return false;\n    };\n    // Short native runs: extrapolate each measured shoulder independently.\n    // A rounded near-peak can quantize to the rails briefly; require real headroom\n    // beyond the limit on both extrapolated sides, not just three equal samples.\n    const predictsRail=(j,dir,sign,count)=>{\n      if(j+2*dir<first||j+2*dir>=last)return false;\n      const a=sign*at(j)/upper,b=sign*at(j+dir)/upper,c=sign*at(j+2*dir)/upper;\n      const d=a-b,prev=b-c,curvature=d-prev;\n      if(d<.009||prev<.009||d>1.35||prev>1.35||curvature>d*.75||curvature<-d*.8)return false;\n      const next=a+d+curvature;\n      if(next<.965||next>1.65)return false;\n      const n=Math.min(3,count),further=a+n*d+n*(n+1)*curvature/2;\n      return further>1.010;\n    };\n    const edgeEvidence=(start,dir,sign,count,test)=>{\n      // Inspect only real, same-signed samples outside the plateau.\n      if(start+3*dir<first||start+3*dir>=last)return null;\n      const rail=sign>0?upper:-lower;\n      const a=sign*at(start)/rail,b=sign*at(start+dir)/rail,c=sign*at(start+2*dir)/rail,d=sign*at(start+3*dir)/rail;\n      if(c<=0||d<=0||a<=b||b<=c||c<=d)return null;\n      const s=a-b,t=b-c,u=c-d;\n      if(Math.min(s,t,u)<Math.max(3/rail,.00007))return null;\n      // Blend two independent observed differences to tolerate quantization.\n      const previous=.65*t+.35*u;\n      if(test==='slope')return s>=previous*.54;\n      const slope=s,curvature=.70*(s-t)+.30*(t-u);\n      // Probe inside the plateau, not an arbitrary fixed time. Projecting\n      // far past the first 3 clipped samples would amplify estimation noise.\n      const forward=Math.min(3,Math.max(1.5,count*.40));\n      const next=a+slope*forward+curvature*forward*(forward+1)/2;\n      return next>1.0015 && s>=previous*.40;\n    };\n\n    const roundedRepeatMemo=[null,null];\n    function naturalShoulderRepetition(head,tail,sign,count){\n      // Treat a rounded shoulder as a veto only if it repeats as a stable\n      // waveform across several nearby cycles, not on a lone strike onset.\n      const rail=sign>0?upper:lower,w=Math.ceil(rate*.012),lo=Math.max(first+4,head-w),hi=Math.min(last-4,head+w);\n      const pos=sign>0?1:0,rec=roundedRepeatMemo[pos],absRail=Math.abs(rail);\n      if(rec&&head>rec.head&&head<=rec.expiry&&Math.abs(count-rec.count)<=1&&head-4>=first&&tail+4<last){\n        const shift=head-rec.head,cycles=Math.round(shift/rec.period);\n        if(cycles>=1&&Math.abs(shift-cycles*rec.period)<=1){\n          let fit=true;\n          for(let j=1;j<=4;j++)if(Math.abs(at(head-j)-rec.signature[j-1])>absRail*.012||Math.abs(at(tail+j)-rec.signature[j+3])>absRail*.012){fit=false;break;}\n          if(fit)return true;\n        }\n      }\n      const similar=[],slack=Math.max(1,Math.round(count*.08)),abs=Math.abs(rail);\n      for(let h=lo;h<hi;){\n        if(at(h)!==rail||at(h-1)===rail){h++;continue;}\n        let t=h;while(t+1<last&&at(t+1)===rail)t++;\n        if(Math.abs(t-h+1-count)<=slack&&t+4<last&&head-4>=first&&tail+4<last){\n          let e=0,valid=true;\n          for(let j=1;j<=4;j++){\n            const l=(at(h-j)-at(head-j))/abs,r=(at(t+j)-at(tail+j))/abs;\n            if(Math.abs(l)>.155||Math.abs(r)>.155){valid=false;break;}\n            e+=l*l+r*r;\n          }\n          if(valid&&e<.0384)similar.push(h);\n        }\n        h=t+1;\n      }\n      if(similar.length<4)return false;\n      const gaps=similar.slice(1).map((h,i)=>h-similar[i]);\n      if(!gaps.length)return false;\n      const center=gaps.slice().sort((a,b)=>a-b)[gaps.length>>1];\n      if(center<4||gaps.filter(n=>Math.abs(n-center)<=Math.max(2,center*.03)).length<3)return false;\n      // Reuse only a verified pattern inside the observed lookahead, in\n      // the same phase and with materially identical measured shoulders.\n      const expiry=Math.min(similar.at(-1),head+Math.floor(rate*.008));\n      if(expiry>head){\n        const signature=[...Array.from({length:4},(_,j)=>at(head-j-1)),...Array.from({length:4},(_,j)=>at(tail+j+1))];\n        roundedRepeatMemo[pos]={head,count,period:center,expiry,signature};\n      }\n      return true;\n    }\n\n    let keepAt=-Infinity,attemptAt=-Infinity;\n    for(let i=lo;i<hi;){\n      const val=at(i);\n      if(val!==lower&&val!==upper){i++;continue;}\n      let head=i,tail=i;\n      while(head>first&&at(head-1)===val)head--;\n      while(tail+1<last&&at(tail+1)===val)tail++;\n      i=tail+1;\n      const c=tail-head+1,sgn=Math.sign(val),center=head;\n      if(head<lo||head<=first||tail+1>=last||c<2||center-keepAt<rate*.1)continue;\n      const longEvidence=c>=3&&c>=minRun&&shoulder(head-1,-1,sgn)&&shoulder(tail+1,1,sgn);\n      const shortEvidence=c>=3&&predictsRail(head-1,-1,sgn,c)&&predictsRail(tail+1,1,sgn,c);\n      const rejectRounded=(longEvidence||shortEvidence)&&!floating&&rate>=32000&&\n        edgeEvidence(head-1,-1,sgn,c,'extrap')===false&&edgeEvidence(tail+1,1,sgn,c,'extrap')===false&&naturalShoulderRepetition(head,tail,sgn,c);\n      if(rejectRounded)continue;\n      if(!longEvidence&&!shortEvidence){\n        if(floating||rate>96000||center-attemptAt<rate*.012)continue;\n        attemptAt=center;\n        if(!periodicRail(at,lower,upper,rate,first,last,head,tail,sgn))continue;\n      }\n      keepAt=center;\n      // Keep the same clip classifier and cadence. For the track index,\n      // validate samples without allocating or sending waveform arrays.\n      const a=Math.max(first,center-half),b=Math.min(last-1,center+half);\n      if(pick&&(pick.frame!==center||pick.ch!==channel))continue;\n      const v=summary?null:new Float32Array(2*half+1);\n      let valid=true;\n      if(floating||!summary)for(let j=a;j<=b;j++){\n        const m=at(j);if(!Number.isFinite(m)){valid=false;break;}\n        if(v)v[j-center+half]=m/(m<0?-lower:upper);\n      }\n      if(!valid)continue;\n      if(summary){\n        events.push({frame:center,ch:channel,channels:ch,length:c});\n        continue;\n      }\n      events.push({native:true,source:format.source??'WAV',proof:{lo:half,hi:half+Math.min(c-1,half),count:c,at:half,distance:0},frame:center,t:center/rate,ch:channel,channels:ch,rate,a:sgn,center:half,validStart:a-center+half,validEnd:b-center+half,v});\n    }\n  }\n  return events.sort((a,b)=>a.frame-b.frame||a.ch-b.ch);\n}\nlet serial=Promise.resolve();\nself.onmessage=({data})=>{\n  serial=serial.then(async()=>{\n    if(data.file){\n      file=data.file;format=await wavFormat();\n      if(!format&&(flacHeader=await flacFormat())){\n        const {rate,ch,frames}=flacHeader;\n        self.postMessage({decodeFlac:{rate,ch,frames}});\n      }else self.postMessage({ready:Boolean(format),rate:format?.rate,frames:format?.frames});\n      return;\n    }\n    if(data.decoded&&data.channels){\n      const m=data.decoded,pcm=data.channels,frames=pcm[0]?.length??0;\n      if(![1,2].includes(m.ch)||pcm.length!==m.ch||!Number.isInteger(m.rate)\n        ||m.rate<8000||m.rate>192000||frames===0||frames*m.ch>16_000_000\n        ||pcm.some(x=>!(x instanceof Float32Array)||x.length!==frames)){\n        self.postMessage({ready:false});return;\n      }\n      format={rate:m.rate,ch:m.ch,bits:32,frames,pcm,floating:true,source:'Decoded'};\n      self.postMessage({ready:true,rate:m.rate,frames,source:'Decoded'});return;\n    }\n    if(data.channels&&flacHeader){\n      const pcm=data.channels,m=flacHeader;flacHeader=null;\n      if(pcm.length!==m.ch||pcm.some(x=>!(x instanceof Float32Array)||x.length!==m.frames)){\n        self.postMessage({ready:false});return;\n      }\n      const lim=2**(m.bits-1);\n      const choices=m.bits===16?[[lim,lim-1],[lim,lim]]:[[lim,lim],[lim,lim-1]];\n      choices.push([lim-1,lim-1]);\n      const scale=choices.find(([a,b])=>flacPCMMatches(pcm,m,a,b));\n      if(scale)format={rate:m.rate,ch:m.ch,bits:m.bits,frames:m.frames,pcm,neg:scale[0],pos:scale[1],source:'FLAC'};\n      self.postMessage({ready:Boolean(format),rate:format?.rate,frames:format?.frames});return;\n    }\n    const scan=data.trackScan,detail=data.trackDetail;\n    if(scan&&Number.isSafeInteger(scan.id)&&Number.isSafeInteger(scan.bucket)&&scan.bucket>=0){\n      const events=format?await inspect(scan.bucket,true):[];\n      self.postMessage({trackScan:scan.id,bucket:scan.bucket,events});return;\n    }\n    if(detail&&Number.isSafeInteger(detail.id)&&Number.isSafeInteger(detail.frame)&&detail.frame>=0&&Number.isInteger(detail.ch)){\n      const event=format?(await inspect(Math.floor(detail.frame/format.rate),false,detail))[0]??null:null;\n      self.postMessage({trackDetail:detail.id,event},event?[event.v.buffer]:[]);return;\n    }\n    if(!format||!Number.isSafeInteger(data.bucket)||data.bucket<0)return;\n    const events=await inspect(data.bucket);\n    self.postMessage({bucket:data.bucket,events},events.map(e=>e.v.buffer));\n  }).catch(()=>self.postMessage({failed:true}));\n};\n";
   let nativeClip=null;
+  const trackClipPanel=byId('dubTrackClipPanel'),trackClipScan=byId('dubTrackClipScan'),
+    trackClipStatus=byId('dubTrackClipStatus'),trackClipProgress=byId('dubTrackClipProgress'),
+    trackClipRows=byId('dubTrackClipRows'),trackClipPages=byId('dubTrackClipPages'),
+    trackClipPrev=byId('dubTrackClipPrev'),trackClipNext=byId('dubTrackClipNext');
+  const TRACK_SECONDS_LIMIT=300,TRACK_RESULT_LIMIT=1500,TRACK_PAGE=12;
+  let trackScan=null,trackScanId=0,trackDetail=null,trackDetailId=0,trackPage=0;
+  function resetTrackClips(){
+    if(trackScan?.timer)clearTimeout(trackScan.timer);
+    trackDetail?.cleanup?.();
+    trackScan=null;trackDetail=null;trackPage=0;
+    trackClipScan.textContent='Find clips';
+    trackClipStatus.textContent='Scan this file for confirmed hard-clipping evidence.';
+    trackClipProgress.hidden=true;
+    trackClipRows.replaceChildren();trackClipPages.hidden=true;
+  }
+  function renderTrackClips(scan){
+    trackClipRows.replaceChildren();trackClipPages.hidden=scan.rows.length<=TRACK_PAGE;
+    trackClipPrev.disabled=trackPage<=0;
+    trackClipNext.disabled=(trackPage+1)*TRACK_PAGE>=scan.rows.length;
+    for(const hit of scan.rows.slice(trackPage*TRACK_PAGE,(trackPage+1)*TRACK_PAGE)){
+      const button=document.createElement('button');
+      const t=hitTime(hit.frame/scan.rate),channel=hitChannel(hit);
+      button.type='button';button.dataset.state='clip';
+      button.textContent=t+' · '+channel+(hit.count>1?' · '+hit.count+' hits':'');
+      button.setAttribute('aria-label','Jump to clipped '+channel+' channel at '+t);
+      button.addEventListener('click',()=>jumpTrackClip(scan,hit,button));
+      trackClipRows.append(button);
+    }
+  }
+  function finishTrackScan(scan,why){
+    if(trackScan!==scan||!scan.active)return;
+    clearTimeout(scan.timer);scan.active=false;scan.pending=null;
+    trackClipScan.textContent='Find clips';trackClipProgress.hidden=true;
+    const duration=Math.min(scan.duration,scan.next).toFixed(1),holds=scan.rows.length;
+    const result=holds?((scan.omitted?'First ':'')+holds+' confirmed clip '+(holds===1?'group':'groups')+(scan.omitted?' shown':'')):'No confirmed clipping found';
+    if(why==='complete'){
+      trackClipStatus.textContent=result+'. '+(holds?'Select one to jump to the waveform.':'This does not prove the file is clean.');
+    }else if(why==='cancel'){
+      trackClipStatus.textContent='Cancelled after '+duration+' s. '+result+' in the portion scanned.';
+    }else{
+      trackClipStatus.textContent='Scan stopped after '+duration+' s. '+result+' in the portion scanned.';
+    }
+    renderTrackClips(scan);
+  }
+  function pumpTrackScan(scan){
+    if(trackScan!==scan||!scan.active)return;
+    if(!usingNativeClip()||scan.native!==nativeClip){finishTrackScan(scan,'failed');return;}
+    if(scan.pending!==null)return;
+    // Keep at most one scan bucket behind the live history work. Yield
+    // between buckets so playback/paint and requested detail get priority.
+    scan.timer=setTimeout(()=>{
+      if(trackScan!==scan||!scan.active)return;
+      if(!usingNativeClip()||scan.native!==nativeClip){finishTrackScan(scan,'failed');return;}
+      if(scan.native.pending.size||trackDetail?.awaiting){pumpTrackScan(scan);return;}
+      if(scan.next>=scan.total){finishTrackScan(scan,'complete');return;}
+      scan.pending=scan.next;
+      scan.native.worker.postMessage({trackScan:{id:scan.id,bucket:scan.pending}});
+    },30);
+  }
+  function receiveTrackScan(state,data){
+    const scan=trackScan;
+    if(!scan?.active||scan.native!==state||scan.id!==data.trackScan||scan.pending!==data.bucket)return;
+    scan.pending=null;
+    for(const hit of data.events){
+      if(!Number.isSafeInteger(hit.frame)||hit.frame<0||hit.frame>=state.frames
+        ||!Number.isInteger(hit.ch)||hit.ch<0||hit.ch>=hit.channels)continue;
+      const prior=scan.last[hit.ch];
+      if(prior&&hit.frame-prior.tail<=Math.round(scan.rate*.125)){
+        prior.tail=Math.max(prior.tail,hit.frame+hit.length-1);
+        prior.count++;
+      }else{
+        const entry={frame:hit.frame,ch:hit.ch,channels:hit.channels,tail:hit.frame+hit.length-1,count:1};
+        scan.last[hit.ch]=entry;
+        if(scan.rows.length<TRACK_RESULT_LIMIT)scan.rows.push(entry);
+        else scan.omitted=true;
+      }
+    }
+    scan.next++;
+    trackClipProgress.value=scan.next;
+    const pct=Math.floor(100*scan.next/scan.total);
+    if(pct>=scan.progress+10){scan.progress=pct;trackClipStatus.textContent='Scanning this file locally… '+pct+'%';}
+    pumpTrackScan(scan);
+  }
+  function jumpTrackClip(scan,hit,button){
+    if(!scopeMode||!usingNativeClip()||scan.native!==nativeClip)return;
+    trackDetail?.cleanup?.();
+    const selection={id:++trackDetailId,native:nativeClip,button,awaiting:true};
+    trackDetail=selection;
+    selection.native.worker.postMessage({trackDetail:{id:selection.id,frame:hit.frame,ch:hit.ch}});
+  }
+  function receiveTrackDetail(state,data){
+    const selection=trackDetail;
+    if(!selection||selection.native!==state||selection.id!==data.trackDetail)return;
+    selection.awaiting=false;
+    if(!data.event||!scopeMode||!usingNativeClip()||!dur()){
+      trackDetail=null;trackClipStatus.textContent='Could not reopen this captured clip.';return;
+    }
+    const active=()=>trackDetail===selection&&nativeClip===state&&scopeMode&&usingNativeClip();
+    const clip=data.event,target=Math.min(dur(),clip.frame/clip.rate);
+    resetSeek();
+    const show=()=>{
+      selection.cleanup?.();
+      if(!active())return;
+      trackDetail=null;
+      openScopeHit(clip,selection.button);
+    };
+    if(!audio.seeking&&Math.abs(audio.currentTime-target)<1/clip.rate){show();return;}
+    audio.addEventListener('seeked',show,{once:true});
+    const timeout=setTimeout(()=>{
+      selection.cleanup?.();
+      if(active()){trackDetail=null;trackClipStatus.textContent='Could not seek to that clip.';}
+    },2500);
+    selection.cleanup=()=>{audio.removeEventListener('seeked',show);clearTimeout(timeout);};
+    try{audio.currentTime=target;}catch(_){selection.cleanup();trackDetail=null;trackClipStatus.textContent='Could not seek to that clip.';}
+  }
+  trackClipScan.addEventListener('click',()=>{
+    if(trackScan?.active){finishTrackScan(trackScan,'cancel');return;}
+    const state=nativeClip;
+    if(!usingNativeClip()||!Number.isSafeInteger(state?.frames)||state.frames<=0){
+      trackClipStatus.textContent=state?.ready===null?'Preparing this file. Try again once it opens.':'Whole-track scan is unavailable for this input. Try a supported audio file.';
+      return;
+    }
+    const duration=state.frames/state.rate;
+    if(duration>TRACK_SECONDS_LIMIT){
+      trackClipStatus.textContent='Whole-track scans support files up to five minutes.';return;
+    }
+    resetTrackClips();
+    const scan={id:++trackScanId,native:state,rate:state.rate,next:0,total:Math.ceil(duration),
+      duration,active:true,pending:null,progress:0,rows:[],last:[],omitted:false};
+    trackScan=scan;
+    trackClipScan.textContent='Cancel scan';trackClipProgress.hidden=false;
+    trackClipProgress.max=scan.total;trackClipProgress.value=0;
+    trackClipStatus.textContent='Scanning this file locally…';
+    pumpTrackScan(scan);
+  });
+  trackClipPrev.addEventListener('click',()=>{if(trackScan&&trackPage>0){trackPage--;renderTrackClips(trackScan);}});
+  trackClipNext.addEventListener('click',()=>{
+    if(trackScan&&(trackPage+1)*TRACK_PAGE<trackScan.rows.length){trackPage++;renderTrackClips(trackScan);}
+  });
+
   function resetNativeClip(file,sourceInfo=null){
+    resetTrackClips();
     if(nativeClip?.worker)nativeClip.worker.terminate();
     nativeClip=null;
     if(!file||!window.Worker)return;
@@ -1558,15 +1717,30 @@ function classifyScopeClip(e){
           }
           return;
         }
-        if(data.failed||data.ready===false){worker.terminate();state.ready=false;state.pending.clear();}
-        else if(data.ready===true){state.ready=true;state.rate=data.rate;state.source=data.source??null;requestNativeClip(0,true);}
+        if(data.failed||data.ready===false){
+          worker.terminate();state.ready=false;state.pending.clear();
+          if(trackScan?.native===state)finishTrackScan(trackScan,'failed');
+          if(trackDetail?.native===state){trackDetail.cleanup?.();trackDetail=null;}
+        }
+        else if(data.ready===true){
+          state.ready=true;state.rate=data.rate;state.frames=data.frames;state.source=data.source??null;requestNativeClip(0,true);
+        }
+        else if(Number.isSafeInteger(data.trackScan)){receiveTrackScan(state,data);return;}
+        else if(Number.isSafeInteger(data.trackDetail)){receiveTrackDetail(state,data);return;}
         else if(Number.isSafeInteger(data.bucket)){
           state.pending.delete(data.bucket);state.buckets.set(data.bucket,data.events);
           while(state.buckets.size>17)state.buckets.delete(state.buckets.keys().next().value);
         }
         if(scopeMode){scopePaintStamp=null;paint();}
       };
-      worker.onerror=()=>{worker.terminate();if(nativeClip===state){state.ready=false;scopePaintStamp=null;if(scopeMode)paint();}};
+      worker.onerror=()=>{
+        worker.terminate();
+        if(nativeClip!==state)return;
+        state.ready=false;state.pending.clear();scopePaintStamp=null;
+        if(trackScan?.native===state)finishTrackScan(trackScan,'failed');
+        if(trackDetail?.native===state){trackDetail.cleanup?.();trackDetail=null;}
+        if(scopeMode)paint();
+      };
       if(sourceInfo){
         const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
         if(!Offline){worker.terminate();state.ready=false;return;}
@@ -1738,25 +1912,16 @@ function classifyScopeClip(e){
   function scopeTailOpacity(age,a,b){
     const q=clip(((age-a)/(b-a)-.24)/.76);return 1-q*q*(3-2*q);
   }
-  const scopeSatinSmooth=(a,b,x)=>{const u=clip((x-a)/(b-a));return u*u*(3-2*u);};
-  const scopeSatinRGB=Array.from({length:32},(_,tone)=>{const q=tone/31;return [21+34*q,58+137*q,115+140*q];});
-  const scopeSatinUnit=v=>{const len=Math.hypot(...v);return v.map(x=>x/len);};
-  const scopeSatinKey=scopeSatinUnit([-.48,.76,-.42]),scopeSatinFill=scopeSatinUnit([.60,.58,.34]);
-  const scopeSatinLuma=(r,g,b)=>.2126*r+.7152*g+.0722*b;
   function drawScope(w,h){
     const allRows=scopeHeld??scopeRows,rows=scopeTraceOnly?allRows.slice(-1):allRows,tip=rows.at(-1),ms=Number(scopeTime.value);
     if(scopePointMs!==ms){scopePointMs=ms;scopePointCache=new WeakMap();}
     const points=rows.map(row=>{
       const cached=scopePointCache.get(row);if(cached)return cached;
       const n=Math.min(row.v.length,Math.max(2,Math.round(ms*row.rate/1000))),start=row.v.length-n;
-      let top=0,rails=null;
+      let top=0;
       const livePrefix=new Uint32Array(n+1);
-      for(let i=0;i<n;i++){
-        const v=row.v[start+i],a=Math.abs(v);top=Math.max(top,a);
-        livePrefix[i+1]=livePrefix[i]+Number(v!==0);
-        if(a===1)(rails??=[]).push(i);
-      }
-      const point={row,start,n,top,livePrefix,rails};scopePointCache.set(row,point);return point;
+      for(let i=0;i<n;i++){const v=row.v[start+i];top=Math.max(top,Math.abs(v));livePrefix[i+1]=livePrefix[i]+Number(v!==0);}
+      const point={row,start,n,top,livePrefix};scopePointCache.set(row,point);return point;
     });
     const vertical=scopeHeight,tipPeak=points.at(-1)?.top??0;
     const yaw=depthYaw*2*Math.PI,cs=Math.cos(yaw),sn=Math.sin(yaw);
@@ -1773,32 +1938,8 @@ function classifyScopeClip(e){
     const gpu=!scopeTraceOnly&&paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset,tailStart,tailEnd);
     c.lineWidth=1;
     const faces=[];
-    // Mirror the original Surface lighting in the software Canvas view.
-    const scopeRay=scopeSatinUnit([sn*.80,.59,-cs*.80]);
-    const scopeHalfRay=scopeSatinUnit(scopeSatinKey.map((v,i)=>v+scopeRay[i]));
-    const scopeInk=(tone,slope,level,age)=>{
-      const base=scopeSatinRGB[tone],light=1-scopeSatinSmooth(tailStart-.20,tailStart,age);
-      if(light<=0)return 'rgb('+base.map(Math.round).join(',')+')';
-      const h=clip(Math.abs(level)),ny=1/Math.hypot(1,slope),nx=-slope*ny;
-      const dot=v=>nx*v[0]+ny*v[1];
-      const diffuse=.5+.5*dot(scopeSatinKey),bounce=.5+.5*dot(scopeSatinFill);
-      const satin=Math.max(0,dot(scopeHalfRay))**13,rim=(1-Math.abs(dot(scopeRay)))**2.8;
-      const fold=scopeSatinSmooth(.05,.75,1-ny),signal=scopeSatinSmooth(.14,.79,base[1]/255);
-      const shine=(.64*satin+.56*rim*fold)*signal,depth=.72+.28*(1-clip(age));
-      const frost=scopeSatinSmooth(surfaceSnowStart,surfaceSnowFrost,h);
-      let r=depth*(base[0]*(.47+.34*diffuse+.11*bounce)+12.75*shine);
-      let g=depth*(base[1]*(.57+.35*diffuse+.10*bounce)+30.60*shine);
-      let b=depth*(base[2]*(.72+.30*diffuse+.075*bounce)+45.9*shine);
-      r+=(surfaceIce[0]-r)*frost;g+=(surfaceIce[1]-g)*frost;b+=(surfaceIce[2]-b)*frost;
-      const gain=.60+.40*scopeSatinSmooth(.42,.86,h),maxLight=255*(.16+.67*scopeSatinSmooth(.23,.92,h));
-      const m=Math.min(gain,maxLight/Math.max(.255,scopeSatinLuma(r,g,b)));
-      const richness=scopeSatinSmooth(.18,.52,h)*(1-scopeSatinSmooth(.70,.875,h));
-      r*=m*(1-.06*richness);g*=m*(1+.19*richness);b*=m*(1+.29*richness);
-      const cap=Math.min(1,maxLight/Math.max(.255,scopeSatinLuma(r,g,b)));
-      const mix=(v,i)=>Math.round(base[i]+(Math.min(255,Math.max(0,v*cap))-base[i])*light);
-      return 'rgb('+mix(r,0)+','+mix(g,1)+','+mix(b,2)+')';
-    };
     const add=(a,b,c,d,ink,alpha)=>faces.push({p:[a,b,c,d],z:(a[2]+b[2]+c[2]+d[2])*.25,ink,alpha});
+    const palette=Array.from({length:32},(_,j)=>{const q=j/31;return 'rgb('+Math.round(21+34*q)+','+Math.round(58+137*q)+','+Math.round(115+140*q)+')';});
     const cols=Math.max(32,Math.min(93,Math.floor(w*.26)));
     if(!gpu)for(const run of runs){
       if(run.length<2)continue; // Leave a single measured trace as a trace, not a fabricated volume.
@@ -1817,10 +1958,7 @@ function classifyScopeClip(e){
           if(!scopeHasSamples(run[k-1],p.at,q.at)&&!scopeHasSamples(run[k],s.at,r.at))continue;
           const tone=Math.max(0,Math.min(31,Math.round(14+9*(p.v+q.v+r.v+s.v)/4+4*(q.v-p.v)+4*(r.v-q.v))));
           const alpha=scopeTailOpacity((p.age+s.age)*.5,tailStart,tailEnd);
-          if(alpha>0){
-            const slope=(q.v-p.v+r.v-s.v)*cols*.16,level=(p.v+q.v+r.v+s.v)*.25;
-            add(p.top,q.top,r.top,s.top,scopeInk(tone,slope,level,(p.age+s.age)*.5),alpha);
-          }
+          if(alpha>0)add(p.top,q.top,r.top,s.top,palette[tone],alpha);
         }
       }
     }
@@ -1844,19 +1982,6 @@ function classifyScopeClip(e){
         }else active=false;
       }
       c.strokeStyle='#78fff0';c.lineWidth=1.25;c.stroke();
-    }
-    // White marks actual rail samples, never body faces or near-rail values.
-    if(!gpu&&!scopeTraceOnly&&tip&&cs>0){
-      const head=points.at(-1);
-      if(head.rails){
-        c.fillStyle='#fff';
-        let lastX=-Infinity,lastY=-Infinity;
-        for(const i of head.rails){
-          const [x,y]=proj(i/(head.n-1),edgeZ,tip.v[head.start+i]/vertical);
-          if(Math.abs(x-lastX)<1.2&&Math.abs(y-lastY)<1.2)continue;
-          c.fillRect(x-1,y-1,2,2);lastX=x;lastY=y;
-        }
-      }
     }
     c.font='10px ui-monospace, monospace';c.fillStyle='#c2daee';
     const label=(txt,p)=>c.fillText(txt,Math.max(3,Math.min(w-c.measureText(txt).width-3,p[0])),Math.max(11,Math.min(h-4,p[1])));
@@ -3294,12 +3419,6 @@ function classifyScopeClip(e){
               cloth=clamp(cloth,0.0,1.0);
               return cloth;
             }
-            vec3 scopeSurfaceSatin(vec3 n,vec3 pigment,vec3 ray,float signedLevel,float age,float rear){
-              vec3 original=satinShade(n,pigment,ray,age);
-              vec3 sculpted=surfaceBlueContrast(original,clamp(abs(signedLevel),0.0,1.0));
-              float light=1.0-smoothstep(rear-.20,rear,age);
-              return mix(pigment,sculpted,light);
-            }
         `;
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
@@ -3346,13 +3465,10 @@ function classifyScopeClip(e){
                   .49*crossZ*scopeProjection.w-.87*y)+surfacePan;
                 clothCeiling=0.0;
                 clothRay=normalize(vec3(-surfaceCamera.y*.85,.49,surfaceCamera.x*.85));
-                if(!cursor)clothRay=normalize(vec3(surfaceCamera.y*.80,.59,-surfaceCamera.x*.80));
                 #ifdef LOW_SURFACE_GPU
-                clothLighting=cursor?satinShade(clothNormal,pigment,clothRay,clothPosition.z):scopeSurfaceSatin(clothNormal,pigment,clothRay,position.y,clothPosition.z,scopeTail.x);
+                clothLighting=satinShade(clothNormal,pigment,clothRay,clothPosition.z);
                 #endif
-                bool measuredRail=cursor&&pigment.r>.995;
-                gl_PointSize=3.0;
-                gl_Position=vec4(2.0*p.x-1.0,1.0-2.0*p.y,clamp(-.92*crossZ-.49*y-(measuredRail?.005:cursor?.001:0.0),-.99,.99),1.0);
+                gl_Position=vec4(2.0*p.x-1.0,1.0-2.0*p.y,clamp(-.92*crossZ-.49*y-(cursor?.001:0.0),-.99,.99),1.0);
                 return;
               }
               #ifdef CLOSED_SURFACE_CONE
@@ -3432,11 +3548,10 @@ function classifyScopeClip(e){
                    &&fixedZ>=scopeReveal.z-.0001)discard;
                 float alpha=1.0-smoothstep(mix(scopeTail.x,scopeTail.y,.24),scopeTail.y,clothPosition.z);
                 if(alpha<=0.0)discard;
-                if(cursor&&clothPigment.r>.995){gl_FragColor=vec4(1.0,1.0,1.0,alpha);return;}
                 #ifdef LOW_SURFACE_GPU
                 gl_FragColor=vec4(clothLighting,alpha);
                 #else
-                gl_FragColor=vec4(cursor?satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z):scopeSurfaceSatin(clothNormal,clothPigment,normalize(clothRay),clothPosition.y,clothPosition.z,scopeTail.x),alpha);
+                gl_FragColor=vec4(satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z),alpha);
                 #endif
                 return;
               }
@@ -3808,12 +3923,7 @@ function classifyScopeClip(e){
         leadG.setAttribute('position',new T.BufferAttribute(leadP,3).setUsage(T.DynamicDrawUsage));
         leadG.setAttribute('normal',new T.BufferAttribute(leadN,3));leadG.setAttribute('pigment',new T.BufferAttribute(leadC,3));
         leadG.setDrawRange(0,0);const lead=new T.LineSegments(leadG,material);lead.frustumCulled=false;lead.renderOrder=1;scene.add(lead);
-        const railG=new T.BufferGeometry(),railP=new Float32Array(1536*3),railN=new Float32Array(1536*3),railC=new Float32Array(1536*3).fill(1);
-        for(let i=0;i<1536;i++)railN[3*i+1]=1;
-        railG.setAttribute('position',new T.BufferAttribute(railP,3).setUsage(T.DynamicDrawUsage));
-        railG.setAttribute('normal',new T.BufferAttribute(railN,3));railG.setAttribute('pigment',new T.BufferAttribute(railC,3));
-        railG.setDrawRange(0,0);const rail=new T.Points(railG,material);rail.frustumCulled=false;rail.renderOrder=2;scene.add(rail);
-        ring=g.scopeRing={slots,C,mesh,p,n,col,mask,tris,scene,leadG,leadP,leadN,railG,railP,rail,leadRow:null,leadMs:0,leadColumns:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
+        ring=g.scopeRing={slots,C,mesh,p,n,col,mask,tris,scene,leadG,leadP,leadN,leadRow:null,leadMs:0,leadColumns:0,used:new Map(),free:Array.from({length:slots},(_,k)=>slots-1-k),ms:0,vertical:0,w:0,h:0,d:0,paints:0,uploads:0};
       }
       const {C,mesh,p,n,col,mask,tris,used,free}=ring,block=2*C,cells=6*(C-1);
       const pairs=new Map();
@@ -3864,19 +3974,7 @@ function classifyScopeClip(e){
         for(let j=1;j<ix.length;j++)if(scopeHasSamples(head,ix[j-1],ix[j])){put(ix[j-1]);put(ix[j]);}
         if(count){const attr=ring.leadG.getAttribute('position');attr.addUpdateRange(0,count*3);attr.needsUpdate=true;}
         ring.leadG.setDrawRange(0,count);ring.leadRow=row;ring.leadMs=ms;ring.leadColumns=columns;
-        // Dedup on screen without moving the chosen sample; preserve each rail separately.
-        let whiteCount=0,lastPositive=-1,lastNegative=-1;
-        for(const i of head.rails??[]){
-          const sample=row.v[start+i],bucket=Math.min(767,Math.floor(768*i/(n-1)));
-          if(sample===1){if(bucket===lastPositive)continue;lastPositive=bucket;}
-          else{if(bucket===lastNegative)continue;lastNegative=bucket;}
-          const j=whiteCount++*3;
-          ring.railP[j]=i/(n-1);ring.railP[j+1]=sample/vertical;ring.railP[j+2]=row.z;
-        }
-        if(whiteCount){const attr=ring.railG.getAttribute('position');attr.addUpdateRange(0,whiteCount*3);attr.needsUpdate=true;}
-        ring.railG.setDrawRange(0,whiteCount);
       }
-      ring.rail.visible=cs>0;
       g.scopeProjection.value.set(worldW/w,worldZ/w,height/h,w/h);
       g.scopeReveal.value.set(flow,prior?.row.z??0,head?.row.z??0);g.scopeScroll.value=offset;g.scopeTail.value.set(tailStart,tailEnd);
       g.view.value.set(cs,sn,depthScale,1);g.pan.value.set(depthX/w,depthY/h);g.plane.value.set(0,0,1);
@@ -5132,7 +5230,7 @@ function classifyScopeClip(e){
     }
     const nextScope=mode==='scope';
     if(nextScope!==scopeMode){scopeMode=nextScope;scopeTraceOnly=false;resetDepth();clearScope();}
-    scopeTools.hidden=!scopeMode;scopePins.hidden=!scopeMode;scopeRuler.hidden=!scopeMode;syncScopeHits();
+    trackClipPanel.hidden=!scopeMode;scopeTools.hidden=!scopeMode;scopePins.hidden=!scopeMode;scopeRuler.hidden=!scopeMode;syncScopeHits();
     const nextFlat=mode==='2d';
     const nextSideways=mode==='sideways';
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
@@ -5431,6 +5529,7 @@ function classifyScopeClip(e){
   const linkField=byId('dubAudioLink'),linkStatus=byId('dubLinkStatus'),linkOpen=byId('dubLinkOpen');
   let linkJob=null;
   function beginInputSwitch(next){
+    resetTrackClips();
     viewerFileEpoch++;
     const priorLink=linkJob;linkJob=null;priorLink?.abort();linkOpen.disabled=false;
     waitingForFile=null;clearTimeout(playbackWatch);autoplayBlockedUrl=null;
