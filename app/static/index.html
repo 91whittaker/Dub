@@ -467,6 +467,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 #dubSpotifyEmbed iframe,#dubYouTubeEmbed iframe{width:100%;border:0;border-radius:10px}
 #dubYouTubeEmbed iframe{min-height:200px;aspect-ratio:16/9}
 #lookup[hidden],.dub-audio-link[hidden]{display:none}
+#dubFrontCyanToggle[aria-pressed="true"]{border-color:#78fff0;color:#b8fff6;box-shadow:inset 0 0 0 1px #78fff066}
 </style>
 </head>
 <body>
@@ -607,6 +608,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         </optgroup>
       </select>
       <button id="dubWaterfallMode" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden><span id="dubWaterfallModeText">Waterfall + Wireframe</span> <span aria-hidden="true">↻</span></button>
+      <button id="dubFrontCyanToggle" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" title="Trace the newest measured spectrum on the front of 3D Surface." hidden>Cyan trace</button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
           <option value="blue">Blue</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option>
@@ -2333,6 +2335,7 @@ function classifyScopeClip(e){
     editSelectionChanged(b);
   }
   function flatControls(){
+    syncFrontCyanToggle();
     const frozen=Boolean(regionView);
     const angled=!flatMode&&useSideways3D;
     const canRotate=canOrbitDepth();
@@ -4077,7 +4080,15 @@ function classifyScopeClip(e){
   }
   const surfacePreviewQuery=new URLSearchParams(location.search);
   const wallInkLogPreview=surfacePreviewQuery.get("wall-ink")!=="cell";
-  const frontCyanPreview=surfacePreviewQuery.get("front-trace")==="cyan";
+  const frontCyanToggle=byId('dubFrontCyanToggle'),frontCyanStorage='dub-front-cyan-v1';
+  let frontCyanPreview=surfacePreviewQuery.get("front-trace")==="cyan";
+  if(!surfacePreviewQuery.has("front-trace"))try{frontCyanPreview=localStorage.getItem(frontCyanStorage)==='on';}catch(_){}
+  function syncFrontCyanToggle(){
+    const raised=useSurface&&!useColorSurface&&!flatMode&&!scopeMode;
+    frontCyanToggle.hidden=!raised;
+    frontCyanToggle.setAttribute('aria-pressed',String(frontCyanPreview));
+    if(!raised||!frontCyanPreview)latestFrontCyanCapture=null;
+  }
   const requestedSurfaceFront=surfacePreviewQuery.get("front");
   const surfaceBevelPreview=requestedSurfaceFront!=="taper"&&surfacePreviewQuery.get("bevel")==="1";
   const surfaceConePreview=!surfaceBevelPreview&&requestedSurfaceFront!=="plain";
@@ -5570,6 +5581,19 @@ function classifyScopeClip(e){
     levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||micActive()||!loudnessView();
     beginSummary();paint();begin();
   }
+  frontCyanToggle.addEventListener('click',()=>{
+    frontCyanPreview=!frontCyanPreview;
+    try{localStorage.setItem(frontCyanStorage,frontCyanPreview?'on':'off');}catch(_){}
+    try{
+      const url=new URL(location.href);
+      if(url.searchParams.has('front-trace')){
+        if(frontCyanPreview)url.searchParams.set('front-trace','cyan');
+        else url.searchParams.delete('front-trace');
+        window.history.replaceState(window.history.state,'',url);
+      }
+    }catch(_){}
+    syncFrontCyanToggle();paint();
+  });
   views.addEventListener('change',selectView);
   waterfallMode.addEventListener('click',()=>{
     if(views.value!=='depth')return;
@@ -6182,7 +6206,7 @@ function classifyScopeClip(e){
   if('ResizeObserver' in window)new ResizeObserver(paint).observe(canvas);
   else window.addEventListener('resize',paint);
   window.addEventListener('pagehide',event=>{stopMic();if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
-  paint();
+  syncFrontCyanToggle();paint();
   const warmVisibleSurface=()=>{if(useSurface&&visible&&!document.hidden)startSurfaceGPU();};
   if('requestIdleCallback' in window)window.requestIdleCallback(warmVisibleSurface,{timeout:700});
   else window.setTimeout(warmVisibleSurface,180);
