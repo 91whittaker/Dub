@@ -6015,7 +6015,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     muted.gain.value=0;
     const lowFFT=bassAnalyser?.fftSize??(ctx.sampleRate>56000?32768:16384);
     const taps=[0,1].map(channel=>[lowFFT,8192].map(size=>{
-      const a=ctx.createAnalyser();a.fftSize=size;a.smoothingTimeConstant=.54;
+      const a=ctx.createAnalyser();a.fftSize=size;a.smoothingTimeConstant=.08;
       divider.connect(a,channel);a.connect(muted);return a;
     }));
     source.connect(stereo);stereo.connect(divider);muted.connect(ctx.destination);
@@ -6078,13 +6078,14 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function cachedDeepBass(t){
     const cache=deepBassCache;
     if(!cache||activeSignal||micActive()||audio.currentSrc!==cache.source)return null;
+    const center=t-(8192/(2*ctx.sampleRate));
     function rowAt(layer){
-      const last=layer.frames[0].length/layer.width-1,index=(t-layer.start)/layer.period;
+      const last=layer.frames[0].length/layer.width-1,index=(center-layer.start)/layer.period;
       return index>=0&&index<=last?Math.round(index):-1;
     }
-    return {cache,row:rowAt(cache),pulseRow:rowAt(cache.pulse)};
+    return {cache,row:rowAt(cache),pulseRow:rowAt(cache.pulse),fastRow:rowAt(cache.fast)};
   }
-  const deepBassWorkerSource="function dubDeepBass(channels, rate, n, limit) {\n  const stages=6, d=Math.floor(rate/256), ds=rate/d, hop=Math.round(ds*.125), width=Math.floor(limit*n/ds), delay=stages*(d-1)/2;\n  const rev=new Uint16Array(n), cs=new Float64Array(n/2), sn=new Float64Array(n/2), win=new Float64Array(n), gain=new Float64Array(width);\n  let ws=0;\n  for(let i=0;i<n;i++){\n    if(i)rev[i]=(rev[i>>1]>>1)|((i&1)?n>>1:0);\n    win[i]=.42-.50*Math.cos(2*Math.PI*i/n)+.08*Math.cos(4*Math.PI*i/n);ws+=win[i];\n    if(i<n/2){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}\n  }\n  for(let i=0;i<width;i++){\n    const w=Math.PI*(i+1)*ds/n/rate;\n    gain[i]=(Math.sin(d*w)/(d*Math.sin(w)))**stages;\n  }\n  const firstNative=stages*(d-1),start=(firstNative-delay+(n-1)*d/2)/rate;\n  const channelsOut=channels.map(pcm=>{\n    const part=new Float64Array(Math.max(0,Math.floor((pcm.length-1-firstNative)/d)+1));\n    const mem=Array.from({length:stages},()=>new Float64Array(d)),sum=new Float64Array(stages);\n    for(let i=0,k=0,at=0,next=firstNative;i<pcm.length;i++){\n      let x=pcm[i];\n      for(let j=0;j<stages;j++){\n        const old=mem[j][at];mem[j][at]=x;sum[j]+=x-old;x=sum[j]/d;\n      }\n      if(i===next){part[k++]=x;next+=d;}\n      if(++at===d)at=0;\n    }\n    const count=Math.max(0,Math.floor((part.length-n)/hop)+1);\n    const frames=new Float32Array(count*width), real=new Float64Array(n), imag=new Float64Array(n);\n    for(let r=0;r<count;r++){\n      const start=r*hop;\n      let mean=0;\n      for(let i=0;i<n;i++)mean+=part[start+i]*win[i];\n      mean/=ws;\n      for(let i=0;i<n;i++){real[rev[i]]=(part[start+i]-mean)*win[i];imag[i]=0;}\n      for(let m=2;m<=n;m*=2){\n        const half=m/2,skip=n/m;\n        for(let base=0;base<n;base+=m)for(let i=0;i<half;i++){\n          const a=base+i,b=a+half,j=i*skip, x=real[b]*cs[j]-imag[b]*sn[j], y=real[b]*sn[j]+imag[b]*cs[j];\n          real[b]=real[a]-x;imag[b]=imag[a]-y;real[a]+=x;imag[a]+=y;\n        }\n      }\n      for(let i=0;i<width;i++)frames[r*width+i]=20*Math.log10(Math.max(1e-8,2*Math.hypot(real[i+1],imag[i+1])/ws/gain[i]));\n    }\n    return frames;\n  });\n  return {start, period:hop/ds,step:ds/n,width,window:n/ds,frames:channelsOut};\n}\n\nself.onmessage=({data:{channels,rate}})=>{\n  try {\n    const result=dubDeepBass(channels,rate,2048,2);\n    const pulse=dubDeepBass(channels,rate,512,6);\n    self.postMessage({...result,pulse},[...result.frames,...pulse.frames].map(values=>values.buffer));\n  } catch(_) { self.postMessage(null); }\n};\n";
+  const deepBassWorkerSource="function dubDeepBass(channels, rate, n, limit) {\n  const stages=6, d=Math.floor(rate/256), ds=rate/d, hop=Math.round(ds*.125), width=Math.floor(limit*n/ds), delay=stages*(d-1)/2;\n  const rev=new Uint16Array(n), cs=new Float64Array(n/2), sn=new Float64Array(n/2), win=new Float64Array(n), gain=new Float64Array(width);\n  let ws=0;\n  for(let i=0;i<n;i++){\n    if(i)rev[i]=(rev[i>>1]>>1)|((i&1)?n>>1:0);\n    win[i]=.42-.50*Math.cos(2*Math.PI*i/n)+.08*Math.cos(4*Math.PI*i/n);ws+=win[i];\n    if(i<n/2){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}\n  }\n  for(let i=0;i<width;i++){\n    const w=Math.PI*(i+1)*ds/n/rate;\n    gain[i]=(Math.sin(d*w)/(d*Math.sin(w)))**stages;\n  }\n  const firstNative=stages*(d-1),start=(firstNative-delay+(n-1)*d/2)/rate;\n  const channelsOut=channels.map(pcm=>{\n    const part=new Float64Array(Math.max(0,Math.floor((pcm.length-1-firstNative)/d)+1));\n    const mem=Array.from({length:stages},()=>new Float64Array(d)),sum=new Float64Array(stages);\n    for(let i=0,k=0,at=0,next=firstNative;i<pcm.length;i++){\n      let x=pcm[i];\n      for(let j=0;j<stages;j++){\n        const old=mem[j][at];mem[j][at]=x;sum[j]+=x-old;x=sum[j]/d;\n      }\n      if(i===next){part[k++]=x;next+=d;}\n      if(++at===d)at=0;\n    }\n    const count=Math.max(0,Math.floor((part.length-n)/hop)+1);\n    const frames=new Float32Array(count*width), real=new Float64Array(n), imag=new Float64Array(n);\n    for(let r=0;r<count;r++){\n      const start=r*hop;\n      let mean=0;\n      for(let i=0;i<n;i++)mean+=part[start+i]*win[i];\n      mean/=ws;\n      for(let i=0;i<n;i++){real[rev[i]]=(part[start+i]-mean)*win[i];imag[i]=0;}\n      for(let m=2;m<=n;m*=2){\n        const half=m/2,skip=n/m;\n        for(let base=0;base<n;base+=m)for(let i=0;i<half;i++){\n          const a=base+i,b=a+half,j=i*skip, x=real[b]*cs[j]-imag[b]*sn[j], y=real[b]*sn[j]+imag[b]*cs[j];\n          real[b]=real[a]-x;imag[b]=imag[a]-y;real[a]+=x;imag[a]+=y;\n        }\n      }\n      for(let i=0;i<width;i++)frames[r*width+i]=20*Math.log10(Math.max(1e-8,2*Math.hypot(real[i+1],imag[i+1])/ws/gain[i]));\n    }\n    return frames;\n  });\n  return {start, period:hop/ds,step:ds/n,width,window:n/ds,frames:channelsOut};\n}\n\nself.onmessage=({data:{channels,rate}})=>{\n  try {\n    const result=dubDeepBass(channels,rate,2048,2);\n    const pulse=dubDeepBass(channels,rate,512,6);\n    const fast=dubDeepBass(channels,rate,256,20);\n    self.postMessage({...result,pulse,fast},[...result.frames,...pulse.frames,...fast.frames].map(values=>values.buffer));\n  } catch(_) { self.postMessage(null); }\n};\n";
   function sampleSplit(t){
     if(!splitActive())return;
     const g=ensureSplit();
@@ -6103,7 +6104,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
       let coarse=0,mid=0,treble=0;
       const sub=g.subTaps[side],useCached=cached?.row>=0,usePulse=cached?.pulseRow>=0,
-        useSub=!!sub&&ctx.currentTime>=g.subReady;
+        useFast=cached?.fastRow>=0,useSub=!!sub&&ctx.currentTime>=g.subReady;
       function addCached(layer,row,lo,hi){
         const {step,width,frames}=layer,values=frames[side]??frames[0],offset=row*width;
         for(let i=0;i<width&&(i+1)*step<hi;i++){
@@ -6124,9 +6125,11 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         }
       }
       if(useCached)addCached(cached.cache,cached.row,0,2);
-      else if(usePulse)addOpeningSub(0,2);
+      else if(usePulse||useFast)addOpeningSub(0,2);
       if(usePulse)addCached(cached.cache.pulse,cached.pulseRow,2,anchor);
-      if(sub&&useSub){
+      else if(useFast)addOpeningSub(2,anchor);
+      if(useFast)addCached(cached.cache.fast,cached.fastRow,anchor,deepBassAnalysisFloor);
+      if(sub&&useSub&&!useFast){
         const step=ctx.sampleRate/sub.fftSize,deep=g.subBins[side];
         if(useSub)sub.getFloatFrequencyData(deep);
         // Before the long window fills, retain the normal bass geometry.
@@ -6137,7 +6140,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         }
       }
       for(let j=0;j<2;j++){
-        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:useSub?deepBassAnalysisFloor:usePulse?anchor:step,hi=j?axis.hi+1e-8:bassSplit;
+        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:useSub||useFast?deepBassAnalysisFloor:usePulse?anchor:step,hi=j?axis.hi+1e-8:bassSplit;
         a.getFloatFrequencyData(bins);
         for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
           const hz=i*step,db=bins[i],level=Number.isFinite(db)?spectrumLevel(db):0;
@@ -6262,6 +6265,28 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       c.strokeStyle='#101d2f';c.lineWidth=2.5;c.strokeText(label,tx,y+12);c.fillText(label,tx,y+12);
     }
   }
+  const compactSplitHistoryCache=new WeakMap();
+  function compactSplitHistory(row,width){
+    const cell=Math.max(2,Math.round(width/4)),memo=compactSplitHistoryCache.get(row);
+    if(memo?.cell===cell)return memo.profile;
+    const n=row.x.length,low=frequencyPosition(250,row.frame.splitAxis),keep=[];
+    let i=0;
+    for(;i<n&&row.x[i]<=low;i++)keep.push(i);
+    for(;i<n;){
+      const first=i,group=Math.floor(row.x[i]*cell);let a=i,b=i;
+      while(++i<n&&Math.floor(row.x[i]*cell)===group){
+        if(row.h[i]<row.h[a])a=i;
+        if(row.h[i]>row.h[b])b=i;
+      }
+      if(first!==a&&first!==b&&first===0)keep.push(first);
+      keep.push(Math.min(a,b));
+      if(a!==b)keep.push(Math.max(a,b));
+    }
+    if(keep.at(-1)!==n-1)keep.push(n-1);
+    const profile={...row,x:Float32Array.from(keep,i=>row.x[i]),h:Float32Array.from(keep,i=>row.h[i])};
+    compactSplitHistoryCache.set(row,{cell,profile});
+    return profile;
+  }
   function paintSplitSurface(w,h,t,frames,baseH){
     if(surfaceGPU)surfaceGPU.el.hidden=true;
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
@@ -6293,11 +6318,11 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         drawSplitTicks(w,base,axis);
         return;
       }
-      const fallbackTrail=trail.filter((row,i)=>i%2===0||row===front);
+      const fallbackTrail=trail.filter((row,i)=>i%2===0||front.t-row.t<=1.25);
       for(const sign of [-1,1]){
         const side=sign>0?Number(splitReversed):Number(!splitReversed);
         const slices=(sign>0?fallbackTrail:[front]).map(frame=>{
-          const row=frame===front?nativeSplitTip(frame.rows[side]):frame.rows[side],age=frame===front?0:Math.max(0,t-frame.t);
+          const row=frame===front?nativeSplitTip(frame.rows[side]):compactSplitHistory(frame.rows[side],w),age=frame===front?0:Math.max(0,t-frame.t);
           return {...row,age,t:frame.t};
         });
         // Draw the farther bands first for the current yaw. Only adjacent measured rows connect.
