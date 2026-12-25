@@ -772,8 +772,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <section id="dubFullMonoPanel" aria-label="Full detail spectrum" hidden>
       <header><strong id="dubDetailTitle">Full Detail · Mono sum</strong><button id="dubMonoHold" type="button" class="quiet" aria-pressed="false" disabled>Freeze frame</button><button id="dubMonoClose" class="quiet" type="button">Close</button><output id="dubMonoInfo">No frame yet</output></header>
-      <p id="dubMonoHint">Press Play to inspect every measured bin in the 20 Hz to 20 kHz view. Freeze or seek to inspect a moment. Audio plays unchanged.</p>
-      <div class="dm-controls"><label id="dubDetailChannels" hidden>Signal <select id="dubDetailChannel"><option value="mono">Mono sum</option><option value="left">Left</option><option value="right">Right</option></select></label><label>Zoom <select id="dubMonoZoom"><option value="1">Full range</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
+      <p id="dubMonoHint">Press Play to measure a frame. Frequency range only changes this inspector, not the main graph or playback.</p>
+      <div class="dm-controls"><label id="dubDetailChannels" hidden>Signal <select id="dubDetailChannel"><option value="mono">Mono sum</option><option value="left">Left</option><option value="right">Right</option></select></label><label>Frequency range <select id="dubMonoRange"><option value="normal">20 Hz–20 kHz</option><option value="wide">Extended</option><option value="sub">Below 20 Hz</option><option value="ultra">Above 20 kHz</option></select></label><label>Zoom <select id="dubMonoZoom"><option value="1">Full range</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
         <label>Center (Hz) <input type="number" id="dubMonoHz" min="20" max="20000" value="1000" step="any" inputmode="decimal"></label>
         <label>Recent frames <input type="range" id="dubMonoHistory" min="0" max="0" step="1" value="0" disabled></label></div>
       <canvas id="dubMonoPlot" tabindex="0" aria-label="Full measured spectrum; tap or use arrow keys to inspect individual bins"></canvas>
@@ -5696,7 +5696,7 @@ function measuredProfile(raw,n=144,variant=0){
 
   const monoClamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
   const monoButton=byId('dubFullMono'),monoPanel=byId('dubFullMonoPanel'),monoHold=byId('dubMonoHold'),monoPlot=byId('dubMonoPlot'),
-    monoZoom=byId('dubMonoZoom'),monoHz=byId('dubMonoHz'),monoHistory=byId('dubMonoHistory'),monoInfo=byId('dubMonoInfo'),monoReadout=byId('dubMonoReadout');
+    monoRange=byId('dubMonoRange'),monoZoom=byId('dubMonoZoom'),monoHz=byId('dubMonoHz'),monoHistory=byId('dubMonoHistory'),monoInfo=byId('dubMonoInfo'),monoReadout=byId('dubMonoReadout');
   const detailChannel=byId('dubDetailChannel'),detailOptions=byId('dubDetailChannels'),detailTitle=byId('dubDetailTitle');
   const detailChannelNames={mono:'Mono sum',left:'Left',right:'Right'};
   let monoProfile=null,monoRecent=[],monoPinned=null,monoIndex=null,monoDrawAt=-Infinity;
@@ -5717,12 +5717,19 @@ function measuredProfile(raw,n=144,variant=0){
     const signature=[ctx.sampleRate,bassAnalyser.fftSize,analyser.fftSize,bassBins.length,bins.length].join('/');
     if(monoProfile?.signature===signature)return monoProfile;
     const hz=[],ranges=[];
-    for(const [data,fft,lo,hi] of [[bassBins,bassAnalyser.fftSize,bassFloor,bassSplit],[bins,analyser.fftSize,bassSplit,trebleTop+1e-8]]){
+    for(const [data,fft,lo,hi] of [[bassBins,bassAnalyser.fftSize,0,bassSplit],[bins,analyser.fftSize,bassSplit,Infinity]]){
       const step=ctx.sampleRate/fft,start=Math.max(1,Math.ceil(lo/step)),end=Math.min(data.length,Math.ceil(hi/step));
       ranges.push([start,end]);
       for(let i=start;i<end;i++)hz.push(i*step);
     }
-    return monoProfile={signature,hz:Float64Array.from(hz),ranges};
+    const all=Float64Array.from(hz),a=hz.findIndex(v=>v>=20),b=hz.findIndex(v=>v>20000);
+    const normalStart=a<0?all.length:a,normalEnd=b<0?all.length:b;
+    function window(i,j){return {a:i,b:j,hz:all.subarray(i,j)};}
+    return monoProfile={signature,hz:all,ranges,windows:{
+      normal:window(normalStart,normalEnd),wide:window(0,all.length),
+      sub:window(0,normalStart),ultra:window(normalEnd,all.length)
+    }};
+
   }
   function captureMonoDetail(t){
     if(monoPanel.hidden)return;
@@ -5747,8 +5754,8 @@ function measuredProfile(raw,n=144,variant=0){
   function monoFrame(){
     const record=monoPinned?.[Number(monoHistory.value)]??monoRecent.at(-1);
     if(!record)return null;
-    const db=record.channels[detailChannel.value];
-    return db?{...record,db}:null;
+    const db=record.channels[detailChannel.value],view=record.prof.windows[monoRange.value];
+    return db?{...record,prof:view,db:db.subarray(view.a,view.b)}:null;
   }
   detailChannel.addEventListener('change',()=>{syncDetailChannel();paintMonoDetail();});
   function monoPick(hz,want){
@@ -5756,9 +5763,20 @@ function measuredProfile(raw,n=144,variant=0){
     while(r-l>1){const m=(l+r)>>1;if(hz[m]<want)l=m;else r=m;}
     return Math.abs(hz[l]-want)<=Math.abs(hz[r]-want)?l:r;
   }
+  function monoAxis(frame=monoFrame()){
+    const hz=frame?.prof.hz;
+    const all=(monoPinned?.[Number(monoHistory.value)]??monoRecent.at(-1))?.prof.hz;
+    const low=all?.[0]??2.69,high=all?.at(-1)??22044.6;
+    if(monoRange.value==='normal')return [20,20000];
+    if(monoRange.value==='sub')return [Math.min(19.9,low),20];
+    if(monoRange.value==='ultra')return [20000,Math.max(20001,high)];
+    return [hz?.[0]??low,hz?.at(-1)??high];
+  }
   function monoBounds(){
-    const total=Math.log(1000),span=total/Number(monoZoom.value),desired=Math.log(monoClamp(Number(monoHz.value)||1000,20,20000)/20);
-    const left=monoClamp(desired-span/2,0,total-span);return [left,left+span];
+    const axis=monoAxis(),min=Math.log(axis[0]),max=Math.log(axis[1]);
+    const span=(max-min)/Number(monoZoom.value),want=Number(monoHz.value);
+    const desired=Math.log(monoClamp(want>0?want:1000,axis[0],axis[1]));
+    const left=monoClamp(desired-span/2,min,max-span);return [left,left+span];
   }
   function paintMonoDetail(){
     if(monoPanel.hidden)return;
@@ -5768,11 +5786,11 @@ function measuredProfile(raw,n=144,variant=0){
     if(monoPlot.width!==W||monoPlot.height!==H){monoPlot.width=W;monoPlot.height=H;}
     const g=monoPlot.getContext('2d');if(!g)return;
     const [lo,hi]=monoBounds(),left=41,right=w-12,top=9,bottom=h-24;
-    const xx=f=>left+(Math.log(f/20)-lo)/(hi-lo)*(right-left);
-    const rangeLow=20*Math.exp(lo),rangeHigh=20*Math.exp(hi);
+    const xx=f=>left+(Math.log(f)-lo)/(hi-lo)*(right-left);
+    const rangeLow=Math.exp(lo),rangeHigh=Math.exp(hi);
     g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);
     let mn=-100,mx=0,first=0,end=0;
-    if(f){
+    if(f?.db.length){
       const {hz}=f.prof;
       first=monoPick(hz,rangeLow);while(first<hz.length&&hz[first]<rangeLow-1e-6)first++;
       end=monoPick(hz,rangeHigh)+1;while(end>0&&hz[end-1]>rangeHigh+1e-6)end--;
@@ -5782,10 +5800,17 @@ function measuredProfile(raw,n=144,variant=0){
     g.strokeStyle='#30445c';g.fillStyle='#b8cadf';g.font='11px system-ui';g.lineWidth=1;
     for(let j=0;j<=4;j++){const value=mx-j*(mx-mn)/4,y=yy(value);g.beginPath();g.moveTo(left,y);g.lineTo(right,y);g.stroke();g.fillText(String(Math.round(value)),1,y+3);}
     for(let j=0;j<=4;j++){
-      const freq=20*Math.exp(lo+j*(hi-lo)/4),x=xx(freq),l=freq>=1000?(freq/1000).toPrecision(3)+'k':freq.toPrecision(3);
+      const freq=Math.exp(lo+j*(hi-lo)/4),x=xx(freq),l=freq>=1000?(freq/1000).toPrecision(3)+'k':freq.toPrecision(3);
       g.beginPath();g.moveTo(x,top);g.lineTo(x,bottom);g.stroke();g.fillText(l,monoClamp(x-10,3,w-g.measureText(l).width),h-6);
     }
     if(!f){monoInfo.textContent='No frame yet';monoReadout.textContent='Tap the chart or use arrow keys to read a measured bin.';return;}
+    if(!f.db.length){
+      monoInfo.textContent='No bins in this range at the current analyzer sample rate.';
+      monoReadout.textContent='Choose another range. This is a measurement limit, not evidence of silence.';
+      return;
+    }
+    const axis=monoAxis(f);
+    monoHz.min=String(axis[0]);monoHz.max=String(axis[1]);
     const {hz}=f.prof;monoInfo.textContent=f.t.toFixed(3)+' s · '+(Math.max(0,end-first)).toLocaleString()+' / '+hz.length.toLocaleString()+' bins';
     g.save();g.beginPath();g.rect(left,top,right-left,bottom-top);g.clip();
     g.strokeStyle='#70f4ed';g.lineWidth=1.1;g.beginPath();let pen=false;
@@ -5818,14 +5843,20 @@ function measuredProfile(raw,n=144,variant=0){
     paintMonoDetail();
   });
   monoHistory.addEventListener('input',paintMonoDetail);monoZoom.addEventListener('change',paintMonoDetail);
-  monoHz.addEventListener('change',()=>{const f=monoFrame();if(f)monoIndex=monoPick(f.prof.hz,Number(monoHz.value)||1000);paintMonoDetail();});
+  monoRange.addEventListener('change',()=>{
+    monoIndex=null;monoZoom.value='1';
+    const [a,b]=monoAxis();monoHz.min=String(a);monoHz.max=String(b);
+    monoHz.value=String(Math.sqrt(a*b));paintMonoDetail();
+  });
+  monoHz.addEventListener('change',()=>{const f=monoFrame();if(f?.db.length)monoIndex=monoPick(f.prof.hz,Number(monoHz.value)||1000);paintMonoDetail();});
   monoPlot.addEventListener('pointerdown',e=>{const f=monoFrame();if(!f)return;
     const r=monoPlot.getBoundingClientRect(),[lo,hi]=monoBounds(),x=monoClamp((e.clientX-r.left-41)/(r.width-53));
-    monoIndex=monoPick(f.prof.hz,20*Math.exp(lo+x*(hi-lo)));
+    if(!f.db.length)return;
+    monoIndex=monoPick(f.prof.hz,Math.exp(lo+x*(hi-lo)));
     if(Number(monoZoom.value)===1)monoHz.value=Number(f.prof.hz[monoIndex].toFixed(4));
     paintMonoDetail();
   });
-  monoPlot.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;const f=monoFrame();if(!f)return;
+  monoPlot.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;const f=monoFrame();if(!f?.db.length)return;
     e.preventDefault();
     monoIndex=monoClamp((monoIndex??monoPick(f.prof.hz,Number(monoHz.value)||1000))+(e.key==='ArrowRight'?1:-1),0,f.db.length-1);
     monoHz.value=Number(f.prof.hz[monoIndex].toFixed(4));paintMonoDetail();
