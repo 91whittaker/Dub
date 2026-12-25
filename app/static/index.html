@@ -680,7 +680,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </section>
     <div class="dv-region-tools">
       <button id="dubInspectPeaks" type="button" hidden aria-controls="dubPeakInspector">Inspect peaks</button>
-      <button id="dubRaiseFromFlat" type="button" aria-controls="dubViewerCanvas" hidden>Raised 3D</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionZoom" type="button" hidden>Zoom selection</button>
       <button id="dubRegionUnzoom" type="button" hidden>Reset zoom</button>
@@ -2204,7 +2203,7 @@ function classifyScopeClip(e){
     depthPoints.clear();
   }
   const canOrbitDepth=()=>!flatMode&&!useColorSurface;
-  let flatSwipe=null,flatCompareFrame=null;
+  let flatSwipe=null,flatCompareFrame=null,flatLiveVariant="surface";
   const flatCompareEnabled=new URLSearchParams(location.search).get('flat-compare')==='1';
   function captureFlatCompare(){
     if(!flatCompareEnabled||!useColorSurface||!snapshot().frames.length)return null;
@@ -2226,19 +2225,15 @@ function classifyScopeClip(e){
   function leaveFlatCompare(){
     flatCompareFrame=null;flatControls();paint();
   }
-  function openRaisedFromSpectrum(){
-    if((!flatMode&&!useColorSurface)||regionView)return;
-    flatCompareFrame=null;surfaceFlatMode=false;
-    views.value='depth-surface';
-    selectView();
-  }
-  function openFlattenedFromSpectrum(){
+  function toggleLive2D(){
     if(!flatMode||regionView)return;
-    surfaceFlatMode=true;views.value='depth-surface';selectView();
+    if(flatCompareFrame){flatCompareFrame=null;flatLiveVariant='surface';}
+    else flatLiveVariant=flatLiveVariant==='surface'?'hd':'surface';
+    flatControls();paint();
   }
-  function openSpectrumFromFlat(liveOnly=false){
+  function openSpectrumFromFlat(){
     if(!useColorSurface)return;
-    flatCompareFrame=liveOnly?null:captureFlatCompare();
+    flatCompareFrame=null;flatLiveVariant='surface';
     selectView('2d');
   }
   function resetDepth(){
@@ -2320,10 +2315,10 @@ function classifyScopeClip(e){
       const start=flatSwipe;flatSwipe=null;
       const dx=Math.abs(e.clientX-start.x),dy=Math.abs(e.clientY-start.y);
       const tap=!start.moved&&e.timeStamp-start.t<=depthTapTime&&Math.hypot(dx,dy)<depthTapSlop;
-      if(start.from2D){if(tap)openFlattenedFromSpectrum();return;}
+      if(start.from2D){if(tap)toggleLive2D();return;}
       if(!useColorSurface)return;
       if(dx>=40&&dx>=1.5*dy)openSpectrumFromFlat();
-      else if(tap)openSpectrumFromFlat(true);
+      else if(tap)toggleSurfaceShape();
       return;
     }
     const tap=depthTap;
@@ -2343,12 +2338,12 @@ function classifyScopeClip(e){
   });
   canvas.addEventListener('keydown',e=>{
     if(flatMode&&!regionView&&(e.key==='Enter'||e.key===' ')&&!e.repeat){
-      e.preventDefault();openFlattenedFromSpectrum();return;
+      e.preventDefault();toggleLive2D();return;
     }
     if(useColorSurface){
       if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
         e.preventDefault();openSpectrumFromFlat();views.focus({preventScroll:true});
-      }else if((e.key==='Enter'||e.key===' ')&&!e.repeat){e.preventDefault();openSpectrumFromFlat(true);}
+      }else if((e.key==='Enter'||e.key===' ')&&!e.repeat){e.preventDefault();toggleSurfaceShape();}
       return;
     }
     if(!canOrbitDepth())return;
@@ -2370,8 +2365,7 @@ function classifyScopeClip(e){
     engageDepth();e.preventDefault();paint();
   });
 
-  const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot'),raiseFromFlat=byId('dubRaiseFromFlat');
-  raiseFromFlat.addEventListener('click',openRaisedFromSpectrum);
+  const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
   const zoom2D=byId('dubRegionZoom'),unzoom2D=byId('dubRegionUnzoom'),
     color2D=byId('dub2DColorKey'),color3D=byId('dub3DColorKey');
   zoom2D.addEventListener('click',()=>{
@@ -2450,7 +2444,7 @@ function classifyScopeClip(e){
     if(!canRotate&&depthExplore)resetDepth();
     depthTools.hidden=!canRotate&&!useColorSurface;
     const gestureHint=scopeMode?(scopeTraceOnly?'Tap to return to 3D history.':'Tap at the centered angle for a single waveform. Drag to rotate; tap again to reset the camera.'):useColorSurface
-      ?'Tap to switch to live HD 2D.'
+      ?'Swipe right to open the 2D scroller. Tap here to return to raised.'
       :useSurface
       ?'Swipe to rotate. Two fingers to pan or zoom. Tap to reset, or switch raised/flat at the default angle.'
       :'Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.';
@@ -2468,7 +2462,6 @@ function classifyScopeClip(e){
     spectrumStage.classList.toggle('dv-frequency-buttons-3d',!flatMode);
     spectrumStage.classList.toggle('dv-polished-surface',useSurface);
     spectrumAngleKey.hidden=!angled;
-    raiseFromFlat.hidden=frozen||(!flatMode&&!useColorSurface);
     regionSnapshot.hidden=!flatMode;
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
     regionSnapshot.textContent=frozen?'Resume live':'Snapshot';
@@ -2487,7 +2480,7 @@ function classifyScopeClip(e){
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
     canvas.setAttribute('aria-label',scopeMode?(scopeTraceOnly?'Single waveform. Milliseconds across, amplitude from minus one to plus one. Tap or press Enter for 3D history.':'3D oscilloscope with waveform history. Tap or press Enter at the centered angle for the single waveform.'):frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
-      :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter for the scrolling flattened surface.'
+      :flatMode?(flatLiveVariant==='surface'?'A, flattened surface':'B, HD spectrogram')+'. Live scrolling 2D. Tap or press Enter to compare.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :useColorSurface?'Flat 3D spectrogram: bass to treble, six seconds of scrolling time. Tap or press Enter for the detailed live 2D spectrogram.'
       :depthExplore?'Interactive frequency waterfall camera'
@@ -2495,7 +2488,7 @@ function classifyScopeClip(e){
       :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.'
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
-    if(flatMode&&!regionBounds()&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Tap for the flattened surface, or use Snapshot to freeze and zoom.';
+    if(flatMode&&!regionBounds()&&!frozen)regionInfo.textContent=(flatLiveVariant==='surface'?'A · Flattened surface':'B · HD spectrogram')+' · Tap to switch A/B · Time → · Frequency ↑';
     if(flatMode&&flatCompareFrame){
       regionInfo.textContent='Frozen flat 3D picture at '+exactTime(flatCompareFrame.t)+' · Original axes · Audio keeps playing';
       regionSnapshot.disabled=false;regionSnapshot.textContent='Show live 2D';
@@ -2841,7 +2834,7 @@ function classifyScopeClip(e){
   function paintRegion(w,h,{t,frames,axis=spectrumAxis(),from=t-span,end=t}){
     const p=regionRect(w,h),b=regionBounds();
     const Y=col=>regionY(p,regionClamp(bounds[col],axis.lo,axis.hi),axis), X=time=>regionX(p,t,time,from,end);
-    const native=frames.length>0&&paintNativeFlat(p,frames,axis,from,end);
+    const native=(Boolean(regionView)||flatLiveVariant==='hd')&&frames.length>0&&paintNativeFlat(p,frames,axis,from,end);
     if(native){if(surfaceGPU)surfaceGPU.el.hidden=true;spectrumStage.classList.remove('dv-shared-plane');}
     if(!native&&frames.length&&end>from){
       const coarse=frames.some(f=>!f.surfaceFine);
