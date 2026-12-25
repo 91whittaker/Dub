@@ -5685,12 +5685,12 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const g=bandTexture.getContext('2d'),B=bandTexture.height,W=bandTexture.width;
       const rgba=(v,alpha)=>'rgb('+v+' / '+alpha+')';
       const linear=g.createLinearGradient(0,0,0,B);
-      for(const [at,color,alpha] of [[0,wgbWireUpper,0],[.485,wgbWireUpper,0],[.495,wgbWireCore,1],[.51,wgbWireCore,1],[.55,wgbWireLower,.54],[1,wgbWireLower,0]])linear.addColorStop(at,rgba(color,alpha));
+      for(const [at,color,alpha] of [[0,wgbWireUpper,0],[.29,wgbWireUpper,.26],[.47,wgbWireUpper,.67],[.495,wgbWireCore,1],[.51,wgbWireCore,1],[.55,wgbWireLower,.54],[1,wgbWireLower,0]])linear.addColorStop(at,rgba(color,alpha));
       g.fillStyle=linear;g.fillRect(0,0,W,B);
       const rx=W*Math.max(centerX,1-centerX)*Math.SQRT2,ry=B*.51*Math.SQRT2;
       g.translate(W*centerX,B*.51);g.scale(rx,ry);
       const glow=g.createRadialGradient(0,0,0,0,0,1);glow.addColorStop(0,rgba(wgbWireLower,.50));glow.addColorStop(.36,rgba(wgbWireLower,0));
-      g.fillStyle=glow;g.fillRect(-W*centerX/rx,0,W/rx,B*.49/ry);
+      g.fillStyle=glow;g.fillRect(-W*centerX/rx,-B*.51/ry,W/rx,B/ry);
       wireBandMemo={key:textureKey,bandTexture};wireBendMemo=null;
     }
     const all=spans.length===1&&spans[0][0]<=0&&spans[0][1]>=1;
@@ -5808,7 +5808,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(frame.t-last>.22)prev=null;
       // Now is drawn separately at full strength. Each measured history
       // layer behind it gets progressively lighter; no age-based rebound.
-      const alpha=(1-a)**1.62;
+      const alpha=(1-a)**1.08;
       const bucket=alpha>.015?Math.max(1,Math.round(alpha*6)):0;
       const P=wireProjectedRows[slot];slot=1-slot;
       const zoom=1-taper*a,zY=home-depth*a,zHeight=rise*zoom;
