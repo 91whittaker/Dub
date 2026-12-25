@@ -4199,15 +4199,15 @@ function classifyScopeClip(e){
     }
     let ramp=splitWallRamps.get(palette);
     if(!ramp){
-      ramp=wallSwatches(palette).map(c=>typeof c==='string'?c.split(',').map(Number):c.map(v=>Math.round(255*v)));
+      // Stereo front ink comes only from the selected measured-level ramp.
+      ramp=palette.map(c=>typeof c==='string'?c.split(',').map(Number):c.map(v=>Math.round(255*v)));
       splitWallRamps.set(palette,ramp);
     }
     const blueTreble=palette===surfaceRaisedBlueRGB||palette===surfaceRaisedBluePigment;
-    const blueFrom=frequencyPosition(6500,axis),blueAt=frequencyPosition(11500,axis);
     let i=0;
     function levelAt(f){
-      if(f<=x[0])return raw[1];
-      if(f>=x[n-1])return raw[2*n-1];
+      if(f<=x[0]){i=0;return raw[1];}
+      if(f>=x[n-1]){i=Math.max(0,n-2);return raw[2*n-1];}
       if(f<x[i])i=0;
       // Use the true adjacent measured vertices, not empty fixed-width
       // buckets. A measured zero remains exactly zero at its coordinate.
@@ -4215,34 +4215,23 @@ function classifyScopeClip(e){
       const u=(f-x[i])/(x[i+1]-x[i]);
       return raw[2*i+1]+(raw[2*i+3]-raw[2*i+1])*u;
     }
-    function sample(_,f,markBass=false){
+    function bandLevel(f,pixel=0){
+      levelAt(f);
+      const j=f-x[i]<=x[i+1]-f?i:i+1;
+      let peak=raw[2*j+1];
+      // Narrow treble bins can share one screen pixel. Use the strongest
+      // bin that actually lands in that pixel, not a highlight or a tint.
+      const reach=Math.max(0,pixel)/2;
+      if(reach>0) {
+        for(let k=j-1;k>=0&&x[k]>=f-reach;k--)peak=Math.max(peak,raw[2*k+1]);
+        for(let k=j+1;k<n&&x[k]<=f+reach;k++)peak=Math.max(peak,raw[2*k+1]);
+      }
+      return peak;
+    }
+    function sample(_,f,pixel=0){
+      if(blueTreble)return ramp[raisedPigmentIndex(bandLevel(f,pixel))];
       const v=clip(levelAt(f)),k=(rainbow3D?v:.14+.86*v)*64,lo=Math.min(63,Math.floor(k)),u=k-lo,a=ramp[lo],b=ramp[lo+1];
-      const rgb=[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u];
-      if(blueTreble&&blueAt>blueFrom){
-        // Keep the visible measured treble and its level contrast. Only
-        // steer the Blue front fill away from teal; do not tint white peaks.
-        const t=clip((f-blueFrom)/(blueAt-blueFrom)),w=.30*t*t*(3-2*t)*(1-clip((v-.74)/.18));
-        if(w>0){
-          const light=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
-          rgb[1]*=1-w;rgb[2]=Math.min(255,rgb[2]*(1+w));
-          const g=Math.min(255/Math.max(...rgb),light/(rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722));
-          for(let j=0;j<3;j++)rgb[j]*=g;
-        }
-      }
-      if(markBass&&blueTreble){
-        // A narrow, low-contrast ink line centered on each actual live
-        // bass bin. This reveals adjacent measurements inside a solid fill;
-        // it never creates vertices, raises heights, or paints silent bins.
-        const j=f-x[i]<=x[i+1]-f?i:i+1,level=raw[2*j+1],hz=raw[2*j];
-        const spacing=Math.min(x[j+1]===undefined?Infinity:x[j+1]-x[j],j===0?Infinity:x[j]-x[j-1]);
-        const width=Math.min(.00125,spacing*.24);
-        if(hz<=250&&level>.015&&f>=x[0]&&Math.abs(f-x[j])<width){
-          const amount=.24*clip(1-Math.abs(f-x[j])/width)*clip(level/.18)*clip((260-hz)/100);
-          const ink=[119,195,252];
-          for(let c=0;c<3;c++)rgb[c]+=(Math.max(rgb[c],ink[c])-rgb[c])*amount;
-        }
-      }
-      return rgb.map(Math.round);
+      return [Math.round(a[0]+(b[0]-a[0])*u),Math.round(a[1]+(b[1]-a[1])*u),Math.round(a[2]+(b[2]-a[2])*u)];
     }
     function coverageAt(f,pixel){
       if(!blueTreble||!pixel||!n)return 1;
@@ -4260,7 +4249,7 @@ function classifyScopeClip(e){
       const base=f>=x[i]&&f<=x[i+1]&&raw[2*i+1]>0&&raw[2*i+3]>0?.32:0;
       return (1-parts)+parts*(visible?base+(1-base)*ink:base);
     }
-    return {sample,levelAt,coverageAt};
+    return {sample,levelAt,coverageAt,bandLevel};
   }
   function wallInkModel(frame,axis,edges,colors){
     if(!wallInkLogPreview||axis.linear||frame.splitAxis)return null;
@@ -4293,7 +4282,7 @@ function classifyScopeClip(e){
       let changed=false;
       for(let i=0;i<n;i++){
         const x=(i+.5)/n, alpha=Math.round(model.coverageAt(x,pixel)*255);
-        const [r,g,b]=model.sample(0,x,!pixel);
+        const [r,g,b]=model.sample(0,x,pixel);
         const next=(wallLittleEndian?(r|g<<8|b<<16|alpha<<24):(r<<24|g<<16|b<<8|alpha))>>>0;
         if(words[i]!==next){words[i]=next;changed=true;}
       }
@@ -6232,7 +6221,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
             c.beginPath();c.moveTo(...U);c.lineTo(...A);c.lineTo(...B);c.lineTo(...V);c.closePath();
             const x=(u+v)*.5;
             if(linear?.coverageAt&&!colorRampSelected())c.globalAlpha=linear.coverageAt(x,inkPixel);
-            c.fillStyle='rgb('+(linear?linear.sample(j,x).join(','):paints[j])+')';c.fill();
+            c.fillStyle='rgb('+(linear?linear.sample(j,x,inkPixel).join(','):paints[j])+')';c.fill();
           }
         }
         c.restore();
