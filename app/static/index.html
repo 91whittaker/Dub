@@ -3555,24 +3555,12 @@ function classifyScopeClip(e){
         wallBandPalette.minFilter=wallBandPalette.magFilter=T.NearestFilter;
         const lowerWallPalette=new T.DataTexture(new Uint8Array(4096*4),4096,1,T.RGBAFormat);
         lowerWallPalette.minFilter=lowerWallPalette.magFilter=T.NearestFilter;
-        // The original camera and its shading stay intact. Only reflect the
-        // lower channel about its own zero plane, then map the extended viewport.
+        // Keep frequency and time coordinates identical across channels.
+        // The lower front's height is signed before camera projection.
         const SPLIT_PROJECTION=`
           uniform float splitViewport;
           attribute float splitSide;
-          float splitProjectY(float screenY,float x,float age){
-            if(splitSide>0.5){
-              // This branch draws only the other channel's live wall.
-              // Fit it underneath; the original camera and chart never move.
-              float planeY=.84-.58*age;
-              if(surfaceCamera.w>0.0){
-                float rz=(age-.5)*surfaceCamera.x-(x-.5)*surfaceCamera.y;
-                planeY=.47+surfaceCamera.z*(-rz*.55*1.12)/(1.46+rz*.83516465)+surfacePan.y;
-              }
-              screenY=2.0*planeY-screenY;
-            }
-            return screenY*splitViewport;
-          }
+          float plotHeight(float measuredY){return splitSide>0.5?-measuredY:measuredY;}
         `;
         G.setIndex(index);G.setDrawRange(0,0);
         const SATIN_LIGHT=`
@@ -3701,7 +3689,7 @@ function classifyScopeClip(e){
               // Ease only the projected ordinate; keep pigment, caps and
               // lighting anchored to the measured height.
               float drawY=clothPosition.y${surfaceWallFront?"":"*(surfaceFlat>0.5||surfaceLegacyBlue>0.5?1.0:smoothstep(0.0,"+waterfallRiseSeconds/6+",age))"};
-              float height=drawY/0.37;
+              float viewY=plotHeight(drawY),height=viewY/0.37;
               // Compare in mesh coordinates so a float division cannot round
               // a near-ceiling vertex up to the exact ceiling.
               clothCeiling=step(0.37,clothPosition.y);
@@ -3710,15 +3698,15 @@ function classifyScopeClip(e){
               if(surfaceCamera.w>0.0){
                 float rX=(x-0.5)*surfaceCamera.x+(age-0.5)*surfaceCamera.y;
                 float rZ=(age-0.5)*surfaceCamera.x-(x-0.5)*surfaceCamera.y;
-                float distance=1.46+rZ*0.83516465-drawY*0.55;
-                screen=vec2(0.5,0.47)+surfaceCamera.z*vec2(rX*0.82,-(rZ*0.55+drawY*0.83516465)*1.12)/distance+surfacePan;
+                float distance=1.46+rZ*0.83516465-viewY*0.55;
+                screen=vec2(0.5,0.47)+surfaceCamera.z*vec2(rX*0.82,-(rZ*0.55+viewY*0.83516465)*1.12)/distance+surfacePan;
                 z=0.87*rZ-0.20*height;
               }else{
                 screen=vec2(0.50+(x-0.50)*0.87*(1.0-0.53*age)+0.045*age,
                     0.84-0.58*age-height*(surfaceLegacyBlue>0.5?0.38-0.15*age:0.38*(1.0-0.53*age)));
                 z=1.30*(age-0.5)-0.20*height;
               }
-              gl_Position=vec4(2.0*screen.x-1.0,1.0-2.0*splitProjectY(screen.y,x,age),z-(solidWall.y>1.5?.002:0.0),1.0);
+              gl_Position=vec4(2.0*screen.x-1.0,1.0-2.0*screen.y*splitViewport,z-(solidWall.y>1.5?.002:0.0),1.0);
             }
           `,
           fragmentShader:`
@@ -3857,7 +3845,7 @@ function classifyScopeClip(e){
               age+=surfaceSlide/6.0;
               #endif
               capOpacity=1.0-smoothstep(${surfaceTailStart},${surfaceTailEnd},age);
-              float y=position.y*capOpacity${surfaceWallFront?"":"*(surfaceLegacyBlue>0.5?1.0:smoothstep(0.0,"+waterfallRiseSeconds/6+",age))"}, h=y/0.37;
+              float y=plotHeight(position.y*capOpacity${surfaceWallFront?"":"*(surfaceLegacyBlue>0.5?1.0:smoothstep(0.0,"+waterfallRiseSeconds/6+",age))"}), h=y/0.37;
               vec2 screen;float z;
               if(surfaceCamera.w>0.0){
                 float rx=(position.x-0.5)*surfaceCamera.x+(age-0.5)*surfaceCamera.y;
@@ -3870,7 +3858,7 @@ function classifyScopeClip(e){
                     0.84-0.58*age-h*(surfaceLegacyBlue>0.5?0.38-0.15*age:0.38*(1.0-0.53*age)));
                 z=1.30*(age-0.5)-0.20*h;
               }
-              gl_Position=age>=${surfaceTailEnd}?vec4(2.0,2.0,2.0,1.0):vec4(2.0*screen.x-1.0,1.0-2.0*splitProjectY(screen.y,position.x,age),z-0.004,1.0);
+              gl_Position=age>=${surfaceTailEnd}?vec4(2.0,2.0,2.0,1.0):vec4(2.0*screen.x-1.0,1.0-2.0*screen.y*splitViewport,z-0.004,1.0);
               gl_PointSize=6.0;
             }
           `,
@@ -5266,12 +5254,7 @@ function measuredProfile(raw,n=144,variant=0){
   function stereoSurfaceProjection(w,h,cy,sy){
     const native=depthExplore?exploreProjection(w,h,cy,sy):
       originalRaisedProjection(w,h,!colorRampSelected());
-    return (f,age,level,below=false)=>{
-      const [x,y]=native(f,age,level);
-      if(!below)return [x,y];
-      const [,seam]=native(f,age,0);
-      return [x,2*seam-y];
-    };
+    return (f,age,level,below=false)=>native(f,age,below?-level:level);
   }
   function paint() {
     if(surfaceGPU&&!useSurface&&!scopeMode)surfaceGPU.el.hidden=true;
