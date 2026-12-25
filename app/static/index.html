@@ -6046,9 +6046,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   const splitActive=()=>splitSampling()&&!useColorSurface;
   function detachSplit(){
     if(!splitInput)return;
-    const {source,stereo,divider,taps,subTaps,muted}=splitInput;splitInput=null;
+    const {source,stereo,divider,taps,muted}=splitInput;splitInput=null;
     try{source.disconnect(stereo);}catch(_){}
-    for(const node of [stereo,divider,...taps.flat(),...subTaps,muted])try{node.disconnect();}catch(_){}
+    for(const node of [stereo,divider,...taps.flat(),muted])try{node.disconnect();}catch(_){}
   }
   const splitAttackBuckets=new Map(),splitAttackStep=.30;
   function clearSplit(){splitFront=null;splitRows=[];splitAttackBuckets.clear();splitLastPaint=-Infinity;splitLastSample=-Infinity;}
@@ -6111,127 +6111,18 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }));
     source.connect(stereo);stereo.connect(divider);muted.connect(ctx.destination);
     const bins=taps.map(pair=>pair.map(a=>new Float32Array(a.frequencyBinCount)));
-    // Only the deep sub-bass gets a longer measurement window. Keep the
-    // original hit timing and measured values at and above 20 Hz.
-    const subSize=lowFFT<32768?lowFFT*2:0;
-    const subTaps=subSize?taps.map((pair,channel)=>{
-      const a=ctx.createAnalyser();a.fftSize=subSize;a.smoothingTimeConstant=.25;
-      divider.connect(a,channel);a.connect(muted);return a;
-    }):[];
-    const subBins=subTaps.map(a=>new Float32Array(a.frequencyBinCount));
-    const axis=Object.freeze({lo:ctx.sampleRate/(subSize||lowFFT),hi:(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize});
-    return splitInput={source,stereo,divider,taps,subTaps,muted,bins,subBins,axis,ready:ctx.currentTime+.028,subReady:ctx.currentTime+(subSize||lowFFT)/ctx.sampleRate};
+    const axis=Object.freeze({lo:bassFloor,hi:Math.min(trebleTop,(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize)});
+    return splitInput={source,stereo,divider,taps,muted,bins,axis,ready:ctx.currentTime+.028};
   }
-  // Use only this file's decoded low-frequency measurements into the raised
-  // stereo view. Worker output stays in memory; no new upload or playback path.
-  let deepFileEpoch=0,deepBassJob=null,deepBassCache=null,deepBassSource=null;
-  const deepBassAnalysisFloor=20,deepBassScale=20*Math.log10(.42/2),
-    deepBassDecodeRate=8000,deepBassStep=8000/(Math.floor(8000/256)*2048);
-  function resetDeepBass(){
-    deepFileEpoch++;
-    deepBassJob?.terminate();
-    deepBassJob=null;deepBassCache=null;deepBassSource=null;
-  }
-  function queueDeepBass(file,source){
-    const generation=deepFileEpoch;
-    const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
-    if(!Offline||!window.Worker||file.size>64*1024*1024||!(dur()>8.1&&dur()<=900))return;
-    // Fix the loaded file's ruler before the first visible row. A shorter
-    // live measurement can leave that area's data unavailable, not move it.
-    deepBassSource=source;
-    setTimeout(async()=>{
-      if(generation!==deepFileEpoch||source!==objectURL)return;
-      let url;
-      try{
-        // This monitor only analyzes <20 Hz. 8 kHz decoded PCM drastically
-        // reduces memory and leaves a large anti-alias margin for that band.
-        const decoded=await new Offline(1,1,deepBassDecodeRate).decodeAudioData(await file.arrayBuffer());
-        if(generation!==deepFileEpoch||source!==objectURL||decoded.duration>901||decoded.numberOfChannels>2)return;
-        url=URL.createObjectURL(new Blob([deepBassWorkerSource],{type:'text/javascript'}));
-        const worker=new Worker(url);
-        deepBassJob=worker;
-        worker.onmessage=({data})=>{
-          worker.terminate();
-          if(generation!==deepFileEpoch||deepBassJob!==worker)return;
-          deepBassJob=null;
-          if(data?.pulse?.frames?.[0]?.length)deepBassCache={...data,source};
-        };
-        worker.onerror=()=>{
-          worker.terminate();
-          if(deepBassJob===worker)deepBassJob=null;
-        };
-        const channels=Array.from({length:decoded.numberOfChannels},(_,i)=>decoded.getChannelData(i).slice());
-        worker.postMessage({channels,rate:decoded.sampleRate},channels.map(c=>c.buffer));
-      }catch(_){if(generation===deepFileEpoch){deepBassJob?.terminate();deepBassJob=null;}}
-      finally{if(url)URL.revokeObjectURL(url);}
-    },0);
-  }
-  function cachedDeepBass(t){
-    const cache=deepBassCache;
-    if(!cache||activeSignal||micActive()||audio.currentSrc!==cache.source)return null;
-    const center=t-(8192/(2*ctx.sampleRate));
-    function rowAt(layer){
-      const last=layer.frames[0].length/layer.width-1,index=(center-layer.start)/layer.period;
-      return index>=0&&index<=last?Math.round(index):-1;
-    }
-    return {cache,row:rowAt(cache),pulseRow:rowAt(cache.pulse),fastRow:rowAt(cache.fast)};
-  }
-  const deepBassWorkerSource="function dubDeepBass(channels, rate, n, limit) {\n  const stages=6, d=Math.floor(rate/256), ds=rate/d, hop=Math.round(ds*.125), width=Math.floor(limit*n/ds), delay=stages*(d-1)/2;\n  const rev=new Uint16Array(n), cs=new Float64Array(n/2), sn=new Float64Array(n/2), win=new Float64Array(n), gain=new Float64Array(width);\n  let ws=0;\n  for(let i=0;i<n;i++){\n    if(i)rev[i]=(rev[i>>1]>>1)|((i&1)?n>>1:0);\n    win[i]=.42-.50*Math.cos(2*Math.PI*i/n)+.08*Math.cos(4*Math.PI*i/n);ws+=win[i];\n    if(i<n/2){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}\n  }\n  for(let i=0;i<width;i++){\n    const w=Math.PI*(i+1)*ds/n/rate;\n    gain[i]=(Math.sin(d*w)/(d*Math.sin(w)))**stages;\n  }\n  const firstNative=stages*(d-1),start=(firstNative-delay+(n-1)*d/2)/rate;\n  const channelsOut=channels.map(pcm=>{\n    const part=new Float64Array(Math.max(0,Math.floor((pcm.length-1-firstNative)/d)+1));\n    const mem=Array.from({length:stages},()=>new Float64Array(d)),sum=new Float64Array(stages);\n    for(let i=0,k=0,at=0,next=firstNative;i<pcm.length;i++){\n      let x=pcm[i];\n      for(let j=0;j<stages;j++){\n        const old=mem[j][at];mem[j][at]=x;sum[j]+=x-old;x=sum[j]/d;\n      }\n      if(i===next){part[k++]=x;next+=d;}\n      if(++at===d)at=0;\n    }\n    const count=Math.max(0,Math.floor((part.length-n)/hop)+1);\n    const frames=new Float32Array(count*width), real=new Float64Array(n), imag=new Float64Array(n);\n    for(let r=0;r<count;r++){\n      const start=r*hop;\n      let mean=0;\n      for(let i=0;i<n;i++)mean+=part[start+i]*win[i];\n      mean/=ws;\n      for(let i=0;i<n;i++){real[rev[i]]=(part[start+i]-mean)*win[i];imag[i]=0;}\n      for(let m=2;m<=n;m*=2){\n        const half=m/2,skip=n/m;\n        for(let base=0;base<n;base+=m)for(let i=0;i<half;i++){\n          const a=base+i,b=a+half,j=i*skip, x=real[b]*cs[j]-imag[b]*sn[j], y=real[b]*sn[j]+imag[b]*cs[j];\n          real[b]=real[a]-x;imag[b]=imag[a]-y;real[a]+=x;imag[a]+=y;\n        }\n      }\n      for(let i=0;i<width;i++)frames[r*width+i]=20*Math.log10(Math.max(1e-8,2*Math.hypot(real[i+1],imag[i+1])/ws/gain[i]));\n    }\n    return frames;\n  });\n  return {start, period:hop/ds,step:ds/n,width,window:n/ds,frames:channelsOut};\n}\n\nself.onmessage=({data:{channels,rate}})=>{\n  try {\n    const result=dubDeepBass(channels,rate,2048,2);\n    const pulse=dubDeepBass(channels,rate,512,6);\n    const fast=dubDeepBass(channels,rate,256,20);\n    self.postMessage({...result,pulse,fast},[...result.frames,...pulse.frames,...fast.frames].map(values=>values.buffer));\n  } catch(_) { self.postMessage(null); }\n};\n";
   function sampleSplit(t){
     if(!splitSampling())return;
     const g=ensureSplit();
     if(!g||ctx.currentTime<g.ready)return;
-    const cached=cachedDeepBass(t);
-    const fileAxis=deepBassSource&&audio.currentSrc===deepBassSource&&!activeSignal&&!micActive();
-    const lo=fileAxis?deepBassStep:g.axis.lo;
-    if(splitFront&&splitFront.rows[0].frame.splitAxis.lo!==lo)clearSplit();
-    const anchor=6;
-    const axis=lo===g.axis.lo?g.axis:g.deepAxis??=Object.freeze({lo,hi:g.axis.hi,transition:{
-      // Reserve only the leftmost quarter of this sub-6 region for readings
-      // below the old minimum, rather than displacing the useful 2–6 Hz band.
-      base:g.axis,anchor,at:frequencyPosition(anchor,g.axis),shelf:.24*frequencyPosition(anchor,g.axis)
-    }});
+    const axis=g.axis;
     const rows=g.taps.map((pair,side)=>{
       const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
       let coarse=0,mid=0,treble=0;
-      const sub=g.subTaps[side],useCached=cached?.row>=0,usePulse=cached?.pulseRow>=0,
-        useFast=cached?.fastRow>=0,useSub=!!sub&&ctx.currentTime>=g.subReady;
-      function addCached(layer,row,lo,hi){
-        const {step,width,frames}=layer,values=frames[side]??frames[0],offset=row*width;
-        for(let i=0;i<width&&(i+1)*step<hi;i++){
-          const hz=(i+1)*step;if(hz<lo)continue;
-          const db=values[offset+i]+deepBassScale,level=Number.isFinite(db)?spectrumLevel(db):0;
-          raw.push(hz,level);v[0]=Math.max(v[0],level);
-          if(level>0&&(i===0||values[offset+i]>=values[offset+i-1])&&(i===width-1||values[offset+i]>values[offset+i+1]))
-            candidates.push([hz,db]);
-        }
-      }
-      function addOpeningSub(lo,hi){
-        const a=useSub?sub:pair[0],data=useSub?g.subBins[side]:g.bins[side][0],step=ctx.sampleRate/a.fftSize;
-        a.getFloatFrequencyData(data);
-        for(let i=Math.max(1,Math.ceil(lo/step));i<data.length&&i*step<hi;i++){
-          const db=data[i],level=Number.isFinite(db)?spectrumLevel(db):0;
-          raw.push(i*step,level);v[0]=Math.max(v[0],level);
-          if(level>0&&db>=data[i-1]&&db>data[i+1])candidates.push([i*step,db]);
-        }
-      }
-      if(useCached)addCached(cached.cache,cached.row,0,2);
-      else if(usePulse||useFast)addOpeningSub(0,2);
-      if(usePulse)addCached(cached.cache.pulse,cached.pulseRow,2,anchor);
-      else if(useFast)addOpeningSub(2,anchor);
-      if(useFast)addCached(cached.cache.fast,cached.fastRow,anchor,deepBassAnalysisFloor);
-      if(sub&&useSub&&!useFast){
-        const step=ctx.sampleRate/sub.fftSize,deep=g.subBins[side];
-        if(useSub)sub.getFloatFrequencyData(deep);
-        // Before the long window fills, retain the normal bass geometry.
-        if(useSub)for(let i=usePulse?Math.ceil(anchor/step):1;i<deep.length&&i*step<20;i++){
-          const db=deep[i],level=Number.isFinite(db)?spectrumLevel(db):0;
-          raw.push(i*step,level);v[0]=Math.max(v[0],level);
-          if(Number.isFinite(db)&&level>0&&db>=(deep[i-1]??-Infinity)&&db>(deep[i+1]??-Infinity))candidates.push([i*step,db]);
-        }
-      }
-      const bassLo=useSub||useFast?deepBassAnalysisFloor:usePulse?anchor:ctx.sampleRate/pair[0].fftSize;
-      for(const [j,lo,hi] of [[0,bassLo,35],[1,35,90],[2,90,bassSplit],[1,bassSplit,axis.hi+1e-8]]){
+      for(const [j,lo,hi] of [[0,bassFloor,35],[1,35,90],[2,90,bassSplit],[1,bassSplit,axis.hi+1e-8]]){
         const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize;
         a.getFloatFrequencyData(bins);
         for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
@@ -6506,7 +6397,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     raf=0;
     if(!viewerRunning()||document.hidden||!visible) return;
     const t=viewerTime();
-    if(refreshAfterSeek||t<last){clear();if(splitInput?.subTaps.length)splitInput.subReady=ctx.currentTime+splitInput.subTaps[0].fftSize/ctx.sampleRate;refreshAfterSeek=false;}
+    if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
     recordScope(t);
     // Raised stereo front at display rate: sample and paint in the same
     // RAF, decoupled from the 1/30 history cadence below. History rows
@@ -6742,7 +6633,6 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(!newFile)return;
     const epoch=++viewerFileEpoch;
     flatCompareFrame=null;
-    resetDeepBass();
     resetTrackWave();stopMic();
     peakInspector.hidden=true;
     endEditFile();
@@ -6762,10 +6652,6 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const type=mediaTypes[file.name?.split('.').at(-1)?.toLowerCase()];
       const playable=type&&(!file.type||file.type==='application/octet-stream')?file.slice(0,file.size,type):file;
       objectURL=URL.createObjectURL(playable);
-      const source=objectURL;
-      audio.addEventListener('loadedmetadata',()=>{
-        if(epoch===viewerFileEpoch&&objectURL===source&&audio.currentSrc===source)queueDeepBass(file,source);
-      },{once:true});
       audio.src=objectURL;audio.load();play.disabled=false;
       if(pickerPrimerUrl){URL.revokeObjectURL(pickerPrimerUrl);pickerPrimerUrl=null;}
       autoplayBlockedUrl=null;queueFilePlayback(objectURL,bringIntoView);paint();return true;
