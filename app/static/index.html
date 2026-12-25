@@ -470,21 +470,22 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 #dubFrontCyanToggle[aria-pressed="true"]{border-color:#78fff0;color:#b8fff6;box-shadow:inset 0 0 0 1px #78fff066}
 </style>
 <style>
+#dubSurfaceOrder{font-size:.85rem;color:#b2c4db}
+#dubSurfaceOrder[hidden],#dubSurfaceSplit[hidden],#dubSurfaceFlip[hidden]{display:none}
 #dubStereoPanel{margin:12px 0;padding:14px;border:1px solid #314761;border-radius:12px;background:#101b2a;color:#edf5ff}
 #dubStereoPanel header{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
 #dubStereoPanel header button{min-height:40px}
 #dubStereoPanel .st-note{color:#b2c4db;margin:3px 0;font-size:.9rem}
-#dubStereoPanel .st-grid,#dubStereoChannelStack{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
-#dubStereoPanel .st-grid{margin-top:10px}
-#dubStereoFlip{min-height:40px}
-#dubStereoOrder{margin-left:0}
+#dubStereoPanel .st-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-top:10px}
 #dubStereoPanel article{min-width:0;padding:10px;border:1px solid #2e435d;border-radius:10px;background:#131f30}
+#dubStereoPanel article:first-child{grid-column:1/-1}
 #dubStereoPanel h3{font-size:.94rem;margin:0}
 #dubStereoPanel canvas{display:block;width:100%;height:140px;touch-action:pan-y;cursor:crosshair}
-#dubStereoBoth{height:185px}
+#dubStereoPanel article:first-child canvas{height:185px}
 #dubStereoPanel output{font-variant-numeric:tabular-nums}
 #dubStereoPanel header output{margin-left:auto;color:#b2d4ff}
-
+@media(max-width:610px){#dubStereoPanel .st-grid{grid-template-columns:1fr 1fr}#dubStereoPanel article:last-child{grid-column:1/-1}}
+@media(max-width:370px){#dubStereoPanel .st-grid{grid-template-columns:1fr}}
 </style>
 <style>#dubFullMonoPanel{margin:12px 0;border:1px solid #37556e;border-radius:12px;padding:14px;background:#111d2a;color:#eef6ff}
 #dubFullMonoPanel[hidden],#dubFullMono[hidden]{display:none}
@@ -635,6 +636,9 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </select>
       <button id="dubWaterfallMode" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden><span id="dubWaterfallModeText">Waterfall + Wireframe</span> <span aria-hidden="true">↻</span></button>
       <button id="dubFullMono" class="dv-surface-shape" type="button" aria-expanded="false" aria-controls="dubFullMonoPanel">Full Detail</button>
+      <button id="dubSurfaceSplit" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="true" hidden>Stereo split</button>
+      <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip channels</button>
+      <output id="dubSurfaceOrder" aria-live="polite" hidden>Top: Left · Bottom: Right</output>
       <button id="dubFrontCyanToggle" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" title="Trace the newest measured spectrum on the front of 3D Surface." hidden>Cyan trace</button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
@@ -802,17 +806,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <section id="dubStereoPanel" aria-label="Stereo spectrum comparison" hidden>
       <header><strong>Stereo comparison</strong><button id="dubStereoFreeze" type="button" class="quiet" aria-pressed="false" disabled>Freeze view</button><button id="dubStereoClose" type="button" class="quiet">Close</button><output id="dubStereoTime">—</output></header>
       <p id="dubStereoHint" class="st-note">Play audio to compare the same moment across all four views.</p>
-      <div class="actions">
-        <button id="dubStereoFlip" type="button" class="quiet" aria-controls="dubStereoChannelStack" aria-describedby="dubStereoOrder">Flip channels</button>
-        <output id="dubStereoOrder" class="st-note" aria-live="polite">Top: Left · Bottom: Right</output>
-      </div>
       <div class="st-grid">
-        <div id="dubStereoChannelStack" role="group" aria-label="Stacked left and right mono spectra" aria-describedby="dubStereoFlipHint">
-          <article><h3 style="color:#65e6f4">Left</h3><canvas id="dubStereoL" tabindex="0" aria-label="Left-channel spectrum"></canvas></article>
-          <article><h3 style="color:#ff8edb">Right</h3><canvas id="dubStereoR" tabindex="0" aria-label="Right-channel spectrum"></canvas></article>
-        </div>
-        <p id="dubStereoFlipHint" class="st-note">Right-click either channel or tap Flip channels to swap their positions.</p>
         <article><h3>Stereo Layers <span style="color:#65e6f4">L</span> <span style="color:#ff8edb">R</span></h3><p class="st-note">Both channels overlaid without cancellation.</p><canvas id="dubStereoBoth" tabindex="0" aria-label="Separate left and right spectrum traces together"></canvas></article>
+        <article><h3 style="color:#65e6f4">Left</h3><canvas id="dubStereoL" tabindex="0" aria-label="Left-channel spectrum"></canvas></article>
+        <article><h3 style="color:#ff8edb">Right</h3><canvas id="dubStereoR" tabindex="0" aria-label="Right-channel spectrum"></canvas></article>
         <article><h3 style="color:#ffcf82">Mono Sum</h3><canvas id="dubStereoM" tabindex="0" aria-label="Average of left and right before spectrum measurement"></canvas></article>
       </div>
       <p class="st-note"><output id="dubStereoReadout">Tap a chart to compare a frequency on all four views.</output></p>
@@ -3104,7 +3101,7 @@ function classifyScopeClip(e){
     const label=micActive()?'LIVE · '+fmt(t):fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {monoReset();resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {clearSplit();monoReset();resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -3391,9 +3388,9 @@ function classifyScopeClip(e){
   }
   // The default waterfall keeps its signature view. Explore uses one
   // rigid Y-axis rotation and a fixed-elevation perspective camera instead.
-  function exploreProjection(w,h,cy,sy){
-    const pitchSin=.55,pitchCos=Math.sqrt(1-pitchSin*pitchSin),distance=1.46;
-    const heightScale=.37, horizon=.47;
+  function exploreProjection(w,h,cy,sy,signed=false){
+    const pitchSin=signed?.24:.55,pitchCos=Math.sqrt(1-pitchSin*pitchSin),distance=1.46;
+    const heightScale=signed?.49:.37, horizon=.47;
     function view(f,age,level){
       const x=f-.5,z=age/span-.5,y=level*heightScale;
       const X=x*cy+z*sy,Z=z*cy-x*sy;
@@ -3403,7 +3400,7 @@ function classifyScopeClip(e){
     // One viewport fit for the whole world box preserves proportions while
     // keeping the unzoomed graph inside the Canvas even at diagonal headings.
     let fit=1;
-    for(const f of [0,1])for(const age of [0,span])for(const level of [0,1]){
+    for(const f of [0,1])for(const age of [0,span])for(const level of signed?[-1,0,1]:[0,1]){
       const [x,y]=view(f,age,level);
       if(x)fit=Math.min(fit,.455/Math.abs(x));
       if(y>0)fit=Math.min(fit,(.875-horizon)/y);
@@ -5138,6 +5135,7 @@ function measuredProfile(raw,n=144,variant=0){
     c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
     syncVisibleLufsRail(t,frames);
+    if(splitActive()){paintSplitSurface(w,h,t,frames);return;}
     if(scopeMode){drawScope(w,h);paintLevel(t,frames);return;}
     if(flatMode)regionSnapshot.disabled=!regionView&&!frames.length;
     const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
@@ -5435,16 +5433,6 @@ function measuredProfile(raw,n=144,variant=0){
     stereoFreeze=byId('dubStereoFreeze'),stereoTime=byId('dubStereoTime'),stereoHint=byId('dubStereoHint'),
     stereoReadout=byId('dubStereoReadout'),stereoPlots=[['dubStereoBoth',[0,1]],['dubStereoL',[0]],['dubStereoR',[1]],['dubStereoM',[2]]].map(([k,v])=>[byId(k),v]);
   const stereoInk=['#65e6f4','#ff8edb','#ffcf82'];
-  const stereoStack=byId('dubStereoChannelStack'),stereoOrder=byId('dubStereoOrder'),
-    stereoLeftPlot=byId('dubStereoL').closest('article'),stereoRightPlot=byId('dubStereoR').closest('article');
-  function flipStereoStack(){
-    const rightOnTop=stereoStack.firstElementChild===stereoLeftPlot;
-    stereoStack.prepend(rightOnTop?stereoRightPlot:stereoLeftPlot);
-    stereoOrder.textContent=rightOnTop?'Top: Right · Bottom: Left':'Top: Left · Bottom: Right';
-    paintStereoComparison();
-  }
-  stereoStack.addEventListener('contextmenu',e=>{e.preventDefault();flipStereoStack();});
-  byId('dubStereoFlip').addEventListener('click',flipStereoStack);
   let stereoGraph=null,stereoLatest=null,stereoHeld=null,stereoFocusHz=null,stereoLast=-Infinity,stereoReadyAt=0;
   function closeStereoGraph(){
     if(!stereoGraph)return;
@@ -5542,7 +5530,7 @@ function measuredProfile(raw,n=144,variant=0){
     stereoFreeze.setAttribute('aria-pressed',String(Boolean(stereoHeld)));paintStereoComparison();
   });
   for(const [canvas] of stereoPlots){
-    canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;const r=canvas.getBoundingClientRect();
+    canvas.addEventListener('pointerdown',e=>{const r=canvas.getBoundingClientRect();
       const u=Math.max(0,Math.min(1,(e.clientX-r.left-33)/(r.width-41)));
       stereoFocusHz=20*(stereoUpper()/20)**u;paintStereoComparison();
     });
@@ -5669,6 +5657,147 @@ function measuredProfile(raw,n=144,variant=0){
   });
   if(typeof ResizeObserver==='function')new ResizeObserver(paintMonoDetail).observe(monoPanel);
 
+  const splitButton=byId('dubSurfaceSplit'),splitFlip=byId('dubSurfaceFlip'),splitStatus=byId('dubSurfaceOrder');
+  const splitOverride=new URLSearchParams(location.search).get('surface-channels');
+  let splitEnabled=splitOverride!=='mono',splitReversed=false,splitInput=null,splitFront=null,splitRows=[],splitLastPaint=-Infinity;
+  if(!splitOverride)try{splitEnabled=localStorage.getItem('dub-surface-channels')!=='mono';}catch(_){}
+  const splitActive=()=>splitEnabled&&useSurface&&!useColorSurface&&!flatMode&&!scopeMode;
+  function detachSplit(){
+    if(!splitInput)return;
+    const {source,stereo,divider,taps,muted}=splitInput;splitInput=null;
+    try{source.disconnect(stereo);}catch(_){}
+    for(const node of [stereo,divider,...taps.flat(),muted])try{node.disconnect();}catch(_){}
+  }
+  function clearSplit(){splitFront=null;splitRows=[];splitLastPaint=-Infinity;}
+  function ensureSplit(){
+    if(splitInput?.source===analysisInput&&splitInput)return splitInput;
+    detachSplit();
+    if(!analysisInput||ctx?.state!=='running')return null;
+    const source=analysisInput,stereo=ctx.createGain(),divider=ctx.createChannelSplitter(2),muted=ctx.createGain();
+    stereo.channelCount=2;stereo.channelCountMode='explicit';stereo.channelInterpretation='speakers';
+    muted.gain.value=0;
+    const taps=[0,1].map(channel=>[32768,8192].map(size=>{
+      const a=ctx.createAnalyser();a.fftSize=size;a.smoothingTimeConstant=0;
+      divider.connect(a,channel);a.connect(muted);return a;
+    }));
+    source.connect(stereo);stereo.connect(divider);muted.connect(ctx.destination);
+    const bins=taps.map(pair=>pair.map(a=>new Float32Array(a.frequencyBinCount)));
+    return splitInput={source,stereo,divider,taps,muted,bins,ready:ctx.currentTime+32768/ctx.sampleRate};
+  }
+  function sampleSplit(t){
+    if(!splitActive())return;
+    const g=ensureSplit();
+    if(!g||ctx.currentTime<g.ready)return;
+    const rows=g.taps.map((pair,side)=>{
+      const raw=[];
+      for(let j=0;j<2;j++){
+        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:bassFloor,hi=j?trebleTop+1e-8:bassSplit;
+        a.getFloatFrequencyData(bins);
+        for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
+          const hz=i*step,db=bins[i];raw.push(hz,Number.isFinite(db)?trailHeight(spectrumLevel(db),hz):0);
+        }
+      }
+      const observed=measuredProfile(raw,128,2);
+      return observed?{x:observed.x,h:observed.h,raw}:null;
+    });
+    if(rows.some(row=>!row))return;
+    splitFront={t,rows};
+    if(!splitRows.length||t-splitRows.at(-1).t>=.116)splitRows.push(splitFront);
+    while(splitRows.length&&(t-splitRows[0].t>span||splitRows.length>52))splitRows.shift();
+  }
+  function updateSplitControls(){
+    const raised=useSurface&&!useColorSurface&&!flatMode&&!scopeMode,active=splitActive();
+    splitButton.hidden=!raised;splitFlip.hidden=!active;splitStatus.hidden=!active;
+    splitButton.textContent=active?'Stereo split':'Mono sum';
+    splitButton.setAttribute('aria-label',active?'Stereo split on. Switch to mono sum':'Mono sum on. Switch to stereo split');
+    splitButton.setAttribute('aria-pressed',String(active));
+    splitStatus.textContent=splitReversed?'Top: Right · Bottom: Left':'Top: Left · Bottom: Right';
+    if(!active){detachSplit();clearSplit();}
+  }
+  function flipSplit(){
+    if(!splitActive())return;
+    splitReversed=!splitReversed;updateSplitControls();paint();
+  }
+  splitButton.addEventListener('click',()=>{
+    splitEnabled=!splitEnabled;
+    try{localStorage.setItem('dub-surface-channels',splitEnabled?'split':'mono');}catch(_){}
+    updateSplitControls();paint();begin();
+  });
+  splitFlip.addEventListener('click',flipSplit);
+  canvas.addEventListener('contextmenu',e=>{if(splitActive()){e.preventDefault();flipSplit();}});
+  canvas.addEventListener('keydown',e=>{
+    if(splitActive()&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();flipSplit();}
+  });
+  function paintSplitSurface(w,h,t,frames){
+    if(surfaceGPU)surfaceGPU.el.hidden=true;
+    const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
+    const project=exploreProjection(w,h,cy,sy,true);
+    const palette=selectedSpectrumRGB(),axis=spectrumAxis();
+    const line=(a,b)=>{c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);};
+    const base=(x,age)=>project(x,age,0);
+    // A faint shared zero plane, not a solid floor that hides the lower channel.
+    c.beginPath();
+    for(const age of [0,2,4,6])line(base(0,age),base(1,age));
+    for(const [hz] of frequencyTicks(axis)){const x=frequencyPosition(hz,axis);line(base(x,0),base(x,span));}
+    c.strokeStyle='#3d5975';c.lineWidth=1;c.stroke();
+    const front=splitFront?.t<=t+.025&&t-splitFront.t<=span?splitFront:null;
+    const trail=front?splitRows.filter(row=>row.t>=t-span&&row.t<=front.t):[];
+    if(front&&trail.at(-1)!==front)trail.push(front);
+    if(trail.length){
+      for(const sign of [-1,1]){
+        const side=sign>0?Number(splitReversed):Number(!splitReversed);
+        const slices=trail.map(frame=>{
+          const row=frame.rows[side],age=Math.max(0,t-frame.t);
+          const xy=Array.from(row.x,(x,i)=>project(x,age,sign*row.h[i]));
+          return {...row,xy,age,t:frame.t};
+        });
+        // Draw the farther bands first for the current yaw. Only adjacent measured rows connect.
+        for(let k=1;k<slices.length;k++){
+          const i=cy>=0?k:slices.length-k,a=slices[i-1],b=slices[i];
+          if(b.t-a.t>.30)continue;
+          const paths=[];
+          eachAdaptiveTriangle(a,b,(u,j,v,l,z,m)=>{
+            const level=Math.max(u.h[j],v.h[l],z.h[m]),ink=Math.min(15,Math.round(level*15));
+            const p=paths[ink]??(paths[ink]=new Path2D()),A=u.xy[j],B=v.xy[l],C=z.xy[m];
+            // Shared winding keeps adjacent shapes filled when the surface folds.
+            const cross=(B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0]);
+            if(cross>=0){p.moveTo(A[0],A[1]);p.lineTo(B[0],B[1]);p.lineTo(C[0],C[1]);}
+            else{p.moveTo(A[0],A[1]);p.lineTo(C[0],C[1]);p.lineTo(B[0],B[1]);}
+            p.closePath();
+          });
+          c.globalAlpha=(sign>0?.90:.84)*(.92-.55*a.age/span);
+          for(let j=0;j<paths.length;j++)if(paths[j]){c.fillStyle='rgb('+palette[Math.round(j*64/15)]+')';c.fill(paths[j]);}
+        }
+        c.globalAlpha=1;
+        const recent=slices.at(-1),age=recent.age;
+        // Close just the live edge down to the common reference plane.
+        const wall=c.createLinearGradient(0,h*.10,0,h*.94);
+        wall.addColorStop(0,'rgba('+palette[56]+',.85)');wall.addColorStop(.50,'rgba('+palette[25]+',.38)');wall.addColorStop(1,'rgba('+palette[56]+',.85)');
+        c.beginPath();
+        for(let j=1;j<recent.x.length;j++){
+          if(Math.max(recent.h[j-1],recent.h[j])<=0)continue;
+          const A=recent.xy[j-1],B=recent.xy[j],U=base(recent.x[j-1],age),V=base(recent.x[j],age);
+          c.moveTo(U[0],U[1]);c.lineTo(A[0],A[1]);c.lineTo(B[0],B[1]);c.lineTo(V[0],V[1]);c.closePath();
+        }
+        c.fillStyle=wall;c.fill();
+        const trace=front.rows[side].raw;
+        c.beginPath();
+        if(frontCyanPreview){
+          for(let j=2;j<trace.length;j+=2)if(Math.max(trace[j-1],trace[j+1])>0)
+            line(project(frequencyPosition(trace[j-2],axis),age,sign*trace[j-1]),project(frequencyPosition(trace[j],axis),age,sign*trace[j+1]));
+        }else for(let j=1;j<recent.x.length;j++)if(Math.max(recent.h[j-1],recent.h[j])>0)line(recent.xy[j-1],recent.xy[j]);
+        c.strokeStyle=frontCyanPreview?'#6ff9ef':sign>0?'#b6ebff':'#8cd1ff';c.lineWidth=frontCyanPreview?1.35:.85;c.stroke();
+      }
+    }
+    c.beginPath();line(base(0,0),base(1,0));c.strokeStyle='#7399b7';c.lineWidth=.85;c.stroke();
+    c.font='10px ui-monospace, monospace';c.fillStyle='#bfd5ed';
+    for(const [hz,label] of frequencyTicks(axis)){
+      const [x,y]=base(frequencyPosition(hz,axis),0);c.fillText(label,Math.max(2,Math.min(w-31,x-8)),y+12);
+    }
+    if(!front){c.font='13px system-ui';c.textAlign='center';c.fillText('Play audio to build both sides',w/2,h*.80);c.textAlign='left';}
+    paintLevel(t,frames);
+  }
+
   function draw() {
     raf=0;
     if(!viewerRunning()||document.hidden||!visible) return;
@@ -5679,6 +5808,7 @@ function measuredProfile(raw,n=144,variant=0){
     if(t-last>=frameGap-.003){
       sampled=true;
       if(!stereoPanel.hidden)captureStereoComparison(t);
+      sampleSplit(t);
       const surfaceHz=analyser?new Float32Array(upperFirstCol+upperCells):null;
       const frame={t,surfaceHz,v:analyser?read(t,surfaceHz):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
       if(!monoPanel.hidden)captureMonoDetail(t);
@@ -5699,7 +5829,7 @@ function measuredProfile(raw,n=144,variant=0){
         if(seekPreview===null)measureLiveAttacks(frame);
         attackNow=Boolean(frame.attackBands?.size);
       }
-      if(useSurface&&surfaceGPU&&(frame.attackBands?.size||risingSurfaceFrame(history.at(-1),frame)||
+      if(useSurface&&!splitActive()&&surfaceGPU&&(frame.attackBands?.size||risingSurfaceFrame(history.at(-1),frame)||
           (!useColorSurface&&!colorRampSelected()&&surfaceCeilingTransition(history.at(-1),frame))))surfaceKickPending=true;
       history.push(frame);if(!micActive())remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200)){
@@ -5710,7 +5840,7 @@ function measuredProfile(raw,n=144,variant=0){
       while(surfaceHalo.length&&(t-surfaceHalo[0].t>span+.25||surfaceHalo.length>14))surfaceHalo.shift();
       last=t;
     }
-    const liveGpu=useSurface&&surfaceGPU&&seekPreview===null;
+    const liveGpu=useSurface&&!splitActive()&&surfaceGPU&&seekPreview===null;
     // A real measured attack may reach the Blue raised front sooner.
     // The analyzer, ordinary draw cadence and all other views are unchanged.
     const blueWallKick=liveGpu&&surfaceKickPending&&surfaceWallFront&&!useColorSurface&&!colorRampSelected();
@@ -5734,6 +5864,7 @@ function measuredProfile(raw,n=144,variant=0){
       lastPaint=t;
       syncVisibleLufsRail(t,history);
       if(regionView){if(loudnessView())paintLevel(t,history);}
+      else if(splitActive()){if(t-splitLastPaint>=.042||t<splitLastPaint){splitLastPaint=t;paint();}}
       else if(useSurface){
         if(!surfaceGPU&&(t-lastClothPaint>=.048||t<lastClothPaint)){lastClothPaint=t;paint();}
         else if(!buildSurface&&loudnessView())paintLevel(t,history);
@@ -6081,6 +6212,7 @@ function measuredProfile(raw,n=144,variant=0){
     useWireframe=inWaterfall&&waterfallStep===2;useHybrid=inWaterfall&&waterfallStep===0;
     useSurface=mode==='depth-surface';
     useColorSurface=useSurface&&surfaceFlatMode;
+    updateSplitControls();
     if(modeChanged)resetRegion();
     else flatControls();
     levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||micActive()||!loudnessView();
@@ -6108,7 +6240,7 @@ function measuredProfile(raw,n=144,variant=0){
   function toggleSurfaceShape(){
     if(!useSurface)return;
     surfaceFlatMode=!surfaceFlatMode;useColorSurface=surfaceFlatMode;
-    flatControls();paint();
+    updateSplitControls();flatControls();paint();
   }
   palette3D.addEventListener('change',()=>{
     heat3D=palette3D.value==='heat';rainbow3D=palette3D.value==='rainbow';paletteMeaning3D.hidden=!colorRampSelected();
@@ -6711,8 +6843,8 @@ function measuredProfile(raw,n=144,variant=0){
   if('ResizeObserver' in window)new ResizeObserver(paint).observe(canvas);
   else window.addEventListener('resize',paint);
   window.addEventListener('pagehide',event=>{stopMic();if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
-  syncFrontCyanToggle();paint();
-  const warmVisibleSurface=()=>{if(useSurface&&visible&&!document.hidden)startSurfaceGPU();};
+  syncFrontCyanToggle();updateSplitControls();paint();
+  const warmVisibleSurface=()=>{if(useSurface&&!splitActive()&&visible&&!document.hidden)startSurfaceGPU();};
   if('requestIdleCallback' in window)window.requestIdleCallback(warmVisibleSurface,{timeout:700});
   else window.setTimeout(warmVisibleSurface,180);
 })();
