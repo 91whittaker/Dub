@@ -709,6 +709,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <span id="dub2DColorKey" class="dv-2d-key" hidden aria-label="Spectrum levels from minus 83 to minus 14 analyzer decibels. Pure white marks a band at the display ceiling, not waveform clipping." title="Pure white: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.">−83 <i aria-hidden="true"></i> −14 dB</span>
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="3D frequency surface: bass to treble, with connected measured rows of the last six seconds."></canvas>
+      <svg id="dubPeakGuideLayer" aria-hidden="true" hidden style="display:none;position:absolute;pointer-events:none;z-index:2;">
+        <line stroke="#a5fff6" stroke-width="1.2" stroke-dasharray="3 3"/><circle r="3" fill="#a5fff6" stroke="#09202a"/>
+        <text fill="#dcfff9" stroke="#0a2637" stroke-width="2.8" paint-order="stroke" font-family="ui-monospace,monospace" font-size="10"></text>
+      </svg>
       <div id="dubSurfaceRoom" aria-hidden="true" hidden></div>
       <canvas id="dubSurfaceOverlay" aria-hidden="true" hidden></canvas>
       <div id="dubScopeRuler" class="dv-scope-ruler" aria-hidden="true" hidden><span><b>+1</b><i></i></span><span><b>0</b><i></i></span><span><b>−1</b><i></i></span></div>
@@ -751,6 +755,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <div id="dubSurfaceActions" class="dv-files" hidden>
       <button id="dubSurfaceSplit" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="true">Switch to mono sum</button>
       <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip channels</button>
+      <select id="dubPeakGuide" class="dv-view" aria-label="Peak guide" hidden><option value="0">Peak guide off</option><option value="1">Guide: strongest peak</option><option value="2">Guide: second peak</option><option value="3">Guide: third peak</option></select>
       <output id="dubSurfaceOrder" aria-live="polite" hidden>Left: 3D history · Right: live front only</output>
     </div>
     <section id="dubFullMonoPanel" aria-label="Full detail spectrum" hidden>
@@ -2730,10 +2735,73 @@ function classifyScopeClip(e){
     ];
     paintCloth({t,frames,strips,axis:plane.axis,project,cameraMoved:false,cy:1,colorOnly:true,paletteRGB});
   }
+  let nativeFlatDraw=null;
+  function paintNativeFlat(p,frames,axis,from,end){
+    if(p.w<=0||p.h<=0||end<=from||!frames.some(f=>f.nativeFlat?.length))return false;
+    const w=Math.min(600,Math.max(1,Math.round(p.w*Math.min(2,devicePixelRatio||1))));
+    const h=Math.min(720,Math.max(1,Math.round(p.h*Math.min(2,devicePixelRatio||1))));
+    const palette=selectedSpectrumRGB();
+    if(!nativeFlatDraw||nativeFlatDraw.w!==w||nativeFlatDraw.h!==h||nativeFlatDraw.lo!==axis.lo||nativeFlatDraw.hi!==axis.hi||nativeFlatDraw.palette!==palette){
+      const raster=document.createElement('canvas');raster.width=w;raster.height=h;
+      const g=raster.getContext('2d',{alpha:false}),im=g.createImageData(w,h);
+      const ink=Uint32Array.from(palette,s=>{
+        const [r,g,b]=s.split(',').map(Number);
+        return flatLittleEndian?(r|g<<8|b<<16|255<<24):(r<<24|g<<16|b<<8|255);
+      });
+      const edges=Float64Array.from({length:h+1},(_,y)=>frequencyAt(1-y/h,axis));
+      nativeFlatDraw={raster,g,im,data:new Uint32Array(im.data.buffer),w,h,lo:axis.lo,hi:axis.hi,palette,ink,edges,cache:new WeakMap(),mask:''};
+    }
+    const d=nativeFlatDraw,mask=visibleCols.join('');
+    if(mask!==d.mask){d.mask=mask;d.cache=new WeakMap();}
+    const bg=flatLittleEndian?0xff1b0f08:0x080f1bff;
+    function row(f){
+      if(!f?.nativeFlat?.length)return null;
+      let row=d.cache.get(f);if(row)return row;
+      const raw=f.nativeFlat,length=raw.length;
+      row=new Uint32Array(h);let k=0,group=0;
+      const enabled=hz=>{
+        while(group<cols-1&&hz>=bounds[group+1])group++;
+        return visibleCols[group];
+      };
+      for(let y=h-1;y>=0;y--){
+        const low=d.edges[y+1],high=d.edges[y];
+        while(k<length&&raw[k]<low)k+=2;
+        let i=k,level=-1;
+        for(;i<length&&raw[i]<(y===0?high+1e-7:high);i+=2)
+          if(enabled(raw[i])&&Number.isFinite(raw[i+1]))level=Math.max(level,raw[i+1]);
+        if(i===k&&k>0&&k<length){
+          // Only choose a native neighbor between actual observations. Never fill beyond measured support.
+          const mid=Math.sqrt(low*high);
+          const j=Math.log(mid/raw[k-2])<Math.log(raw[k]/mid)?k-2:k;
+          let band=group;while(band>0&&raw[j]<bounds[band])band--;
+          while(band<cols-1&&raw[j]>=bounds[band+1])band++;
+          if(visibleCols[band]&&Number.isFinite(raw[j+1]))level=raw[j+1];
+        }
+        row[y]=level<0?bg:d.ink[level>=1?64:Math.min(63,measuredColorIndex(level))];
+        k=i;
+      }
+      d.cache.set(f,row);return row;
+    }
+    let j=0;
+    for(let x=0;x<w;x++){
+      const when=from+(x+.5)*(end-from)/w;
+      while(j+1<frames.length&&frames[j+1].t<=when)j++;
+      const a=frames[j],b=frames[j+1];
+      const chosen=b&&Math.abs(when-b.t)<Math.abs(when-a.t)?b:a;
+      const values=Math.abs(chosen.t-when)<=frameGap*1.45?row(chosen):null;
+      for(let y=0,k=x;y<h;y++,k+=w)d.data[k]=values?values[y]:bg;
+    }
+    d.g.putImageData(d.im,0,0);
+    c.save();c.imageSmoothingEnabled=false;c.drawImage(d.raster,p.x,p.y,p.w,p.h);c.restore();
+    return true;
+  }
+  const flatLittleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
   function paintRegion(w,h,{t,frames,axis=spectrumAxis(),from=t-span,end=t}){
     const p=regionRect(w,h),b=regionBounds();
     const Y=col=>regionY(p,regionClamp(bounds[col],axis.lo,axis.hi),axis), X=time=>regionX(p,t,time,from,end);
-    if(frames.length&&end>from){
+    const native=frames.length>0&&paintNativeFlat(p,frames,axis,from,end);
+    if(native){if(surfaceGPU)surfaceGPU.el.hidden=true;spectrumStage.classList.remove('dv-shared-plane');}
+    if(!native&&frames.length&&end>from){
       const coarse=frames.some(f=>!f.surfaceFine);
       const sourceAxis=regionView?.baseAxis??baseSpectrumAxis();
       const strips=visibleRuns.map(([first,last])=>surfaceStrip(first,last,sourceAxis,coarse));
@@ -2805,6 +2873,7 @@ function classifyScopeClip(e){
   let previewFrame=0, lastPeakLabel='—',lastBandPeaks=[];
   const cacheIndex=t=>Math.floor(Math.max(0,t)*cacheHz+1e-7);
   function remember(frame){
+    if(frame.nativeFlat){const {nativeFlat,...small}=frame;frame=small;}
     const k=cacheIndex(frame.t);
     if(!played.has(k)&&played.size>=cacheMax)played.delete(played.keys().next().value);
     const prev=played.get(k);
@@ -3461,7 +3530,7 @@ function classifyScopeClip(e){
         const gl=r.getContext(),software=isSoftware(gl);
         const edgeAA=Boolean(gl.getContextAttributes()?.antialias);
         r.setClearColor(0,0);
-        const maxV=44000,maxI=264000,G=new T.BufferGeometry(), attrs={};
+        const maxV=62000,maxI=370000,G=new T.BufferGeometry(), attrs={};
         for(const name of ['position','normal','pigment']){
           attrs[name]=new T.BufferAttribute(new Float32Array(maxV*3),3).setUsage(T.DynamicDrawUsage);
           G.setAttribute(name,attrs[name]);
@@ -4360,13 +4429,13 @@ function measuredProfile(raw,n=144,variant=0){
     const dz=.37*(adaptiveHeightAt(next,x)-adaptiveHeightAt(previous,x))/Math.max(.012,(next.t-previous.t)/span);
     return [dx,dz];
   }
-  function captureFrontCyanBins(){
+  function captureFrontCyanBins(flat=false){
     if(!ctx||!analyser||!bassAnalyser)return null;
     const raw=[];
     function read(data,step,lo,hi){
       for(let i=Math.max(1,Math.ceil(lo/step));i<Math.min(data.length,Math.ceil(hi/step));i++){
         const hz=i*step,db=data[i];
-        raw.push(hz,db===-Infinity?0:Number.isFinite(db)?trailHeight(spectrumLevel(db),hz):NaN);
+        raw.push(hz,db===-Infinity?0:Number.isFinite(db)?(flat?spectrumLevel(db):trailHeight(spectrumLevel(db),hz)):NaN);
       }
     }
     read(bassBins,ctx.sampleRate/bassAnalyser.fftSize,bassFloor,bassSplit);
@@ -4593,7 +4662,7 @@ function measuredProfile(raw,n=144,variant=0){
           const actual=knots.map(adaptiveObservedRow);
           let required=actual.reduce((sum,row)=>sum+row.x.length,0);
           const newest=actual.at(-1),wall=newest.source===tip;
-          const reserved=wall?4*newest.x.length:0;
+          const reserved=wall?(liveWall?2:4)*newest.x.length:0;
           const triCap=6*(required+reserved);
           if(count+required+reserved<=pos.length/3&&faces+triCap<=idx.length){
             for(let rr=0;rr<actual.length;rr++){
@@ -5820,7 +5889,7 @@ function measuredProfile(raw,n=144,variant=0){
           }
         }
       }
-      const observed=measuredProfile(raw,320,2);
+      const observed=measuredProfile(raw,384,2);
       if(!observed)return null;
       const profile={x:observed.x,h:observed.h};
       candidates.sort((a,b)=>b[1]-a[1]);
@@ -5840,6 +5909,8 @@ function measuredProfile(raw,n=144,variant=0){
     const raised=useSurface&&!useColorSurface&&!flatMode&&!scopeMode,active=splitActive();
     spectrumStage.classList.toggle('dv-stereo-extended',active);
     byId('dubSurfaceActions').hidden=!raised;
+    peakGuideControl.hidden=!active;
+    if(!active){peakGuideLayer.hidden=true;peakGuideLayer.style.display='none';}
     splitRoom.hidden=splitOverlay.hidden=!active;
     splitButton.hidden=!raised;splitFlip.hidden=!active;splitStatus.hidden=!active;
     splitButton.textContent=active?'Switch to mono sum':'Show stereo front';
@@ -5862,6 +5933,36 @@ function measuredProfile(raw,n=144,variant=0){
   canvas.addEventListener('keydown',e=>{
     if(splitActive()&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();flipSplit();}
   });
+  const nativeTipCache=new WeakMap();
+  function nativeSplitTip(row){
+    const cached=nativeTipCache.get(row);
+    if(cached)return cached;
+    const axis=spectrumAxis(),raw=row.raw,n=raw.length>>1;
+    const x=new Float32Array(n),h=new Float32Array(n);
+    for(let i=0;i<n;i++){x[i]=frequencyPosition(raw[2*i],axis);h[i]=raw[2*i+1];}
+    const frame={...row.frame,adaptiveProfile:{x,h}};
+    const tip={...row,x,h,frame};
+    nativeTipCache.set(row,tip);
+    return tip;
+  }
+  const peakGuideControl=byId('dubPeakGuide'),peakGuideLayer=byId('dubPeakGuideLayer');
+  peakGuideControl.addEventListener('change',paint);
+  function renderPeakGuide(front,project,w,h){
+    const pick=Number(peakGuideControl.value)-1;
+    const row=front?.rows[Number(splitReversed)],peak=row?.peaks?.[pick];
+    peakGuideLayer.hidden=!peak;peakGuideLayer.style.display=peak?'block':'none';
+    if(!peak)return;
+    const [hz,db]=peak,x=frequencyPosition(hz,spectrumAxis()),[a,b]=project(x,0,trailHeight(spectrumLevel(db),hz)),[m,n]=project(x,0,0);
+    peakGuideLayer.style.left=canvas.offsetLeft+'px';peakGuideLayer.style.top=canvas.offsetTop+'px';
+    peakGuideLayer.style.width=w+'px';peakGuideLayer.style.height=h+'px';
+    peakGuideLayer.setAttribute('viewBox','0 0 '+w+' '+h);
+    peakGuideLayer.querySelector('line').setAttribute('x1',a);peakGuideLayer.querySelector('line').setAttribute('y1',b);
+    peakGuideLayer.querySelector('line').setAttribute('x2',m);peakGuideLayer.querySelector('line').setAttribute('y2',n);
+    const ring=peakGuideLayer.querySelector('circle');ring.setAttribute('cx',m);ring.setAttribute('cy',n);
+    const label=peakGuideLayer.querySelector('text');
+    label.textContent=Math.round(hz).toLocaleString('en-US')+' Hz';
+    label.setAttribute('x',clip((m+8)/w)*(w-46));label.setAttribute('y',Math.max(13,n-8));
+  }
   function drawSplitTicks(w,base,axis){
     c.font='10px ui-monospace, monospace';c.fillStyle='#bfd5ed';
     const splitTicks=w<290?[[20,'20 Hz'],[100,'100'],[500,'500'],[2000,'2k'],[20000,'20k']]:frequencyTicks(axis);
@@ -5886,12 +5987,13 @@ function measuredProfile(raw,n=144,variant=0){
     for(const [hz] of frequencyTicks(axis)){const x=frequencyPosition(hz,axis);line(base(x,0),base(x,span));}
     c.strokeStyle='#3d5975';c.lineWidth=1;c.stroke();
     const front=splitFront?.t<=t+.025&&t-splitFront.t<=span?splitFront:null;
+    renderPeakGuide(front,project,w,h);
     const trail=front?splitRows.filter(row=>row.t>=t-span&&row.t<=front.t):[];
     if(front&&trail.at(-1)!==front)trail.push(front);
     if(trail.length){
       const strips=visibleRuns.map(([first,end])=>surfaceStrip(first,end,axis));
       const upper=Number(splitReversed),lower=1-upper;
-      const pairs=[trail.map(row=>row.rows[upper].frame),[front.rows[lower].frame]];
+      const pairs=[trail.map(row=>(row===front?nativeSplitTip(row.rows[upper]):row.rows[upper]).frame),[nativeSplitTip(front.rows[lower]).frame]];
       if(paintSurfaceGPU(w,h,t,pairs[0],strips,project,depthExplore,cy,sy,true,null,{cameraHeight:baseH,frames:pairs})){
         paintLevel(t,frames);
         // Keep the original Now/age/frequency ruler behind the mesh, just as in mono.
@@ -5904,7 +6006,7 @@ function measuredProfile(raw,n=144,variant=0){
       for(const sign of [-1,1]){
         const side=sign>0?Number(splitReversed):Number(!splitReversed);
         const slices=(sign>0?fallbackTrail:[front]).map(frame=>{
-          const row=frame.rows[side],age=frame===front?0:Math.max(0,t-frame.t);
+          const row=frame===front?nativeSplitTip(frame.rows[side]):frame.rows[side],age=frame===front?0:Math.max(0,t-frame.t);
           return {...row,age,t:frame.t};
         });
         // Draw the farther bands first for the current yaw. Only adjacent measured rows connect.
@@ -6016,6 +6118,7 @@ function measuredProfile(raw,n=144,variant=0){
           if(adaptiveCapture&&raw?.length){const p=measuredProfile(raw,192,2);if(p)frame.adaptiveProfile={x:p.x,h:p.h};}
           if(frontCyanPreview)latestFrontCyanCapture={frame,raw};
         }
+        if(useSurface||flatMode)frame.nativeFlat=captureFrontCyanBins(true);
         frame.detail=measureDetail(frame.surfaceFine,frame.surfaceFineHz);frame.upper2D=new Uint8Array(upperCells);
         frame.upper=measuredUpper(frame.upper2D,surfaceHz);
         if(seekPreview===null)measureLiveAttacks(frame);
