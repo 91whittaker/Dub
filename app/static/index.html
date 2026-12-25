@@ -497,7 +497,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 <style>#dubFullMonoPanel{margin:12px 0;border:1px solid #37556e;border-radius:12px;padding:14px;background:#111d2a;color:#eef6ff}
 #dubFullMonoPanel[hidden],#dubFullMono[hidden]{display:none}
 #dubFullMonoPanel header,#dubFullMonoPanel .dm-controls{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
-#dubFullMonoPanel button{min-height:40px}#dubFullMonoPanel canvas{width:100%;height:clamp(195px,31vw,335px);display:block;touch-action:pan-y;cursor:crosshair;margin:6px 0}
+#dubDetailChannels[hidden]{display:none}#dubFullMonoPanel button{min-height:40px}#dubFullMonoPanel canvas{width:100%;height:clamp(195px,31vw,335px);display:block;touch-action:pan-y;cursor:crosshair;margin:6px 0}
 #dubFullMonoPanel output{font-variant-numeric:tabular-nums;color:#c5f4ff}#dubMonoInfo{margin-left:auto}
 #dubFullMonoPanel p,#dubFullMonoPanel label{font-size:.92rem;color:#b9cada;margin:5px 0}
 #dubFullMonoPanel .dm-controls label{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -753,13 +753,13 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip channels</button>
       <output id="dubSurfaceOrder" aria-live="polite" hidden>Left: 3D history · Right: live front only</output>
     </div>
-    <section id="dubFullMonoPanel" aria-label="Full detail mono spectrum" hidden>
-      <header><strong>Full Detail · Mono</strong><button id="dubMonoHold" type="button" class="quiet" aria-pressed="false" disabled>Freeze frame</button><button id="dubMonoClose" class="quiet" type="button">Close</button><output id="dubMonoInfo">No frame yet</output></header>
+    <section id="dubFullMonoPanel" aria-label="Full detail spectrum" hidden>
+      <header><strong id="dubDetailTitle">Full Detail · Mono sum</strong><button id="dubMonoHold" type="button" class="quiet" aria-pressed="false" disabled>Freeze frame</button><button id="dubMonoClose" class="quiet" type="button">Close</button><output id="dubMonoInfo">No frame yet</output></header>
       <p id="dubMonoHint">Press Play to inspect every measured bin in the 20 Hz to 20 kHz view. Freeze or seek to inspect a moment. Audio plays unchanged.</p>
-      <div class="dm-controls"><label>Zoom <select id="dubMonoZoom"><option value="1">Full range</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
+      <div class="dm-controls"><label id="dubDetailChannels" hidden>Signal <select id="dubDetailChannel"><option value="mono">Mono sum</option><option value="left">Left</option><option value="right">Right</option></select></label><label>Zoom <select id="dubMonoZoom"><option value="1">Full range</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
         <label>Center (Hz) <input type="number" id="dubMonoHz" min="20" max="20000" value="1000" step="any" inputmode="decimal"></label>
         <label>Recent frames <input type="range" id="dubMonoHistory" min="0" max="0" step="1" value="0" disabled></label></div>
-      <canvas id="dubMonoPlot" tabindex="0" aria-label="Full measured mono spectrum; tap or use arrow keys to inspect individual bins"></canvas>
+      <canvas id="dubMonoPlot" tabindex="0" aria-label="Full measured spectrum; tap or use arrow keys to inspect individual bins"></canvas>
       <output id="dubMonoReadout">Tap the chart or use arrow keys to read a measured bin.</output>
     </section>
 
@@ -5633,7 +5633,15 @@ function measuredProfile(raw,n=144,variant=0){
   const monoClamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
   const monoButton=byId('dubFullMono'),monoPanel=byId('dubFullMonoPanel'),monoHold=byId('dubMonoHold'),monoPlot=byId('dubMonoPlot'),
     monoZoom=byId('dubMonoZoom'),monoHz=byId('dubMonoHz'),monoHistory=byId('dubMonoHistory'),monoInfo=byId('dubMonoInfo'),monoReadout=byId('dubMonoReadout');
+  const detailChannel=byId('dubDetailChannel'),detailOptions=byId('dubDetailChannels'),detailTitle=byId('dubDetailTitle');
+  const detailChannelNames={mono:'Mono sum',left:'Left',right:'Right'};
   let monoProfile=null,monoRecent=[],monoPinned=null,monoIndex=null,monoDrawAt=-Infinity;
+  function syncDetailChannel(){
+    const enabled=splitActive();
+    detailOptions.hidden=!enabled;
+    if(!enabled)detailChannel.value='mono';
+    detailTitle.textContent='Full Detail · '+detailChannelNames[detailChannel.value];
+  }
   function monoReset(){
     monoProfile=null;monoRecent=[];monoPinned=null;monoIndex=null;monoDrawAt=-Infinity;
     monoHold.disabled=true;monoHold.textContent='Freeze frame';monoHold.setAttribute('aria-pressed','false');
@@ -5655,16 +5663,30 @@ function measuredProfile(raw,n=144,variant=0){
   function captureMonoDetail(t){
     if(monoPanel.hidden)return;
     const prof=monoFullProfile();if(!prof?.hz.length)return;
-    const db=new Float32Array(prof.hz.length);let offset=0;
-    for(const [i,data] of [bassBins,bins].entries()){
-      const [a,b]=prof.ranges[i];db.set(data.subarray(a,b),offset);offset+=Math.max(0,b-a);
+    function copyExact(sources){
+      const db=new Float32Array(prof.hz.length);let offset=0;
+      for(const [i,data] of sources.entries()){
+        const [a,b]=prof.ranges[i];db.set(data.subarray(a,b),offset);offset+=Math.max(0,b-a);
+      }
+      return db;
     }
-    monoRecent.push({t,prof,db});
+    const channels={mono:copyExact([bassBins,bins])};
+    // Only copy a stereo frame that was captured at this exact timestamp.
+    if(splitActive()&&splitFront?.t===t&&splitInput){
+      channels.left=copyExact(splitInput.bins[0]);channels.right=copyExact(splitInput.bins[1]);
+    }
+    monoRecent.push({t,prof,channels});
     while(monoRecent.length>160||t-monoRecent[0].t>5)monoRecent.shift();
     monoHold.disabled=false;
     if(!monoPinned&&t-monoDrawAt>=.048){monoDrawAt=t;paintMonoDetail();}
   }
-  function monoFrame(){return monoPinned?.[Number(monoHistory.value)]??monoRecent.at(-1)??null;}
+  function monoFrame(){
+    const record=monoPinned?.[Number(monoHistory.value)]??monoRecent.at(-1);
+    if(!record)return null;
+    const db=record.channels[detailChannel.value];
+    return db?{...record,db}:null;
+  }
+  detailChannel.addEventListener('change',()=>{syncDetailChannel();paintMonoDetail();});
   function monoPick(hz,want){
     let l=0,r=hz.length-1;
     while(r-l>1){const m=(l+r)>>1;if(hz[m]<want)l=m;else r=m;}
@@ -5719,6 +5741,7 @@ function measuredProfile(raw,n=144,variant=0){
   }
   function toggleFullMono(open){
     monoPanel.hidden=!open;monoButton.setAttribute('aria-expanded',String(open));
+    syncDetailChannel();
     if(!open){monoReset();return;}
     paintMonoDetail();monoPanel.scrollIntoView({block:'nearest'});
   }
@@ -5777,7 +5800,7 @@ function measuredProfile(raw,n=144,variant=0){
     const g=ensureSplit();
     if(!g||ctx.currentTime<g.ready)return;
     const rows=g.taps.map((pair,side)=>{
-      const raw=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
+      const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
       let coarse=0,mid=0,treble=0;
       for(let j=0;j<2;j++){
         const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:bassFloor,hi=j?trebleTop+1e-8:bassSplit;
@@ -5785,6 +5808,7 @@ function measuredProfile(raw,n=144,variant=0){
         for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
           const hz=i*step,db=bins[i],level=Number.isFinite(db)?spectrumLevel(db):0;
           raw.push(hz,trailHeight(level,hz));
+          if(Number.isFinite(db)&&level>0&&db>=(bins[i-1]??-Infinity)&&db>(bins[i+1]??-Infinity))candidates.push([hz,db]);
           while(coarse<cols-1&&hz>=bounds[coarse+1])coarse++;
           v[coarse]=Math.max(v[coarse],level);
           if(hz>=upperEdges[0]){
@@ -5796,10 +5820,16 @@ function measuredProfile(raw,n=144,variant=0){
           }
         }
       }
-      const observed=measuredProfile(raw,192,2);
+      const observed=measuredProfile(raw,320,2);
       if(!observed)return null;
       const profile={x:observed.x,h:observed.h};
-      return {...profile,raw,frame:{t,v,upper,surfaceFine,adaptiveProfile:profile,splitRaw:raw}};
+      candidates.sort((a,b)=>b[1]-a[1]);
+      const peaks=[];
+      for(const p of candidates){
+        if(peaks.every(q=>Math.max(p[0],q[0])/Math.min(p[0],q[0])>1.065))peaks.push(p);
+        if(peaks.length===3)break;
+      }
+      return {...profile,raw,peaks,frame:{t,v,upper,surfaceFine,adaptiveProfile:profile,splitRaw:raw}};
     });
     if(rows.some(row=>!row))return;
     splitFront={t,rows};
@@ -5816,6 +5846,8 @@ function measuredProfile(raw,n=144,variant=0){
     splitButton.setAttribute('aria-pressed',String(active));
     splitStatus.textContent=splitReversed?'Right: 3D history · Left: live front only':'Left: 3D history · Right: live front only';
     if(!active){detachSplit();clearSplit();}
+    syncDetailChannel();
+    if(!monoPanel.hidden)paintMonoDetail();
   }
   function flipSplit(){
     if(!splitActive())return;
@@ -5842,6 +5874,9 @@ function measuredProfile(raw,n=144,variant=0){
     if(surfaceGPU)surfaceGPU.el.hidden=true;
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
     const project=stereoSurfaceProjection(w,baseH,cy,sy);
+    const channelPeaks=splitFront?.rows[Number(splitReversed)]?.peaks;
+    const currentPeaks=channelPeaks?.length?channelPeaks.map(p=>Math.round(p[0])+' Hz').join(' · '):'—';
+    if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
     const palette=selectedSpectrumRGB(),axis=spectrumAxis();
     const line=(a,b)=>{c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);};
     const base=(x,age)=>project(x,age,0);
