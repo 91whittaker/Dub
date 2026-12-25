@@ -5686,7 +5686,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const g=bandTexture.getContext('2d'),B=bandTexture.height,W=bandTexture.width;
       const rgba=(v,alpha)=>'rgb('+v+' / '+alpha+')';
       const linear=g.createLinearGradient(0,0,0,B);
-      for(const [at,color,alpha] of [[0,wgbWireUpper,0],[.29,wgbWireUpper,.26],[.47,wgbWireUpper,.67],[.495,wgbWireCore,1],[.51,wgbWireCore,1],[.55,wgbWireLower,.54],[1,wgbWireLower,0]])linear.addColorStop(at,rgba(color,alpha));
+      for(const [at,color,alpha] of [[0,wgbWireUpper,0],[.39,wgbWireUpper,.10],[.475,wgbWireUpper,.29],[.495,wgbWireCore,1],[.51,wgbWireCore,1],[.55,wgbWireLower,.54],[1,wgbWireLower,0]])linear.addColorStop(at,rgba(color,alpha));
       g.fillStyle=linear;g.fillRect(0,0,W,B);
       const rx=W*Math.max(centerX,1-centerX)*Math.SQRT2,ry=B*.51*Math.SQRT2;
       g.translate(W*centerX,B*.51);g.scale(rx,ry);
