@@ -6041,7 +6041,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
 
   const splitButton=byId('dubSurfaceSplit'),splitFlip=byId('dubSurfaceFlip'),splitStatus=byId('dubSurfaceOrder');
   const splitOverride=new URLSearchParams(location.search).get('surface-channels');
-  let splitEnabled=splitOverride!=='mono',splitReversed=false,splitInput=null,splitFront=null,splitRows=[],splitLastPaint=-Infinity;
+  let splitEnabled=splitOverride!=='mono',splitReversed=false,splitInput=null,splitFront=null,splitRows=[],splitLastPaint=-Infinity,splitLastSample=-Infinity;
   const splitSampling=()=>splitEnabled&&useSurface&&!flatMode&&!scopeMode;
   const splitActive=()=>splitSampling()&&!useColorSurface;
   function detachSplit(){
@@ -6051,7 +6051,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     for(const node of [stereo,divider,...taps.flat(),...subTaps,muted])try{node.disconnect();}catch(_){}
   }
   const splitAttackBuckets=new Map(),splitAttackStep=.30;
-  function clearSplit(){splitFront=null;splitRows=[];splitAttackBuckets.clear();splitLastPaint=-Infinity;}
+  function clearSplit(){splitFront=null;splitRows=[];splitAttackBuckets.clear();splitLastPaint=-Infinity;splitLastSample=-Infinity;}
   function rememberSplitAttacks(frame){
     const id=Math.floor(frame.t/splitAttackStep);
     let bucket=splitAttackBuckets.get(id);
@@ -6508,6 +6508,12 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const t=viewerTime();
     if(refreshAfterSeek||t<last){clear();if(splitInput?.subTaps.length)splitInput.subReady=ctx.currentTime+splitInput.subTaps[0].fftSize/ctx.sampleRate;refreshAfterSeek=false;}
     recordScope(t);
+    // Raised stereo front at display rate: sample and paint in the same
+    // RAF, decoupled from the 1/30 history cadence below. History rows
+    // still push at 1/30 inside sampleSplit.
+    if(splitActive()&&t-splitLastSample>=1/60-.003){
+      splitLastSample=t;sampleSplit(t);splitLastPaint=t;paint();
+    }
     let attackNow=false,sampled=false;
     if(t-last>=frameGap-.003){
       sampled=true;
