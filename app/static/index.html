@@ -6032,7 +6032,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   const splitButton=byId('dubSurfaceSplit'),splitFlip=byId('dubSurfaceFlip'),splitStatus=byId('dubSurfaceOrder');
   const splitOverride=new URLSearchParams(location.search).get('surface-channels');
   let splitEnabled=splitOverride!=='mono',splitReversed=false,splitInput=null,splitFront=null,splitRows=[],splitLastPaint=-Infinity;
-  const splitActive=()=>splitEnabled&&useSurface&&!useColorSurface&&!flatMode&&!scopeMode;
+  const splitSampling=()=>splitEnabled&&useSurface&&!flatMode&&!scopeMode;
+  const splitActive=()=>splitSampling()&&!useColorSurface;
   function detachSplit(){
     if(!splitInput)return;
     const {source,stereo,divider,taps,subTaps,muted}=splitInput;splitInput=null;
@@ -6164,7 +6165,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   const deepBassWorkerSource="function dubDeepBass(channels, rate, n, limit) {\n  const stages=6, d=Math.floor(rate/256), ds=rate/d, hop=Math.round(ds*.125), width=Math.floor(limit*n/ds), delay=stages*(d-1)/2;\n  const rev=new Uint16Array(n), cs=new Float64Array(n/2), sn=new Float64Array(n/2), win=new Float64Array(n), gain=new Float64Array(width);\n  let ws=0;\n  for(let i=0;i<n;i++){\n    if(i)rev[i]=(rev[i>>1]>>1)|((i&1)?n>>1:0);\n    win[i]=.42-.50*Math.cos(2*Math.PI*i/n)+.08*Math.cos(4*Math.PI*i/n);ws+=win[i];\n    if(i<n/2){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}\n  }\n  for(let i=0;i<width;i++){\n    const w=Math.PI*(i+1)*ds/n/rate;\n    gain[i]=(Math.sin(d*w)/(d*Math.sin(w)))**stages;\n  }\n  const firstNative=stages*(d-1),start=(firstNative-delay+(n-1)*d/2)/rate;\n  const channelsOut=channels.map(pcm=>{\n    const part=new Float64Array(Math.max(0,Math.floor((pcm.length-1-firstNative)/d)+1));\n    const mem=Array.from({length:stages},()=>new Float64Array(d)),sum=new Float64Array(stages);\n    for(let i=0,k=0,at=0,next=firstNative;i<pcm.length;i++){\n      let x=pcm[i];\n      for(let j=0;j<stages;j++){\n        const old=mem[j][at];mem[j][at]=x;sum[j]+=x-old;x=sum[j]/d;\n      }\n      if(i===next){part[k++]=x;next+=d;}\n      if(++at===d)at=0;\n    }\n    const count=Math.max(0,Math.floor((part.length-n)/hop)+1);\n    const frames=new Float32Array(count*width), real=new Float64Array(n), imag=new Float64Array(n);\n    for(let r=0;r<count;r++){\n      const start=r*hop;\n      let mean=0;\n      for(let i=0;i<n;i++)mean+=part[start+i]*win[i];\n      mean/=ws;\n      for(let i=0;i<n;i++){real[rev[i]]=(part[start+i]-mean)*win[i];imag[i]=0;}\n      for(let m=2;m<=n;m*=2){\n        const half=m/2,skip=n/m;\n        for(let base=0;base<n;base+=m)for(let i=0;i<half;i++){\n          const a=base+i,b=a+half,j=i*skip, x=real[b]*cs[j]-imag[b]*sn[j], y=real[b]*sn[j]+imag[b]*cs[j];\n          real[b]=real[a]-x;imag[b]=imag[a]-y;real[a]+=x;imag[a]+=y;\n        }\n      }\n      for(let i=0;i<width;i++)frames[r*width+i]=20*Math.log10(Math.max(1e-8,2*Math.hypot(real[i+1],imag[i+1])/ws/gain[i]));\n    }\n    return frames;\n  });\n  return {start, period:hop/ds,step:ds/n,width,window:n/ds,frames:channelsOut};\n}\n\nself.onmessage=({data:{channels,rate}})=>{\n  try {\n    const result=dubDeepBass(channels,rate,2048,2);\n    const pulse=dubDeepBass(channels,rate,512,6);\n    const fast=dubDeepBass(channels,rate,256,20);\n    self.postMessage({...result,pulse,fast},[...result.frames,...pulse.frames,...fast.frames].map(values=>values.buffer));\n  } catch(_) { self.postMessage(null); }\n};\n";
   function sampleSplit(t){
-    if(!splitActive())return;
+    if(!splitSampling())return;
     const g=ensureSplit();
     if(!g||ctx.currentTime<g.ready)return;
     const cached=cachedDeepBass(t);
@@ -6262,7 +6263,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     splitButton.textContent=active?'Switch to mono sum':'Show stereo front';
     splitButton.setAttribute('aria-pressed',String(active));
     splitStatus.textContent=splitReversed?'Right: 3D history · Left: live front only':'Left: 3D history · Right: live front only';
-    if(!active){detachSplit();clearSplit();}
+    if(!splitSampling()){detachSplit();clearSplit();}
     syncDetailChannel();
     if(!monoPanel.hidden)paintMonoDetail();
   }
