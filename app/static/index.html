@@ -460,6 +460,22 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   .dub-viewer .dv-stage-meter .dv-meter-pair{grid-template-columns:minmax(0,1fr) 32px 32px}
 }
 </style>
+<style id="dub-useful-plot-space">
+.dub-viewer .dv-stage-meter{--dub-spectrum-height:clamp(235px,43vw,340px)}
+.dub-viewer .dv-stage-meter:has(.dv-region-legend:not([hidden])){--dub-spectrum-height:clamp(240px,45vw,360px)}
+#dubListen .dl-panel #dlSpectrum{height:clamp(205px,31vw,300px)}
+@media(min-width:681px){
+  #audioViewer{width:min(calc(100vw - 40px),1120px);margin-inline:calc((100% - min(100vw - 40px,1120px))/2)}
+}
+@media(max-width:550px){
+  .dub-viewer{padding-inline:10px}
+  .dub-viewer .dv-stage-meter{grid-template-columns:minmax(0,1fr) 66px;gap:5px}
+  .dub-viewer .dv-stage-meter .dv-meter-pair{grid-template-columns:16px 21px 21px;column-gap:4px}
+  .dub-viewer .dv-meter-pair .dv-lufs-caption{font-size:8px}
+  .dub-viewer .dv-meter-pair .dv-lufs-number{font-size:9px}
+  .dub-viewer .dv-meter-pair .dv-lufs-ticks{font-size:8px}
+}
+</style>
 <style id="dub-surface-three">
 .dub-viewer .dv-stage:has(.dv-surface-webgl){position:relative}
 .dub-viewer .dv-stage.dv-polished-surface{border-color:#30445c}
@@ -4608,6 +4624,18 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const dz=.37*(adaptiveHeightAt(next,x)-adaptiveHeightAt(previous,x))/Math.max(.012,(next.t-previous.t)/span);
     return [dx,dz];
   }
+  function visitNativeLine(raw,axis,emit){
+    if(!raw?.length)return false;
+    let started=false,segmentStart=true;
+    for(let i=0;i<raw.length;i+=2){
+      const hz=raw[i],v=raw[i+1];
+      if(hz<axis.lo||hz>axis.hi||Number.isNaN(v)) {segmentStart=true;continue;}
+      emit(frequencyPosition(hz,axis),v,segmentStart);
+      started=true;segmentStart=false;
+    }
+    return started;
+  }
+  let latestWaterfallCapture=null;
   function captureFrontCyanBins(flat=false,rawDb=false){
     if(!ctx||!analyser||!bassAnalyser)return null;
     const raw=[];
@@ -5437,6 +5465,61 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       originalRaisedProjection(w,h,!colorRampSelected());
     return (f,age,level,below=false)=>native(f,age,below?-level:level);
   }
+  const wireReduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  const wireDust=[],wirePeaks=new Float32Array(40),wireAt=new Float64Array(40).fill(-Infinity);
+  let wireSeen=null,wireClock=-Infinity,wireSerial=0;
+  function clearWireDust(){
+    wireDust.length=0;wirePeaks.fill(0);wireAt.fill(-Infinity);
+    wireSeen=null;wireClock=-Infinity;
+  }
+  function paintWireDust(g,t,frame,raw,axis,project,w,h,sections){
+    if(wireReduceMotion.matches||!viewerRunning()){clearWireDust();return;}
+    if(t<wireClock-.04||t-wireClock>.45)clearWireDust();
+    wireClock=t;
+    if(frame!==wireSeen&&raw?.length){
+      wireSeen=frame;
+      const next=new Float32Array(40),locations=new Float32Array(40);
+      visitNativeLine(raw,axis,(x,v)=>{
+        if(!Number.isFinite(v)||!sections.some(([a,b])=>x>=a&&x<=b))return;
+        const k=Math.min(39,Math.max(0,Math.floor(40*x)));
+        if(v>next[k]){next[k]=v;locations[k]=x;}
+      });
+      const peaks=[];
+      for(let k=0;k<40;k++){
+        const v=next[k],rise=v-wirePeaks[k];
+        if(v>=.2&&rise>=.036&&v>=(next[k-1]??0)&&v>(next[k+1]??0)&&t-wireAt[k]>.18)
+          peaks.push({k,v,rise});
+      }
+      peaks.sort((a,b)=>b.rise-a.rise);
+      for(const {k,v,rise} of peaks.slice(0,3)){
+        wireAt[k]=t;
+        for(let j=0;j<Math.min(7,3+Math.ceil(rise*7));j++){
+          const id=++wireSerial;
+          wireDust.push({t,x:locations[k],v,speed:.062+(id%7)*.016,up:4+id%5*1.6,phase:id*1.619,size:.72+id%7*.18,alpha:.28+Math.min(.34,rise*.7),twinkle:id%3===0});
+        }
+      }
+      wirePeaks.set(next);
+    }
+    const spanDust=5;
+    while(wireDust.length&&t-wireDust[0].t>=spanDust)wireDust.shift();
+    if(wireDust.length>160)wireDust.splice(0,wireDust.length-160);
+    g.save();g.fillStyle='#9de9ff';g.shadowColor='#c088ff';g.shadowBlur=5;
+    for(const p of wireDust){
+      const age=t-p.t;if(age<0)continue;
+      const [baseX,baseY]=project(p.x,0,p.v);
+      const x=baseX-w*age*p.speed,y=baseY-age*p.up+(Math.sin(age*4+p.phase)-Math.sin(p.phase))*3;
+      if(x<0||y<0||x>w||y>h)continue;
+      g.globalAlpha=p.alpha*Math.max(0,Math.min(1,age/.045,(spanDust-age)/.75));
+      g.beginPath();g.arc(x,y,p.size,0,2*Math.PI);g.fill();
+      const sparkle=p.twinkle?Math.pow(Math.max(0,Math.sin(age*7.2+p.phase)),9):0;
+      if(sparkle>.2){
+        g.globalAlpha*=sparkle*.85;g.lineWidth=.65;g.strokeStyle='#dbf2ff';
+        const arm=p.size*(1.15+.9*sparkle);
+        g.beginPath();g.moveTo(x,y-arm);g.lineTo(x,y+arm);g.moveTo(x-.65*arm,y);g.lineTo(x+.65*arm,y);g.stroke();
+      }
+    }
+    g.restore();
+  }
   function paint() {
     if(listenMode){if(surfaceGPU)surfaceGPU.el.hidden=true;paintListen();return;}
     if(surfaceGPU&&!useSurface&&!scopeMode)surfaceGPU.el.hidden=true;
@@ -5462,7 +5545,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     c.setTransform(d,0,0,d,0,0);
     const unlitWaterfall=!scopeMode&&!flatMode&&!useSideways3D&&!useSurface;
     const classicBlue=!scopeMode&&!flatMode&&useSurface&&!useColorSurface&&!colorRampSelected();
-    if(unlitWaterfall||(!classicBlue&&useSurface&&!useColorSurface&&!colorRampSelected()))c.fillStyle='#0d1728';
+    const wgbWire=unlitWaterfall&&useWireframe&&!colorRampSelected();
+    if(!wgbWire&&wireSeen)clearWireDust();
+    if(wgbWire){
+      const sky=c.createLinearGradient(0,0,0,h);
+      for(const [at,ink] of [[0,'#17162e'],[.44,'#2c1249'],[.76,'#271757'],[.84,'#142851'],[.96,'#120a25'],[1,'#070813']])sky.addColorStop(at,ink);
+      c.fillStyle=sky;
+    }else if(unlitWaterfall||(!classicBlue&&useSurface&&!useColorSurface&&!colorRampSelected()))c.fillStyle='#0d1728';
     else{
       const shade=c.createLinearGradient(0,0,0,baseH);
       if(useSurface){shade.addColorStop(0,'#172840');shade.addColorStop(.52,'#101d2f');shade.addColorStop(1,'#0a1322');}
@@ -5498,6 +5587,19 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         h*(.50+(.36-.43*x-.09*a-level*.315)*zoom)+(cameraMoved?depthY:0)];
     }:cameraMoved?exploreProjection(w,h,cy,sy):originalRaisedProjection(w,h,classicBlue);
     const path=(arr)=>{c.beginPath();arr.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));};
+    if(wgbWire){
+      const horizon=c.createLinearGradient(0,0,w,0);
+      horizon.addColorStop(0,'#557eff');horizon.addColorStop(.53,'#91eaff');horizon.addColorStop(1,'#ce92ff');
+      c.save();c.lineWidth=.65;c.strokeStyle='rgba(177,99,240,.34)';
+      for(let k=0;k<=24;k++){
+        const x=k/24,[a,b]=project(x,0,0);path([[a,b],[w*(.5+(x-.5)*1.49),h*.978]]);c.stroke();
+      }
+      const y0=project(.5,0,0)[1];
+      for(const depth of [.13,.32,.55,.78,1]){
+        const y=y0+(h*.982-y0)*depth*depth;path([[0,y],[w,y]]);c.stroke();
+      }
+      c.strokeStyle=horizon;c.shadowColor='#98a4ff';c.shadowBlur=7;c.lineWidth=1;path([project(0,0,0),project(1,0,0)]);c.stroke();c.restore();
+    }
     const paletteRGB=selectedSpectrumRGB();
     // Edge colors are local to their measured endpoints, not the loudest
     // band elsewhere in a row. Used only for selected Heat mesh/contours.
@@ -5520,7 +5622,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const axis=spectrumAxis();
     const ticks=frequencyTicks(axis).map(([hz,label])=>[frequencyPosition(hz,axis),label]);
     const edges=spectrumEdges,centers=spectrumCenters;
-    for(const [f] of ticks){c.strokeStyle=useSurface?'#2b4057':'#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
+    for(const [f] of ticks){c.strokeStyle=wgbWire?'#543978':useSurface?'#2b4057':'#213750';path([project(f,span,0),project(f,0,0)]);c.stroke();}
     c.strokeStyle='#486783';
     path([project(0,0,0),project(0,span,0),project(1,span,0),project(1,0,0),project(0,0,0)]);c.stroke();
     // Keep the unlit Waterfall's ruler grid, but remove the tinted floor.
@@ -5562,6 +5664,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       }
     }
     else visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
+
       if(age===null || priorRun!==run){
         prior=null;priorValues=null;meshStarted=false;
         if(age===null)return;
@@ -5600,7 +5703,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
               c.moveTo(row[2*from],row[2*from+1]);
               for(let a=from+1;a<ix;a++)c.lineTo(row[2*a],row[2*a+1]);
             };
-            c.strokeStyle='rgba(103,215,255,'+(alpha*.36)+')';c.lineWidth=.65;
+            c.strokeStyle='rgba('+(wgbWire?'170,104,235':'103,215,255')+','+(alpha*.36)+')';c.lineWidth=.65;
             c.beginPath();
             for(let a=from;a<ix;a++){
               const u=2*a;
@@ -5608,7 +5711,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
               if(a<ix-1){c.moveTo(prior[u],prior[u+1]);c.lineTo(pts[u+2],pts[u+3]);}
             }
             c.stroke();
-            c.strokeStyle='rgba(103,215,255,'+(alpha*.78)+')';c.lineWidth=.8+.65*near;
+            c.strokeStyle='rgba('+(wgbWire?'154,207,255':'103,215,255')+','+(alpha*.78)+')';c.lineWidth=.8+.65*near;
             c.beginPath();
             if(!meshStarted)drawRow(prior);
             drawRow(pts);c.stroke();
@@ -5737,6 +5840,27 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(useWireframe&&prior)meshStarted=true;
       prior=pts;priorValues=values;priorRun=run;
     });
+    if(measuredScroll&&latestWaterfallCapture&&latestWaterfallCapture.frame===frames.at(-1)){
+      c.save();c.beginPath();
+      const section=visibleRuns.map(([a,b])=>[edges[a],edges[b]]);
+      let active=-1;
+      const ok=visitNativeLine(latestWaterfallCapture.raw,axis,(x,level,start)=>{
+        const at=section.findIndex(([lo,hi])=>x>=lo&&x<=hi);
+        if(at<0){active=-1;return;}
+        const point=project(x,0,level);
+        if(start||at!==active)c.moveTo(...point);else c.lineTo(...point);
+        active=at;
+      });
+      if(ok){
+        if(wgbWire){
+          const tint=c.createLinearGradient(0,0,w,0);tint.addColorStop(0,'#6c94ff');tint.addColorStop(.5,'#9ceeff');tint.addColorStop(1,'#dea1ff');
+          c.strokeStyle=tint;c.shadowColor='#a084ff';c.shadowBlur=5;
+        }else c.strokeStyle=heat3D?'#dce8a0':rainbow3D?'#e5ddff':'#9fe7ff';
+        c.lineWidth=1.1;c.lineJoin='round';c.stroke();
+      }
+      c.restore();
+      if(wgbWire)paintWireDust(c,t,latestWaterfallCapture.frame,latestWaterfallCapture.raw,axis,project,w,h,section);
+    }
     if(useSideways3D){
       c.font='10px ui-monospace, monospace';c.textAlign='center';
       c.fillStyle='#caddef';
@@ -6547,6 +6671,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           if(frontCyanPreview)latestFrontCyanCapture={frame,raw};
         }
         if(useSurface||flatMode||listenMode)frame.nativeFlat=captureFrontCyanBins(true);
+        if(listenMode)frame.listenRaw=captureFrontCyanBins(true,true);
+        if(!useSurface&&!flatMode&&!listenMode&&!scopeMode&&!useSideways3D)
+          latestWaterfallCapture={frame,raw:captureFrontCyanBins(true)};
+
         frame.detail=measureDetail(frame.surfaceFine,frame.surfaceFineHz);frame.upper2D=new Uint8Array(upperCells);
         frame.upper=measuredUpper(frame.upper2D,surfaceHz);
         if(seekPreview===null)measureLiveAttacks(frame);
@@ -7048,7 +7176,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   function listenSpectrum(frame){
     const b=listenCanvas(listenUI.spectrum);if(!b)return;
-    const {g,w,h}=b,stereo=listenUI.channel.value==='stereo',rs=stereo?listenStereoSpectrum():[frame?.nativeFlat?.length?captureFrontCyanBins(true,true):null];
+    const {g,w,h}=b,stereo=listenUI.channel.value==='stereo',rs=stereo?listenStereoSpectrum():[frame?.listenRaw];
     g.strokeStyle='#2a385080';g.lineWidth=1;g.beginPath();
     for(const x of listenTicks){g.moveTo(x*w,0);g.lineTo(x*w,h);}
     g.stroke();
@@ -7064,15 +7192,17 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       g.stroke();
       if(stereo){g.fillStyle=color;g.font='11px system-ui';g.fillText(side?'RIGHT':'LEFT',10,side*h/2+7);}
       if(!raw?.length)return;
-      const pix=new Float32Array(Math.max(1,Math.ceil(w))).fill(-1);
-      for(let i=0;i<raw.length;i+=2){
-        const x=Math.floor(Math.log(raw[i]/20)/Math.log(1000)*pix.length);
-        if(x>=0&&x<pix.length&&!Number.isNaN(raw[i+1]))pix[x]=Math.max(pix[x],listenLevel(raw[i+1]));
-      }
+      // Plot the measured bins directly, in Hz order. Multiple bins
+      // sharing a display pixel no longer discard its measured troughs.
       let first=-1,last=-1;g.beginPath();
-      for(let x=0;x<pix.length;x++){if(pix[x]<0)continue;const y=base-amplitude*pix[x];if(first<0){first=x;g.moveTo(x,y);}else g.lineTo(x,y);last=x;}
-      if(last<0)return;
-      g.strokeStyle=color;g.lineWidth=1.35;g.stroke();g.lineTo(last,base);g.lineTo(first,base);g.closePath();g.fillStyle=side?'#b296ff24':'#60d8f126';g.fill();
+      const present=visitNativeLine(raw,fixedSpectrumAxis,(f,db,begin)=>{
+        const x=f*w,y=base-amplitude*listenLevel(db);
+        if(first<0)first=x;
+        if(begin)g.moveTo(x,y);else g.lineTo(x,y);
+        last=x;
+      });
+      if(!present)return;
+      g.strokeStyle=color;g.lineWidth=1.15;g.lineJoin='round';g.stroke();
       g.font='9px ui-monospace';g.textBaseline='middle';g.fillStyle='#c2d2e8';g.strokeStyle='#0a1120';g.lineWidth=3;
       for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.strokeText(String(db),w-24,y);g.fillText(String(db),w-24,y);}
     });
