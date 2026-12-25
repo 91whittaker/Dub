@@ -397,6 +397,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   --dub-spectrum-legend-space: var(--dub-spectrum-legend-height);
 }
 .dub-viewer .dv-stage-meter #dubViewerCanvas { height: var(--dub-spectrum-height); }
+.dub-viewer .dv-stage-meter .dv-stereo-extended #dubViewerCanvas {
+  /* Keep the native mono viewport; the extra area is below it. */
+  height: calc(var(--dub-spectrum-height) * 1.28);
+}
 .dub-viewer .dv-stage-meter .dv-region-legend:not([hidden]) {
   height: var(--dub-spectrum-legend-height);
   flex-wrap: nowrap;
@@ -2209,7 +2213,8 @@ function classifyScopeClip(e){
   const zoomDepth=f=>{depthScale=depthClamp(depthScale*f,.65,2.5);};
   function panDepth(dx,dy){
     depthX=depthClamp(depthX+dx,-canvas.clientWidth*.6,canvas.clientWidth*.6);
-    depthY=depthClamp(depthY+dy,-canvas.clientHeight*.6,canvas.clientHeight*.6);
+    const cameraHeight=splitActive()?splitBaseHeight(canvas.clientHeight):canvas.clientHeight;
+    depthY=depthClamp(depthY+dy,-cameraHeight*.6,cameraHeight*.6);
   }
   // Keep ordinary one-finger page scroll. Two-finger chart gestures belong
   // to the camera, including pure vertical pans that would otherwise scroll.
@@ -3388,7 +3393,7 @@ function classifyScopeClip(e){
   }
   // The default waterfall keeps its signature view. Explore uses one
   // rigid Y-axis rotation and a fixed-elevation perspective camera instead.
-  function exploreProjection(w,h,cy,sy,signed=false){
+  function exploreProjection(w,h,cy,sy){
     const pitchSin=.55,pitchCos=Math.sqrt(1-pitchSin*pitchSin),distance=1.46;
     const heightScale=.37, horizon=.47;
     function view(f,age,level){
@@ -3400,7 +3405,7 @@ function classifyScopeClip(e){
     // One viewport fit for the whole world box preserves proportions while
     // keeping the unzoomed graph inside the Canvas even at diagonal headings.
     let fit=1;
-    for(const f of [0,1])for(const age of [0,span])for(const level of signed?[-1,0,1]:[0,1]){
+    for(const f of [0,1])for(const age of [0,span])for(const level of [0,1]){
       const [x,y]=view(f,age,level);
       if(x)fit=Math.min(fit,.455/Math.abs(x));
       if(y>0)fit=Math.min(fit,(.875-horizon)/y);
@@ -5114,13 +5119,14 @@ function measuredProfile(raw,n=144,variant=0){
       return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(classicBlue?.38-.15*a:.38*width))];
     };
   }
-  function splitOriginalProjection(w,h){
-    const mono=originalRaisedProjection(w,h,!colorRampSelected());
-    return (x,age,y)=>{
-      const [px,py]=mono(x,age,y);
-      // Fit both signs as a unit. This keeps the original front width,
-      // vanishing direction and frequency/time orientation on narrow screens.
-      return [px,h*.025+py*.76];
+  const splitBaseHeight=total=>total/1.28;
+  function stereoSurfaceProjection(w,h,cy,sy){
+    const native=depthExplore?exploreProjection(w,h,cy,sy):
+      originalRaisedProjection(w,h,!colorRampSelected());
+    return (f,age,level)=>{
+      if(level>=0)return native(f,age,level);
+      const [x,y]=native(f,age,-level),[,plane]=native(f,age,0);
+      return [x,2*plane-y];
     };
   }
   function paint() {
@@ -5142,7 +5148,7 @@ function measuredProfile(raw,n=144,variant=0){
     const classicBlue=!scopeMode&&!flatMode&&useSurface&&!useColorSurface&&!colorRampSelected();
     if(unlitWaterfall||(!classicBlue&&useSurface&&!useColorSurface&&!colorRampSelected()))c.fillStyle='#0d1728';
     else{
-      const shade=c.createLinearGradient(0,0,0,h);
+      const shade=c.createLinearGradient(0,0,0,splitActive()?splitBaseHeight(h):h);
       if(useSurface){shade.addColorStop(0,'#172840');shade.addColorStop(.52,'#101d2f');shade.addColorStop(1,'#0a1322');}
       else{shade.addColorStop(0,'#111d32');shade.addColorStop(1,'#080e19');}
       c.fillStyle=shade;
@@ -5719,6 +5725,7 @@ function measuredProfile(raw,n=144,variant=0){
   }
   function updateSplitControls(){
     const raised=useSurface&&!useColorSurface&&!flatMode&&!scopeMode,active=splitActive();
+    spectrumStage.classList.toggle('dv-stereo-extended',active);
     splitButton.hidden=!raised;splitFlip.hidden=!active;splitStatus.hidden=!active;
     splitButton.textContent=active?'Stereo split':'Mono sum';
     splitButton.setAttribute('aria-label',active?'Stereo split on. Switch to mono sum':'Mono sum on. Switch to stereo split');
@@ -5743,7 +5750,7 @@ function measuredProfile(raw,n=144,variant=0){
   function paintSplitSurface(w,h,t,frames){
     if(surfaceGPU)surfaceGPU.el.hidden=true;
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
-    const project=depthExplore?exploreProjection(w,h,cy,sy,true):splitOriginalProjection(w,h);
+    const project=stereoSurfaceProjection(w,splitBaseHeight(h),cy,sy);
     const palette=selectedSpectrumRGB(),axis=spectrumAxis();
     const line=(a,b)=>{c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);};
     const base=(x,age)=>project(x,age,0);
@@ -5832,7 +5839,7 @@ function measuredProfile(raw,n=144,variant=0){
       const [x,y]=base(frequencyPosition(hz,axis),0),tx=Math.max(2,Math.min(w-c.measureText(label).width-3,x-8));
       c.strokeStyle='#101d2f';c.lineWidth=2.5;c.strokeText(label,tx,y+12);c.fillText(label,tx,y+12);
     }
-    if(!front){c.font='13px system-ui';c.textAlign='center';c.fillText('Play audio to build both sides',w/2,h*.80);c.textAlign='left';}
+    if(!front){c.font='13px system-ui';c.textAlign='center';c.fillText('Play audio to build both sides',w/2,splitBaseHeight(h)*.80);c.textAlign='left';}
     paintLevel(t,frames);
   }
 
