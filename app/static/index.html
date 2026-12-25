@@ -3767,7 +3767,9 @@ function classifyScopeClip(e){
               if(solidWall.y>1.5){gl_FragColor=vec4(.470588,1.0,.941176,1.0);return;}
               if(solidWall.x>0.5){
                 vec2 uv=vec2(clamp(clothPosition.x,0.0,1.0),.5);
-                gl_FragColor=belowPlane>.5?texture2D(lowerWallPalette,uv):texture2D(wallBandPalette,uv);
+                vec4 ink=belowPlane>.5?texture2D(lowerWallPalette,uv):texture2D(wallBandPalette,uv);
+                if(ink.a<.015)discard;
+                gl_FragColor=ink;
                 return;
               }
               #ifdef LOW_SURFACE_GPU
@@ -4251,7 +4253,19 @@ function classifyScopeClip(e){
       }
       return rgb.map(Math.round);
     }
-    return {sample,levelAt};
+    function coverageAt(f,pixel){
+      if(!blueTreble||!pixel||!n)return 1;
+      levelAt(f);
+      const j=f-x[i]<=x[i+1]-f?i:i+1;
+      const gap=Math.min(j>0?x[j]-x[j-1]:Infinity,j+1<n?x[j+1]-x[j]:Infinity);
+      // As adjacent measured bins get closer than screen pixels, their
+      // coverage naturally becomes continuous. Sparse bins stay fine lines.
+      const u=clip((gap/pixel-1.45)/1.4),parts=u*u*(3-2*u);
+      if(parts<=0)return 1;
+      const v=clip((.92*pixel-Math.abs(f-x[j]))/(.45*pixel)),ink=v*v*(3-2*v);
+      return (1-parts)+parts*(raw[2*j+1]>0?ink:0);
+    }
+    return {sample,levelAt,coverageAt};
   }
   function wallInkModel(frame,axis,edges,colors){
     if(!wallInkLogPreview||axis.linear||frame.splitAxis)return null;
@@ -4276,18 +4290,19 @@ function classifyScopeClip(e){
   }
   const wallBandSpans=new WeakMap(),wallBandUploads=new WeakMap();
   const wallLittleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
-  function mapWallBandTexture(frame,axis,palette,texture){
+  function mapWallBandTexture(frame,axis,palette,texture,pixel=0){
     if(frame.splitAxis&&frame.splitRaw){
       const previous=wallBandUploads.get(texture);
-      if(previous?.splitFrame===frame&&previous.palette===palette)return;
+      if(previous?.splitFrame===frame&&previous.palette===palette&&previous.pixel===pixel)return;
       const model=splitWallInk(frame,palette),words=new Uint32Array(texture.image.data.buffer),n=words.length;
       let changed=false;
       for(let i=0;i<n;i++){
-        const [r,g,b]=model.sample(0,(i+.5)/n,true);
-        const next=(wallLittleEndian?(r|g<<8|b<<16|0xff000000):(r<<24|g<<16|b<<8|255))>>>0;
+        const x=(i+.5)/n, alpha=Math.round(model.coverageAt(x,pixel)*255);
+        const [r,g,b]=model.sample(0,x,!pixel);
+        const next=(wallLittleEndian?(r|g<<8|b<<16|alpha<<24):(r<<24|g<<16|b<<8|alpha))>>>0;
         if(words[i]!==next){words[i]=next;changed=true;}
       }
-      wallBandUploads.set(texture,{splitFrame:frame,palette});
+      wallBandUploads.set(texture,{splitFrame:frame,palette,pixel});
       if(changed)texture.needsUpdate=true;
       return;
     }
@@ -4703,7 +4718,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           if(frontCyanPreview&&useSurface&&!colorOnly&&frame.t<=t)paintFrontCyan(surfaceGPU,frame,axis,pos[front.base*3+2],below);
           if(!bands.length||count+2*n>pos.length/3||faces+6*bands.length>idx.length)return;
           const rim={base:count,x:front.x},floor={base:count+n,x:front.x};
-          mapWallBandTexture(frame,axis,pigmentRamp,surfaceGPU.material.uniforms[below?'lowerWallPalette':'wallBandPalette'].value);
+          const strands=splitStage&&frame.splitRaw&&!rainbow3D&&!heat3D;
+          const pixel=strands?1/Math.max(125,Math.round(Math.abs(project(1,0,0,below)[0]-project(0,0,0,below)[0]))):0;
+          mapWallBandTexture(frame,axis,pigmentRamp,surfaceGPU.material.uniforms[below?'lowerWallPalette':'wallBandPalette'].value,pixel);
           for(const scale of [1,0])for(let i=0;i<n;i++){
             const from=(front.base+i)*3,k=3*count++;
             const ramp=pigmentRamp[raisedPigmentIndex(front.h[i])];
@@ -6194,7 +6211,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         const recent=slices.at(-1),age=recent.age;
         recent.xy=Array.from(recent.x,(x,i)=>project(x,age,recent.h[i],sign<0));
         // Close just the live edge down to the common reference plane.
-        const planePoint=x=>project(x,age,0,sign<0);
+        const planePoint=x=>project(x,age,0,sign<0),inkPixel=1/Math.max(125,Math.round(Math.abs(planePoint(1)[0]-planePoint(0)[0])));
         const frame=front.rows[side].frame,edges=wallMeasurementGrid(frame);
         const paints=measuredWallBandPalette(frame,colorRampSelected()?palette:surfaceRaisedBlueRGB,edges);
         const linear=frame.splitAxis?splitWallInk(frame,colorRampSelected()?palette:surfaceRaisedBlueRGB):wallInkModel(frame,axis,edges,paints);
@@ -6213,32 +6230,23 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         for(let j=0;j<edges.length-1;j++){
           const lo=frequencyPosition(Math.max(axis.lo,edges[j]),axis),hi=frequencyPosition(Math.min(axis.hi,edges[j+1]),axis);
           if(hi<=lo)continue;
-          const n=linear?Math.max(1,Math.ceil((hi-lo)*w*.72)):1;
+          const n=linear?Math.max(1,Math.ceil((hi-lo)*w*(colorRampSelected()?.72:2.15))):1;
           for(let k=0;k<n;k++){
             const u=lo+(hi-lo)*k/n,v=lo+(hi-lo)*(k+1)/n;
             const A=project(u,age,1.03,sign<0),B=project(v,age,1.03,sign<0),U=planePoint(u),V=planePoint(v);
             c.beginPath();c.moveTo(...U);c.lineTo(...A);c.lineTo(...B);c.lineTo(...V);c.closePath();
-            c.fillStyle='rgb('+(linear?linear.sample(j,(u+v)*.5).join(','):paints[j])+')';c.fill();
+            const x=(u+v)*.5;
+            if(linear?.coverageAt&&!colorRampSelected())c.globalAlpha=linear.coverageAt(x,inkPixel);
+            c.fillStyle='rgb('+(linear?linear.sample(j,x).join(','):paints[j])+')';c.fill();
           }
         }
         c.restore();
         const trace=front.rows[side].raw;
-        if(!colorRampSelected()){
-          c.beginPath();
-          for(let j=0;j<trace.length&&trace[j]<=250;j+=2){
-            const hz=trace[j],level=trace[j+1];
-            if(level<=.015)continue;
-            const x=frequencyPosition(hz,axis),A=planePoint(x),B=project(x,age,level,sign<0);
-            if(Math.abs(B[1]-A[1])<1.5)continue;
-            c.moveTo(...A);c.lineTo(...B);
-          }
-          c.strokeStyle='rgba(119,195,252,.15)';c.lineWidth=.7;c.stroke();
-        }
         c.beginPath();
         if(frontCyanPreview){
           for(let j=2;j<trace.length;j+=2)if(Math.max(trace[j-1],trace[j+1])>0)
             line(project(frequencyPosition(trace[j-2],axis),age,trace[j-1],sign<0),project(frequencyPosition(trace[j],axis),age,trace[j+1],sign<0));
-        }else for(let j=1;j<recent.x.length;j++)if(Math.max(recent.h[j-1],recent.h[j])>0)line(recent.xy[j-1],recent.xy[j]);
+        }else for(let j=1;j<recent.x.length;j++)if((colorRampSelected()||recent.x[j]-recent.x[j-1]<=inkPixel*1.45)&&Math.max(recent.h[j-1],recent.h[j])>0)line(recent.xy[j-1],recent.xy[j]);
         c.strokeStyle=frontCyanPreview?'#6ff9ef':'rgba(160,219,255,.32)';c.lineWidth=frontCyanPreview?1.25:.65;c.stroke();
       }
     }
