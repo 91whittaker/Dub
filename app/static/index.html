@@ -5688,14 +5688,14 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const f=i/24;
       line(project(f,0,0),rotated?project(f,wireSpan,0):[w*(.5+(f-.5)*1.56),h*.985]);
     }
-    for(const d of [.13,.32,.55,.78,1]){
+    for(const d of palette?[.13,.32,.55,.78,1]:[.32,.55,.78,1]){
       const y=home+(h*.98-home)*d*d;
       if(!rotated)line([0,y],[w,y]);
     }
     c.stroke();c.globalAlpha=1;
     const tint=c.createLinearGradient(0,0,w,0);
     tint.addColorStop(0,'#6380ff');tint.addColorStop(.5,'#98efff');tint.addColorStop(1,'#d395ff');
-    c.strokeStyle=palette?'#7794af':tint;c.globalAlpha=.62;c.lineWidth=1.35;c.beginPath();line(project(0,0,0),project(1,0,0));c.stroke();c.globalAlpha=1;
+    if(palette){c.strokeStyle='#7794af';c.globalAlpha=.62;c.lineWidth=1.35;c.beginPath();line(project(0,0,0),project(1,0,0));c.stroke();}c.globalAlpha=1;
 
     const bands=wireCenters,valid=bands.map(isVisible);
     const links=Array.from({length:7},()=>new Path2D()),ribs=Array.from({length:7},()=>new Path2D());
@@ -5775,7 +5775,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         wireStrokePalette(c,wireRidgeMemo.colors,palette);c.restore();
       }else{
         c.strokeStyle=tint;c.lineWidth=4;c.globalAlpha=.13;c.stroke(ridge);
-        c.lineWidth=1.45;c.globalAlpha=1;c.stroke(ridge);
+        c.strokeStyle='#f7f8ff';c.lineWidth=1.45;c.globalAlpha=1;c.stroke(ridge);
       }
       }
       if(!palette)paintWireDust(c,t,latestWaterfallCapture.frame,raw,axis,project,w,h,spans);
