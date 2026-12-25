@@ -5678,7 +5678,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     fill(stops(c.createLinearGradient(0,hy,0,h),[[0,'#251348'],[.23,'#100e2c'],[1,'#070813']]),0,hy,w,h-hy);
   }
   function wgbWireBand(w,h,home,rise,shape,spans){
-    const d=c.getTransform().a,bandHeight=Math.max(34,Math.min(64,innerHeight*.08)),centerX=w<=660?.5:.63;
+    // Scale the website's light band to this chart, not the full browser viewport.
+    const d=c.getTransform().a,bandHeight=Math.max(13,Math.min(64,h*.08)),centerX=w<=660?.5:.63;
     const textureKey=[w,d,bandHeight,centerX].join(':');
     if(wireBandMemo?.key!==textureKey){
       const bandTexture=document.createElement('canvas');bandTexture.width=Math.max(1,Math.round(w*d));bandTexture.height=Math.ceil(bandHeight*d);
@@ -5745,10 +5746,17 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     // Erase only some history alpha where it visually crosses the latest line.
     // The grid, colors and measured positions are not part of this mask.
+    const left=project(0,0,0)[0],right=project(1,0,0)[0];
+    const bassEnd=frequencyPosition(180,fixedSpectrumAxis),mid=frequencyPosition(1000,fixedSpectrumAxis),treble=frequencyPosition(5000,fixedSpectrumAxis);
+    const alphaAt=(low,middle,high)=>{
+      const g0=g.createLinearGradient(left,0,right,0);
+      for(const [x,a] of [[0,low],[bassEnd,low],[mid,middle],[treble,high],[1,high]])g0.addColorStop(x,'rgba(0,0,0,'+a+')');
+      return g0;
+    };
     g.save();g.globalCompositeOperation='destination-out';
-    g.lineJoin='round';g.lineCap='round';g.strokeStyle='#000';
-    g.lineWidth=13;g.globalAlpha=.24;g.stroke(p);
-    g.lineWidth=6;g.globalAlpha=.52;g.stroke(p);
+    g.lineJoin='round';g.lineCap='round';g.globalAlpha=1;
+    g.lineWidth=13;g.strokeStyle=alphaAt(.24,.34,.42);g.stroke(p);
+    g.lineWidth=6;g.strokeStyle=alphaAt(.52,.65,.74);g.stroke(p);
     g.restore();
   }
   function paintFastWire(w,h,t,frames){
