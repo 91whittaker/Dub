@@ -7524,7 +7524,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     spectrum:byId('dlSpectrum'),now:byId('dlNow'),phase:byId('dlPhase'),whole:byId('dlWhole'),
     channel:byId('dlChannel'),palette:byId('dlPalette'),correlation:byId('dlCorrelation'),status:byId('dlWholeStatus'),duration:byId('dlDuration')
   };
-  let listenMode=false,listenWorker=null,listenFile=null,listenRaster=null,listenRasterData=null,listenGeneration=0,listenPaintAt=-Infinity,listenLoading=false;
+  let listenMode=false,listenWorker=null,listenFile=null,listenRaster=null,listenRasterData=null,listenGeneration=0,listenPaintAt=-Infinity,listenLoading=false,listenDecodedChannels=null;
   const listenFreq=(y)=>20*1000**y;
   const listenTicks=[20,100,500,2000,10000,20000].map(f=>Math.log(f/20)/Math.log(1000));
   const listenPaints=[[9,14,25],[40,20,61],[127,25,85],[206,56,83],[244,127,66],[255,210,100],[255,249,213]];
@@ -7758,7 +7758,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     let lr=0,ll=0,rr=0;
     for(let i=0;i<l.length;i++){lr+=l[i]*r[i];ll+=l[i]*l[i];rr+=r[i]*r[i];}
     const rho=ll>1e-7&&rr>1e-7?Math.max(-1,Math.min(1,lr/Math.sqrt(ll*rr))):null;
-    listenUI.correlation.textContent=rho===null?'—':rho.toFixed(2);
+    const knownMono=!micActive()&&Boolean(localFile)&&listenFile===localFile&&listenDecodedChannels===1;
+    listenUI.correlation.textContent=knownMono?'Mono':rho===null?'—':rho.toFixed(2);
     const gain=Math.min(3,.82/Math.max(.12,Math.sqrt((ll+rr)/(2*l.length))));
     g.fillStyle='#8be7f299';
     for(let i=0;i<l.length;i+=3)g.fillRect(x0+A*Math.max(-1,Math.min(1,(l[i]-r[i])*gain*.5)),y0-A*Math.max(-1,Math.min(1,(l[i]+r[i])*gain*.5)),1.2,1.2);
@@ -7806,7 +7807,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(!listenMode)return;
     const file=localFile;
     if(file===listenFile&&(listenRaster||listenWorker||listenLoading))return;
-    const generation=++listenGeneration;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenRasterData=null;listenFile=file;listenLoading=false;listenClearMesh();
+    const generation=++listenGeneration;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenRasterData=null;listenFile=file;listenLoading=false;listenDecodedChannels=null;listenClearMesh();
     const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
     if(!file){listenUI.status.textContent='Choose an audio file to see its full spectrum history.';return;}
     if(!Offline||!window.Worker||!dur()||dur()>600||file.size>64*1024*1024){listenUI.status.textContent='Overview needs a decoded file up to 10 minutes / 64 MB.';listenClearMesh('3D overview supports files up to 10 minutes / 64 MB.');return;}
@@ -7814,6 +7815,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     try{
       const decoded=await new Offline(1,1,48000).decodeAudioData(await file.arrayBuffer());
       if(generation!==listenGeneration)return;
+      listenDecodedChannels=decoded.numberOfChannels;
       const l=decoded.getChannelData(0),r=decoded.numberOfChannels>1?decoded.getChannelData(1):null;
       const n=8192,rate=decoded.sampleRate,W=Math.min(560,Math.max(64,Math.ceil(l.length/rate*8))),valid=new Uint8Array(W);
       const left=new Float32Array(W*n),right=r?new Float32Array(W*n):null;
