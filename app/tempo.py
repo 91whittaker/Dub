@@ -209,6 +209,19 @@ def estimate_bpm_details(pcm: bytes) -> tuple[float, float | None, float | None]
             primary = rival
             if alternate is not None and min(abs(alternate / primary - r) for r in (.5, 2)) > .04:
                 alternate = None
+    # Half/double-time: when a faster reading wins only narrowly, prefer the
+    # beat-level tempo if the low end supports it. Hip-hop and other backbeat
+    # grooves are often counted at the slower pulse, not the hat subdivision.
+    if alternate is not None and primary >= 150 and 70 <= alternate <= 120 and abs(primary / alternate - 2) <= 0.06:
+        best = int(np.argmin(np.abs(tempos - primary)))
+        half = int(np.argmin(np.abs(tempos - alternate)))
+        if low_corr is not None:
+            low_half = float(np.interp(60 * FRAMES_PER_SECOND / alternate, np.arange(len(low_corr)), low_corr))
+            low_full = float(np.interp(60 * FRAMES_PER_SECOND / primary, np.arange(len(low_corr)), low_corr))
+            if low_half >= 0.22 and low_half + 0.02 >= low_full and score[best] - score[half] <= 0.08:
+                primary, alternate = alternate, primary
+        elif score[best] - score[half] <= 0.04:
+            primary, alternate = alternate, primary
     bar = _bar_reading(raw_low, mid_flux, high_flux, primary)
     return primary, alternate, bar
 

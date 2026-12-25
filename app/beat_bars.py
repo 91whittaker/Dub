@@ -28,7 +28,7 @@ def from_bands(bands, tempos):
     if not bands:
         return None
     ts = bands["bass"][0]
-    if len(ts) < 2:
+    if len(ts) < 2 or ts[-1] < 12:
         return None
 
     channels = []
@@ -41,14 +41,22 @@ def from_bands(bands, tempos):
         return None
 
     scores = {}
-    for bpm in dict.fromkeys(tempos):
+    # Only beat-rate tempos. A bar-rate reading is not a beat grid.
+    beat_tempos = []
+    for bpm in tempos:
+        if not bpm or not 42 <= bpm <= 235:
+            continue
+        if any(abs(bpm / other - 3) <= 0.06 or abs(bpm / other - 4) <= 0.06 for other in tempos if other and other < bpm):
+            continue
+        beat_tempos.append(bpm)
+    for bpm in dict.fromkeys(beat_tempos):
         if not bpm or not 42 <= bpm <= 235:
             continue
         step = 60 / bpm
         grid = np.arange(step, ts[-1] - step, step)
         times = grid[None, :] + np.linspace(0, step, 36, endpoint=False)[:, None]
         split = int(np.searchsorted(grid, ts[-1] / 3))
-        if split < 6:
+        if split < 8:
             continue
         x = np.stack([
             np.maximum.reduce([np.interp(times + d, ts, c) for d in (-.024, 0, .024)])
@@ -58,7 +66,7 @@ def from_bands(bands, tempos):
         for count in (3, 4, 5):
             train_n = split // count
             total = len(x) // count
-            if train_n < 2 or total - train_n < 4:
+            if train_n < 3 or total - train_n < 4:
                 continue
             rows = x[: total * count].reshape(total, count, len(channels))
             rows = rows - rows.mean(axis=1, keepdims=True)
@@ -77,8 +85,15 @@ def from_bands(bands, tempos):
             scores[count] = max(score, scores.get(count, -1))
 
     order = sorted(scores, key=scores.get, reverse=True)
-    if not order or scores[order[0]] < .50:
+    if not order:
         return None
-    if len(order) > 1 and scores[order[0]] - scores[order[1]] < .16:
+    best = order[0]
+    # Four-beat grouping is the common backbeat case; accept a clear 4 even
+    # when the absolute template score is moderate, as long as 3 and 5 lose.
+    floor = .28 if best == 4 else .50
+    margin = .12 if best == 4 else .16
+    if scores[best] < floor:
         return None
-    return order[0]
+    if len(order) > 1 and scores[best] - scores[order[1]] < margin:
+        return None
+    return best
