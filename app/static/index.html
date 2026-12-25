@@ -5752,7 +5752,11 @@ function measuredProfile(raw,n=144,variant=0){
         else{
           const maxDown=Math.max(0,Math.min(h*.105,h-Z[1]-4));
           // A bounded front-only ordinate leaves the original shape and canvas untouched.
-          const depth=Math.min(maxDown,Math.max(0,Z[1]-P[1])*.28*mode);
+          const amount=Math.max(0,Z[1]-P[1])*.28*mode;
+          // Preserve the measured order while easing into the space available.
+          // No hard horizontal clipping at the bottom of the view.
+          const knee=maxDown*.70,room=maxDown-knee;
+          const depth=room<=0?0:amount<=knee?amount:knee+room*(1-Math.exp(-(amount-knee)/room));
           xy.push([Z[0],Z[1]+depth]);
         }
       }
