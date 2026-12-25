@@ -709,13 +709,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <span id="dub2DColorKey" class="dv-2d-key" hidden aria-label="Spectrum levels from minus 83 to minus 14 analyzer decibels. Pure white marks a band at the display ceiling, not waveform clipping." title="Pure white: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.">−83 <i aria-hidden="true"></i> −14 dB</span>
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="3D frequency surface: bass to treble, with connected measured rows of the last six seconds."></canvas>
-      <svg id="dubPeakGuideLayer" aria-hidden="true" hidden style="display:none;position:absolute;pointer-events:none;z-index:2;">
-        <line id="dubFrontZero" stroke="#9bb9d4" stroke-opacity=".80" stroke-width="1" vector-effect="non-scaling-stroke"/>
-        <g id="dubPeakGuideMark">
-          <line stroke="#a5fff6" stroke-width="1.2" stroke-dasharray="3 3"/><circle r="3" fill="#a5fff6" stroke="#09202a"/>
-          <text fill="#dcfff9" stroke="#0a2637" stroke-width="2.8" paint-order="stroke" font-family="ui-monospace,monospace" font-size="10"></text>
-        </g>
-      </svg>
+      <canvas id="dubPeakGuideLayer" aria-hidden="true" hidden style="display:none;position:absolute;pointer-events:none;z-index:4;"></canvas>
       <div id="dubSurfaceRoom" aria-hidden="true" hidden></div>
       <canvas id="dubSurfaceOverlay" aria-hidden="true" hidden></canvas>
       <div id="dubScopeRuler" class="dv-scope-ruler" aria-hidden="true" hidden><span><b>+1</b><i></i></span><span><b>0</b><i></i></span><span><b>−1</b><i></i></span></div>
@@ -768,6 +762,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <button id="dubSurfaceSplit" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="true">Switch to mono sum</button>
       <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip channels</button>
       <select id="dubPeakGuide" class="dv-view" aria-label="Peak guide" hidden><option value="0">Peak guide off</option><option value="1">Guide: strongest peak</option><option value="2">Guide: second peak</option><option value="3">Guide: third peak</option></select>
+      <output id="dubPeakGuideReadout" hidden aria-live="off" style="font-size:.85rem;color:#c4efff"></output>
       <output id="dubSurfaceOrder" aria-live="polite" hidden>Left: 3D history · Right: live front only</output>
     </div>
     <section id="dubFullMonoPanel" aria-label="Full detail spectrum" hidden>
@@ -6048,7 +6043,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     spectrumStage.classList.toggle('dv-stereo-extended',active);
     byId('dubSurfaceActions').hidden=!raised;
     peakGuideControl.hidden=!active;
-    if(!active){peakGuideLayer.hidden=true;peakGuideLayer.style.display='none';}
+    if(!active){peakGuideLayer.hidden=true;peakGuideLayer.style.display='none';peakGuideReadout.hidden=true;}
     splitRoom.hidden=splitOverlay.hidden=!active;
     splitButton.hidden=!raised;splitFlip.hidden=!active;splitStatus.hidden=!active;
     splitButton.textContent=active?'Switch to mono sum':'Show stereo front';
@@ -6083,25 +6078,42 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     nativeTipCache.set(row,tip);
     return tip;
   }
-  const peakGuideControl=byId('dubPeakGuide'),peakGuideLayer=byId('dubPeakGuideLayer');
+  const peakGuideControl=byId('dubPeakGuide'),peakGuideLayer=byId('dubPeakGuideLayer'),
+    peakGuideReadout=byId('dubPeakGuideReadout'),peakGuideCtx=peakGuideLayer.getContext('2d');
   peakGuideControl.addEventListener('change',paint);
   function renderPeakGuide(front,project,w,h,axis){
-    const pick=Number(peakGuideControl.value)-1;
-    const row=front?.rows[Number(splitReversed)],peak=row?.peaks?.[pick];
-    peakGuideLayer.hidden=false;peakGuideLayer.style.display='block';
+    const pick=Number(peakGuideControl.value)-1,channel=Number(splitReversed);
+    const peak=front?.rows[channel]?.peaks?.[pick];
+    const active=pick>=0;
+    const who=channel?'Right':'Left',rank=['strongest','second','third'][pick];
+    peakGuideReadout.hidden=!active;
+    const read=active?(peak?who+' · '+rank+' peak: '+Math.round(peak[0]).toLocaleString('en-US')+' Hz':who+' · No current '+rank+' peak detected.'): '';
+    if(peakGuideReadout.textContent!==read)peakGuideReadout.textContent=read;
+    peakGuideLayer.hidden=!peak;
+    peakGuideLayer.style.display=peak?'block':'none';
+    if(!peak||!peakGuideCtx)return;
+    const d=Math.min(2,devicePixelRatio||1);
+    const W=Math.max(1,Math.round(w*d)),H=Math.max(1,Math.round(h*d));
+    if(peakGuideLayer.width!==W||peakGuideLayer.height!==H){
+      peakGuideLayer.width=W;peakGuideLayer.height=H;
+      peakGuideLayer.style.width=w+'px';peakGuideLayer.style.height=h+'px';
+    }
     peakGuideLayer.style.left=canvas.offsetLeft+'px';peakGuideLayer.style.top=canvas.offsetTop+'px';
-    peakGuideLayer.style.width=w+'px';peakGuideLayer.style.height=h+'px';
-    peakGuideLayer.setAttribute('viewBox','0 0 '+w+' '+h);
-    const lineAt=(node,start,end)=>{node.setAttribute('x1',start[0]);node.setAttribute('y1',start[1]);node.setAttribute('x2',end[0]);node.setAttribute('y2',end[1]);};
-    lineAt(byId('dubFrontZero'),project(0,0,0),project(1,0,0));
-    const mark=byId('dubPeakGuideMark');mark.style.display=peak?'':'none';
-    if(!peak)return;
-    const [hz,db]=peak,x=frequencyPosition(hz,axis),[a,b]=project(x,0,spectrumLevel(db)),[m,n]=project(x,0,0);
-    lineAt(mark.querySelector('line'),[a,b],[m,n]);
-    const ring=mark.querySelector('circle');ring.setAttribute('cx',m);ring.setAttribute('cy',n);
-    const label=mark.querySelector('text');
-    label.textContent=Math.round(hz).toLocaleString('en-US')+' Hz';
-    label.setAttribute('x',clip((m+8)/w)*(w-46));label.setAttribute('y',Math.max(13,n-8));
+    const p=peakGuideCtx;
+    p.setTransform(d,0,0,d,0,0);p.clearRect(0,0,w,h);
+    const [hz,db]=peak,f=frequencyPosition(hz,axis),[a,b]=project(f,0,spectrumLevel(db)),[m,n]=project(f,0,0);
+    if(![a,b,m,n].every(Number.isFinite))return;
+    p.strokeStyle='#122538';p.lineWidth=4;
+    p.beginPath();p.moveTo(a,b);p.lineTo(m,n);p.stroke();
+    p.strokeStyle='#c4efff';p.lineWidth=1.8;
+    p.beginPath();p.moveTo(a,b);p.lineTo(m,n);p.stroke();
+    p.fillStyle='#c4efff';p.beginPath();p.arc(a,b,3,0,2*Math.PI);p.fill();
+    p.fillStyle='#102637';p.beginPath();p.arc(m,n,4,0,2*Math.PI);p.fill();p.stroke();
+    const label=Math.round(hz).toLocaleString('en-US')+' Hz';
+    p.font='600 11px system-ui';const tw=p.measureText(label).width+12;
+    const tx=Math.max(3,Math.min(w-tw-3,m+8)),ty=Math.max(3,Math.min(h-22,n-24));
+    p.fillStyle='#102637';p.fillRect(tx,ty,tw,19);
+    p.fillStyle='#e0f6ff';p.fillText(label,tx+6,ty+13);
   }
   function exactSplitTicks(axis,w){
     if(axis===spectrumAxis())return frequencyTicks(axis);
