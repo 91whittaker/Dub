@@ -6005,7 +6005,50 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     try{source.disconnect(stereo);}catch(_){}
     for(const node of [stereo,divider,...taps.flat(),...subTaps,muted])try{node.disconnect();}catch(_){}
   }
-  function clearSplit(){splitFront=null;splitRows=[];splitLastPaint=-Infinity;}
+  const splitAttackBuckets=new Map(),splitAttackStep=.30;
+  function clearSplit(){splitFront=null;splitRows=[];splitAttackBuckets.clear();splitLastPaint=-Infinity;}
+  function rememberSplitAttacks(frame){
+    const id=Math.floor(frame.t/splitAttackStep);
+    let bucket=splitAttackBuckets.get(id);
+    if(!bucket)splitAttackBuckets.set(id,bucket=[{},{}]);
+    for(let side=0;side<2;side++){
+      const raw=frame.rows[side].raw,entry=bucket[side];let level=0;
+      for(let i=0;i<raw.length&&raw[i]<=125;i+=2)if(raw[i]>=20)level=Math.max(level,raw[i+1]);
+      if(!entry.max||level>entry.high){entry.max=frame;entry.high=level;}
+      if(!entry.min||level<entry.low){entry.min=frame;entry.low=level;}
+    }
+    for(const key of splitAttackBuckets.keys()){
+      if((key+1)*splitAttackStep>=frame.t-span)break;
+      splitAttackBuckets.delete(key);
+    }
+  }
+  function measuredSplitTrail(front,t,side){
+    const live=row=>row&&row.t>=t-span&&row.t<=front.t;
+    const chosen=new Set([front]);
+    for(const bucket of splitAttackBuckets.values()){
+      const {min,max}=bucket[side];
+      if(live(min))chosen.add(min);
+      if(live(max))chosen.add(max);
+    }
+    const baseline=splitRows.filter(live);
+    for(const r of baseline)if(front.t-r.t<=.90)chosen.add(r);
+    if(baseline.length)chosen.add(baseline[0]);
+    const rows=Array.from(chosen).sort((a,b)=>a.t-b.t),out=[];
+    let j=0;
+    for(const r of rows){
+      let prev=out.at(-1);
+      while(prev&&r.t-prev.t>.235){
+        while(j<baseline.length&&baseline[j].t<=prev.t)j++;
+        let pick=j;
+        while(pick+1<baseline.length&&baseline[pick+1].t<=prev.t+.235)pick++;
+        const next=baseline[pick];
+        if(!next||next.t>=r.t||next.t-prev.t>.235)break;
+        out.push(next);prev=next;j=pick+1;
+      }
+      out.push(r);
+    }
+    return out;
+  }
   function ensureSplit(){
     if(splitInput?.source===analysisInput&&splitInput)return splitInput;
     detachSplit();
@@ -6170,6 +6213,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     });
     if(rows.some(row=>!row))return;
     splitFront={t,rows};
+    rememberSplitAttacks(splitFront);
     if(!splitRows.length||t-splitRows.at(-1).t>=.075)splitRows.push(splitFront);
     while(splitRows.length&&(t-splitRows[0].t>span||splitRows.length>78))splitRows.shift();
   }
@@ -6304,7 +6348,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     c.strokeStyle='#3d5975';c.lineWidth=1;c.stroke();
     const front=splitFront?.t<=t+.025&&t-splitFront.t<=span?splitFront:null;
     renderPeakGuide(front,project,w,h,axis);
-    const trail=front?splitRows.filter(row=>row.t>=t-span&&row.t<=front.t):[];
+    const trail=front?measuredSplitTrail(front,t,Number(splitReversed)):[];
     if(front&&trail.at(-1)!==front)trail.push(front);
     if(trail.length){
       const strips=visibleRuns.map(([first,end])=>surfaceStrip(first,end,axis));
@@ -6318,7 +6362,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         drawSplitTicks(w,base,axis);
         return;
       }
-      const fallbackTrail=trail.filter((row,i)=>i%2===0||front.t-row.t<=1.25);
+      const fallbackTrail=trail;
       for(const sign of [-1,1]){
         const side=sign>0?Number(splitReversed):Number(!splitReversed);
         const slices=(sign>0?fallbackTrail:[front]).map(frame=>{
