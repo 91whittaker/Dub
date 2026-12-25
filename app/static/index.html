@@ -703,7 +703,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <p class="dv-preview-help">Change the dB, then tap Preview gain. Gain preview stays on this device and does not upload the file again.</p>
     </section>
 <section id="dubListen" hidden aria-label="Listening mode">
-  <article class="dl-panel dl-spectrum"><header><div><b>Spectrum</b><small> LIVE FREQUENCY</small></div><label>Channels <select id="dlChannel"><option value="sum">Mono sum</option><option value="stereo">Left / Right</option></select></label></header><canvas id="dlSpectrum" role="img" aria-label="Spectrum from 20 hertz to 20 kilohertz"></canvas><div class="dl-scale" aria-hidden="true"><span>20 Hz</span><span>100</span><span>500</span><span>2k</span><span>10k</span><span>20k</span></div></article>
+  <article class="dl-panel dl-spectrum"><header><div><b>Spectrum</b><small> LIVE FREQUENCY · dBFS</small></div><label>Channels <select id="dlChannel"><option value="sum">Mono sum</option><option value="stereo">Left / Right</option></select></label></header><canvas id="dlSpectrum" role="img" aria-label="Spectrum from 20 hertz to 20 kilohertz"></canvas><div class="dl-scale" aria-hidden="true"><span>20 Hz</span><span>100</span><span>500</span><span>2k</span><span>10k</span><span>20k</span></div></article>
   <article class="dl-panel"><header><b>Spectrogram, now</b><label>Colors <select id="dlPalette" aria-label="Spectrogram colors"><option value="warm">Warm</option><option value="blue">Blue</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option></select></label></header><canvas id="dlNow" role="img" aria-label="Scrolling mono spectrogram, bass at the bottom"></canvas></article>
   <article class="dl-panel"><header><b>Stereo phase</b><output id="dlCorrelation" aria-label="Stereo correlation">—</output></header><canvas id="dlPhase" role="img" aria-label="Mid and side stereo phase scope"></canvas></article>
   <article class="dl-panel dl-whole"><header><b>The whole song</b><small id="dlWholeStatus" role="status">Choose an audio file to see its full spectrum history.</small></header><canvas id="dlWhole" role="slider" tabindex="0" aria-label="Seek on whole-song spectrogram" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas><div class="dl-scale"><span>0:00</span><span id="dlDuration">—</span></div></article>
@@ -4608,13 +4608,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const dz=.37*(adaptiveHeightAt(next,x)-adaptiveHeightAt(previous,x))/Math.max(.012,(next.t-previous.t)/span);
     return [dx,dz];
   }
-  function captureFrontCyanBins(flat=false){
+  function captureFrontCyanBins(flat=false,rawDb=false){
     if(!ctx||!analyser||!bassAnalyser)return null;
     const raw=[];
     function read(data,step,lo,hi){
       for(let i=Math.max(1,Math.ceil(lo/step));i<Math.min(data.length,Math.ceil(hi/step));i++){
         const hz=i*step,db=data[i];
-        raw.push(hz,db===-Infinity?0:Number.isFinite(db)?(flat?spectrumLevel(db):trailHeight(spectrumLevel(db),hz)):NaN);
+        raw.push(hz,rawDb?db:db===-Infinity?0:Number.isFinite(db)?(flat?spectrumLevel(db):trailHeight(spectrumLevel(db),hz)):NaN);
       }
     }
     read(bassBins,ctx.sampleRate/bassAnalyser.fftSize,bassFloor,bassSplit);
@@ -7030,36 +7030,51 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const g=el.getContext('2d');g.setTransform(d,0,0,d,0,0);g.fillStyle='#0a1120';g.fillRect(0,0,w,h);
     return {g,w,h};
   }
+  // Web Audio's Blackman window has coherent gain .42. Its normalized
+  // FFT also splits a real sine across +f and -f. Reference the positive
+  // bins to a full-scale sine peak, not to the uncorrected FFT magnitude.
+  const listenDbFloor=-83,listenBinCorrection=-20*Math.log10(.42/2);
+  const listenLevel=db=>clip((db+listenBinCorrection-listenDbFloor)/-listenDbFloor);
   function listenStereoSpectrum(){
     const sp=ensureSplit();if(!sp)return [];
     return sp.taps.map((pair,side)=>{
       const r=[];
       for(const [j,lo,hi] of [[0,20,35],[1,35,90],[2,90,180],[1,180,20000.0001]]){
         const a=pair[j],buf=sp.bins[side][j],df=ctx.sampleRate/a.fftSize;a.getFloatFrequencyData(buf);
-        for(let i=Math.ceil(lo/df),end=Math.min(buf.length,Math.ceil(hi/df));i<end;i++)r.push(i*df,spectrumLevel(buf[i]));
+        for(let i=Math.ceil(lo/df),end=Math.min(buf.length,Math.ceil(hi/df));i<end;i++)r.push(i*df,buf[i]);
       }
       return r;
     });
   }
   function listenSpectrum(frame){
     const b=listenCanvas(listenUI.spectrum);if(!b)return;
-    const {g,w,h}=b,stereo=listenUI.channel.value==='stereo',rs=stereo?listenStereoSpectrum():[frame?.nativeFlat];
+    const {g,w,h}=b,stereo=listenUI.channel.value==='stereo',rs=stereo?listenStereoSpectrum():[frame?.nativeFlat?.length?captureFrontCyanBins(true,true):null];
     g.strokeStyle='#2a385080';g.lineWidth=1;g.beginPath();
     for(const x of listenTicks){g.moveTo(x*w,0);g.lineTo(x*w,h);}
-    for(let j=1;j<=4;j++){g.moveTo(0,j*h/4);g.lineTo(w,j*h/4);}g.stroke();
+    g.stroke();
     rs.forEach((raw,side)=>{
       const base=(side+1)*h/rs.length-9,amplitude=h/rs.length-22,color=side?'#beadff':'#8be7f2';
-      if(stereo){g.fillStyle=color;g.font='11px system-ui';g.fillText(side?'RIGHT':'LEFT',10,side*h/2+15);}
+      if(amplitude<=0)return;
+      const ticks=[0,-20,-40,-60,-80];
+      g.font='9px ui-monospace';g.textBaseline='middle';g.strokeStyle='#2a385080';g.beginPath();
+      for(const db of ticks){
+        const y=base-amplitude*(1-db/listenDbFloor);
+        g.moveTo(0,y);g.lineTo(w-27,y);
+      }
+      g.stroke();
+      if(stereo){g.fillStyle=color;g.font='11px system-ui';g.fillText(side?'RIGHT':'LEFT',10,side*h/2+7);}
       if(!raw?.length)return;
       const pix=new Float32Array(Math.max(1,Math.ceil(w))).fill(-1);
       for(let i=0;i<raw.length;i+=2){
         const x=Math.floor(Math.log(raw[i]/20)/Math.log(1000)*pix.length);
-        if(x>=0&&x<pix.length&&Number.isFinite(raw[i+1]))pix[x]=Math.max(pix[x],raw[i+1]);
+        if(x>=0&&x<pix.length&&!Number.isNaN(raw[i+1]))pix[x]=Math.max(pix[x],listenLevel(raw[i+1]));
       }
       let first=-1,last=-1;g.beginPath();
       for(let x=0;x<pix.length;x++){if(pix[x]<0)continue;const y=base-amplitude*pix[x];if(first<0){first=x;g.moveTo(x,y);}else g.lineTo(x,y);last=x;}
       if(last<0)return;
       g.strokeStyle=color;g.lineWidth=1.35;g.stroke();g.lineTo(last,base);g.lineTo(first,base);g.closePath();g.fillStyle=side?'#b296ff24':'#60d8f126';g.fill();
+      g.font='9px ui-monospace';g.textBaseline='middle';g.fillStyle='#c2d2e8';g.strokeStyle='#0a1120';g.lineWidth=3;
+      for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.strokeText(String(db),w-24,y);g.fillText(String(db),w-24,y);}
     });
   }
   let listenHeatColumns=new WeakMap();
