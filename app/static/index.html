@@ -4200,6 +4200,8 @@ function classifyScopeClip(e){
       ramp=wallSwatches(palette).map(c=>typeof c==='string'?c.split(',').map(Number):c.map(v=>Math.round(255*v)));
       splitWallRamps.set(palette,ramp);
     }
+    const blueTreble=palette===surfaceRaisedBlueRGB||palette===surfaceRaisedBluePigment;
+    const blueFrom=frequencyPosition(6500,axis),blueAt=frequencyPosition(11500,axis);
     let i=0;
     function levelAt(f){
       if(f<=x[0])return raw[1];
@@ -4213,7 +4215,19 @@ function classifyScopeClip(e){
     }
     function sample(_,f){
       const v=clip(levelAt(f)),k=(rainbow3D?v:.14+.86*v)*64,lo=Math.min(63,Math.floor(k)),u=k-lo,a=ramp[lo],b=ramp[lo+1];
-      return [Math.round(a[0]+(b[0]-a[0])*u),Math.round(a[1]+(b[1]-a[1])*u),Math.round(a[2]+(b[2]-a[2])*u)];
+      const rgb=[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u];
+      if(blueTreble&&blueAt>blueFrom){
+        // Keep the visible measured treble and its level contrast. Only
+        // steer the Blue front fill away from teal; do not tint white peaks.
+        const t=clip((f-blueFrom)/(blueAt-blueFrom)),w=.14*t*t*(3-2*t)*(1-clip((v-.78)/.18));
+        if(w>0){
+          const light=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
+          rgb[1]*=1-w;rgb[2]=Math.min(255,rgb[2]*(1+w));
+          const g=Math.min(255/Math.max(...rgb),light/(rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722));
+          for(let j=0;j<3;j++)rgb[j]*=g;
+        }
+      }
+      return rgb.map(Math.round);
     }
     return {sample,levelAt};
   }
@@ -5924,9 +5938,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   const splitActive=()=>splitEnabled&&useSurface&&!useColorSurface&&!flatMode&&!scopeMode;
   function detachSplit(){
     if(!splitInput)return;
-    const {source,stereo,divider,taps,muted}=splitInput;splitInput=null;
+    const {source,stereo,divider,taps,subTaps,muted}=splitInput;splitInput=null;
     try{source.disconnect(stereo);}catch(_){}
-    for(const node of [stereo,divider,...taps.flat(),muted])try{node.disconnect();}catch(_){}
+    for(const node of [stereo,divider,...taps.flat(),...subTaps,muted])try{node.disconnect();}catch(_){}
   }
   function clearSplit(){splitFront=null;splitRows=[];splitLastPaint=-Infinity;}
   function ensureSplit(){
@@ -5943,8 +5957,16 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }));
     source.connect(stereo);stereo.connect(divider);muted.connect(ctx.destination);
     const bins=taps.map(pair=>pair.map(a=>new Float32Array(a.frequencyBinCount)));
-    const axis=Object.freeze({lo:ctx.sampleRate/lowFFT,hi:(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize});
-    return splitInput={source,stereo,divider,taps,muted,bins,axis,ready:ctx.currentTime+lowFFT/ctx.sampleRate};
+    // Only the deep sub-bass gets a longer measurement window. Keep the
+    // original hit timing and measured values at and above 20 Hz.
+    const subSize=lowFFT<32768?lowFFT*2:0;
+    const subTaps=subSize?taps.map((pair,channel)=>{
+      const a=ctx.createAnalyser();a.fftSize=subSize;a.smoothingTimeConstant=.25;
+      divider.connect(a,channel);a.connect(muted);return a;
+    }):[];
+    const subBins=subTaps.map(a=>new Float32Array(a.frequencyBinCount));
+    const axis=Object.freeze({lo:ctx.sampleRate/(subSize||lowFFT),hi:(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize});
+    return splitInput={source,stereo,divider,taps,subTaps,muted,bins,subBins,axis,ready:ctx.currentTime+lowFFT/ctx.sampleRate,subReady:ctx.currentTime+(subSize||lowFFT)/ctx.sampleRate};
   }
   function sampleSplit(t){
     if(!splitActive())return;
@@ -5953,8 +5975,19 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const rows=g.taps.map((pair,side)=>{
       const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
       let coarse=0,mid=0,treble=0;
+      const sub=g.subTaps[side],useSub=!!sub&&ctx.currentTime>=g.subReady;
+      if(sub){
+        const step=ctx.sampleRate/sub.fftSize,deep=g.subBins[side];
+        if(useSub)sub.getFloatFrequencyData(deep);
+        // Before the long window fills, retain the normal bass geometry.
+        if(useSub)for(let i=1;i<deep.length&&i*step<20;i++){
+          const db=deep[i],level=Number.isFinite(db)?spectrumLevel(db):0;
+          raw.push(i*step,level);v[0]=Math.max(v[0],level);
+          if(Number.isFinite(db)&&level>0&&db>=(deep[i-1]??-Infinity)&&db>(deep[i+1]??-Infinity))candidates.push([i*step,db]);
+        }
+      }
       for(let j=0;j<2;j++){
-        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:g.axis.lo,hi=j?g.axis.hi+1e-8:bassSplit;
+        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:useSub?20:step,hi=j?g.axis.hi+1e-8:bassSplit;
         a.getFloatFrequencyData(bins);
         for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
           const hz=i*step,db=bins[i],level=Number.isFinite(db)?spectrumLevel(db):0;
@@ -6185,7 +6218,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     raf=0;
     if(!viewerRunning()||document.hidden||!visible) return;
     const t=viewerTime();
-    if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
+    if(refreshAfterSeek||t<last){clear();if(splitInput?.subTaps.length)splitInput.subReady=ctx.currentTime+splitInput.subTaps[0].fftSize/ctx.sampleRate;refreshAfterSeek=false;}
     recordScope(t);
     let attackNow=false,sampled=false;
     if(t-last>=frameGap-.003){
