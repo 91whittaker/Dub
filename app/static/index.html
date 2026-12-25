@@ -3542,7 +3542,7 @@ function classifyScopeClip(e){
         const gl=r.getContext(),software=isSoftware(gl);
         const edgeAA=Boolean(gl.getContextAttributes()?.antialias);
         r.setClearColor(0,0);
-        const maxV=62000,maxI=370000,G=new T.BufferGeometry(), attrs={};
+        const maxV=65000,maxI=370000,G=new T.BufferGeometry(), attrs={};
         for(const name of ['position','normal','pigment']){
           attrs[name]=new T.BufferAttribute(new Float32Array(maxV*3),3).setUsage(T.DynamicDrawUsage);
           G.setAttribute(name,attrs[name]);
@@ -4213,7 +4213,7 @@ function classifyScopeClip(e){
       const u=(f-x[i])/(x[i+1]-x[i]);
       return raw[2*i+1]+(raw[2*i+3]-raw[2*i+1])*u;
     }
-    function sample(_,f){
+    function sample(_,f,markBass=false){
       const v=clip(levelAt(f)),k=(rainbow3D?v:.14+.86*v)*64,lo=Math.min(63,Math.floor(k)),u=k-lo,a=ramp[lo],b=ramp[lo+1];
       const rgb=[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u];
       if(blueTreble&&blueAt>blueFrom){
@@ -4225,6 +4225,19 @@ function classifyScopeClip(e){
           rgb[1]*=1-w;rgb[2]=Math.min(255,rgb[2]*(1+w));
           const g=Math.min(255/Math.max(...rgb),light/(rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722));
           for(let j=0;j<3;j++)rgb[j]*=g;
+        }
+      }
+      if(markBass&&blueTreble){
+        // A narrow, low-contrast ink line centered on each actual live
+        // bass bin. This reveals adjacent measurements inside a solid fill;
+        // it never creates vertices, raises heights, or paints silent bins.
+        const j=f-x[i]<=x[i+1]-f?i:i+1,level=raw[2*j+1],hz=raw[2*j];
+        const spacing=Math.min(x[j+1]===undefined?Infinity:x[j+1]-x[j],j===0?Infinity:x[j]-x[j-1]);
+        const width=Math.min(.00125,spacing*.24);
+        if(hz<=250&&level>.015&&f>=x[0]&&Math.abs(f-x[j])<width){
+          const amount=.24*clip(1-Math.abs(f-x[j])/width)*clip(level/.18)*clip((260-hz)/100);
+          const ink=[119,195,252];
+          for(let c=0;c<3;c++)rgb[c]+=(Math.max(rgb[c],ink[c])-rgb[c])*amount;
         }
       }
       return rgb.map(Math.round);
@@ -4261,7 +4274,7 @@ function classifyScopeClip(e){
       const model=splitWallInk(frame,palette),words=new Uint32Array(texture.image.data.buffer),n=words.length;
       let changed=false;
       for(let i=0;i<n;i++){
-        const [r,g,b]=model.sample(0,(i+.5)/n);
+        const [r,g,b]=model.sample(0,(i+.5)/n,true);
         const next=(wallLittleEndian?(r|g<<8|b<<16|0xff000000):(r<<24|g<<16|b<<8|255))>>>0;
         if(words[i]!==next){words[i]=next;changed=true;}
       }
@@ -6004,7 +6017,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           }
         }
       }
-      const observed=measuredProfile(raw,440,2,g.axis,250);
+      const observed=measuredProfile(raw,480,2,g.axis,250);
       if(!observed)return null;
       const profile={x:observed.x,h:observed.h};
       candidates.sort((a,b)=>b[1]-a[1]);
@@ -6201,6 +6214,17 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         }
         c.restore();
         const trace=front.rows[side].raw;
+        if(!colorRampSelected()){
+          c.beginPath();
+          for(let j=0;j<trace.length&&trace[j]<=250;j+=2){
+            const hz=trace[j],level=trace[j+1];
+            if(level<=.015)continue;
+            const x=frequencyPosition(hz,axis),A=planePoint(x),B=project(x,age,level,sign<0);
+            if(Math.abs(B[1]-A[1])<1.5)continue;
+            c.moveTo(...A);c.lineTo(...B);
+          }
+          c.strokeStyle='rgba(119,195,252,.15)';c.lineWidth=.7;c.stroke();
+        }
         c.beginPath();
         if(frontCyanPreview){
           for(let j=2;j<trace.length;j+=2)if(Math.max(trace[j-1],trace[j+1])>0)
