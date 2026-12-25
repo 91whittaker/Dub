@@ -5791,7 +5791,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const links=Array.from({length:7},()=>new Path2D());
     let prev=null,last=-Infinity,slot=0,drawnSlot=-1;
     for(const frame of frames){
-      if(frame.t<t-wireSpan||frame.t>t+.001)continue;
+      if(frame===frames.at(-1)||frame.t<t-wireSpan||frame.t>t+.001)continue;
       const stored=wireProfiles.get(frame);if(!stored)continue;
       const row=stored.levels;
       const age=Math.max(0,t-frame.t),a=clip(age/wireSpan);
@@ -5801,7 +5801,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(take===drawnSlot)continue;
       drawnSlot=take;
       if(frame.t-last>.22)prev=null;
-      const alpha=(1-a)**1.4*Math.min(1,a*13);
+      // Now is drawn separately at full strength. Each measured history
+      // layer behind it gets progressively lighter; no age-based rebound.
+      const alpha=(1-a)**1.62;
       const bucket=alpha>.015?Math.max(1,Math.round(alpha*6)):0;
       const P=wireProjectedRows[slot];slot=1-slot;
       const zoom=1-taper*a,zY=home-depth*a,zHeight=rise*zoom;
