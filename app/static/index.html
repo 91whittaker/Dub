@@ -3209,9 +3209,18 @@ function classifyScopeClip(e){
     summaryStatus.textContent='Measuring the full file on this device…';
     let url;
     try{
-      const decoder=new Offline(1,1,48000);
+      // Use the native file rate when the header probe has identified it.
+      // Playback is independent of this short, bounded metadata wait.
+      const limit=performance.now()+500;
+      while(epoch===summaryEpoch&&nativeClip?.file===file&&nativeClip.ready===null&&performance.now()<limit)
+        await new Promise(resolve=>setTimeout(resolve,25));
+      if(epoch!==summaryEpoch)return;
+      const rateHint=nativeClip?.file===file&&nativeClip.ready===true?nativeClip.rate:0;
+      const atSourceRate=Number.isInteger(rateHint)&&rateHint>=8000&&rateHint<=192000&&dur()*rateHint*2<=32_000_000;
+      const decoder=new Offline(1,1,atSourceRate?rateHint:48000);
       const decoded=await decoder.decodeAudioData(await file.arrayBuffer());
       if(epoch!==summaryEpoch)return;
+      const sourceRateVerified=atSourceRate&&decoded.sampleRate===rateHint;
       if(decoded.numberOfChannels>2||decoded.duration>300.25)throw Error('Only mono or stereo clips up to 5 minutes can be summarized.');
       url=URL.createObjectURL(new Blob([summaryWorkerSource],{type:'text/javascript'}));
       const worker=new window.Worker(url);summaryWorker=worker;
@@ -3220,7 +3229,7 @@ function classifyScopeClip(e){
         summaryWorker=null;
         if(data.error){summaryStatus.textContent=data.error;return;}
         summaryResult=data;summaryValues.hidden=false;
-        summaryStatus.textContent=exactTime(data.duration)+' analyzed · '+(data.channels===1?'mono':'stereo');
+        summaryStatus.textContent=exactTime(data.duration)+' analyzed · '+(data.channels===1?'mono':'stereo')+' · '+(decoded.sampleRate/1000)+' kHz '+(sourceRateVerified?'(source rate)':'(decoded rate)');
         summaryI.textContent=asLufs(data.integrated);
         summaryM.textContent=asLufs(data.finalM);
         summaryS.textContent=asLufs(data.finalS);
