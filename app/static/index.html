@@ -4265,6 +4265,13 @@ function classifyScopeClip(e){
           if(Math.abs(x[k]-f)<pixel*.53)
             opacity=Math.max(opacity,.25+.75*clip((.53-Math.abs(x[k]-f)/pixel)/.20));
         }
+        if(opacity===.25&&f<frequencyPosition(6,axis)){
+          // Faint, screen-space hatching within already energized coverage.
+          // Never changes the height, peak selection, or measured strikes.
+          const cell=f/(pixel*2.35);
+          const distance=Math.abs(cell-Math.round(cell))*pixel*2.35;
+          opacity+=.17*clip((pixel*.42-distance)/(pixel*.19));
+        }
         return opacity;
       }
       const j=f-x[i]<=x[i+1]-f?i:i+1;
