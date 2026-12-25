@@ -5645,14 +5645,80 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const bend=(x1-x0)*.26,depth=(y1-y0)*.42;
     path.moveTo(x0,y0);path.bezierCurveTo(x0+bend,y0+depth,x1-bend,y1-depth,x1,y1);
   }
+  // WhoGotBarz blue horizon: original scene palette, vertically textured
+  // light band, and actual perspective floor; no logo or additional horizon.
+  const wgbWireCore='143 234 255',wgbWireUpper='36 131 255',wgbWireLower='214 142 255';
+  let wireBandMemo=null,wireBendMemo=null;
+  function paintWgbWireSky(w,h,hy){
+    const fill=(g,x,y,ww,hh)=>{c.fillStyle=g;c.fillRect(x,y,ww,hh);};
+    const stops=(g,pairs)=>{for(const [at,color] of pairs)g.addColorStop(at,color);return g;};
+    fill(stops(c.createLinearGradient(0,0,0,hy),[[0,'#17162e'],[.78,'#361451'],[.94,'#31137c'],[1,'#16275a']]),0,0,w,hy);
+    fill(stops(c.createLinearGradient(0,hy,0,h),[[0,'#251348'],[.23,'#100e2c'],[1,'#070813']]),0,hy,w,h-hy);
+  }
+  function wgbWireBand(w,h,home,rise,shape,spans){
+    const d=c.getTransform().a,bandHeight=Math.max(34,Math.min(64,innerHeight*.08)),centerX=w<=660?.5:.63;
+    const textureKey=[w,d,bandHeight,centerX].join(':');
+    if(wireBandMemo?.key!==textureKey){
+      const bandTexture=document.createElement('canvas');bandTexture.width=Math.max(1,Math.round(w*d));bandTexture.height=Math.ceil(bandHeight*d);
+      const g=bandTexture.getContext('2d'),B=bandTexture.height,W=bandTexture.width;
+      const rgba=(v,alpha)=>'rgb('+v+' / '+alpha+')';
+      const linear=g.createLinearGradient(0,0,0,B);
+      for(const [at,color,alpha] of [[0,wgbWireUpper,0],[.29,wgbWireUpper,.26],[.47,wgbWireUpper,.67],[.495,wgbWireCore,1],[.51,wgbWireCore,1],[.55,wgbWireLower,.54],[1,wgbWireLower,0]])linear.addColorStop(at,rgba(color,alpha));
+      g.fillStyle=linear;g.fillRect(0,0,W,B);
+      const rx=W*Math.max(centerX,1-centerX)*Math.SQRT2,ry=B*.51*Math.SQRT2;
+      g.translate(W*centerX,B*.51);g.scale(rx,ry);
+      const glow=g.createRadialGradient(0,0,0,0,0,1);glow.addColorStop(0,rgba(wgbWireLower,.50));glow.addColorStop(.36,rgba(wgbWireLower,0));
+      g.fillStyle=glow;g.fillRect(-W*centerX/rx,-B*.51/ry,W/rx,B/ry);
+      wireBandMemo={key:textureKey,bandTexture};wireBendMemo=null;
+    }
+    const all=spans.length===1&&spans[0][0]<=0&&spans[0][1]>=1;
+    const key=textureKey+':'+h+':'+home+':'+rise+':'+spans.join(';');
+    if(wireBendMemo?.key!==key||wireBendMemo.points!==shape.contour){
+      const bandTexture=wireBandMemo.bandTexture,W=bandTexture.width,B=bandTexture.height;
+      const plane=wireBendMemo?.plane??document.createElement('canvas');
+      plane.width=W;plane.height=Math.max(1,Math.round((rise+bandHeight+2)*d));
+      const g=plane.getContext('2d');g.setTransform(d,0,0,d,0,0);
+      const origin=home-rise-bandHeight*.5;
+      const bands=[];
+      let points=[];
+      const raw=shape.contour;
+      if(all)points.push(0,0);
+      for(let j=0;j<raw.length;j+=3){
+        if(!all&&raw[j+2]&&points.length){bands.push(points);points=[];}
+        points.push(raw[j],raw[j+1]);
+      }
+      if(all)points.push(1,0);
+      if(points.length)bands.push(points);
+      const scale=W/w;
+      for(const path of bands){
+        if(path.length<4)continue;
+        let lx=0,ly=0,rx=path[0]*w,ry=path[1]*rise,k=2;
+        const step=()=>{lx=rx;ly=ry;rx=path[k++]*w;ry=path[k++]*rise;};
+        step();
+        const end=Math.min(W,Math.floor(path[path.length-2]*W+.5));
+        for(let px=Math.max(0,Math.floor(path[0]*W));px<end;px++){
+          const x=(px+.5)/scale;
+          while(x>rx&&k<path.length)step();
+          const mix=rx>lx?Math.max(0,Math.min(1,(x-lx)/(rx-lx))):0;
+          g.drawImage(bandTexture,px,0,1,B,px/scale,rise-(ly+(ry-ly)*mix),1/scale,B/d);
+        }
+      }
+      wireBendMemo={key,points:shape.contour,plane,origin,d};
+    }
+    const {plane,origin,d:factor}=wireBendMemo;
+    c.drawImage(plane,0,origin,w,plane.height/factor);
+  }
   function paintFastWire(w,h,t,frames){
     // Same normalized projection as WhoGotBarz, keeping Dub's full 20 Hz–20 kHz width.
     const axis=spectrumAxis(),edges=spectrumEdges,home=h*(w<=660?.75:.77);
+    const ended=audio.ended&&!micActive()&&seekPreview===null;
+    if(ended){frames=[];if(wireSeen)clearWireDust();}
     const rise=Math.min(h*.115,w*.20,95),depth=Math.min(h*.25,w*.34,200),taper=.62;
     const spans=visibleRuns.map(([a,b])=>[edges[a],edges[b]]);
     const ratio=Math.min(1.6,devicePixelRatio||1);
     const columns=Math.max(1,Math.min(2200,Math.ceil(w*ratio)));
     const palette=colorRampSelected()?selectedSpectrumRGB():null;
+    if(!palette)paintWgbWireSky(w,h,home);
     const contourKey=w+':'+h+':'+columns+':'+spans.join(';')+':'+(rainbow3D?'rainbow':heat3D?'heat':'blue');
     const contourOf=profile=>wireContour(profile,w,h,rise,spans,contourKey,columns,ratio,palette);
     const isVisible=x=>spans.some(([a,b])=>x>=a&&x<=b);
@@ -5665,7 +5731,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const cx=w*(w<=660?.5:.63),floor=h-home,gap=Math.max(20,Math.min(63,w/19)),N=Math.ceil(w*1.48/gap);
     const floorTint=c.createLinearGradient(0,home,0,h);
     floorTint.addColorStop(0,'#c675f8');floorTint.addColorStop(.23,'#ad4af5');floorTint.addColorStop(1,'#9e49ec');
-    c.strokeStyle=palette?'#486783':floorTint;c.globalAlpha=palette?.40:.67;c.lineWidth=w<=660?.75:.95;c.beginPath();
+    c.strokeStyle=palette?'#486783':floorTint;c.globalAlpha=palette?.40:1;c.lineWidth=w<=660?.75:.95;c.beginPath();
     for(let i=-N;i<=N;i++){const x=i*gap;line([cx+x*.22,home],[cx+x,h]);}
     c.stroke();
     for(let i=2;i<=19;i++){
@@ -5717,11 +5783,12 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       c.strokeStyle=palette?'#7393ae':'#b183f9';c.globalAlpha=i/6*.28;c.lineWidth=.68;c.stroke(links[i]);
     }
     c.globalAlpha=1;
-    if(latestWaterfallCapture?.raw?.length&&latestWaterfallCapture.frame===frames.at(-1)){
+    if(!ended&&latestWaterfallCapture?.raw?.length&&latestWaterfallCapture.frame===frames.at(-1)){
       const raw=latestWaterfallCapture.raw;
       const stored=wireProfiles.get(latestWaterfallCapture.frame);
       if(stored){
       const shape=contourOf(stored);
+      if(palette){
       const key=[shape.contour,w,h,palette];
       let ridge=wireRidgeMemo?.key.every((v,i)=>v===key[i])?wireRidgeMemo.path:null;
       if(!ridge){
@@ -5734,16 +5801,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         wireRidgeMemo={key,path:ridge,colors:palette?wirePalettePaths(v,(x,h)=>project(x,0,h)):null};
       }
       c.lineJoin='round';
-      if(palette){
         c.lineWidth=1.45;c.globalAlpha=1;c.save();c.lineCap='round';
         wireStrokePalette(c,wireRidgeMemo.colors,palette);c.restore();
       }else{
-        c.save();
-        c.shadowColor='#b477f4';c.shadowBlur=7;
-        c.strokeStyle=tint;c.lineWidth=3.5;c.globalAlpha=.26;c.stroke(ridge);
-        c.shadowBlur=0;c.strokeStyle=tint;c.lineWidth=1.55;c.globalAlpha=1;c.stroke(ridge);
-        c.restore();
-        c.globalAlpha=1;
+        wgbWireBand(w,h,home,rise,shape,spans);
       }
       }
       if(!palette)paintWireDust(c,t,latestWaterfallCapture.frame,raw,axis,project,w,h,spans);
@@ -5757,7 +5818,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const y=Math.max(8,Math.min(h-18,pt[1]+(age?1:12)));
       c.fillText(age?('−'+age+' s'):'Now',x,y);
     }
-    if(!frames.length){c.textAlign='center';c.fillText('Play audio to build the wireframe',w/2,h*.56);}
+    if(!frames.length&&!ended){c.textAlign='center';c.fillText('Play audio to build the wireframe',w/2,h*.56);}
     c.restore();if(!viewerRunning())paintLevel(t,frames);
   }
   function paint() {
