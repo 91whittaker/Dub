@@ -4213,7 +4213,7 @@ function classifyScopeClip(e){
     const blueTreble=palette===surfaceRaisedBlueRGB||palette===surfaceRaisedBluePigment;
     let i=0;
     function levelAt(f){
-      if(f<=x[0]){i=0;return raw[1];}
+      if(f<=x[0]){i=0;return f<x[0]?0:raw[1];}
       if(f>=x[n-1]){i=Math.max(0,n-2);return raw[2*n-1];}
       if(f<x[i])i=0;
       // Use the true adjacent measured vertices, not empty fixed-width
@@ -4236,6 +4236,7 @@ function classifyScopeClip(e){
       return peak;
     }
     function sample(_,f,pixel=0){
+      if(f<x[0])return ramp[0];
       if(blueTreble)return ramp[raisedPigmentIndex(bandLevel(f,pixel))];
       const v=clip(levelAt(f)),k=(rainbow3D?v:.14+.86*v)*64,lo=Math.min(63,Math.floor(k)),u=k-lo,a=ramp[lo],b=ramp[lo+1];
       return [Math.round(a[0]+(b[0]-a[0])*u),Math.round(a[1]+(b[1]-a[1])*u),Math.round(a[2]+(b[2]-a[2])*u)];
@@ -4243,6 +4244,7 @@ function classifyScopeClip(e){
     let linePixel=0,strands=[];
     function coverageAt(f,pixel){
       if(!blueTreble||!pixel||!n)return 1;
+      if(f<x[0])return 0;
       levelAt(f);
       if(f<frequencyPosition(20,axis)){
         if(pixel!==linePixel){
@@ -6027,28 +6029,32 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }):[];
     const subBins=subTaps.map(a=>new Float32Array(a.frequencyBinCount));
     const axis=Object.freeze({lo:ctx.sampleRate/(subSize||lowFFT),hi:(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize});
-    return splitInput={source,stereo,divider,taps,subTaps,muted,bins,subBins,axis,ready:ctx.currentTime+lowFFT/ctx.sampleRate,subReady:ctx.currentTime+(subSize||lowFFT)/ctx.sampleRate};
+    return splitInput={source,stereo,divider,taps,subTaps,muted,bins,subBins,axis,ready:ctx.currentTime+.028,subReady:ctx.currentTime+(subSize||lowFFT)/ctx.sampleRate};
   }
   // Use only this file's decoded low-frequency measurements into the raised
   // stereo view. Worker output stays in memory; no new upload or playback path.
-  let deepFileEpoch=0,deepBassJob=null,deepBassCache=null;
-  const deepBassAnalysisFloor=20,deepBassScale=20*Math.log10(.42/2);
+  let deepFileEpoch=0,deepBassJob=null,deepBassCache=null,deepBassSource=null;
+  const deepBassAnalysisFloor=20,deepBassScale=20*Math.log10(.42/2),
+    deepBassDecodeRate=8000,deepBassStep=8000/(Math.floor(8000/256)*2048);
   function resetDeepBass(){
     deepFileEpoch++;
     deepBassJob?.terminate();
-    deepBassJob=null;deepBassCache=null;
+    deepBassJob=null;deepBassCache=null;deepBassSource=null;
   }
   function queueDeepBass(file,source){
     const generation=deepFileEpoch;
     const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
-    if(!Offline||!window.Worker||file.size>64*1024*1024)return;
+    if(!Offline||!window.Worker||file.size>64*1024*1024||!(dur()>8.1&&dur()<=900))return;
+    // Fix the loaded file's ruler before the first visible row. A shorter
+    // live measurement can leave that area's data unavailable, not move it.
+    deepBassSource=source;
     setTimeout(async()=>{
-      if(generation!==deepFileEpoch||source!==objectURL||!(dur()>8.1&&dur()<=900))return;
+      if(generation!==deepFileEpoch||source!==objectURL)return;
       let url;
       try{
         // This monitor only analyzes <20 Hz. 8 kHz decoded PCM drastically
         // reduces memory and leaves a large anti-alias margin for that band.
-        const decoded=await new Offline(1,1,8000).decodeAudioData(await file.arrayBuffer());
+        const decoded=await new Offline(1,1,deepBassDecodeRate).decodeAudioData(await file.arrayBuffer());
         if(generation!==deepFileEpoch||source!==objectURL||decoded.duration>901||decoded.numberOfChannels>2)return;
         url=URL.createObjectURL(new Blob([deepBassWorkerSource],{type:'text/javascript'}));
         const worker=new Worker(url);
@@ -6082,7 +6088,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const g=ensureSplit();
     if(!g||ctx.currentTime<g.ready)return;
     const cached=cachedDeepBass(t);
-    const lo=cached?.row>=0?cached.cache.step:g.axis.lo;
+    const fileAxis=deepBassSource&&audio.currentSrc===deepBassSource&&!activeSignal&&!micActive();
+    const lo=fileAxis?deepBassStep:g.axis.lo;
     if(splitFront&&splitFront.rows[0].frame.splitAxis.lo!==lo)clearSplit();
     const anchor=6;
     const axis=lo===g.axis.lo?g.axis:g.deepAxis??=Object.freeze({lo,hi:g.axis.hi,transition:{
