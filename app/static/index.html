@@ -680,6 +680,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </section>
     <div class="dv-region-tools">
       <button id="dubInspectPeaks" type="button" hidden aria-controls="dubPeakInspector">Inspect peaks</button>
+      <button id="dubRaiseFromFlat" type="button" aria-controls="dubViewerCanvas" hidden>Raised 3D</button>
       <button id="dubRegionSnapshot" type="button" aria-pressed="false" aria-controls="dubViewerCanvas" hidden disabled>Snapshot</button>
       <button id="dubRegionZoom" type="button" hidden>Zoom selection</button>
       <button id="dubRegionUnzoom" type="button" hidden>Reset zoom</button>
@@ -2226,10 +2227,14 @@ function classifyScopeClip(e){
     flatCompareFrame=null;flatControls();paint();
   }
   function openRaisedFromSpectrum(){
-    if(!flatMode||regionView)return;
+    if((!flatMode&&!useColorSurface)||regionView)return;
     flatCompareFrame=null;surfaceFlatMode=false;
     views.value='depth-surface';
     selectView();
+  }
+  function openFlattenedFromSpectrum(){
+    if(!flatMode||regionView)return;
+    surfaceFlatMode=true;views.value='depth-surface';selectView();
   }
   function openSpectrumFromFlat(liveOnly=false){
     if(!useColorSurface)return;
@@ -2315,7 +2320,7 @@ function classifyScopeClip(e){
       const start=flatSwipe;flatSwipe=null;
       const dx=Math.abs(e.clientX-start.x),dy=Math.abs(e.clientY-start.y);
       const tap=!start.moved&&e.timeStamp-start.t<=depthTapTime&&Math.hypot(dx,dy)<depthTapSlop;
-      if(start.from2D){if(tap)openRaisedFromSpectrum();return;}
+      if(start.from2D){if(tap)openFlattenedFromSpectrum();return;}
       if(!useColorSurface)return;
       if(dx>=40&&dx>=1.5*dy)openSpectrumFromFlat();
       else if(tap)openSpectrumFromFlat(true);
@@ -2338,7 +2343,7 @@ function classifyScopeClip(e){
   });
   canvas.addEventListener('keydown',e=>{
     if(flatMode&&!regionView&&(e.key==='Enter'||e.key===' ')&&!e.repeat){
-      e.preventDefault();openRaisedFromSpectrum();return;
+      e.preventDefault();openFlattenedFromSpectrum();return;
     }
     if(useColorSurface){
       if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
@@ -2365,7 +2370,8 @@ function classifyScopeClip(e){
     engageDepth();e.preventDefault();paint();
   });
 
-  const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot');
+  const regionLegend=byId('dubRegionLegend'),regionSnapshot=byId('dubRegionSnapshot'),raiseFromFlat=byId('dubRaiseFromFlat');
+  raiseFromFlat.addEventListener('click',openRaisedFromSpectrum);
   const zoom2D=byId('dubRegionZoom'),unzoom2D=byId('dubRegionUnzoom'),
     color2D=byId('dub2DColorKey'),color3D=byId('dub3DColorKey');
   zoom2D.addEventListener('click',()=>{
@@ -2444,7 +2450,7 @@ function classifyScopeClip(e){
     if(!canRotate&&depthExplore)resetDepth();
     depthTools.hidden=!canRotate&&!useColorSurface;
     const gestureHint=scopeMode?(scopeTraceOnly?'Tap to return to 3D history.':'Tap at the centered angle for a single waveform. Drag to rotate; tap again to reset the camera.'):useColorSurface
-      ?'Swipe sideways (or press Left or Right) for 2D Spectrum. Tap to return to raised.'
+      ?'Tap to switch to live HD 2D.'
       :useSurface
       ?'Swipe to rotate. Two fingers to pan or zoom. Tap to reset, or switch raised/flat at the default angle.'
       :'Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.';
@@ -2462,6 +2468,7 @@ function classifyScopeClip(e){
     spectrumStage.classList.toggle('dv-frequency-buttons-3d',!flatMode);
     spectrumStage.classList.toggle('dv-polished-surface',useSurface);
     spectrumAngleKey.hidden=!angled;
+    raiseFromFlat.hidden=frozen||(!flatMode&&!useColorSurface);
     regionSnapshot.hidden=!flatMode;
     regionSnapshot.setAttribute('aria-pressed',String(frozen));
     regionSnapshot.textContent=frozen?'Resume live':'Snapshot';
@@ -2480,7 +2487,7 @@ function classifyScopeClip(e){
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
     canvas.setAttribute('aria-label',scopeMode?(scopeTraceOnly?'Single waveform. Milliseconds across, amplitude from minus one to plus one. Tap or press Enter for 3D history.':'3D oscilloscope with waveform history. Tap or press Enter at the centered angle for the single waveform.'):frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
-      :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter to return to raised 3D.'
+      :flatMode?'Detailed live 2D spectrogram: time left to right, logarithmic frequency from bass at bottom to treble at top. Tap or press Enter for the scrolling flattened surface.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :useColorSurface?'Flat 3D spectrogram: bass to treble, six seconds of scrolling time. Tap or press Enter for the detailed live 2D spectrogram.'
       :depthExplore?'Interactive frequency waterfall camera'
@@ -2488,7 +2495,7 @@ function classifyScopeClip(e){
       :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.'
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
-    if(flatMode&&!regionBounds()&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Tap for 3D, or use Snapshot to freeze and zoom.';
+    if(flatMode&&!regionBounds()&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Tap for the flattened surface, or use Snapshot to freeze and zoom.';
     if(flatMode&&flatCompareFrame){
       regionInfo.textContent='Frozen flat 3D picture at '+exactTime(flatCompareFrame.t)+' · Original axes · Audio keeps playing';
       regionSnapshot.disabled=false;regionSnapshot.textContent='Show live 2D';
