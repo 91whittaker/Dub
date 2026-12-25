@@ -3948,7 +3948,7 @@ function classifyScopeClip(e){
     if(delta<-.001||delta>.130)return; // Do not carry the mesh across a playback jump.
     // Apply the playback pacing limit to fresh meshes as well as sliding meshes.
     // Immediate non-playback paints (seek, camera, resizing, view changes) still bypass it.
-    if(!force&&now-g.lastPresent<(g.software?45:24))return;
+    if(!force&&now-g.lastPresent<(g.software?33:16))return;
     g.slide.value=Math.max(0,delta);
     try{
       if(g.unwarpPlane)presentUnwarpedSurface(g,g.unwarpPlane,time);
@@ -4741,7 +4741,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       let run=[],previousFrame=null,previousSlot=null;
       const series=splitStage?.frames[side]??frames,tip=series.at(-1);
       const input=series===history&&surfaceHalo.length?surfaceHalo.concat(series):series;
-      const bucket=surfaceGPU.software?.096:.075; // Absolute audio-time phase, never age-based.
+      const bucket=surfaceGPU.software?.050:1/30; // Absolute audio-time phase, never age-based.
       for(let i=0;i<input.length;i++){const f=input[i];
         if(!Number.isFinite(f.t)||f.t<t-span-.235||f.t>t+.001)continue;
         const gap=previousFrame&&f.t-previousFrame.t>(splitStage?.30:.18);
@@ -5100,7 +5100,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         }
         previousTime=f.t;
         const age=taperPreview&&f===latestFrame?0:Math.max(0,t-f.t);
-        const step=age>3?.180:age>1.5?.120:.060;
+        const step=age>3?.120:age>1.5?.075:1/30;
         const ceilingEdge=!colorOnly&&!colorRampSelected()&&surfaceCeilingTransition(previousMeasured,f);
         if(f.t-lastDrawn>=step||ceilingEdge||f===latestFrame){run.push({f,age});lastDrawn=f.t;}
         previousMeasured=f;
@@ -6250,8 +6250,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(rows.some(row=>!row))return;
     splitFront={t,rows};
     rememberSplitAttacks(splitFront);
-    if(!splitRows.length||t-splitRows.at(-1).t>=.075)splitRows.push(splitFront);
-    while(splitRows.length&&(t-splitRows[0].t>span||splitRows.length>78))splitRows.shift();
+    if(!splitRows.length||t-splitRows.at(-1).t>=1/30-.003)splitRows.push(splitFront);
+    while(splitRows.length&&(t-splitRows[0].t>span||splitRows.length>190))splitRows.shift();
   }
   function updateSplitControls(){
     const raised=useSurface&&!useColorSurface&&!flatMode&&!scopeMode,active=splitActive();
@@ -6538,7 +6538,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const blueWallKick=liveGpu&&surfaceKickPending&&surfaceWallFront&&!useColorSurface&&!colorRampSelected();
     const buildGap=liveGpu?(surfaceKickPending
       ?(surfaceGPU.software?(blueWallKick?.024:.035):(blueWallKick?.016:.022))
-      :(surfaceGPU.software?.062:.039)):Infinity;
+      :(surfaceGPU.software?.050:1/30)):Infinity;
     const wallGPU=liveGpu&&surfaceWallFront&&!useColorSurface&&!colorRampSelected()?surfaceGPU:null;
     const clock=wallGPU?performance.now():0;
     if(wallGPU){
@@ -6546,8 +6546,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       // keep their existing rates, including when SwiftShader/Safari is busy.
       const gap=clock-(wallGPU.wallRAF??clock);
       wallGPU.wallRAF=clock;
-      wallGPU.wallSlow=gap>24&&gap<150?(wallGPU.wallSlow??0)+1:0;
-      if(wallGPU.wallSlow>=2)wallGPU.wallBlockedUntil=clock+600;
+      wallGPU.wallSlow=gap>40&&gap<150?(wallGPU.wallSlow??0)+1:0;
+      if(wallGPU.wallSlow>=2)wallGPU.wallBlockedUntil=clock+200;
     }
     // Never draw a prospective sample: this RAF must just have measured it.
     const wallFresh=Boolean(wallGPU&&sampled&&clock>=(wallGPU.wallBlockedUntil??0)&&t>lastClothPaint);
@@ -6556,7 +6556,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       lastPaint=t;
       syncVisibleLufsRail(t,history);
       if(regionView){if(loudnessView())paintLevel(t,history);}
-      else if(splitActive()){if(t-splitLastPaint>=.042||t<splitLastPaint){splitLastPaint=t;paint();}}
+      else if(splitActive()){if(t-splitLastPaint>=1/30-.002||t<splitLastPaint){splitLastPaint=t;paint();}}
       else if(useSurface){
         if(!surfaceGPU&&(t-lastClothPaint>=.048||t<lastClothPaint)){lastClothPaint=t;paint();}
         else if(!buildSurface&&loudnessView())paintLevel(t,history);
@@ -6575,7 +6575,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
         const buildStart=wallFresh?performance.now():0;
         if(!paintSurfaceGPU(g.w,g.h,t,history,g.strips,g.project,g.cameraMoved,g.cy,g.sy,urgent))paint();
-        if(wallFresh&&performance.now()-buildStart>8)wallGPU.wallBlockedUntil=performance.now()+600;
+        if(wallFresh&&performance.now()-buildStart>12)wallGPU.wallBlockedUntil=performance.now()+200;
         if(loudnessView())paintLevel(t,history);
       }else paint();
     }
