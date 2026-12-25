@@ -764,15 +764,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </div>
       <div id="dubTrackWaveTimes" hidden style="display:flex;justify-content:space-between;padding:2px 36px 0 26px;color:#b9cee2;font-size:.78rem;"><span>0:00</span><span id="dubTrackWaveEnd"></span></div>
     </details>
-    <details id="dubFileRange" class="dv-guide" hidden>
-      <summary>Source range · deep bass and treble</summary>
-      <p id="dubFileRangeInfo" class="dv-preview-help" role="status">Local-file measurements. Playback and the 3D front won’t change.</p>
-      <label style="display:inline-block;margin:0 8px 8px">Frequency range <select id="dubFileRangeMode" aria-label="Source frequency range" class="dv-view"><option value="bass">Deep bass · below 20 Hz</option><option value="treble">Treble · 10 kHz to file limit</option></select></label>
-      <p id="dubFileRangeValue" class="dv-preview-help"></p>
-      <canvas id="dubFileRangePlot" hidden style="width:100%;height:146px;background:#0c1728" role="img" aria-label="Measured source spectrum around the current playback time"></canvas>
-      <label style="display:inline-block;margin:8px">Read frequency (Hz) <input id="dubFileRangeHz" type="number" inputmode="decimal" step="any" disabled style="width:100px"></label>
-      <output id="dubFileRangeReadout"></output>
-    </details>
     <div id="dubSurfaceActions" class="dv-files" hidden>
       <button id="dubSurfaceSplit" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="true">Switch to mono sum</button>
       <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip channels</button>
@@ -6406,7 +6397,6 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     trackWavePlot=byId('dubTrackWavePlot'),waveCtx=trackWaveCanvas.getContext('2d'),trackWaveTimes=byId('dubTrackWaveTimes');
   let trackWaveData=null,trackWaveToken=0,trackWaveBusy=false,trackWaveAttempted=false;
   function resetTrackWave(){
-    resetFileRange();
     trackWaveToken++;trackWaveBusy=false;trackWaveAttempted=false;trackWaveData=null;
     trackWave.open=false;trackWave.hidden=true;trackWavePlot.hidden=true;trackWaveTimes.hidden=true;trackWaveTimes.style.display='none';
     trackWaveInfo.textContent='Shows amplitude from start to finish, not frequency.';
@@ -6485,254 +6475,6 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   });
   for(const key of ['timeupdate','seeking','seeked','ended'])audio.addEventListener(key,waveCursor);
   if('ResizeObserver'in window)new ResizeObserver(()=>wavePaint()).observe(trackWaveCanvas);
-function dubReadRate(header, fileName) {
-  if (!(header instanceof ArrayBuffer)) return null;
-  const d = new DataView(header), n = d.byteLength;
-  const tag = (p,s) => p+s.length<=n && [...s].every((v,i)=>d.getUint8(p+i)===v.charCodeAt(0));
-  const valid = rate => Number.isInteger(rate) && rate>=1 && rate<=1048575;
-  if (n>=12 && (tag(0,'RIFF')||tag(0,'RIFX')||tag(0,'RF64')) && tag(8,'WAVE')) {
-    const little = !tag(0,'RIFX');
-    for(let p=12;p+8<=n;){
-      const size=d.getUint32(p+4,little);
-      if(tag(p,'fmt ')){
-        if(size<16||p+24>n||!d.getUint16(p+10,little))return null;
-        const rate=d.getUint32(p+12,little);
-        return valid(rate)?{rate,kind:'wav'}:null;
-      }
-      if(size===0xffffffff||p+8+size>n)break;
-      p+=8+size+(size&1);
-    }
-    return null;
-  }
-  if (tag(0,'fLaC')) {
-    if(n<42||(d.getUint8(4)&127)!==0||d.getUint16(5)!==0||d.getUint8(7)!==34)return null;
-    const rate=d.getUint32(18)>>>12;
-    return valid(rate)?{rate,kind:'flac'}:null;
-  }
-  if (n>=12 && tag(0,'FORM') && (tag(8,'AIFF')||tag(8,'AIFC'))) {
-    for(let p=12;p+8<=n;){
-      const size=d.getUint32(p+4);
-      if(tag(p,'COMM')){
-        if(size<18||p+26>n||!d.getUint16(p+8))return null;
-        const exp=d.getUint16(p+16), hi=d.getUint32(p+18), lo=d.getUint32(p+22);
-        if((exp&0x8000)||!(hi&0x80000000)||exp===0x7fff)return null;
-        const rate=(hi+lo/4294967296)*2**(exp-16383-31);
-        return valid(rate)?{rate,kind:'aiff'}:null;
-      }
-      if(p+8+size>n)break;
-      p+=8+size+(size&1);
-    }
-    return null;
-  }
-  let start=0;
-  if(tag(0,'ID3')){
-    if(n<10||d.getUint8(3)<2||d.getUint8(3)>4)return null;
-    let size=0;
-    for(let i=6;i<10;i++){
-      const b=d.getUint8(i);
-      if(b&128)return null;
-      size=size*128+b;
-    }
-    start=10+size+(d.getUint8(3)===4&&(d.getUint8(5)&16)?10:0);
-  }
-  const bitrate1=[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320];
-  const bitrate2=[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160];
-  function mp3(p){
-    if(!Number.isSafeInteger(p)||p+4>n)return null;
-    const h=d.getUint32(p),v=(h>>>19)&3,k=(h>>>12)&15,s=(h>>>10)&3;
-    if((h>>>21)!==0x7ff||v===1||((h>>>17)&3)!==1||!k||k===15||s===3||(h&3)===2)return null;
-    const rate=[44100,48000,32000][s]/(v===3?1:v===2?2:4);
-    const bytes=Math.floor((v===3?144000*bitrate1[k]:72000*bitrate2[k])/rate)+((h>>>9)&1);
-    return {v,rate,bytes};
-  }
-  // The tag boundary (or offset zero) must introduce actual Layer III
-  // frames at predicted offsets; reject free-format and truncated probes.
-  const a=mp3(start), b=a&&mp3(start+a.bytes), c=b&&mp3(start+a.bytes+b.bytes);
-  if(a&&b&&c&&a.v===b.v&&b.v===c.v&&a.rate===b.rate&&b.rate===c.rate&&start+a.bytes+b.bytes+c.bytes<=n)
-    return {rate:a.rate,kind:'mp3'};
-  return null;
-}
-
-const dubHighFFTSize=8192;
-let dubHighFFTPlan=null;
-function dubHighSpectrum(channels,rate,centerSeconds){
-  if(!Array.isArray(channels)||channels.length<1||channels.length>2||!Number.isFinite(rate)||rate<=0||
-     !Number.isFinite(centerSeconds)||centerSeconds<0||!channels[0]?.length||
-     channels.some(x=>!(x instanceof Float32Array)||x.length!==channels[0].length)||
-     centerSeconds>channels[0].length/rate)return null;
-  const n=dubHighFFTSize, half=n>>1;
-  if(!dubHighFFTPlan){
-    const reverse=new Uint16Array(n),window=new Float64Array(n),cos=new Float64Array(half),sin=new Float64Array(half);
-    let sum=0;
-    for(let i=0;i<n;i++){
-      if(i)reverse[i]=(reverse[i>>1]>>1)|((i&1)*half);
-      const w=.5-.5*Math.cos(2*Math.PI*i/n);window[i]=w;sum+=w;
-      if(i<half){cos[i]=Math.cos(2*Math.PI*i/n);sin[i]=-Math.sin(2*Math.PI*i/n);}
-    }
-    dubHighFFTPlan={reverse,window,cos,sin,sum};
-  }
-  const {reverse,window,cos,sin,sum}=dubHighFFTPlan;
-  const origin=Math.round(centerSeconds*rate)-half;
-  if(origin<0||origin+n>channels[0].length)return null;
-  const re=new Float64Array(n),im=new Float64Array(n),traces=[];
-  for(const channel of channels){
-    for(let i=0;i<n;i++){
-      const s=origin+i,j=reverse[i],sample=channel[s];
-      if(!Number.isFinite(sample))return null;
-      re[j]=sample*window[i];im[j]=0;
-    }
-    for(let width=2;width<=n;width*=2){
-      const wing=width>>1,stride=n/width;
-      for(let b=0;b<n;b+=width)for(let j=0;j<wing;j++){
-        const A=b+j,B=A+wing,k=j*stride;
-        const x=cos[k]*re[B]-sin[k]*im[B],y=sin[k]*re[B]+cos[k]*im[B];
-        re[B]=re[A]-x;im[B]=im[A]-y;re[A]+=x;im[A]+=y;
-      }
-    }
-    const trace=new Float32Array(half+1);
-    for(let k=0;k<=half;k++)trace[k]=20*Math.log10(Math.hypot(re[k],im[k])*(k===0||k===half?1:2)/sum);
-    traces.push(trace);
-  }
-  return {step:rate/n,lo:0,hi:rate/2,traces};
-}
-
-  const dubFileRangeWorker="function dubReadRate(header, fileName) {\n  if (!(header instanceof ArrayBuffer)) return null;\n  const d = new DataView(header), n = d.byteLength;\n  const tag = (p,s) => p+s.length<=n && [...s].every((v,i)=>d.getUint8(p+i)===v.charCodeAt(0));\n  const valid = rate => Number.isInteger(rate) && rate>=1 && rate<=1048575;\n  if (n>=12 && (tag(0,'RIFF')||tag(0,'RIFX')||tag(0,'RF64')) && tag(8,'WAVE')) {\n    const little = !tag(0,'RIFX');\n    for(let p=12;p+8<=n;){\n      const size=d.getUint32(p+4,little);\n      if(tag(p,'fmt ')){\n        if(size<16||p+24>n||!d.getUint16(p+10,little))return null;\n        const rate=d.getUint32(p+12,little);\n        return valid(rate)?{rate,kind:'wav'}:null;\n      }\n      if(size===0xffffffff||p+8+size>n)break;\n      p+=8+size+(size&1);\n    }\n    return null;\n  }\n  if (tag(0,'fLaC')) {\n    if(n<42||(d.getUint8(4)&127)!==0||d.getUint16(5)!==0||d.getUint8(7)!==34)return null;\n    const rate=d.getUint32(18)>>>12;\n    return valid(rate)?{rate,kind:'flac'}:null;\n  }\n  if (n>=12 && tag(0,'FORM') && (tag(8,'AIFF')||tag(8,'AIFC'))) {\n    for(let p=12;p+8<=n;){\n      const size=d.getUint32(p+4);\n      if(tag(p,'COMM')){\n        if(size<18||p+26>n||!d.getUint16(p+8))return null;\n        const exp=d.getUint16(p+16), hi=d.getUint32(p+18), lo=d.getUint32(p+22);\n        if((exp&0x8000)||!(hi&0x80000000)||exp===0x7fff)return null;\n        const rate=(hi+lo/4294967296)*2**(exp-16383-31);\n        return valid(rate)?{rate,kind:'aiff'}:null;\n      }\n      if(p+8+size>n)break;\n      p+=8+size+(size&1);\n    }\n    return null;\n  }\n  let start=0;\n  if(tag(0,'ID3')){\n    if(n<10||d.getUint8(3)<2||d.getUint8(3)>4)return null;\n    let size=0;\n    for(let i=6;i<10;i++){\n      const b=d.getUint8(i);\n      if(b&128)return null;\n      size=size*128+b;\n    }\n    start=10+size+(d.getUint8(3)===4&&(d.getUint8(5)&16)?10:0);\n  }\n  const bitrate1=[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320];\n  const bitrate2=[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160];\n  function mp3(p){\n    if(!Number.isSafeInteger(p)||p+4>n)return null;\n    const h=d.getUint32(p),v=(h>>>19)&3,k=(h>>>12)&15,s=(h>>>10)&3;\n    if((h>>>21)!==0x7ff||v===1||((h>>>17)&3)!==1||!k||k===15||s===3||(h&3)===2)return null;\n    const rate=[44100,48000,32000][s]/(v===3?1:v===2?2:4);\n    const bytes=Math.floor((v===3?144000*bitrate1[k]:72000*bitrate2[k])/rate)+((h>>>9)&1);\n    return {v,rate,bytes};\n  }\n  // The tag boundary (or offset zero) must introduce actual Layer III\n  // frames at predicted offsets; reject free-format and truncated probes.\n  const a=mp3(start), b=a&&mp3(start+a.bytes), c=b&&mp3(start+a.bytes+b.bytes);\n  if(a&&b&&c&&a.v===b.v&&b.v===c.v&&a.rate===b.rate&&b.rate===c.rate&&start+a.bytes+b.bytes+c.bytes<=n)\n    return {rate:a.rate,kind:'mp3'};\n  return null;\n}\n\nconst dubHighFFTSize=8192;\nlet dubHighFFTPlan=null;\nfunction dubHighSpectrum(channels,rate,centerSeconds){\n  if(!Array.isArray(channels)||channels.length<1||channels.length>2||!Number.isFinite(rate)||rate<=0||\n     !Number.isFinite(centerSeconds)||centerSeconds<0||!channels[0]?.length||\n     channels.some(x=>!(x instanceof Float32Array)||x.length!==channels[0].length)||\n     centerSeconds>channels[0].length/rate)return null;\n  const n=dubHighFFTSize, half=n>>1;\n  if(!dubHighFFTPlan){\n    const reverse=new Uint16Array(n),window=new Float64Array(n),cos=new Float64Array(half),sin=new Float64Array(half);\n    let sum=0;\n    for(let i=0;i<n;i++){\n      if(i)reverse[i]=(reverse[i>>1]>>1)|((i&1)*half);\n      const w=.5-.5*Math.cos(2*Math.PI*i/n);window[i]=w;sum+=w;\n      if(i<half){cos[i]=Math.cos(2*Math.PI*i/n);sin[i]=-Math.sin(2*Math.PI*i/n);}\n    }\n    dubHighFFTPlan={reverse,window,cos,sin,sum};\n  }\n  const {reverse,window,cos,sin,sum}=dubHighFFTPlan;\n  const origin=Math.round(centerSeconds*rate)-half;\n  if(origin<0||origin+n>channels[0].length)return null;\n  const re=new Float64Array(n),im=new Float64Array(n),traces=[];\n  for(const channel of channels){\n    for(let i=0;i<n;i++){\n      const s=origin+i,j=reverse[i],sample=channel[s];\n      if(!Number.isFinite(sample))return null;\n      re[j]=sample*window[i];im[j]=0;\n    }\n    for(let width=2;width<=n;width*=2){\n      const wing=width>>1,stride=n/width;\n      for(let b=0;b<n;b+=width)for(let j=0;j<wing;j++){\n        const A=b+j,B=A+wing,k=j*stride;\n        const x=cos[k]*re[B]-sin[k]*im[B],y=sin[k]*re[B]+cos[k]*im[B];\n        re[B]=re[A]-x;im[B]=im[A]-y;re[A]+=x;im[A]+=y;\n      }\n    }\n    const trace=new Float32Array(half+1);\n    for(let k=0;k<=half;k++)trace[k]=20*Math.log10(Math.hypot(re[k],im[k])*(k===0||k===half?1:2)/sum);\n    traces.push(trace);\n  }\n  return {step:rate/n,lo:0,hi:rate/2,traces};\n}\n\nfunction dubDeepBass(channels, rate) {\n  const n=2048, stages=6, d=Math.floor(rate/256), ds=rate/d, hop=Math.round(ds*.125), width=Math.floor(20*n/ds), delay=stages*(d-1)/2;\n  const rev=new Uint16Array(n), cs=new Float64Array(n/2), sn=new Float64Array(n/2), win=new Float64Array(n), gain=new Float64Array(width);\n  let ws=0;\n  for(let i=0;i<n;i++){\n    if(i)rev[i]=(rev[i>>1]>>1)|((i&1)?n>>1:0);\n    win[i]=.42-.50*Math.cos(2*Math.PI*i/n)+.08*Math.cos(4*Math.PI*i/n);ws+=win[i];\n    if(i<n/2){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}\n  }\n  for(let i=0;i<width;i++){\n    const w=Math.PI*(i+1)*ds/n/rate;\n    gain[i]=(Math.sin(d*w)/(d*Math.sin(w)))**stages;\n  }\n  const firstNative=stages*(d-1),start=(firstNative-delay+(n-1)*d/2)/rate;\n  const channelsOut=channels.map(pcm=>{\n    const part=new Float64Array(Math.max(0,Math.floor((pcm.length-1-firstNative)/d)+1));\n    const mem=Array.from({length:stages},()=>new Float64Array(d)),sum=new Float64Array(stages);\n    for(let i=0,k=0,at=0,next=firstNative;i<pcm.length;i++){\n      let x=pcm[i];\n      for(let j=0;j<stages;j++){\n        const old=mem[j][at];mem[j][at]=x;sum[j]+=x-old;x=sum[j]/d;\n      }\n      if(i===next){part[k++]=x;next+=d;}\n      if(++at===d)at=0;\n    }\n    const count=Math.max(0,Math.floor((part.length-n)/hop)+1);\n    const frames=new Float32Array(count*width), real=new Float64Array(n), imag=new Float64Array(n);\n    for(let r=0;r<count;r++){\n      const start=r*hop;\n      let mean=0;\n      for(let i=0;i<n;i++)mean+=part[start+i]*win[i];\n      mean/=ws;\n      for(let i=0;i<n;i++){real[rev[i]]=(part[start+i]-mean)*win[i];imag[i]=0;}\n      for(let m=2;m<=n;m*=2){\n        const half=m/2,skip=n/m;\n        for(let base=0;base<n;base+=m)for(let i=0;i<half;i++){\n          const a=base+i,b=a+half,j=i*skip, x=real[b]*cs[j]-imag[b]*sn[j], y=real[b]*sn[j]+imag[b]*cs[j];\n          real[b]=real[a]-x;imag[b]=imag[a]-y;real[a]+=x;imag[a]+=y;\n        }\n      }\n      for(let i=0;i<width;i++)frames[r*width+i]=20*Math.log10(Math.max(1e-8,2*Math.hypot(real[i+1],imag[i+1])/ws/gain[i]));\n    }\n    return frames;\n  });\n  return {start, period:hop/ds,step:ds/n,width,window:n/ds,frames:channelsOut};\n}\n\nlet nativePcm=null,nativeFs=0;\nself.onmessage=({data:m})=>{\n  try{\n    if(m.type==='init'){\n      if(!Array.isArray(m.channels)||![1,2].includes(m.channels.length)||m.rate<8000||m.rate>192000\n          ||m.channels.some(x=>!(x instanceof Float32Array)||x.length!==m.channels[0].length))throw Error('Unsupported decoded audio.');\n      nativePcm=m.channels;nativeFs=m.rate;\n      const r=dubDeepBass(nativePcm,nativeFs);\n      self.postMessage({type:'bass',...r},r.frames.map(x=>x.buffer));\n    }else if(m.type==='treble'&&nativePcm){\n      const r=dubHighSpectrum(nativePcm,nativeFs,m.t);\n      self.postMessage({type:'treble',t:m.t,result:r},r?r.traces.map(x=>x.buffer):[]);\n    }\n  }catch(_){self.postMessage({type:'error'});}\n};\n";
-  const fileRange=byId('dubFileRange'),fileRangeMode=byId('dubFileRangeMode'),fileRangeCanvas=byId('dubFileRangePlot'),
-    fileRangeCtx=fileRangeCanvas.getContext('2d'),fileRangeInfo=byId('dubFileRangeInfo'),fileRangeValue=byId('dubFileRangeValue'),
-    fileRangeReadout=byId('dubFileRangeReadout'),fileRangeHz=byId('dubFileRangeHz');
-  let fileRangeRun=0,fileRangeState=null,fileRangeFrame=null;
-  function resetFileRange(){
-    fileRangeRun++;
-    fileRangeState?.worker?.terminate();fileRangeState=null;fileRangeFrame=null;
-    fileRange.open=false;fileRange.hidden=true;fileRangeCanvas.hidden=true;fileRangeHz.disabled=true;
-    fileRangeValue.textContent='';fileRangeReadout.textContent='';delete fileRangeInfo.dataset.nativeReady;
-    fileRangeInfo.textContent='Local-file measurements. Playback and the 3D front won’t change.';
-  }
-  const rangeDb=x=>Number.isFinite(x)?x.toFixed(1)+' dBFS':'No energy in this bin';
-  const rangeHz=x=>x>=1000?(x/1000).toFixed(2)+' kHz':x.toFixed(x<25?3:1)+' Hz';
-  function paintFileRange(row){
-    fileRangeFrame=row;
-    fileRangeCanvas.hidden=!row;fileRangeHz.disabled=!row;fileRangeReadout.textContent='';
-    if(!row)return;
-    const w=fileRangeCanvas.clientWidth,h=146,d=Math.min(2,window.devicePixelRatio||1);
-    if(w<100)return;
-    fileRangeCanvas.width=Math.round(w*d);fileRangeCanvas.height=Math.round(h*d);
-    const p=fileRangeCtx,pad=37,right=w-9,bottom=h-24,top=10;
-    p.setTransform(d,0,0,d,0,0);p.fillStyle='#0c1728';p.fillRect(0,0,w,h);
-    const x=i=>pad+(i-row.from)/Math.max(1,row.to-row.from)*(right-pad);
-    const y=db=>bottom-Math.max(0,Math.min(1,((Number.isFinite(db)?db:-160)+120)/120))*(bottom-top);
-    p.font='10px system-ui';p.lineWidth=1;
-    for(const db of [0,-40,-80,-120]){
-      p.strokeStyle='#29405c';p.beginPath();p.moveTo(pad,y(db));p.lineTo(right,y(db));p.stroke();
-      p.fillStyle='#a9bdd7';p.fillText(String(db),5,y(db)+3);
-    }
-    for(let ch=0;ch<row.traces.length;ch++){
-      const s=row.traces[ch];p.strokeStyle=ch?'#a9c0ff':'#6be3ff';p.beginPath();
-      for(let i=row.from;i<=row.to;i++)(i===row.from?p.moveTo:p.lineTo).call(p,x(i),y(s[i]));
-      p.stroke();
-    }
-    p.fillStyle='#b7cee8';
-    const a=rangeHz(row.from*row.step),b=rangeHz(row.to*row.step);
-    p.fillText(a,pad,h-7);p.fillText(b,right-p.measureText(b).width,h-7);
-    fileRangeHz.min=(row.from*row.step).toFixed(8);fileRangeHz.max=(row.to*row.step).toFixed(8);
-    fileRangeHz.step='any';
-    if(!fileRangeHz.value||Number(fileRangeHz.value)<row.from*row.step||Number(fileRangeHz.value)>row.to*row.step)
-      fileRangeHz.value=String(row.from*row.step);
-    readFileRange();
-  }
-  function readFileRange(){
-    const row=fileRangeFrame;
-    if(!row||!fileRangeHz.value)return;
-    const i=Math.min(row.to,Math.max(row.from,Math.round(Number(fileRangeHz.value)/row.step)));
-    fileRangeReadout.textContent=rangeHz(i*row.step)+' · '+row.traces.map((s,ch)=>(row.traces.length===1?'Mono':ch?'R':'L')+' '+rangeDb(s[i])).join(' · ');
-  }
-  function reportFileRange(row,t,band,extra=''){
-    paintFileRange(row);
-    if(!row){fileRangeValue.textContent=extra;return;}
-    fileRangeValue.textContent=exactTime(t)+' · '+band+' · '+rangeHz(row.step)+' bin spacing · '+(row.traces.length===2?'cyan L / periwinkle R':'mono')+'.';
-  }
-  function updateFileRange(){
-    const s=fileRangeState;
-    if(!fileRange.open||!s?.bass||!waveSourceReady())return;
-    const t=audio.currentTime;
-    if(fileRangeMode.value==='bass'){
-      const b=s.bass,n=b.frames[0].length/b.width,k=Math.round((t-b.start)/b.period);
-      if(n===0||t<b.start||t>b.start+(n-1)*b.period){
-        reportFileRange(null,t,'','No complete bass window at this position. About '+(b.window/2).toFixed(1)+' seconds are needed on each side.');return;
-      }
-      reportFileRange({from:1,to:b.width,step:b.step,traces:b.frames.map(x=>{const v=new Float32Array(b.width+1);v.set(x.subarray(k*b.width,(k+1)*b.width),1);return v;})},
-        b.start+k*b.period,b.window.toFixed(2)+' s bass window');
-    }else if(!s.busy&&(s.target===null||Math.abs(t-s.target)>=.10)){
-      s.busy=true;s.target=t;s.worker.postMessage({type:'treble',t});
-    }
-  }
-  async function buildFileRange(){
-    if(!fileRange.open||!waveSourceReady()||fileRangeState)return;
-    const file=localFile,epoch=++fileRangeRun;
-    if(!(window.OfflineAudioContext||window.webkitOfflineAudioContext)||!window.Worker){
-      fileRangeInfo.textContent='This browser cannot run the local source-range analysis.';return;
-    }
-    const s={worker:null,bass:null,busy:false,target:null};fileRangeState=s;
-    const current=()=>epoch===fileRangeRun&&file===localFile&&fileRangeState===s;
-    fileRangeInfo.textContent='Reading the file’s sample rate on this device…';
-    let url;
-    try{
-      if(file.size>55*1024*1024||dur()>300)throw Error('Source range supports local files up to five minutes and 55 MB.');
-      const head=await file.slice(0,Math.min(file.size,4*1024*1024)).arrayBuffer();
-      if(!current())return;
-      const info=dubReadRate(head,file.name);
-      if(!info||!Number.isInteger(info.rate)||info.rate<8000||info.rate>192000)
-        throw Error('Could not verify the original sample rate for this file. Try MP3, WAV, FLAC, or a supported AIFF.');
-      if(Math.ceil(dur()*info.rate)*2>24000000)
-        throw Error('This file exceeds the device-safe sample budget. Try a shorter excerpt; the main view still works.');
-      fileRangeInfo.textContent='Preparing native-rate measurements in the background…';
-      const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
-      const pcm=await new Offline(1,1,info.rate).decodeAudioData(await file.arrayBuffer());
-      if(!current())return;
-      if(pcm.sampleRate!==info.rate||pcm.numberOfChannels<1||pcm.numberOfChannels>2||
-          pcm.length*pcm.numberOfChannels>24000000)
-        throw Error('The browser could not decode this file at its verified source rate within the supported limits.');
-      const channels=Array.from({length:pcm.numberOfChannels},(_,i)=>new Float32Array(pcm.getChannelData(i)));
-      url=URL.createObjectURL(new Blob([dubFileRangeWorker],{type:'text/javascript'}));
-      const w=new Worker(url);s.worker=w;
-      w.onerror=()=>{if(current()){fileRangeInfo.textContent='Local analysis could not start. Playback is unchanged.';w.terminate();s.worker=null;}};
-      w.onmessage=({data:r})=>{
-        if(!current())return;
-        if(r.type==='error'){fileRangeInfo.textContent='Local analysis failed. Playback is unchanged.';w.terminate();s.worker=null;return;}
-        if(r.type==='bass'){
-          s.bass=r;
-          fileRangeInfo.textContent=(info.rate/1000).toFixed(info.rate%1000?1:0)+' kHz source · '+rangeHz(info.rate/2)+' measurement ceiling. The file may contain no energy at some frequencies.';
-          fileRangeInfo.dataset.nativeReady=String(info.rate);
-          if(fileRange.open)updateFileRange();
-        }else if(r.type==='treble'){
-          s.busy=false;
-          if(!fileRange.open||fileRangeMode.value!=='treble')return;
-          if(Math.abs(audio.currentTime-r.t)>.36){s.target=null;updateFileRange();return;}
-          const x=r.result;
-          if(!x){reportFileRange(null,r.t,'','No complete treble window at this position.');return;}
-          if(x.hi<=10000){reportFileRange(null,r.t,'','This file’s sample rate does not support frequencies above 10 kHz.');return;}
-          reportFileRange({from:Math.ceil(10000/x.step),to:x.traces[0].length-1,step:x.step,traces:x.traces},
-            r.t,'Native treble through '+rangeHz(x.hi));
-        }
-      };
-      w.postMessage({type:'init',rate:info.rate,channels},channels.map(x=>x.buffer));
-    }catch(e){if(current())fileRangeInfo.textContent=e?.message||'Could not analyze at the original rate.';}
-    finally{if(url)URL.revokeObjectURL(url);}
-  }
-  fileRange.addEventListener('toggle',()=>{if(fileRange.open){void buildFileRange();updateFileRange();}});
-  fileRangeMode.addEventListener('change',()=>{if(fileRangeState)fileRangeState.target=null;fileRangeHz.value='';paintFileRange(null);updateFileRange();});
-  fileRangeHz.addEventListener('input',readFileRange);
-  fileRangeCanvas.addEventListener('pointerdown',e=>{
-    const row=fileRangeFrame;if(!row)return;
-    const b=fileRangeCanvas.getBoundingClientRect(),u=Math.max(0,Math.min(1,(e.clientX-b.left-37)/Math.max(1,b.width-46)));
-    fileRangeHz.value=String((row.from+Math.round(u*(row.to-row.from)))*row.step);readFileRange();
-  });
-  for(const n of ['timeupdate','seeked','pause'])audio.addEventListener(n,()=>{
-    if(!fileRange.open)return;
-    if(n!=='timeupdate'&&fileRangeState)fileRangeState.target=null;
-    updateFileRange();
-  });
-
 
   function load(newFile,bringIntoView=false) {
     if(!newFile)return;
@@ -7407,7 +7149,7 @@ function dubHighSpectrum(channels,rate,centerSeconds){
   audio.addEventListener('loadedmetadata',()=>{
     if(primingPickerMedia()||micActive())return;
     switching=false;seek.max=String(dur());seek.disabled=!dur();play.disabled=false;
-    trackWave.hidden=fileRange.hidden=!waveSourceReady();
+    trackWave.hidden=!waveSourceReady();
     // Autoplay can emit play before metadata clears the switching guard.
     syncLufs();
     status.textContent=autoplayBlockedUrl===audio.src?'Tap Play to start this track.':'';beginSummary();timer();paint();
