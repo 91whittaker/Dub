@@ -2999,16 +2999,19 @@ function classifyScopeClip(e){
   function spectrumAxis(){return fixedSpectrumAxis;}
   function frequencyPosition(hz,axis){
     if(axis.transition){
-      const {base,anchor,at}=axis.transition;
+      const {base,anchor,at,shelf}=axis.transition;
       if(hz>=anchor)return frequencyPosition(hz,base);
-      return at*Math.log(hz/axis.lo)/Math.log(anchor/axis.lo);
+      if(hz>=base.lo)return shelf+frequencyPosition(hz,base)*(1-shelf/at);
+      return shelf*Math.log(hz/axis.lo)/Math.log(base.lo/axis.lo);
     }
     return axis.linear?(hz-axis.lo)/(axis.hi-axis.lo):Math.log(hz/axis.lo)/Math.log(axis.hi/axis.lo);
   }
   function frequencyAt(f,axis=fixedSpectrumAxis){
     if(axis.transition){
-      const {base,anchor,at}=axis.transition;
-      return f>=at?frequencyAt(f,base):axis.lo*(anchor/axis.lo)**(f/at);
+      const {base,at,shelf}=axis.transition;
+      if(f>=at)return frequencyAt(f,base);
+      if(f>=shelf)return frequencyAt((f-shelf)/(1-shelf/at),base);
+      return axis.lo*(base.lo/axis.lo)**(f/shelf);
     }
     return axis.linear?axis.lo+f*(axis.hi-axis.lo):axis.lo*(axis.hi/axis.lo)**f;
   }
@@ -4258,9 +4261,9 @@ function classifyScopeClip(e){
         let opacity=0;
         if(f>=x[i]&&f<=x[i+1]&&raw[2*i+1]>0&&raw[2*i+3]>0)opacity=.25;
         for(const k of strands){
-          if(x[k]>f+pixel*.72)break;
-          if(Math.abs(x[k]-f)<pixel*.72)
-            opacity=Math.max(opacity,.25+.75*clip((.72-Math.abs(x[k]-f)/pixel)/.27));
+          if(x[k]>f+pixel*.53)break;
+          if(Math.abs(x[k]-f)<pixel*.53)
+            opacity=Math.max(opacity,.25+.75*clip((.53-Math.abs(x[k]-f)/pixel)/.20));
         }
         return opacity;
       }
@@ -6076,7 +6079,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(splitFront&&splitFront.rows[0].frame.splitAxis.lo!==lo)clearSplit();
     const anchor=6;
     const axis=lo===g.axis.lo?g.axis:g.deepAxis??=Object.freeze({lo,hi:g.axis.hi,transition:{
-      base:g.axis,anchor,at:frequencyPosition(anchor,g.axis)
+      // Reserve only the leftmost quarter of this sub-6 region for readings
+      // below the old minimum, rather than displacing the useful 2–6 Hz band.
+      base:g.axis,anchor,at:frequencyPosition(anchor,g.axis),shelf:.24*frequencyPosition(anchor,g.axis)
     }});
     const rows=g.taps.map((pair,side)=>{
       const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
