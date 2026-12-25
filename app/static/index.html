@@ -4891,8 +4891,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         if(C<2)continue;
         const axis=plane?.axis??splitStage?.axis??spectrumAxis();
         const knots=rows.map(f=>surfaceMeasuredProfile(f,strip,axis,colorOnly));
-        if(adaptiveSurfacePreview&&cone&&knots.some(k=>k.source?.adaptiveProfile)){
-          const actual=knots.map(adaptiveObservedRow);
+        const exactEdge=cone&&liveWall&&strips.length===1&&rows.at(-1)===tip?measuredSurfaceEdge(tip,axis,w):null;
+        if(exactEdge||adaptiveSurfacePreview&&cone&&knots.some(k=>k.source?.adaptiveProfile)){
+          const actual=knots.map(k=>k.source===tip&&exactEdge?{...exactEdge}:adaptiveObservedRow(k));
           let required=actual.reduce((sum,row)=>sum+row.x.length,0);
           const newest=actual.at(-1),wall=newest.source===tip;
           const reserved=wall?(liveWall?2:4)*newest.x.length:0;
@@ -5239,8 +5240,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           P.push(track);FX.push(dx);light.push(sh);
         }
         const newestRow=rows.at(-1)?.f===latestFrame?m-1:-1;
-        const frontContour=liveWall&&taperPreview&&newestRow>=0&&latestFrame.frontExtrema?.length?
-          frontWithExtrema(surfaceMeasuredProfile(latestFrame,strip,axis,false),axis,1):null;
+        const frontContour=liveWall&&taperPreview&&newestRow>=0?
+          (measuredSurfaceEdge(latestFrame,axis,canvas.getBoundingClientRect().width)??(latestFrame.frontExtrema?.length?
+            frontWithExtrema(surfaceMeasuredProfile(latestFrame,strip,axis,false),axis,1):null)):null;
         let frontPoints=null,frontBounds=null;
         if(frontContour){
           // Keep the history's previous contour unchanged. Only the newest
@@ -5594,9 +5596,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       g.strokeStyle='rgb('+palette[k]+')';g.stroke(buckets[k]);
     }
   }
-  function wireContour(profile,w,h,rise,spans,key,columns,ratio,palette){
-    if(profile.key===key)return profile;
-    const points=[],raw=profile.raw,positions=profile.layout.positions,selected=new Int32Array(4);
+  function measuredWireContour(raw,positions,spans,columns){
+    const points=[],selected=new Int32Array(4);
     let col=-1,region=-1,first=-1,last=-1,lo=-1,hi=-1,started=false,spanAt=0;
     function flush(){
       if(first<0)return;
@@ -5622,6 +5623,29 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       last=i;if(lo<0||v<raw[lo+1])lo=i;if(hi<0||v>raw[hi+1])hi=i;
     }
     flush();
+    return points;
+  }
+  // Use the same measured front edge as the Blue Wireframe. A row about to
+  // recede still joins the existing compact Surface body; no extra FFT read.
+  const surfaceWireProfile=new WeakMap();
+  function measuredSurfaceEdge(frame,axis,w){
+    if(surfacePreviewQuery.get('surface-wire-edge')==='no'||visibleRuns.length!==1||visibleRuns[0][0]!==0||visibleRuns[0][1]!==cols||!frame?.surfaceEdgeRaw?.length)return null;
+    const raw=frame.surfaceEdgeRaw, columns=Math.max(1,Math.min(2200,Math.ceil(w*Math.min(1.6,devicePixelRatio||1))));
+    const memo=surfaceWireProfile.get(frame);
+    if(memo?.axis===axis&&memo.columns===columns)return memo.row;
+    const positions=Float64Array.from({length:raw.length/2},(_,i)=>raw[2*i]<axis.lo||raw[2*i]>axis.hi?NaN:frequencyPosition(raw[2*i],axis));
+    const points=measuredWireContour(raw,positions,[[0,1]],columns);
+    const x=[],h=[];
+    for(let i=0;i<points.length;i+=3){
+      if(i&&points[i+2])return null; // No triangles across unusable native data.
+      x.push(points[i]);h.push(points[i+1]);
+    }
+    const row=x.length>=2?{x,h,t:frame.t,source:frame}:null;
+    surfaceWireProfile.set(frame,{axis,columns,row});return row;
+  }
+  function wireContour(profile,w,h,rise,spans,key,columns,ratio,palette){
+    if(profile.key===key)return profile;
+    const points=measuredWireContour(profile.raw,profile.layout.positions,spans,columns);
     const path=new Path2D(),pad=2;
     for(let i=0;i<points.length;i+=3){
       const x=points[i]*w,y=pad+rise*(1-points[i+1]);
@@ -6918,8 +6942,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         if(useSurface&&!useColorSurface&&(!surfaceUnavailable||surfaceWallFront))frame.frontExtrema=readFrontExtrema();
         // Same current analyser read as the wall, with no extra FFT or future frame.
         const adaptiveCapture=adaptiveSurfacePreview&&surfaceGPU&&!surfaceUnavailable&&surfaceWallFront;
-        if((frontCyanPreview||adaptiveCapture)&&useSurface&&!useColorSurface){
+        const surfaceEdgeCapture=surfacePreviewQuery.get('surface-wire-edge')!=='no'&&surfaceWallFront&&!splitActive()&&visibleRuns.length===1&&visibleRuns[0][0]===0&&visibleRuns[0][1]===cols;
+        if((frontCyanPreview||adaptiveCapture||surfaceEdgeCapture)&&useSurface&&!useColorSurface){
           const raw=captureFrontCyanBins();
+          if(surfaceEdgeCapture)frame.surfaceEdgeRaw=raw;
           if(adaptiveCapture&&raw?.length){const p=measuredProfile(raw,192,2);if(p)frame.adaptiveProfile={x:p.x,h:p.h};}
           if(frontCyanPreview)latestFrontCyanCapture={frame,raw};
         }
@@ -6938,6 +6964,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       }
       if(useSurface&&!splitActive()&&surfaceGPU&&(frame.attackBands?.size||risingSurfaceFrame(history.at(-1),frame)||
           (!useColorSurface&&!colorRampSelected()&&surfaceCeilingTransition(history.at(-1),frame))))surfaceKickPending=true;
+      const priorEdge=history.at(-1);
+      if(priorEdge?.surfaceEdgeRaw){delete priorEdge.surfaceEdgeRaw;surfaceWireProfile.delete(priorEdge);}
       history.push(frame);if(!micActive())remember(frame);updateSamplePeakRail(t,history);
       while(history.length && (t-history[0].t>span || history.length>200)){
         const outgoing=history.shift();
