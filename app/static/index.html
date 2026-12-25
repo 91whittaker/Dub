@@ -2771,7 +2771,7 @@ function classifyScopeClip(e){
     paintCloth({t,frames,strips,axis:plane.axis,project,cameraMoved:false,cy:1,colorOnly:true,paletteRGB});
   }
   let nativeFlatDraw=null;
-  function paintNativeFlat(p,frames,axis,from,end){
+  function paintNativeFlat(p,frames,axis,from,end,softSurface=false){
     if(p.w<=0||p.h<=0||end<=from||!frames.some(f=>f.nativeFlat?.length))return false;
     const w=Math.min(600,Math.max(1,Math.round(p.w*Math.min(2,devicePixelRatio||1))));
     const h=Math.min(720,Math.max(1,Math.round(p.h*Math.min(2,devicePixelRatio||1))));
@@ -2827,14 +2827,15 @@ function classifyScopeClip(e){
       for(let y=0,k=x;y<h;y++,k+=w)d.data[k]=values?values[y]:bg;
     }
     d.g.putImageData(d.im,0,0);
-    c.save();c.imageSmoothingEnabled=false;c.drawImage(d.raster,p.x,p.y,p.w,p.h);c.restore();
+    c.save();c.imageSmoothingEnabled=softSurface;if(softSurface)c.imageSmoothingQuality='low';c.drawImage(d.raster,p.x,p.y,p.w,p.h);c.restore();
     return true;
   }
   const flatLittleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
   function paintRegion(w,h,{t,frames,axis=spectrumAxis(),from=t-span,end=t}){
     const p=regionRect(w,h),b=regionBounds();
     const Y=col=>regionY(p,regionClamp(bounds[col],axis.lo,axis.hi),axis), X=time=>regionX(p,t,time,from,end);
-    const native=(Boolean(regionView)||flatLiveVariant==='hd')&&frames.length>0&&paintNativeFlat(p,frames,axis,from,end);
+    const softSurface=!regionView&&flatLiveVariant==='surface';
+    const native=frames.length>0&&paintNativeFlat(p,frames,axis,from,end,softSurface);
     if(native){if(surfaceGPU)surfaceGPU.el.hidden=true;spectrumStage.classList.remove('dv-shared-plane');}
     if(!native&&frames.length&&end>from){
       const coarse=frames.some(f=>!f.surfaceFine);
