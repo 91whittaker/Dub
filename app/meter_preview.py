@@ -64,9 +64,28 @@ def infer(x, bpm):
             if compound and m!="6/8": penalty += .08
             scores[m].append(float(np.mean(agreement))-penalty)
     ranked=sorted(((float(np.median(v)),m) for m,v in scores.items() if len(v)>=1),reverse=True)
-    if not ranked or ranked[0][0]<.35: return None,'insufficient_consistent_grouping'
+    # Uniform kick/snare beats can leave no per-beat accent template even
+    # when the whole onset pattern repeats every bar. Bar-period
+    # autocorrelation of the pulse envelope is independent evidence for
+    # the grouping; it only rescues an otherwise unclear simple meter.
+    periodic=None
+    if compound_windows<2 and n>16*t:
+        seg=pulse-pulse.mean()
+        ac=np.correlate(seg,seg,'full')[len(seg)-1:]
+        if ac[0]>0:
+            ac=ac/ac[0]
+            bar_scores=[]
+            for m,count in [('3/4',3),('4/4',4),('5/4',5)]:
+                lag=int(round(count*t))
+                if lag+2<len(ac): bar_scores.append((float(ac[lag-2:lag+3].max()),m))
+            bar_scores.sort(reverse=True)
+            if bar_scores and bar_scores[0][0]>=.45 and (len(bar_scores)==1 or bar_scores[0][0]-bar_scores[1][0]>=.08):
+                periodic=bar_scores[0][1]
+    if not ranked or ranked[0][0]<.35:
+        return (periodic,'estimated_grouping') if periodic else (None,'insufficient_consistent_grouping')
     margin=ranked[0][0]-ranked[1][0] if len(ranked)>1 else ranked[0][0]
-    if margin<.07: return None,'ambiguous_grouping'
+    if margin<.07:
+        return (periodic,'estimated_grouping') if periodic else (None,'ambiguous_grouping')
     m=ranked[0][1]
     strong=ranked[0][0]>=.55 and margin>=.16 and len(scores[m])>=2
     if m=='6/8' and (not strong or compound_windows<2):
