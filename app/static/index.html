@@ -710,8 +710,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="3D frequency surface: bass to treble, with connected measured rows of the last six seconds."></canvas>
       <svg id="dubPeakGuideLayer" aria-hidden="true" hidden style="display:none;position:absolute;pointer-events:none;z-index:2;">
-        <line stroke="#a5fff6" stroke-width="1.2" stroke-dasharray="3 3"/><circle r="3" fill="#a5fff6" stroke="#09202a"/>
-        <text fill="#dcfff9" stroke="#0a2637" stroke-width="2.8" paint-order="stroke" font-family="ui-monospace,monospace" font-size="10"></text>
+        <line id="dubFrontZero" stroke="#9bb9d4" stroke-opacity=".80" stroke-width="1" vector-effect="non-scaling-stroke"/>
+        <g id="dubPeakGuideMark">
+          <line stroke="#a5fff6" stroke-width="1.2" stroke-dasharray="3 3"/><circle r="3" fill="#a5fff6" stroke="#09202a"/>
+          <text fill="#dcfff9" stroke="#0a2637" stroke-width="2.8" paint-order="stroke" font-family="ui-monospace,monospace" font-size="10"></text>
+        </g>
       </svg>
       <div id="dubSurfaceRoom" aria-hidden="true" hidden></div>
       <canvas id="dubSurfaceOverlay" aria-hidden="true" hidden></canvas>
@@ -752,6 +755,15 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <span id="dubViewerClock">0:00 / 0:00</span>
     </div>
     <p id="dubViewerStatus" class="dv-status" role="status"></p>
+    <details id="dubTrackWave" class="dv-guide" hidden>
+      <summary>Whole-track waveform</summary>
+      <p id="dubTrackWaveInfo" class="dv-preview-help" role="status">Shows amplitude from start to finish, not frequency.</p>
+      <div id="dubTrackWavePlot" style="position:relative;overflow:hidden;border:1px solid #263451;border-radius:8px;" hidden>
+        <canvas id="dubTrackWaveCanvas" style="display:block;width:100%;height:92px;background:#0c1728;cursor:pointer;" aria-label="Whole-track amplitude. Tap to seek, or use the seek slider above." role="img"></canvas>
+        <span id="dubTrackWaveCursor" style="position:absolute;inset:0 auto 0 0;border-left:1px solid #e0fffe;pointer-events:none;" aria-hidden="true"></span>
+      </div>
+      <div id="dubTrackWaveTimes" hidden style="display:flex;justify-content:space-between;padding:2px 36px 0 26px;color:#b9cee2;font-size:.78rem;"><span>0:00</span><span id="dubTrackWaveEnd"></span></div>
+    </details>
     <div id="dubSurfaceActions" class="dv-files" hidden>
       <button id="dubSurfaceSplit" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="true">Switch to mono sum</button>
       <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip channels</button>
@@ -5950,16 +5962,18 @@ function measuredProfile(raw,n=144,variant=0){
   function renderPeakGuide(front,project,w,h){
     const pick=Number(peakGuideControl.value)-1;
     const row=front?.rows[Number(splitReversed)],peak=row?.peaks?.[pick];
-    peakGuideLayer.hidden=!peak;peakGuideLayer.style.display=peak?'block':'none';
-    if(!peak)return;
-    const [hz,db]=peak,x=frequencyPosition(hz,spectrumAxis()),[a,b]=project(x,0,trailHeight(spectrumLevel(db),hz)),[m,n]=project(x,0,0);
+    peakGuideLayer.hidden=false;peakGuideLayer.style.display='block';
     peakGuideLayer.style.left=canvas.offsetLeft+'px';peakGuideLayer.style.top=canvas.offsetTop+'px';
     peakGuideLayer.style.width=w+'px';peakGuideLayer.style.height=h+'px';
     peakGuideLayer.setAttribute('viewBox','0 0 '+w+' '+h);
-    peakGuideLayer.querySelector('line').setAttribute('x1',a);peakGuideLayer.querySelector('line').setAttribute('y1',b);
-    peakGuideLayer.querySelector('line').setAttribute('x2',m);peakGuideLayer.querySelector('line').setAttribute('y2',n);
-    const ring=peakGuideLayer.querySelector('circle');ring.setAttribute('cx',m);ring.setAttribute('cy',n);
-    const label=peakGuideLayer.querySelector('text');
+    const lineAt=(node,start,end)=>{node.setAttribute('x1',start[0]);node.setAttribute('y1',start[1]);node.setAttribute('x2',end[0]);node.setAttribute('y2',end[1]);};
+    lineAt(byId('dubFrontZero'),project(0,0,0),project(1,0,0));
+    const mark=byId('dubPeakGuideMark');mark.style.display=peak?'':'none';
+    if(!peak)return;
+    const [hz,db]=peak,x=frequencyPosition(hz,spectrumAxis()),[a,b]=project(x,0,trailHeight(spectrumLevel(db),hz)),[m,n]=project(x,0,0);
+    lineAt(mark.querySelector('line'),[a,b],[m,n]);
+    const ring=mark.querySelector('circle');ring.setAttribute('cx',m);ring.setAttribute('cy',n);
+    const label=mark.querySelector('text');
     label.textContent=Math.round(hz).toLocaleString('en-US')+' Hz';
     label.setAttribute('x',clip((m+8)/w)*(w-46));label.setAttribute('y',Math.max(13,n-8));
   }
@@ -6086,7 +6100,6 @@ function measuredProfile(raw,n=144,variant=0){
         c.strokeStyle=frontCyanPreview?'#6ff9ef':'rgba(160,219,255,.32)';c.lineWidth=frontCyanPreview?1.25:.65;c.stroke();
       }
     }
-    c.beginPath();line(base(0,0),base(1,0));c.strokeStyle='#7399b7';c.lineWidth=.85;c.stroke();
     drawSplitTicks(w,base,axis);
     if(!front){c.font='13px system-ui';c.textAlign='center';c.fillText('Play audio to build both sides',w/2,baseH*.80);c.textAlign='left';}
     paintLevel(t,frames);
@@ -6239,10 +6252,93 @@ function measuredProfile(raw,n=144,variant=0){
     return new File(parts,(name??'Audio').replace(/\.aiff?$/i,'')+'.wav',{type:'audio/wav'});
   }
   let viewerFileEpoch=0;
+  const trackWave=byId('dubTrackWave'),trackWaveInfo=byId('dubTrackWaveInfo'),trackWaveCanvas=byId('dubTrackWaveCanvas'),
+    trackWavePlot=byId('dubTrackWavePlot'),waveCtx=trackWaveCanvas.getContext('2d'),trackWaveTimes=byId('dubTrackWaveTimes');
+  let trackWaveData=null,trackWaveToken=0,trackWaveBusy=false,trackWaveAttempted=false;
+  function resetTrackWave(){
+    trackWaveToken++;trackWaveBusy=false;trackWaveAttempted=false;trackWaveData=null;
+    trackWave.open=false;trackWave.hidden=true;trackWavePlot.hidden=true;trackWaveTimes.hidden=true;trackWaveTimes.style.display='none';
+    trackWaveInfo.textContent='Shows amplitude from start to finish, not frequency.';
+  }
+  const waveSourceReady=()=>Boolean(localFile&&objectURL&&audio.src===objectURL&&dur()>0&&!micActive()&&!activeSignal);
+  function waveCursor(){
+    if(!trackWaveData||!trackWave.open)return;
+    const w=trackWaveCanvas.clientWidth;if(w<70)return;
+    const fraction=Math.max(0,Math.min(1,audio.currentTime/dur()));
+    byId('dubTrackWaveCursor').style.left=(26+(w-62)*fraction)+'px';
+  }
+  function wavePaint(){
+    if(!trackWaveData||!trackWave.open)return;
+    const w=Math.round(trackWaveCanvas.clientWidth),h=92,d=Math.min(2,devicePixelRatio||1);
+    if(w<70)return;
+    trackWaveCanvas.width=Math.round(w*d);trackWaveCanvas.height=Math.round(h*d);waveCtx.setTransform(d,0,0,d,0,0);
+    const {peaks,count}=trackWaveData,lane=h/count,inner=w-62;
+    waveCtx.font='10px ui-monospace, monospace';waveCtx.lineWidth=1;
+    for(let ch=0;ch<count;ch++){
+      const center=(ch+.5)*lane,scale=lane*.43,vals=peaks[ch],buckets=vals.length/2;
+      waveCtx.strokeStyle='#6d8aa8';waveCtx.beginPath();waveCtx.moveTo(26,center);waveCtx.lineTo(w-36,center);waveCtx.stroke();
+      waveCtx.fillStyle='#cce6fc';waveCtx.fillText(count===1?'M':ch===0?'L':'R',8,center+4);
+      waveCtx.strokeStyle=ch===0?'#79dbff':'#559bd5';waveCtx.beginPath();
+      for(let x=0;x<inner;x++){
+        const a=Math.floor(x/inner*buckets),b=Math.max(a+1,Math.floor((x+1)/inner*buckets));
+        let lo=Infinity,hi=-Infinity;
+        for(let i=a;i<b;i++){lo=Math.min(lo,vals[i*2]);hi=Math.max(hi,vals[i*2+1]);}
+        if(lo===0&&hi===0)continue;
+        waveCtx.moveTo(26+x,center-scale*Math.max(-1,Math.min(1,hi)));
+        waveCtx.lineTo(26+x,center-scale*Math.max(-1,Math.min(1,lo)));
+      }
+      waveCtx.stroke();
+    }
+    waveCursor();
+  }
+  async function buildTrackWave(){
+    if(trackWaveBusy||trackWaveAttempted||!waveSourceReady()||!trackWave.open)return;
+    trackWaveAttempted=true;
+    const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+    if(!Offline){trackWaveInfo.textContent='This browser cannot decode a whole-track preview.';return;}
+    if(dur()>300||localFile.size>55*1024*1024){
+      trackWaveInfo.textContent='Waveform preview supports local files up to 5 minutes and 55 MB. Playback is unchanged.';return;
+    }
+    const file=localFile,t=++trackWaveToken;trackWaveBusy=true;trackWaveInfo.textContent='Reading the full waveform on this device…';
+    try{
+      const buffer=await new Offline(1,1,44100).decodeAudioData(await file.arrayBuffer());
+      if(t!==trackWaveToken||!waveSourceReady()||localFile!==file)return;
+      if(buffer.numberOfChannels>2||buffer.duration>300.25||!buffer.length)throw new Error('Use a mono or stereo file up to 5 minutes.');
+      const count=buffer.numberOfChannels,buckets=Math.min(buffer.length,1200);
+      const peaks=Array.from({length:count},()=>new Float32Array(buckets*2));
+      for(let ch=0;ch<count;ch++){
+        const data=buffer.getChannelData(ch);
+        for(let b=0;b<buckets;b++){
+          if(b&&b%16===0){await new Promise(r=>setTimeout(r,0));if(t!==trackWaveToken||localFile!==file||!waveSourceReady())return;}
+          const start=Math.floor(b*data.length/buckets),end=Math.floor((b+1)*data.length/buckets);
+          let lo=Infinity,hi=-Infinity;
+          for(let i=start;i<end;i++){const z=data[i];lo=Math.min(lo,z);hi=Math.max(hi,z);}
+          peaks[ch][b*2]=lo;peaks[ch][b*2+1]=hi;
+        }
+      }
+      if(t!==trackWaveToken||!waveSourceReady()||localFile!==file)return;
+      trackWaveData={peaks,count,duration:buffer.duration};trackWavePlot.hidden=false;trackWaveTimes.hidden=false;trackWaveTimes.style.display='flex';
+      byId('dubTrackWaveEnd').textContent=fmt(dur());
+      trackWaveInfo.textContent=(count===2?'Left and right amplitude':'Mono amplitude')+' · Tap the waveform to seek.';
+      wavePaint();
+    }catch(e){
+      if(t===trackWaveToken)trackWaveInfo.textContent='Could not read the full waveform on this device. Playback is unchanged.';
+    }finally{if(t===trackWaveToken)trackWaveBusy=false;}
+  }
+  trackWave.addEventListener('toggle',()=>{if(trackWave.open){wavePaint();void buildTrackWave();}});
+  trackWaveCanvas.addEventListener('click',e=>{
+    if(!trackWaveData||!waveSourceReady())return;
+    const r=trackWaveCanvas.getBoundingClientRect();
+    const ratio=(e.clientX-r.left-26)/Math.max(1,r.width-62);
+    audio.currentTime=Math.max(0,Math.min(1,ratio))*dur();waveCursor();
+  });
+  for(const key of ['timeupdate','seeking','seeked','ended'])audio.addEventListener(key,waveCursor);
+  if('ResizeObserver'in window)new ResizeObserver(()=>wavePaint()).observe(trackWaveCanvas);
+
   function load(newFile,bringIntoView=false) {
     if(!newFile)return;
     const epoch=++viewerFileEpoch;
-    stopMic();
+    resetTrackWave();stopMic();
     peakInspector.hidden=true;
     endEditFile();
     resetDepth();
@@ -6811,7 +6907,7 @@ function measuredProfile(raw,n=144,variant=0){
   const linkField=byId('dubAudioLink'),linkStatus=byId('dubLinkStatus'),linkOpen=byId('dubLinkOpen');
   let linkJob=null;
   function beginInputSwitch(next){
-    resetTrackClips();
+    resetTrackWave();resetTrackClips();
     viewerFileEpoch++;
     const priorLink=linkJob;linkJob=null;priorLink?.abort();linkOpen.disabled=false;
     waitingForFile=null;clearTimeout(playbackWatch);autoplayBlockedUrl=null;
@@ -6912,6 +7008,7 @@ function measuredProfile(raw,n=144,variant=0){
   audio.addEventListener('loadedmetadata',()=>{
     if(primingPickerMedia()||micActive())return;
     switching=false;seek.max=String(dur());seek.disabled=!dur();play.disabled=false;
+    trackWave.hidden=!waveSourceReady();
     // Autoplay can emit play before metadata clears the switching guard.
     syncLufs();
     status.textContent=autoplayBlockedUrl===audio.src?'Tap Play to start this track.':'';beginSummary();timer();paint();
