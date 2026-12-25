@@ -1,12 +1,11 @@
-from unittest.mock import patch
 import unittest
-import test_local_files as fixtures
-from fastapi.testclient import TestClient
-from app.main import app, hits
-
-HEADERS = fixtures.HEADERS
-from app.golden_tempo_preview import predict
+from unittest.mock import patch
 import numpy as np
+from fastapi.testclient import TestClient
+from app import local_files
+from app.golden_tempo_preview import predict
+from app.main import app, hits
+import test_local_files as fixtures
 
 class GoldenPreviewTests(unittest.TestCase):
     def setUp(self):
@@ -15,28 +14,49 @@ class GoldenPreviewTests(unittest.TestCase):
         fixtures.LocalFileTests.setUpClass()
         self.wav = fixtures.LocalFileTests.wav
 
-    def test_golden_only_with_separate_legacy_meter(self):
-        leaf = (np.array([[-1,-1,0,0,.5]],dtype=float),)
-        with patch("app.joint_v2_preview.trees",return_value=leaf):
-            old = self.client.post("/api/file/bpm?preview=joint-v2",content=self.wav,headers=HEADERS)
-            new = self.client.post("/api/file/bpm?preview=golden",content=self.wav,headers=HEADERS)
-        self.assertEqual(old.status_code,200,old.text)
-        self.assertEqual(new.status_code,200,new.text)
-        self.assertEqual(new.json()["model"],"dub-golden-tempo-preview")
-        self.assertEqual(new.json()["meter"],old.json()["meter"])
-        self.assertEqual(new.json()["meter_model"],"dub-joint-v2-experimental")
-        self.assertIsNone(new.json()["beat_timestamps"])
-        self.assertIsNotNone(new.json()["bpm"])
-        self.assertEqual(new.headers["Cache-Control"],"no-store")
-        self.assertIn("preview=golden",self.client.get("/v2.html").text)
+    def post(self, preview):
+        return self.client.post("/api/file/bpm?preview=" + preview, content=self.wav, headers=fixtures.HEADERS)
+
+    def test_upload_and_golden_preview_keep_standard_meter(self):
+        standard = local_files.analyze_path
+        for preview in ("meter", "golden"):
+            with self.subTest(preview=preview), patch.object(local_files, "analyze_path", wraps=standard) as base, \
+                 patch("app.joint_v2_preview.predict", side_effect=AssertionError("must not run")), \
+                 patch.object(local_files, "golden_bpm", return_value=(119., False)):
+                response = self.post(preview)
+                self.assertEqual(response.status_code, 200, response.text)
+                data = response.json()
+                self.assertEqual(data["meter_model"], "dub-standard-meter")
+                self.assertEqual(data["tempo_model"], "golden-69-groove-v1")
+                self.assertEqual(data["meter"], data["experimental_preview"]["meter"])
+                self.assertEqual(data["bpm"], 119.)
+                self.assertIsNone(data["alternate_bpm"])
+                self.assertIsNone(data["beat_timestamps"])
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertEqual(data["source_audio"]["sample_rate"], 48000)
+                self.assertEqual(base.call_args.kwargs, {"preview": True})
 
     def test_blanks_for_too_short_or_silent(self):
-        self.assertIsNone(predict(np.ones(8000,dtype=np.int16)))
-        self.assertIsNone(predict(np.zeros(48000,dtype=np.int16)))
+        self.assertIsNone(predict(np.ones(8000, dtype=np.int16)))
+        self.assertIsNone(predict(np.zeros(48000, dtype=np.int16)))
 
-    def test_meter_unavailable_does_not_hide_golden_bpm(self):
-        with patch("app.joint_v2_preview.trees",side_effect=RuntimeError("storage unavailable")):
-            response = self.client.post("/api/file/bpm?preview=golden",content=self.wav,headers=HEADERS)
-        self.assertEqual(response.status_code,200,response.text)
-        self.assertIsNotNone(response.json()["bpm"])
-        self.assertIsNone(response.json()["meter"])
+    def test_fallback_when_golden_unavailable(self):
+        with patch.object(local_files, "golden_bpm", side_effect=RuntimeError):
+            response = self.post("meter")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["tempo_model"], "dub-standard-fallback")
+        self.assertAlmostEqual(response.json()["bpm"], 120, delta=1)
+
+    def test_guard_when_only_golden_hears_tempo(self):
+        t = np.arange(80000) / 8000
+        self.assertFalse(local_files._golden_pulse_supported(2000*np.sin(2*np.pi*1000*t), 76.5))
+        self.assertFalse(local_files._golden_pulse_supported(np.random.default_rng(1).normal(0,2500,len(t)), 113.5))
+        pulse = 2000*np.exp(-70*(t % .5)) * np.sin(2*np.pi*80*t)
+        self.assertTrue(local_files._golden_pulse_supported(pulse, 120))
+
+    def test_octave_guard_respects_a_clear_measured_pulse(self):
+        t = np.arange(96000) / 8000
+        clicks = 4000*np.exp(-80*(t % .5)) * np.sin(2*np.pi*80*t)
+        self.assertTrue(local_files._obvious_octave_error(clicks, 60, 120))
+        self.assertFalse(local_files._obvious_octave_error(clicks, 119, 120))
+        self.assertFalse(local_files._obvious_octave_error(clicks, 120, 60))

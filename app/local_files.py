@@ -224,7 +224,7 @@ def analyze_v2_path(src, duration, has_audio):
     return dict(result, model="dub-joint-v2-experimental")
 
 
-def analyze_golden_path(src, duration, has_audio):
+def golden_bpm(src, has_audio, require_pulse=False, standard_bpm=None):
     if not has_audio:
         raise HTTPException(422, "This file has no audio track to analyze.")
     from scipy.io.wavfile import read
@@ -236,14 +236,82 @@ def analyze_golden_path(src, duration, has_audio):
     if rate != 8000:
         raise HTTPException(422, "Could not normalize this clip.")
     bpm = predict(samples)
-    # Retain the exact historical v2 preprocessing and model for meter only.
+    if bpm is not None and require_pulse and not _golden_pulse_supported(samples, bpm):
+        return None, False
+    octave_guard = bpm is not None and standard_bpm is not None and _obvious_octave_error(samples, bpm, standard_bpm)
+    return bpm, octave_guard
+
+
+def _golden_pulse_supported(samples, bpm):
+    """Reject uncorroborated tempo guesses on steady tones or random noise."""
+    import numpy as np
+    usable = samples[2000:len(samples) - 800].astype(np.float64)
+    e = np.sqrt(np.mean(usable[:len(usable) // 80 * 80].reshape(-1, 80) ** 2, axis=1))
+    if len(e) < 300 or np.percentile(e, 95) - np.percentile(e, 5) < max(30, .15 * np.mean(e)):
+        return False
+    onset = np.maximum(0., np.diff(np.log1p(e)))
+    onset -= np.mean(onset)
+    for ratio in (1., .5, 2.):
+        lag = round(6000 * ratio / bpm)
+        if lag > len(onset) // 2:
+            continue
+        for n in range(max(1, lag - 2), lag + 3):
+            a, b = onset[:-n], onset[n:]
+            norm = float(np.linalg.norm(a) * np.linalg.norm(b))
+            if norm and float(a @ b) / norm >= .19:
+                return True
+    return False
+
+
+def _obvious_octave_error(samples, golden, standard):
+    """Prefer the established pulse only when isolated hits confirm the octave."""
+    from scipy.signal import find_peaks
+    import numpy as np
+    ratio = max(golden, standard) / min(golden, standard)
+    if not 1.92 <= ratio <= 2.08:
+        return False
+    usable = samples[2000:len(samples) - 800].astype(np.float64)
+    rms = np.sqrt(np.mean(usable[:len(usable) // 80 * 80].reshape(-1, 80) ** 2, axis=1))
+    flux = np.maximum(0., np.diff(np.log1p(rms)))
+    peaks, _ = find_peaks(flux, height=max(.08, .28 * float(np.max(flux, initial=0))), distance=15)
+    gaps = np.diff(peaks)
+    if len(gaps) < 6:
+        return False
+    beat = 6000 / standard
+    return float(np.mean(np.abs(gaps - beat) <= max(2., .045 * beat))) >= .85
+
+
+def analyze_golden_path(src, duration, has_audio):
+    # Run standard Dub unchanged, including the pulse used internally by its
+    # time-signature detector. Feeding Golden BPM into that detector would
+    # change the analysis rather than preserve the benchmarked meter.
+    result = analyze_path(src, duration, has_audio, preview=True)
+    standard_bpm = result["bpm"]
     try:
-        meter = analyze_v2_path(src, duration, has_audio).get("meter")
-    except HTTPException:
-        meter = None
-    return {"bpm": bpm, "meter": meter, "model": "dub-golden-tempo-preview",
-            "tempo_model": "golden-69-groove-v1", "meter_model": "dub-joint-v2-experimental",
-            "beat_timestamps": None, "downbeat_timestamps": None}
+        predicted, octave_guard = golden_bpm(
+            src, has_audio, require_pulse=standard_bpm is None, standard_bpm=standard_bpm
+        )
+        bpm = _finite_number(predicted)
+    except Exception as exc:
+        logging.getLogger("uvicorn.error").info("dub golden tempo failure=%s", type(exc).__name__)
+        bpm, octave_guard = None, False
+    use_golden = bpm is not None and 45 <= bpm <= 240.5 and not octave_guard
+    result.update(
+        bpm=bpm if use_golden else standard_bpm,
+        meter=result["experimental_preview"].get("meter"),
+        meter_model="dub-standard-meter",
+        tempo_model=("golden-69-groove-v1" if use_golden else
+                     "dub-standard-octave-guard" if octave_guard else "dub-standard-fallback"),
+        model="dub-golden-standard-meter",
+        beat_timestamps=None,
+        downbeat_timestamps=None,
+    )
+    if use_golden:
+        # These optional diagnostics are computed against the standard Dub
+        # pulse, not Golden's BPM. Don't present them as Golden alternatives.
+        result.update(alternate_bpm=None, bar_bpm=None, beats_per_bar=None,
+                      frequency_analysis=None)
+    return result
 
 
 def analyze_anchor_r7_path(src, duration, has_audio):
@@ -316,19 +384,17 @@ async def execute(request: Request, operation: str, fmt: str = "", quality: str 
         if not total:
             raise HTTPException(400,"Choose a nonempty file.")
         preview = request.query_params.get("preview")
-        include_source = operation == "bpm" and preview not in ("anchor-r7", "golden", "joint-v2")
+        include_source = operation == "bpm" and preview not in ("anchor-r7", "joint-v2")
         d,a,v,*source = await run_in_threadpool(probe,src,include_source)
         if operation == "bpm" and preview == "anchor-r7":
             result = await run_in_threadpool(analyze_anchor_r7_path,src,d,a)
-            return JSONResponse(result, headers={"Cache-Control":"no-store"})
-        if operation == "bpm" and preview == "golden":
-            result = await run_in_threadpool(analyze_golden_path,src,d,a)
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
         if operation == "bpm" and preview == "joint-v2":
             result = await run_in_threadpool(analyze_v2_path,src,d,a)
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
         if operation == "bpm":
-            result = await run_in_threadpool(analyze_path,src,d,a,preview == "meter")
+            analysis = analyze_golden_path if preview in ("meter", "golden") else analyze_path
+            result = await run_in_threadpool(analysis,src,d,a)
             result["source_audio"] = source[0]
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
         out = folder/f"converted.{fmt}"
