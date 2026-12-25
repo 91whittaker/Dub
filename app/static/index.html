@@ -5986,77 +5986,15 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const axis=Object.freeze({lo:ctx.sampleRate/(subSize||lowFFT),hi:(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize});
     return splitInput={source,stereo,divider,taps,subTaps,muted,bins,subBins,axis,ready:ctx.currentTime+lowFFT/ctx.sampleRate,subReady:ctx.currentTime+(subSize||lowFFT)/ctx.sampleRate};
   }
-  // Use only this file's decoded low-frequency measurements into the raised
-  // stereo view. Worker output stays in memory; no new upload or playback path.
-  let deepFileEpoch=0,deepBassJob=null,deepBassCache=null;
-  const deepBassAnalysisFloor=20,deepBassScale=20*Math.log10(.42/2);
-  function resetDeepBass(){
-    deepFileEpoch++;
-    deepBassJob?.terminate();
-    deepBassJob=null;deepBassCache=null;
-  }
-  function queueDeepBass(file,source){
-    const generation=deepFileEpoch;
-    const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
-    if(!Offline||!window.Worker||file.size>64*1024*1024)return;
-    setTimeout(async()=>{
-      if(generation!==deepFileEpoch||source!==objectURL||!(dur()>8.1&&dur()<=900))return;
-      let url;
-      try{
-        // This monitor only analyzes <20 Hz. 8 kHz decoded PCM drastically
-        // reduces memory and leaves a large anti-alias margin for that band.
-        const decoded=await new Offline(1,1,8000).decodeAudioData(await file.arrayBuffer());
-        if(generation!==deepFileEpoch||source!==objectURL||decoded.duration>901||decoded.numberOfChannels>2)return;
-        url=URL.createObjectURL(new Blob([deepBassWorkerSource],{type:'text/javascript'}));
-        const worker=new Worker(url);
-        deepBassJob=worker;
-        worker.onmessage=({data})=>{
-          worker.terminate();
-          if(generation!==deepFileEpoch||deepBassJob!==worker)return;
-          deepBassJob=null;
-          if(data?.frames?.[0]?.length)deepBassCache={...data,source};
-        };
-        worker.onerror=()=>{
-          worker.terminate();
-          if(deepBassJob===worker)deepBassJob=null;
-        };
-        const channels=Array.from({length:decoded.numberOfChannels},(_,i)=>decoded.getChannelData(i).slice());
-        worker.postMessage({channels,rate:decoded.sampleRate},channels.map(c=>c.buffer));
-      }catch(_){if(generation===deepFileEpoch){deepBassJob?.terminate();deepBassJob=null;}}
-      finally{if(url)URL.revokeObjectURL(url);}
-    },0);
-  }
-  function cachedDeepBass(t){
-    const cache=deepBassCache;
-    if(!cache||activeSignal||micActive()||audio.currentSrc!==cache.source)return null;
-    const last=cache.frames[0].length/cache.width-1;
-    const index=(t-cache.start)/cache.period;
-    return {cache,row:index>=0&&index<=last?Math.round(index):-1};
-  }
-  const deepBassWorkerSource="function dubDeepBass(channels, rate) {\n  const n=2048, stages=6, d=Math.floor(rate/256), ds=rate/d, hop=Math.round(ds*.125), width=Math.floor(20*n/ds), delay=stages*(d-1)/2;\n  const rev=new Uint16Array(n), cs=new Float64Array(n/2), sn=new Float64Array(n/2), win=new Float64Array(n), gain=new Float64Array(width);\n  let ws=0;\n  for(let i=0;i<n;i++){\n    if(i)rev[i]=(rev[i>>1]>>1)|((i&1)?n>>1:0);\n    win[i]=.42-.50*Math.cos(2*Math.PI*i/n)+.08*Math.cos(4*Math.PI*i/n);ws+=win[i];\n    if(i<n/2){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}\n  }\n  for(let i=0;i<width;i++){\n    const w=Math.PI*(i+1)*ds/n/rate;\n    gain[i]=(Math.sin(d*w)/(d*Math.sin(w)))**stages;\n  }\n  const firstNative=stages*(d-1),start=(firstNative-delay+(n-1)*d/2)/rate;\n  const channelsOut=channels.map(pcm=>{\n    const part=new Float64Array(Math.max(0,Math.floor((pcm.length-1-firstNative)/d)+1));\n    const mem=Array.from({length:stages},()=>new Float64Array(d)),sum=new Float64Array(stages);\n    for(let i=0,k=0,at=0,next=firstNative;i<pcm.length;i++){\n      let x=pcm[i];\n      for(let j=0;j<stages;j++){\n        const old=mem[j][at];mem[j][at]=x;sum[j]+=x-old;x=sum[j]/d;\n      }\n      if(i===next){part[k++]=x;next+=d;}\n      if(++at===d)at=0;\n    }\n    const count=Math.max(0,Math.floor((part.length-n)/hop)+1);\n    const frames=new Float32Array(count*width), real=new Float64Array(n), imag=new Float64Array(n);\n    for(let r=0;r<count;r++){\n      const start=r*hop;\n      let mean=0;\n      for(let i=0;i<n;i++)mean+=part[start+i]*win[i];\n      mean/=ws;\n      for(let i=0;i<n;i++){real[rev[i]]=(part[start+i]-mean)*win[i];imag[i]=0;}\n      for(let m=2;m<=n;m*=2){\n        const half=m/2,skip=n/m;\n        for(let base=0;base<n;base+=m)for(let i=0;i<half;i++){\n          const a=base+i,b=a+half,j=i*skip, x=real[b]*cs[j]-imag[b]*sn[j], y=real[b]*sn[j]+imag[b]*cs[j];\n          real[b]=real[a]-x;imag[b]=imag[a]-y;real[a]+=x;imag[a]+=y;\n        }\n      }\n      for(let i=0;i<width;i++)frames[r*width+i]=20*Math.log10(Math.max(1e-8,2*Math.hypot(real[i+1],imag[i+1])/ws/gain[i]));\n    }\n    return frames;\n  });\n  return {start, period:hop/ds,step:ds/n,width,window:n/ds,frames:channelsOut};\n}\n\nself.onmessage=({data:{channels,rate}})=>{\n  try {\n    const result=dubDeepBass(channels,rate);\n    self.postMessage(result,result.frames.map(values=>values.buffer));\n  } catch(_) { self.postMessage(null); }\n};\n";
   function sampleSplit(t){
     if(!splitActive())return;
     const g=ensureSplit();
     if(!g||ctx.currentTime<g.ready)return;
-    const cached=cachedDeepBass(t);
-    const lo=cached?.row>=0?cached.cache.step:g.axis.lo;
-    if(splitFront&&splitFront.rows[0].frame.splitAxis.lo!==lo)clearSplit();
-    const axis=lo===g.axis.lo?g.axis:g.deepAxis??=Object.freeze({lo,hi:g.axis.hi});
     const rows=g.taps.map((pair,side)=>{
       const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
       let coarse=0,mid=0,treble=0;
-      const sub=g.subTaps[side],useCached=cached?.row>=0,
-        useSub=!!sub&&!useCached&&ctx.currentTime>=g.subReady;
-      if(useCached){
-        const {step,width,frames}=cached.cache,values=frames[side]??frames[0],offset=cached.row*width;
-        for(let i=0;i<width&&(i+1)*step<deepBassAnalysisFloor;i++){
-          const hz=(i+1)*step,db=values[offset+i]+deepBassScale,level=Number.isFinite(db)?spectrumLevel(db):0;
-          raw.push(hz,level);v[0]=Math.max(v[0],level);
-          if(level>0&&(i===0||values[offset+i]>=values[offset+i-1])&&(i===width-1||values[offset+i]>values[offset+i+1]))
-            candidates.push([hz,db]);
-        }
-      }
-      if(sub&&useSub){
+      const sub=g.subTaps[side],useSub=!!sub&&ctx.currentTime>=g.subReady;
+      if(sub){
         const step=ctx.sampleRate/sub.fftSize,deep=g.subBins[side];
         if(useSub)sub.getFloatFrequencyData(deep);
         // Before the long window fills, retain the normal bass geometry.
@@ -6067,7 +6005,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         }
       }
       for(let j=0;j<2;j++){
-        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:useSub||useCached?deepBassAnalysisFloor:step,hi=j?axis.hi+1e-8:bassSplit;
+        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:useSub?20:step,hi=j?g.axis.hi+1e-8:bassSplit;
         a.getFloatFrequencyData(bins);
         for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
           const hz=i*step,db=bins[i],level=Number.isFinite(db)?spectrumLevel(db):0;
@@ -6084,7 +6022,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           }
         }
       }
-      const observed=measuredProfile(raw,480,2,axis,250);
+      const observed=measuredProfile(raw,480,2,g.axis,250);
       if(!observed)return null;
       const profile={x:observed.x,h:observed.h};
       candidates.sort((a,b)=>b[1]-a[1]);
@@ -6093,7 +6031,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         if(peaks.every(q=>Math.max(p[0],q[0])/Math.min(p[0],q[0])>1.065))peaks.push(p);
         if(peaks.length===3)break;
       }
-      return {...profile,raw,peaks,frame:{t,v,upper,surfaceFine,adaptiveProfile:profile,splitRaw:raw,splitAxis:axis}};
+      return {...profile,raw,peaks,frame:{t,v,upper,surfaceFine,adaptiveProfile:profile,splitRaw:raw,splitAxis:g.axis}};
     });
     if(rows.some(row=>!row))return;
     splitFront={t,rows};
@@ -6143,14 +6081,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   const peakGuideControl=byId('dubPeakGuide'),peakGuideLayer=byId('dubPeakGuideLayer'),
     peakGuideReadout=byId('dubPeakGuideReadout'),peakGuideCtx=peakGuideLayer.getContext('2d');
   peakGuideControl.addEventListener('change',paint);
-  const splitPeakHz=hz=>hz<20?Number(hz.toFixed(2)).toString():Math.round(hz).toLocaleString('en-US');
   function renderPeakGuide(front,project,w,h,axis){
     const pick=Number(peakGuideControl.value)-1,channel=Number(splitReversed);
     const peak=front?.rows[channel]?.peaks?.[pick];
     const active=pick>=0;
     const who=channel?'Right':'Left',rank=['strongest','second','third'][pick];
     peakGuideReadout.hidden=!active;
-    const read=active?(peak?who+' · '+rank+' peak: '+splitPeakHz(peak[0])+' Hz':who+' · No current '+rank+' peak detected.'): '';
+    const read=active?(peak?who+' · '+rank+' peak: '+Math.round(peak[0]).toLocaleString('en-US')+' Hz':who+' · No current '+rank+' peak detected.'): '';
     if(peakGuideReadout.textContent!==read)peakGuideReadout.textContent=read;
     peakGuideLayer.hidden=!peak;
     peakGuideLayer.style.display=peak?'block':'none';
@@ -6172,7 +6109,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     p.beginPath();p.moveTo(a,b);p.lineTo(m,n);p.stroke();
     p.fillStyle='#c4efff';p.beginPath();p.arc(a,b,3,0,2*Math.PI);p.fill();
     p.fillStyle='#102637';p.beginPath();p.arc(m,n,4,0,2*Math.PI);p.fill();p.stroke();
-    const label=splitPeakHz(hz)+' Hz';
+    const label=Math.round(hz).toLocaleString('en-US')+' Hz';
     p.font='600 11px system-ui';const tw=p.measureText(label).width+12;
     const tx=Math.max(3,Math.min(w-tw-3,m+8)),ty=Math.max(3,Math.min(h-22,n-24));
     p.fillStyle='#102637';p.fillRect(tx,ty,tw,19);
@@ -6197,9 +6134,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
     const project=stereoSurfaceProjection(w,baseH,cy,sy);
     const channelPeaks=splitFront?.rows[Number(splitReversed)]?.peaks;
-    const currentPeaks=channelPeaks?.length?channelPeaks.map(p=>splitPeakHz(p[0])+' Hz').join(' · '):'—';
+    const currentPeaks=channelPeaks?.length?channelPeaks.map(p=>Math.round(p[0])+' Hz').join(' · '):'—';
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
-    const palette=selectedSpectrumRGB(),axis=splitFront?.rows[0]?.frame.splitAxis??splitInput?.axis??spectrumAxis();
+    const palette=selectedSpectrumRGB(),axis=splitInput?.axis??spectrumAxis();
     const line=(a,b)=>{c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);};
     const base=(x,age)=>project(x,age,0);
     // A faint shared zero plane, not a solid floor that hides the lower channel.
@@ -6547,7 +6484,6 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function load(newFile,bringIntoView=false) {
     if(!newFile)return;
     const epoch=++viewerFileEpoch;
-    resetDeepBass();
     resetTrackWave();stopMic();
     peakInspector.hidden=true;
     endEditFile();
@@ -6567,10 +6503,6 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const type=mediaTypes[file.name?.split('.').at(-1)?.toLowerCase()];
       const playable=type&&(!file.type||file.type==='application/octet-stream')?file.slice(0,file.size,type):file;
       objectURL=URL.createObjectURL(playable);
-      const source=objectURL;
-      audio.addEventListener('loadedmetadata',()=>{
-        if(epoch===viewerFileEpoch&&objectURL===source&&audio.currentSrc===source)queueDeepBass(file,source);
-      },{once:true});
       audio.src=objectURL;audio.load();play.disabled=false;
       if(pickerPrimerUrl){URL.revokeObjectURL(pickerPrimerUrl);pickerPrimerUrl=null;}
       autoplayBlockedUrl=null;queueFilePlayback(objectURL,bringIntoView);paint();return true;
