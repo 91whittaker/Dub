@@ -5920,7 +5920,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const channels={mono:copyExact([bassBins,bins])};
     // Only copy a stereo frame that was captured at this exact timestamp.
     if(splitActive()&&splitFront?.t===t&&splitInput){
-      channels.left=copyExact(splitInput.bins[0]);channels.right=copyExact(splitInput.bins[1]);
+      channels.left=copyExact([splitInput.bins[0][0],splitInput.bins[0][1]]);channels.right=copyExact([splitInput.bins[1][0],splitInput.bins[1][1]]);
     }
     monoRecent.push({t,prof,channels});
     while(monoRecent.length>160||t-monoRecent[0].t>5)monoRecent.shift();
