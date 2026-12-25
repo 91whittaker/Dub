@@ -2225,6 +2225,10 @@ function classifyScopeClip(e){
   function leaveFlatCompare(){
     flatCompareFrame=null;flatControls();paint();
   }
+  function exitLive2D(){
+    if(!flatMode||regionView)return;
+    flatCompareFrame=null;surfaceFlatMode=false;views.value='depth-surface';selectView();
+  }
   function toggleLive2D(){
     if(!flatMode||regionView)return;
     if(flatCompareFrame){flatCompareFrame=null;flatLiveVariant='surface';}
@@ -2315,7 +2319,11 @@ function classifyScopeClip(e){
       const start=flatSwipe;flatSwipe=null;
       const dx=Math.abs(e.clientX-start.x),dy=Math.abs(e.clientY-start.y);
       const tap=!start.moved&&e.timeStamp-start.t<=depthTapTime&&Math.hypot(dx,dy)<depthTapSlop;
-      if(start.from2D){if(tap)toggleLive2D();return;}
+      if(start.from2D){
+        if(tap)toggleLive2D();
+        else if(dx>=40&&dx>=1.5*dy)exitLive2D();
+        return;
+      }
       if(!useColorSurface)return;
       if(dx>=40&&dx>=1.5*dy)openSpectrumFromFlat();
       else if(tap)toggleSurfaceShape();
@@ -2480,7 +2488,7 @@ function classifyScopeClip(e){
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
     canvas.setAttribute('aria-label',scopeMode?(scopeTraceOnly?'Single waveform. Milliseconds across, amplitude from minus one to plus one. Tap or press Enter for 3D history.':'3D oscilloscope with waveform history. Tap or press Enter at the centered angle for the single waveform.'):frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
-      :flatMode?(flatLiveVariant==='surface'?'A, flattened surface':'B, HD spectrogram')+'. Live scrolling 2D. Tap or press Enter to compare.'
+      :flatMode?(flatLiveVariant==='surface'?'A, flattened surface':'B, HD spectrogram')+'. Live scrolling 2D. Tap or press Enter to compare. Swipe sideways to return to raised 3D.'
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :useColorSurface?'Flat 3D spectrogram: bass to treble, six seconds of scrolling time. Tap or press Enter for the detailed live 2D spectrogram.'
       :depthExplore?'Interactive frequency waterfall camera'
@@ -2488,7 +2496,7 @@ function classifyScopeClip(e){
       :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.'
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
-    if(flatMode&&!regionBounds()&&!frozen)regionInfo.textContent=(flatLiveVariant==='surface'?'A · Flattened surface':'B · HD spectrogram')+' · Tap to switch A/B · Time → · Frequency ↑';
+    if(flatMode&&!regionBounds()&&!frozen)regionInfo.textContent=(flatLiveVariant==='surface'?'A · Flattened surface':'B · HD spectrogram')+' · Tap A/B · Swipe sideways for 3D · Time → · Frequency ↑';
     if(flatMode&&flatCompareFrame){
       regionInfo.textContent='Frozen flat 3D picture at '+exactTime(flatCompareFrame.t)+' · Original axes · Audio keeps playing';
       regionSnapshot.disabled=false;regionSnapshot.textContent='Show live 2D';
