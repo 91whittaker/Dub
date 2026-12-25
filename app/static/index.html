@@ -4121,7 +4121,13 @@ function classifyScopeClip(e){
   }
   const raisedPigmentIndex=v=>measuredColorIndex(rainbow3D?v:.14+.86*v);
   let wallFineEdges;
+  const extendedWallEdges=new WeakMap();
   function wallMeasurementGrid(frame){
+    const axis=frame.splitAxis;
+    if(axis){
+      if(!extendedWallEdges.has(axis))extendedWallEdges.set(axis,Float64Array.from({length:145},(_,i)=>frequencyAt(i/144,axis)));
+      return extendedWallEdges.get(axis);
+    }
     if(!(frame.detail?.length||frame.surfaceFine?.length||frame.upper?.length))return bounds;
     // This is the same measured partition as the detail raster: three
     // lower/mid cells per former band and the 28 existing upper cells.
@@ -4152,6 +4158,15 @@ function classifyScopeClip(e){
   }
   function measuredWallBandPalette(frame,palette,edges=wallMeasurementGrid(frame)){
     const fine=edges!==bounds,count=edges.length-1,split=upperFirstCol*3,measured=new Float32Array(count);
+    if(frame.splitAxis&&frame.splitRaw){
+      let b=0;const raw=frame.splitRaw;
+      for(let i=0;i<raw.length;i+=2){
+        while(b<count-1&&raw[i]>=edges[b+1])b++;
+        measured[b]=Math.max(measured[b],raw[i+1]);
+      }
+      const colors=wallSwatches(palette),out=[];
+      return Array.from({length:count},(_,i)=>colors[raisedPigmentIndex(measured[i])]);
+    }
     const keep=(i,v)=>{if(i>=0&&i<count&&Number.isFinite(v)&&v>measured[i])measured[i]=v;};
     for(let i=0;i<count;i++){
       if(!fine){keep(i,frame.v[i]);continue;}
@@ -4179,7 +4194,7 @@ function classifyScopeClip(e){
   // Color-only experiment. Interpolate in exact displayed log Hz between native
   // nonzero measurements, never across silence or an unmeasured cell.
   function wallInkModel(frame,axis,edges,colors){
-    if(!wallInkLogPreview||axis.linear)return null;
+    if(!wallInkLogPreview||axis.linear||frame.splitAxis)return null;
     const split=upperFirstCol*3,fine=edges!==bounds;
     const centers=edges.slice(0,-1).map((f,i)=>frequencyPosition(Math.sqrt(f*edges[i+1]),axis));
     const support=centers.map((_,i)=>{
@@ -4352,9 +4367,9 @@ function classifyScopeClip(e){
     }catch(_){g.el.hidden=true;g.scopeProjection.value.set(0,0,0,0);return false;}
   }
   const adaptiveSurfacePreview=surfacePreviewQuery.get('adaptive-front')!=='no';
-function measuredProfile(raw,n=144,variant=0){
+function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis()){
   const L=raw.length>>1, X=new Float32Array(L),Y=new Float32Array(L);
-  for(let i=0;i<L;i++){X[i]=Math.log(raw[2*i]/20)/Math.log(1000);Y[i]=raw[2*i+1];}
+  for(let i=0;i<L;i++){X[i]=frequencyPosition(raw[2*i],axis);Y[i]=raw[2*i+1];}
   if(L<3||!Y.every(Number.isFinite))return null;
   const chosen=new Set([0,L-1]);
   const gaps=[];for(let i=0;i<L;){
@@ -4656,7 +4671,7 @@ function measuredProfile(raw,n=144,variant=0){
         for(const strip of strips){
         const C=strip.length,base=count;
         if(C<2)continue;
-        const axis=plane?.axis??spectrumAxis();
+        const axis=plane?.axis??splitStage?.axis??spectrumAxis();
         const knots=rows.map(f=>surfaceMeasuredProfile(f,strip,axis,colorOnly));
         if(adaptiveSurfacePreview&&cone&&knots.some(k=>k.source?.adaptiveProfile)){
           const actual=knots.map(adaptiveObservedRow);
@@ -5888,7 +5903,8 @@ function measuredProfile(raw,n=144,variant=0){
     }));
     source.connect(stereo);stereo.connect(divider);muted.connect(ctx.destination);
     const bins=taps.map(pair=>pair.map(a=>new Float32Array(a.frequencyBinCount)));
-    return splitInput={source,stereo,divider,taps,muted,bins,ready:ctx.currentTime+lowFFT/ctx.sampleRate};
+    const axis=Object.freeze({lo:ctx.sampleRate/lowFFT,hi:(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize});
+    return splitInput={source,stereo,divider,taps,muted,bins,axis,ready:ctx.currentTime+lowFFT/ctx.sampleRate};
   }
   function sampleSplit(t){
     if(!splitActive())return;
@@ -5898,11 +5914,11 @@ function measuredProfile(raw,n=144,variant=0){
       const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
       let coarse=0,mid=0,treble=0;
       for(let j=0;j<2;j++){
-        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:bassFloor,hi=j?trebleTop+1e-8:bassSplit;
+        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:g.axis.lo,hi=j?g.axis.hi+1e-8:bassSplit;
         a.getFloatFrequencyData(bins);
         for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
           const hz=i*step,db=bins[i],level=Number.isFinite(db)?spectrumLevel(db):0;
-          raw.push(hz,trailHeight(level,hz));
+          raw.push(hz,level);
           if(Number.isFinite(db)&&level>0&&db>=(bins[i-1]??-Infinity)&&db>(bins[i+1]??-Infinity))candidates.push([hz,db]);
           while(coarse<cols-1&&hz>=bounds[coarse+1])coarse++;
           v[coarse]=Math.max(v[coarse],level);
@@ -5915,7 +5931,7 @@ function measuredProfile(raw,n=144,variant=0){
           }
         }
       }
-      const observed=measuredProfile(raw,384,2);
+      const observed=measuredProfile(raw,384,2,g.axis);
       if(!observed)return null;
       const profile={x:observed.x,h:observed.h};
       candidates.sort((a,b)=>b[1]-a[1]);
@@ -5924,7 +5940,7 @@ function measuredProfile(raw,n=144,variant=0){
         if(peaks.every(q=>Math.max(p[0],q[0])/Math.min(p[0],q[0])>1.065))peaks.push(p);
         if(peaks.length===3)break;
       }
-      return {...profile,raw,peaks,frame:{t,v,upper,surfaceFine,adaptiveProfile:profile,splitRaw:raw}};
+      return {...profile,raw,peaks,frame:{t,v,upper,surfaceFine,adaptiveProfile:profile,splitRaw:raw,splitAxis:g.axis}};
     });
     if(rows.some(row=>!row))return;
     splitFront={t,rows};
@@ -5963,7 +5979,7 @@ function measuredProfile(raw,n=144,variant=0){
   function nativeSplitTip(row){
     const cached=nativeTipCache.get(row);
     if(cached)return cached;
-    const axis=spectrumAxis(),raw=row.raw,n=raw.length>>1;
+    const axis=row.frame.splitAxis??spectrumAxis(),raw=row.raw,n=raw.length>>1;
     const x=new Float32Array(n),h=new Float32Array(n);
     for(let i=0;i<n;i++){x[i]=frequencyPosition(raw[2*i],axis);h[i]=raw[2*i+1];}
     const frame={...row.frame,adaptiveProfile:{x,h}};
@@ -5973,7 +5989,7 @@ function measuredProfile(raw,n=144,variant=0){
   }
   const peakGuideControl=byId('dubPeakGuide'),peakGuideLayer=byId('dubPeakGuideLayer');
   peakGuideControl.addEventListener('change',paint);
-  function renderPeakGuide(front,project,w,h){
+  function renderPeakGuide(front,project,w,h,axis){
     const pick=Number(peakGuideControl.value)-1;
     const row=front?.rows[Number(splitReversed)],peak=row?.peaks?.[pick];
     peakGuideLayer.hidden=false;peakGuideLayer.style.display='block';
@@ -5984,16 +6000,22 @@ function measuredProfile(raw,n=144,variant=0){
     lineAt(byId('dubFrontZero'),project(0,0,0),project(1,0,0));
     const mark=byId('dubPeakGuideMark');mark.style.display=peak?'':'none';
     if(!peak)return;
-    const [hz,db]=peak,x=frequencyPosition(hz,spectrumAxis()),[a,b]=project(x,0,trailHeight(spectrumLevel(db),hz)),[m,n]=project(x,0,0);
+    const [hz,db]=peak,x=frequencyPosition(hz,axis),[a,b]=project(x,0,spectrumLevel(db)),[m,n]=project(x,0,0);
     lineAt(mark.querySelector('line'),[a,b],[m,n]);
     const ring=mark.querySelector('circle');ring.setAttribute('cx',m);ring.setAttribute('cy',n);
     const label=mark.querySelector('text');
     label.textContent=Math.round(hz).toLocaleString('en-US')+' Hz';
     label.setAttribute('x',clip((m+8)/w)*(w-46));label.setAttribute('y',Math.max(13,n-8));
   }
+  function exactSplitTicks(axis,w){
+    if(axis===spectrumAxis())return frequencyTicks(axis);
+    const label=f=>f>=1000?(f/1000).toFixed(f===axis.hi?1:0).replace(/\.0$/,'')+'k':Number(f.toFixed(f<10?1:0))+'';
+    const mids=w<290?[20,200,2000]:[20,100,500,2000,10000];
+    return [[axis.lo,label(axis.lo)+' Hz'],...mids.filter(f=>f>axis.lo*1.35&&f<axis.hi*.79).map(f=>[f,label(f)]),[axis.hi,label(axis.hi)]];
+  }
   function drawSplitTicks(w,base,axis){
     c.font='10px ui-monospace, monospace';c.fillStyle='#bfd5ed';
-    const splitTicks=w<290?[[20,'20 Hz'],[100,'100'],[500,'500'],[2000,'2k'],[20000,'20k']]:frequencyTicks(axis);
+    const splitTicks=exactSplitTicks(axis,w);
     for(const [hz,label] of splitTicks){
       const [x,y]=base(frequencyPosition(hz,axis),0),tx=Math.max(2,Math.min(w-c.measureText(label).width-3,x-8));
       c.strokeStyle='#101d2f';c.lineWidth=2.5;c.strokeText(label,tx,y+12);c.fillText(label,tx,y+12);
@@ -6006,23 +6028,23 @@ function measuredProfile(raw,n=144,variant=0){
     const channelPeaks=splitFront?.rows[Number(splitReversed)]?.peaks;
     const currentPeaks=channelPeaks?.length?channelPeaks.map(p=>Math.round(p[0])+' Hz').join(' · '):'—';
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
-    const palette=selectedSpectrumRGB(),axis=spectrumAxis();
+    const palette=selectedSpectrumRGB(),axis=splitInput?.axis??spectrumAxis();
     const line=(a,b)=>{c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);};
     const base=(x,age)=>project(x,age,0);
     // A faint shared zero plane, not a solid floor that hides the lower channel.
     c.beginPath();
     for(const age of [0,2,4,6])line(base(0,age),base(1,age));
-    for(const [hz] of frequencyTicks(axis)){const x=frequencyPosition(hz,axis);line(base(x,0),base(x,span));}
+    for(const [hz] of exactSplitTicks(axis,w)){const x=frequencyPosition(hz,axis);line(base(x,0),base(x,span));}
     c.strokeStyle='#3d5975';c.lineWidth=1;c.stroke();
     const front=splitFront?.t<=t+.025&&t-splitFront.t<=span?splitFront:null;
-    renderPeakGuide(front,project,w,h);
+    renderPeakGuide(front,project,w,h,axis);
     const trail=front?splitRows.filter(row=>row.t>=t-span&&row.t<=front.t):[];
     if(front&&trail.at(-1)!==front)trail.push(front);
     if(trail.length){
       const strips=visibleRuns.map(([first,end])=>surfaceStrip(first,end,axis));
       const upper=Number(splitReversed),lower=1-upper;
       const pairs=[trail.map(row=>(row===front?nativeSplitTip(row.rows[upper]):row.rows[upper]).frame),[nativeSplitTip(front.rows[lower]).frame]];
-      if(paintSurfaceGPU(w,h,t,pairs[0],strips,project,depthExplore,cy,sy,true,null,{cameraHeight:baseH,frames:pairs})){
+      if(paintSurfaceGPU(w,h,t,pairs[0],strips,project,depthExplore,cy,sy,true,null,{cameraHeight:baseH,frames:pairs,axis})){
         paintLevel(t,frames);
         // Keep the original Now/age/frequency ruler behind the mesh, just as in mono.
         c.font='10px ui-monospace, monospace';c.fillStyle='#9cb2ca';
