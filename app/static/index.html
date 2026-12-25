@@ -726,9 +726,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
   <article class="dl-panel"><header><b>Stereo phase</b><output id="dlCorrelation" aria-label="Stereo correlation">—</output></header><canvas id="dlPhase" role="img" aria-label="Mid and side stereo phase scope"></canvas></article>
   <p class="dl-spec-key"><span>Both maps · Peak FFT bin (dBFS)</span><span id="dlSpecKeyScale">≤−83 · −60 · −40 · −20 · 0</span></p>
   <article class="dl-panel dl-whole"><header><b>The whole song</b><small id="dlWholeStatus" role="status">Choose an audio file to see its full spectrum history.</small></header><canvas id="dlWhole" role="slider" tabindex="0" aria-label="Seek on whole-song spectrogram" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas><div class="dl-scale"><span>0:00</span><span id="dlDuration">—</span></div></article>
+  <article class="dl-panel dl-stereo-mesh"><header><div><b>Whole-song 3D spectrum</b><small id="dlStereoMeshStatus" role="status">Choose an audio file to see the whole track in 3D.</small></div><button id="dlStereoMeshReset" class="quiet" type="button" disabled>Reset angle</button></header><canvas id="dlStereoMesh" role="img" tabindex="-1" aria-label="Full-track 3D stereo spectrum. Drag or use arrow keys to rotate both channels; Home resets the angle." aria-describedby="dlStereoMeshGuide"></canvas><p id="dlStereoMeshGuide">Bass to treble across · time in depth · height and color show level. Drag to rotate.</p></article>
 </section>
 <style>
 #dubListen:not([hidden]){display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;margin:10px 0 14px;color:#ecf5ff}.dub-viewer:has(#dubListen:not([hidden])) .dv-stage-meter,.dub-viewer:has(#dubListen:not([hidden])) .dv-peaks,.dub-viewer:has(#dubListen:not([hidden])) #dubFullMono{display:none!important}.dl-spectrum,.dl-whole{grid-column:1/-1}.dl-panel{min-width:0;border:1px solid #33435e;border-radius:14px;padding:10px;background:#111a2d}.dl-panel header{display:flex;justify-content:space-between;align-items:center;gap:5px 12px;flex-wrap:wrap;min-height:28px}.dl-panel small,.dl-panel label,.dl-scale{font:600 10px/1.4 system-ui;color:#a9bcd4;letter-spacing:.035em}.dl-panel select{padding:4px}.dl-panel canvas{display:block;width:100%;height:112px;border-radius:7px;background:#0a1120}.dl-panel #dlSpectrum{height:clamp(168px,25vw,250px)}.dl-panel #dlWhole{height:93px;cursor:crosshair}.dl-scale{display:flex;justify-content:space-between;margin-top:4px}.dl-panel #dlCorrelation{font:600 12px ui-monospace;color:#aef4ff}@media(max-width:530px){#dubListen:not([hidden]){gap:6px;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}.dl-panel{padding:7px}.dl-panel small{font-size:9px}.dl-panel canvas{height:100px}}
+.dl-stereo-mesh{grid-column:1/-1}.dl-stereo-mesh header small{display:block}.dl-stereo-mesh #dlStereoMesh{height:clamp(205px,36vw,352px);touch-action:none;cursor:grab}.dl-stereo-mesh #dlStereoMesh:active{cursor:grabbing}.dl-stereo-mesh #dlStereoMesh:focus-visible{outline:2px solid #92d8ed;outline-offset:2px}.dl-stereo-mesh p{margin:5px 0 0;color:#a9bcd4;font:600 10px/1.4 system-ui}.dl-stereo-mesh button{padding:.35rem .55rem}
 .dl-spec-key{grid-column:1/-1;margin:0;color:#afc2db;font:600 10px/1.45 system-ui;display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 12px}
 .dl-spec-key #dlSpecKeyScale{display:flex;gap:8px;flex-wrap:wrap}
 .dl-spec-key #dlSpecKeyScale span{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
@@ -7266,8 +7268,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function load(newFile,bringIntoView=false) {
     if(!newFile)return;
     const epoch=++viewerFileEpoch;
-    listenGeneration++;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenRasterData=null;listenFile=null;
-    listenUI.status.textContent='Waiting for audio…';
+    listenGeneration++;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenRasterData=null;listenFile=null;listenLoading=false;
+    listenUI.status.textContent='Waiting for audio…';listenClearMesh('Waiting for the uploaded file…');
     flatCompareFrame=null;
     resetDeepBass();
     resetTrackWave();stopMic();
@@ -7522,7 +7524,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     spectrum:byId('dlSpectrum'),now:byId('dlNow'),phase:byId('dlPhase'),whole:byId('dlWhole'),
     channel:byId('dlChannel'),palette:byId('dlPalette'),correlation:byId('dlCorrelation'),status:byId('dlWholeStatus'),duration:byId('dlDuration')
   };
-  let listenMode=false,listenWorker=null,listenFile=null,listenRaster=null,listenRasterData=null,listenGeneration=0,listenPaintAt=-Infinity;
+  let listenMode=false,listenWorker=null,listenFile=null,listenRaster=null,listenRasterData=null,listenGeneration=0,listenPaintAt=-Infinity,listenLoading=false;
   const listenFreq=(y)=>20*1000**y;
   const listenTicks=[20,100,500,2000,10000,20000].map(f=>Math.log(f/20)/Math.log(1000));
   const listenPaints=[[9,14,25],[40,20,61],[127,25,85],[206,56,83],[244,127,66],[255,210,100],[255,249,213]];
@@ -7560,6 +7562,107 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       dot.style.background=listenInk(listenPeakByte(db)/255);dot.setAttribute('aria-hidden','true');
       tag.append(dot,db===-83?'≤−83':String(db).replace('-','−'));return tag;
     }));
+  }
+  const listenMeshEl=byId('dlStereoMesh'), listenMeshStatus=byId('dlStereoMeshStatus'), listenMeshReset=byId('dlStereoMeshReset');
+  const listenMeshDefault=[-.42,.58];
+  let listenMeshAngles=listenMeshDefault.slice(), listenMeshData=null,listenMeshDrag=null,listenMeshRaf=0;
+  function listenClearMesh(text='Choose an audio file to see the whole track in 3D.'){
+    listenMeshData=null;listenMeshAngles=listenMeshDefault.slice();listenMeshDrag=null;
+    listenMeshStatus.textContent=text;listenMeshReset.disabled=true;listenMeshEl.tabIndex=-1;listenMeshInvalidate();
+  }
+  function listenMeshModel(source,W,H,valid,side,total){
+    const nx=Math.min(84,W),nf=Math.min(51,H),v=new Uint8Array(nx*nf),ok=new Uint8Array(nx);
+    for(let x=0;x<nx;x++){
+      const t0=Math.floor(x*W/nx),t1=Math.max(t0+1,Math.floor((x+1)*W/nx));
+      for(let t=t0;t<t1;t++)if(valid[t])ok[x]=1;
+      for(let f=0;f<nf;f++){
+        const a=Math.floor(f*H/nf),b=Math.max(a+1,Math.floor((f+1)*H/nf));let m=0;
+        for(let r=a;r<b;r++) for(let t=t0;t<t1;t++)if(valid[t])m=Math.max(m,source[(H-1-r)*W+t]);
+        v[x*nf+f]=m;
+      }
+    }
+    return {nx,nf,v,ok,side,total};
+  }
+  function listenMeshInvalidate(){
+    if(!listenMeshRaf)listenMeshRaf=requestAnimationFrame(()=>{listenMeshRaf=0;listenMeshPaint();});
+  }
+  function listenMeshRotate(dx,dy){
+    if(!listenMeshData)return;
+    listenMeshAngles[0]=(listenMeshAngles[0]+dx)%(2*Math.PI);
+    listenMeshAngles[1]=Math.max(.19,Math.min(1.40,listenMeshAngles[1]+dy));
+    listenMeshInvalidate();
+  }
+  listenMeshEl.addEventListener('pointerdown',e=>{
+    if(!listenMeshData||listenMeshDrag||e.button!==0)return;
+    listenMeshDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
+    listenMeshEl.focus({preventScroll:true});listenMeshEl.setPointerCapture(e.pointerId);
+  });
+  listenMeshEl.addEventListener('pointermove',e=>{
+    if(listenMeshDrag?.id!==e.pointerId)return;
+    const dx=e.clientX-listenMeshDrag.x,dy=e.clientY-listenMeshDrag.y;
+    listenMeshDrag.x=e.clientX;listenMeshDrag.y=e.clientY;
+    listenMeshRotate(dx*.012,dy*.009);
+  });
+  for(const k of ['pointerup','pointercancel','lostpointercapture'])listenMeshEl.addEventListener(k,e=>{
+    if(listenMeshDrag?.id===e.pointerId)listenMeshDrag=null;
+  });
+  listenMeshEl.addEventListener('keydown',e=>{
+    if(!listenMeshData)return;
+    const action={ArrowLeft:[-.13,0],ArrowRight:[.13,0],ArrowUp:[0,.09],ArrowDown:[0,-.09]}[e.key];
+    if(action){e.preventDefault();listenMeshRotate(...action);}
+    else if(e.key==='Home'){e.preventDefault();listenMeshReset.click();}
+  });
+  listenMeshReset.addEventListener('click',()=>{
+    listenMeshAngles=listenMeshDefault.slice();listenMeshInvalidate();
+  });
+  if(typeof ResizeObserver==='function')new ResizeObserver(listenMeshInvalidate).observe(listenMeshEl);
+  function listenMeshPaint(){
+    const box=listenCanvas(listenMeshEl);if(!box)return;
+    const {g,w,h}=box;
+    if(!listenMeshData){
+      g.fillStyle='#a9bcd4';g.font='12px system-ui';g.textAlign='center';g.fillText('Full-track shape appears here',w/2,h/2);return;
+    }
+    const [yaw,pitch]=listenMeshAngles,c=Math.cos(yaw),s=Math.sin(yaw),p=Math.sin(pitch),q=Math.cos(pitch);
+    const project=(x,z,height)=>{const d=-x*s+z*c;return [x*c+z*s,d*p-height*q,d*q+height*p];};
+    const palette=Array.from({length:65},(_,i)=>listenInk(i/64)),gap=8;
+    const panes=listenMeshData.length, width=(w-gap*(panes-1))/panes;
+    const lastTime=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds)%60).padStart(2,'0');
+    const corners=[-.52,.52].flatMap(x=>[-.59,.59].flatMap(z=>[0,.58].map(y=>project(x,z,y))));
+    const lx=Math.min(...corners.map(v=>v[0])),ux=Math.max(...corners.map(v=>v[0]));
+    const ly=Math.min(...corners.map(v=>v[1])),uy=Math.max(...corners.map(v=>v[1]));
+    const k=Math.max(1,Math.min((width-26)/(ux-lx),(h-62)/(uy-ly)));
+    for(const [pi,m] of listenMeshData.entries()){
+      const xoff=pi*(width+gap),ox=xoff+width/2-(lx+ux)*k/2,oy=(h+18)/2-(ly+uy)*k/2;
+      const world=(x,z,y)=>{const v=project(x,z,y);return [ox+v[0]*k,oy+v[1]*k,v[2]];};
+      const line=(a,b)=>{g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);};
+      g.save();g.beginPath();g.rect(xoff,0,width,h);g.clip();
+      g.fillStyle='#0c1527';g.fillRect(xoff,0,width,h);
+      g.strokeStyle='#5d759343';g.lineWidth=.75;g.beginPath();
+      for(let j=0;j<=5;j++){const f=-.52+1.04*j/5,t=-.59+1.18*j/5;line(world(f,-.59,0),world(f,.59,0));line(world(-.52,t,0),world(.52,t,0));}
+      g.stroke();
+      const pts=new Array(m.nx*m.nf);
+      for(let t=0;t<m.nx;t++)for(let f=0;f<m.nf;f++){
+        const i=t*m.nf+f;pts[i]=world(1.04*f/(m.nf-1)-.52,1.18*t/(m.nx-1)-.59,.58*m.v[i]/255);
+      }
+      const tiles=[];
+      for(let t=0;t<m.nx-1;t++)if(m.ok[t]&&m.ok[t+1])for(let f=0;f<m.nf-1;f++){
+        const i=t*m.nf+f,j=i+m.nf;
+        const ink=Math.max(m.v[i],m.v[i+1],m.v[j],m.v[j+1]);if(!ink)continue;
+        tiles.push([i,j,(pts[i][2]+pts[i+1][2]+pts[j][2]+pts[j+1][2])*.25,Math.round(ink*64/255)]);
+      }
+      tiles.sort((a,b)=>a[2]-b[2]);
+      let ink=-1;
+      for(const [i,j,z,color] of tiles){
+        if(color!==ink){ink=color;g.fillStyle=g.strokeStyle=palette[ink];}
+        g.beginPath();g.moveTo(pts[i][0],pts[i][1]);g.lineTo(pts[i+1][0],pts[i+1][1]);g.lineTo(pts[j+1][0],pts[j+1][1]);g.lineTo(pts[j][0],pts[j][1]);g.closePath();g.fill();
+        // Match the tile pigment to hide subpixel seams without moving vertices.
+        g.lineWidth=.38;g.stroke();
+      }
+      g.fillStyle='#e3effd';g.font='700 12px system-ui';g.textAlign='left';g.fillText(m.side,xoff+9,18);
+      g.font='10px system-ui';g.fillStyle='#9eb8d2';g.textAlign='left';g.fillText('20 Hz–20 kHz',xoff+8,h-9);
+      g.textAlign='right';g.fillText('0:00–'+lastTime(m.total),xoff+width-8,h-9);
+      g.restore();
+    }
   }
   function listenStereoSpectrum(){
     const sp=ensureSplit();if(!sp)return [];
@@ -7661,8 +7764,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     for(let i=0;i<l.length;i+=3)g.fillRect(x0+A*Math.max(-1,Math.min(1,(l[i]-r[i])*gain*.5)),y0-A*Math.max(-1,Math.min(1,(l[i]+r[i])*gain*.5)),1.2,1.2);
   }
   function listenOverviewEngine(encode,floor,rows){
-    self.onmessage=({data:{samples,rate}})=>{
-      const n=8192,half=n/2, W=Math.min(560,Math.max(64,Math.ceil(samples.length/rate*8))), H=rows;
+    self.onmessage=({data:{left,right,valid,W,rate,total}})=>{
+      const n=8192,half=n/2,H=rows;
       const rev=new Uint16Array(n),win=new Float32Array(n),re=new Float32Array(n),im=new Float32Array(n),cs=new Float32Array(half),sn=new Float32Array(half);
       let coherentSum=0;
       for(let i=0;i<n;i++){
@@ -7671,50 +7774,66 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         coherentSum+=win[i];
         if(i<half){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}
       }
-      const out=new Uint8Array(W*H);
+      const out=new Uint8Array(W*H),L=new Uint8Array(W*H),R=right?new Uint8Array(W*H):null;
+      const ref=p=>encode(p>0?20*Math.log10(2*p/coherentSum):-Infinity,floor);
+      const bounds=Array.from({length:H},(_,y)=>[
+        Math.max(1,Math.ceil(20*1000**(y/H)*n/rate)),Math.min(half,Math.ceil(20*1000**((y+1)/H)*n/rate))
+      ]);
       for(let x=0;x<W;x++){
-        const start=Math.floor((x+.5)*samples.length/W)-half;
-        // No centered analysis exists outside the available track window.
-        if(start<0||start+n>samples.length)continue;
-        for(let i=0;i<n;i++){re[rev[i]]=samples[start+i]*win[i];im[rev[i]]=0;}
+        if(!valid[x])continue;
+        const start=x*n;
+        // Two real channels share a complex transform, then separate by conjugate symmetry.
+        for(let i=0;i<n;i++){re[rev[i]]=left[start+i]*win[i];im[rev[i]]=right?right[start+i]*win[i]:0;}
         for(let m=2;m<=n;m*=2){const z=m/2,skip=n/m;for(let a=0;a<n;a+=m)for(let j=0;j<z;j++){
           const u=a+j,v=u+z,k=j*skip,c=re[v]*cs[k]-im[v]*sn[k],d=re[v]*sn[k]+im[v]*cs[k];
           re[v]=re[u]-c;im[v]=im[u]-d;re[u]+=c;im[u]+=d;
         }}
         for(let y=0;y<H;y++){
-          const l=20*1000**(y/H)*n/rate,h=20*1000**((y+1)/H)*n/rate;
-          if(l>=half)continue;
-          const i=Math.max(1,Math.ceil(l)),e=Math.min(half,Math.ceil(h));let p=0;
-          for(let k=i;k<e;k++)p=Math.max(p,Math.hypot(re[k],im[k]));
-          out[(H-1-y)*W+x]=encode(p>0?20*Math.log10(2*p/coherentSum):-Infinity,floor);
+          const [i,e]=bounds[y];let mono=0,a=0,b=0;
+          for(let k=i;k<e;k++){
+            if(!right){mono=Math.max(mono,Math.hypot(re[k],im[k]));continue;}
+            const j=n-k,ar=(re[k]+re[j])*.5,ai=(im[k]-im[j])*.5,br=(im[k]+im[j])*.5,bi=(re[j]-re[k])*.5;
+            a=Math.max(a,Math.hypot(ar,ai));b=Math.max(b,Math.hypot(br,bi));
+            mono=Math.max(mono,Math.hypot((ar+br)*.5,(ai+bi)*.5));
+          }
+          const idx=(H-1-y)*W+x;out[idx]=ref(mono);L[idx]=right?ref(a):out[idx];if(R)R[idx]=ref(b);
         }
       }
-      self.postMessage({W,H,out},[out.buffer]);
+      self.postMessage({W,H,out,L,R,valid,total},[out.buffer,L.buffer,valid.buffer,...(R?[R.buffer]:[])]);
     };
   }
   async function listenLoadWhole(){
     if(!listenMode)return;
     const file=localFile;
-    if(file===listenFile&&(listenRaster||listenWorker))return;
-    const generation=++listenGeneration;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenRasterData=null;listenFile=file;
+    if(file===listenFile&&(listenRaster||listenWorker||listenLoading))return;
+    const generation=++listenGeneration;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenRasterData=null;listenFile=file;listenLoading=false;listenClearMesh();
     const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
     if(!file){listenUI.status.textContent='Choose an audio file to see its full spectrum history.';return;}
-    if(!Offline||!window.Worker||!dur()||dur()>600||file.size>64*1024*1024){listenUI.status.textContent='Overview needs a decoded file up to 10 minutes / 64 MB.';return;}
-    listenUI.status.textContent='Analyzing on this device…';
+    if(!Offline||!window.Worker||!dur()||dur()>600||file.size>64*1024*1024){listenUI.status.textContent='Overview needs a decoded file up to 10 minutes / 64 MB.';listenClearMesh('3D overview supports files up to 10 minutes / 64 MB.');return;}
+    listenUI.status.textContent='Analyzing on this device…';listenLoading=true;listenClearMesh('Analyzing the full track on this device…');
     try{
       const decoded=await new Offline(1,1,48000).decodeAudioData(await file.arrayBuffer());
       if(generation!==listenGeneration)return;
-      const l=decoded.getChannelData(0),r=decoded.numberOfChannels>1?decoded.getChannelData(1):null,mix=new Float32Array(l.length);
-      for(let i=0;i<l.length;i++)mix[i]=r?(l[i]+r[i])*.5:l[i];
+      const l=decoded.getChannelData(0),r=decoded.numberOfChannels>1?decoded.getChannelData(1):null;
+      const n=8192,rate=decoded.sampleRate,W=Math.min(560,Math.max(64,Math.ceil(l.length/rate*8))),valid=new Uint8Array(W);
+      const left=new Float32Array(W*n),right=r?new Float32Array(W*n):null;
+      for(let x=0;x<W;x++){
+        const start=Math.floor((x+.5)*l.length/W)-n/2;if(start<0||start+n>l.length)continue;
+        valid[x]=1;left.set(l.subarray(start,start+n),x*n);if(right)right.set(r.subarray(start,start+n),x*n);
+      }
+      listenLoading=false;
       const url=URL.createObjectURL(new Blob(['('+listenOverviewEngine.toString()+')('+listenPeakByte.toString()+','+listenDbFloor+','+listenMapRows+')'],{type:'text/javascript'}));
       const worker=new Worker(url);URL.revokeObjectURL(url);listenWorker=worker;
-      worker.onerror=()=>{worker.terminate();if(generation===listenGeneration){listenWorker=null;listenUI.status.textContent='The whole-song overview could not be drawn.';}};
-      worker.onmessage=({data:{W,H,out}})=>{
+      worker.onerror=()=>{worker.terminate();if(generation===listenGeneration){listenWorker=null;listenUI.status.textContent='The whole-song overview could not be drawn.';listenClearMesh('The 3D overview could not be drawn.');}};
+      worker.onmessage=({data:{W,H,out,L,R,valid,total}})=>{
         worker.terminate();if(generation!==listenGeneration)return;listenWorker=null;
-        listenRasterData={W,H,out};recolorListenOverview();listenUI.status.textContent='MONO SUM · PEAK BIN dBFS · TAP TO SEEK';paint();
+        listenRasterData={W,H,out};recolorListenOverview();listenUI.status.textContent='MONO SUM · PEAK BIN dBFS · TAP TO SEEK';
+        listenMeshData=[listenMeshModel(L,W,H,valid,R?'Left':'Mono',total),...(R?[listenMeshModel(R,W,H,valid,'Right',total)]:[])];
+        listenMeshStatus.textContent=R?'Left and right · same scale · static':'Mono file · one measured channel · static';
+        listenMeshReset.disabled=false;listenMeshEl.tabIndex=0;listenMeshInvalidate();paint();
       };
-      worker.postMessage({samples:mix,rate:decoded.sampleRate},[mix.buffer]);
-    }catch(_){if(generation===listenGeneration)listenUI.status.textContent='This file could not be decoded for the whole-song overview.';}
+      worker.postMessage({left,right,valid,W,rate,total:decoded.duration},[left.buffer,valid.buffer,...(right?[right.buffer]:[])]);
+    }catch(_){if(generation===listenGeneration){listenLoading=false;listenUI.status.textContent='This file could not be decoded for the whole-song overview.';listenClearMesh('This file could not be decoded for 3D.');}}
   }
   function recolorListenOverview(){
     if(!listenRasterData)return;
@@ -7750,7 +7869,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     try{localStorage.setItem('dubListenPalette',listenUI.palette.value);}catch(_){}
     listenHeatColumns=new WeakMap();
     listenUpdateSpecKey();
-    recolorListenOverview();
+    recolorListenOverview();listenMeshInvalidate();
     listenPaintAt=-Infinity;
     paint();
   });
@@ -7764,7 +7883,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     flatSwipe=null;
     const mode=override==='2d'?'2d':views.value.split('+')[0];
     listenMode=mode==='listen';listenBox.hidden=!listenMode;
-    if(listenMode){listenPaintAt=-Infinity;listenUpdateSpecKey();listenLoadWhole();}
+    if(listenMode){listenPaintAt=-Infinity;listenUpdateSpecKey();listenLoadWhole();listenMeshInvalidate();}
     const inWaterfall=mode==='depth';
     if(!inWaterfall)waterfallStep=0;
     waterfallMode.hidden=!inWaterfall;
