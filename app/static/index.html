@@ -4254,7 +4254,11 @@ function classifyScopeClip(e){
       const u=clip((gap/pixel-1.45)/1.4),parts=u*u*(3-2*u);
       if(parts<=0)return 1;
       const v=clip((.92*pixel-Math.abs(f-x[j]))/(.45*pixel)),ink=v*v*(3-2*v);
-      return (1-parts)+parts*(raw[2*j+1]>0?ink:0);
+      const visible=raw[2*j+1]>0;
+      // Preserve a subdued, measured color between two energized bins;
+      // genuine zero endpoints and unmeasured edges never get added fill.
+      const base=f>=x[i]&&f<=x[i+1]&&raw[2*i+1]>0&&raw[2*i+3]>0?.32:0;
+      return (1-parts)+parts*(visible?base+(1-base)*ink:base);
     }
     return {sample,levelAt,coverageAt};
   }
