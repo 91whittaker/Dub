@@ -4221,7 +4221,7 @@ function classifyScopeClip(e){
       if(blueTreble&&blueAt>blueFrom){
         // Keep the visible measured treble and its level contrast. Only
         // steer the Blue front fill away from teal; do not tint white peaks.
-        const t=clip((f-blueFrom)/(blueAt-blueFrom)),w=.14*t*t*(3-2*t)*(1-clip((v-.78)/.18));
+        const t=clip((f-blueFrom)/(blueAt-blueFrom)),w=.30*t*t*(3-2*t)*(1-clip((v-.74)/.18));
         if(w>0){
           const light=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
           rgb[1]*=1-w;rgb[2]=Math.min(255,rgb[2]*(1+w));
@@ -6116,15 +6116,15 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   function exactSplitTicks(axis,w){
     if(axis===spectrumAxis())return frequencyTicks(axis);
-    const label=f=>f>=1000?(f/1000).toFixed(f===axis.hi?1:0).replace(/\.0$/,'')+'k':Number(f.toFixed(f<10?1:0))+'';
+    const label=f=>f>=1000?(f/1000).toFixed(f===axis.hi?1:0).replace(/\.0$/,'')+'k':Number(f.toFixed(f===axis.lo?2:f<10?1:0))+'';
     const mids=w<290?[20,200,2000]:[20,100,500,2000,10000];
-    return [[axis.lo,label(axis.lo)+' Hz'],...mids.filter(f=>f>axis.lo*1.35&&f<axis.hi*.79).map(f=>[f,label(f)]),[axis.hi,label(axis.hi)]];
+    return [[axis.lo,'≥'+label(axis.lo)+' Hz'],...mids.filter(f=>f>axis.lo*1.35&&f<axis.hi*.79).map(f=>[f,label(f)]),[axis.hi,label(axis.hi)]];
   }
   function drawSplitTicks(w,base,axis){
     c.font='10px ui-monospace, monospace';c.fillStyle='#bfd5ed';
     const splitTicks=exactSplitTicks(axis,w);
     for(const [hz,label] of splitTicks){
-      const [x,y]=base(frequencyPosition(hz,axis),0),tx=Math.max(2,Math.min(w-c.measureText(label).width-3,x-8));
+      const [x,y]=base(frequencyPosition(hz,axis),0),tx=Math.max(2,Math.min(w-c.measureText(label).width-3,x-(hz===axis.lo?c.measureText(label).width+2:8)));
       c.strokeStyle='#101d2f';c.lineWidth=2.5;c.strokeText(label,tx,y+12);c.fillText(label,tx,y+12);
     }
   }
