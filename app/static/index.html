@@ -4159,13 +4159,8 @@ function classifyScopeClip(e){
   function measuredWallBandPalette(frame,palette,edges=wallMeasurementGrid(frame)){
     const fine=edges!==bounds,count=edges.length-1,split=upperFirstCol*3,measured=new Float32Array(count);
     if(frame.splitAxis&&frame.splitRaw){
-      let b=0;const raw=frame.splitRaw;
-      for(let i=0;i<raw.length;i+=2){
-        while(b<count-1&&raw[i]>=edges[b+1])b++;
-        measured[b]=Math.max(measured[b],raw[i+1]);
-      }
-      const colors=wallSwatches(palette),out=[];
-      return Array.from({length:count},(_,i)=>colors[raisedPigmentIndex(measured[i])]);
+      const model=splitWallInk(frame,palette);
+      return Array.from({length:count},(_,i)=>model.sample(i,(i+.5)/count).join(','));
     }
     const keep=(i,v)=>{if(i>=0&&i<count&&Number.isFinite(v)&&v>measured[i])measured[i]=v;};
     for(let i=0;i<count;i++){
@@ -4193,6 +4188,35 @@ function classifyScopeClip(e){
   }
   // Color-only experiment. Interpolate in exact displayed log Hz between native
   // nonzero measurements, never across silence or an unmeasured cell.
+  const splitWallKnots=new WeakMap(),splitWallRamps=new WeakMap();
+  function splitWallInk(frame,palette){
+    const {splitAxis:axis,splitRaw:raw}=frame,n=raw.length>>1;
+    let x=splitWallKnots.get(axis);
+    if(!x||x.length!==n){
+      x=Float64Array.from({length:n},(_,i)=>frequencyPosition(raw[2*i],axis));splitWallKnots.set(axis,x);
+    }
+    let ramp=splitWallRamps.get(palette);
+    if(!ramp){
+      ramp=wallSwatches(palette).map(c=>typeof c==='string'?c.split(',').map(Number):c.map(v=>Math.round(255*v)));
+      splitWallRamps.set(palette,ramp);
+    }
+    let i=0;
+    function levelAt(f){
+      if(f<=x[0])return raw[1];
+      if(f>=x[n-1])return raw[2*n-1];
+      if(f<x[i])i=0;
+      // Use the true adjacent measured vertices, not empty fixed-width
+      // buckets. A measured zero remains exactly zero at its coordinate.
+      while(i+1<n-1&&x[i+1]<f)i++;
+      const u=(f-x[i])/(x[i+1]-x[i]);
+      return raw[2*i+1]+(raw[2*i+3]-raw[2*i+1])*u;
+    }
+    function sample(_,f){
+      const v=clip(levelAt(f)),k=(rainbow3D?v:.14+.86*v)*64,lo=Math.min(63,Math.floor(k)),u=k-lo,a=ramp[lo],b=ramp[lo+1];
+      return [Math.round(a[0]+(b[0]-a[0])*u),Math.round(a[1]+(b[1]-a[1])*u),Math.round(a[2]+(b[2]-a[2])*u)];
+    }
+    return {sample,levelAt};
+  }
   function wallInkModel(frame,axis,edges,colors){
     if(!wallInkLogPreview||axis.linear||frame.splitAxis)return null;
     const split=upperFirstCol*3,fine=edges!==bounds;
@@ -4217,6 +4241,20 @@ function classifyScopeClip(e){
   const wallBandSpans=new WeakMap(),wallBandUploads=new WeakMap();
   const wallLittleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
   function mapWallBandTexture(frame,axis,palette,texture){
+    if(frame.splitAxis&&frame.splitRaw){
+      const previous=wallBandUploads.get(texture);
+      if(previous?.splitFrame===frame&&previous.palette===palette)return;
+      const model=splitWallInk(frame,palette),words=new Uint32Array(texture.image.data.buffer),n=words.length;
+      let changed=false;
+      for(let i=0;i<n;i++){
+        const [r,g,b]=model.sample(0,(i+.5)/n);
+        const next=(wallLittleEndian?(r|g<<8|b<<16|0xff000000):(r<<24|g<<16|b<<8|255))>>>0;
+        if(words[i]!==next){words[i]=next;changed=true;}
+      }
+      wallBandUploads.set(texture,{splitFrame:frame,palette});
+      if(changed)texture.needsUpdate=true;
+      return;
+    }
     const edges=wallMeasurementGrid(frame),count=edges.length-1,colors=measuredWallBandPalette(frame,palette,edges),pixels=texture.image.data,n=pixels.length/4;
     let byAxis=wallBandSpans.get(edges);
     if(!byAxis){byAxis=new WeakMap();wallBandSpans.set(edges,byAxis);}
@@ -4226,7 +4264,7 @@ function classifyScopeClip(e){
       spans[0]=0;spans[count]=n;byAxis.set(axis,spans);
     }
     let previous=wallBandUploads.get(texture);
-    if(!previous){previous={ axis:null,edges:null,colors:[],words:new Uint32Array(pixels.buffer) };wallBandUploads.set(texture,previous);}
+    if(!previous||!previous.words){previous={ axis:null,edges:null,colors:[],words:new Uint32Array(pixels.buffer) };wallBandUploads.set(texture,previous);}
     const linearInk=wallInkModel(frame,axis,edges,colors);
     const sameGrid=previous.axis===axis&&previous.edges===edges;
     let changed=!sameGrid;
@@ -4367,11 +4405,13 @@ function classifyScopeClip(e){
     }catch(_){g.el.hidden=true;g.scopeProjection.value.set(0,0,0,0);return false;}
   }
   const adaptiveSurfacePreview=surfacePreviewQuery.get('adaptive-front')!=='no';
-function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis()){
+function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   const L=raw.length>>1, X=new Float32Array(L),Y=new Float32Array(L);
   for(let i=0;i<L;i++){X[i]=frequencyPosition(raw[2*i],axis);Y[i]=raw[2*i+1];}
   if(L<3||!Y.every(Number.isFinite))return null;
   const chosen=new Set([0,L-1]);
+  // Preserve every measured bass bin in the retained history rows.
+  for(let i=0;i<L&&raw[2*i]<=lockBelow;i++)chosen.add(i);
   const gaps=[];for(let i=0;i<L;){
     if(Y[i]>0){i++;continue;}
     const lo=i;while(i<L&&Y[i]===0)i++;
@@ -5931,7 +5971,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis()){
           }
         }
       }
-      const observed=measuredProfile(raw,384,2,g.axis);
+      const observed=measuredProfile(raw,440,2,g.axis,250);
       if(!observed)return null;
       const profile={x:observed.x,h:observed.h};
       candidates.sort((a,b)=>b[1]-a[1]);
@@ -6102,7 +6142,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis()){
         const planePoint=x=>project(x,age,0,sign<0);
         const frame=front.rows[side].frame,edges=wallMeasurementGrid(frame);
         const paints=measuredWallBandPalette(frame,colorRampSelected()?palette:surfaceRaisedBlueRGB,edges);
-        const linear=wallInkModel(frame,axis,edges,paints);
+        const linear=frame.splitAxis?splitWallInk(frame,colorRampSelected()?palette:surfaceRaisedBlueRGB):wallInkModel(frame,axis,edges,paints);
         c.save();c.beginPath();
         for(let first=0;first<recent.x.length-1;){
           while(first<recent.x.length-1&&Math.max(recent.h[first],recent.h[first+1])<=0)first++;
