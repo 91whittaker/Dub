@@ -228,6 +228,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer #dubViewerCanvas.dv-explore:focus-visible{outline:2px solid #9ae9ff;outline-offset:-2px}
 .dub-viewer .dv-explore-tools:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .65rem;margin:.35rem 0}
 .dub-viewer .dv-explore-tools small{width:100%;color:#a8bdd4}
+.dub-viewer .dv-wire-tilt:not([hidden]){display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;color:#e4ebff}
+.dub-viewer .dv-wire-tilt input{width:min(42vw,11rem);margin:0;accent-color:#a2baff}
+.dub-viewer .dv-wire-tilt output{min-width:3.3em;color:#c4d5eb;font-variant-numeric:tabular-nums}
+.dub-viewer .dv-wire-tilt em{font-style:normal;color:#9cb3cc}
 .dub-viewer .dv-region-legend[hidden]{display:none}
 .dub-viewer .dv-region-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px;padding:6px 9px;background:#0c1729;border-bottom:1px solid #25364d;color:#cee3f4;font-size:.68rem;line-height:1.35}
 .dub-viewer .dv-region-scale{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:#c7d9ec}
@@ -706,6 +710,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <output id="dubRegionInfo" aria-live="polite" hidden></output>
     </div>
     <div id="dubDepthTools" class="dv-explore-tools" hidden>
+      <label id="dubWireTiltControl" class="dv-wire-tilt" hidden>Tilt
+        <input id="dubWireTilt" aria-label="Wireframe tilt" type="range" min="0" max="60" step="1" value="0">
+        <output id="dubWireTiltValue" for="dubWireTilt">0°</output><em>6 sec history</em>
+      </label>
       <small id="dubDepthHint">Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.</small>
     </div>
     <section id="dubEditPopup" class="dv-preview" aria-labelledby="dubEditTitle" hidden>
@@ -2223,6 +2231,15 @@ function classifyScopeClip(e){
   let useSideways3D=false,useWireframe=false,useHybrid=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false,rainbow3D=false;
   const colorRampSelected=()=>heat3D||rainbow3D;
   const depthTools=byId('dubDepthTools'),depthHint=byId('dubDepthHint');
+  const wireTiltControl=byId('dubWireTiltControl'),wireTiltInput=byId('dubWireTilt'),wireTiltValue=byId('dubWireTiltValue');
+  let wireTilt=0;
+  const wireTiltActive=()=>useWireframe&&!flatMode&&!scopeMode&&!listenMode;
+  function setWireTilt(n){
+    wireTilt=Math.max(0,Math.min(60,Math.round(n)||0));
+    wireTiltInput.value=String(wireTilt);wireTiltValue.textContent=wireTilt+'°';
+    wireTiltInput.setAttribute('aria-valuetext',wireTilt+' degrees');
+  }
+  wireTiltInput.addEventListener('input',()=>{setWireTilt(Number(wireTiltInput.value));paint();});
   const depthPoints=new Map();
   const depthTapSlop=8,depthTapTime=420;
   let depthTap=null,depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
@@ -2273,6 +2290,7 @@ function classifyScopeClip(e){
   function resetDepth(){
     clearDepthPointers();
     depthExplore=false;depthYaw=depthX=depthY=0;depthScale=1;
+    if(wireTiltActive())setWireTilt(0);
   }
   function toggleCenteredScope(){
     const centered=depthYaw===0&&depthScale===1&&depthX===0&&depthY===0;
@@ -2365,7 +2383,7 @@ function classifyScopeClip(e){
     if(!hadPointer||!canOrbitDepth()||tap?.id!==e.pointerId||depthPoints.size)return;
     if(e.timeStamp-tap.time<=depthTapTime&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<depthTapSlop){
       if(scopeMode)toggleCenteredScope();
-      else if(depthExplore){resetDepth();paint();}
+      else if(depthExplore||wireTiltActive()&&wireTilt){resetDepth();paint();}
       else if(useSurface)toggleSurfaceShape();
     }
   });
@@ -2388,6 +2406,9 @@ function classifyScopeClip(e){
     if(scopeMode&&(e.key==='Enter'||e.key===' ')&&!e.repeat){e.preventDefault();toggleCenteredScope();return;}
     if(scopeTraceOnly)return;
     const moves={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
+    if(!e.shiftKey&&wireTiltActive()&&(e.key==='ArrowUp'||e.key==='ArrowDown')){
+      setWireTilt(wireTilt+(e.key==='ArrowUp'?3:-3));e.preventDefault();paint();return;
+    }
     if(e.shiftKey&&moves[e.key])panDepth(...moves[e.key]);
     else if(e.key==='ArrowLeft'||e.key==='ArrowRight')orbitDepth((e.key==='ArrowLeft'?-1:1)/360);
     else if(e.key==='+'||e.key==='=')zoomDepth(1.1);
@@ -2481,11 +2502,12 @@ function classifyScopeClip(e){
     const canRotate=canOrbitDepth();
     if(!canRotate&&depthExplore)resetDepth();
     depthTools.hidden=!canRotate&&!useColorSurface;
+    wireTiltControl.hidden=!wireTiltActive();
     const gestureHint=scopeMode?(scopeTraceOnly?'Tap to return to 3D history.':'Tap at the centered angle for a single waveform. Drag to rotate; tap again to reset the camera.'):useColorSurface
       ?'Swipe right to open the 2D scroller. Tap here to return to raised.'
       :useSurface
       ?'Swipe to rotate. Two fingers to pan or zoom. Tap to reset, or switch raised/flat at the default angle.'
-      :'Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.';
+      :wireTiltActive()?'Tilt to reveal older rows. Swipe to rotate; tap to reset.':'Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.';
     if(depthHint.textContent!==gestureHint)depthHint.textContent=gestureHint;
     canvas.classList.toggle('dv-explore',canRotate);
     canvas.classList.toggle('dv-flat-swipe',useColorSurface);
@@ -3556,8 +3578,8 @@ function classifyScopeClip(e){
   }
   // The default waterfall keeps its signature view. Explore uses one
   // rigid Y-axis rotation and a fixed-elevation perspective camera instead.
-  function exploreProjection(w,h,cy,sy){
-    const pitchSin=.55,pitchCos=Math.sqrt(1-pitchSin*pitchSin),distance=1.46;
+  function exploreProjection(w,h,cy,sy,pitchSin=.55){
+    const pitchCos=Math.sqrt(1-pitchSin*pitchSin),distance=1.46;
     const heightScale=.37, horizon=.47;
     function view(f,age,level){
       const x=f-.5,z=age/span-.5,y=level*heightScale;
@@ -5524,7 +5546,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   // Lightweight WGB projection for the Blue Wireframe only. Measured front
   // spectra and real timestamps are retained; no coarse 165 ms row picks.
-  const wireProfiles=new WeakMap(),wireSpan=2.5,wireBands=32;
+  const wireProfiles=new WeakMap(),wireSpan=6,wireBands=32;
+  let wireSequence=0;
   let lastWirePresentation=-Infinity,wireRidgeMemo=null;
   const wireProjectedRows=[new Float64Array(wireBands*2),new Float64Array(wireBands*2)];
   const wireCenters=Float64Array.from({length:wireBands},(_,i)=>(i+.5)/wireBands);
@@ -5549,11 +5572,29 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     const levels=new Float32Array(wireBands);
     for(let j=0;j<wireBands;j++)levels[j]=raw[layout.nearest[j]]||0;
-    wireProfiles.set(frame,{levels,layout,raw,key:null});
+    wireProfiles.set(frame,{levels,layout,raw,key:null,seq:wireSequence++});
   }
   // The front and receding rows use the same ordered measured points.
   // Only the screen projection and opacity change as a row moves away.
-  function wireContour(profile,w,h,rise,spans,key,columns,ratio){
+  function wirePalettePaths(points,project,buckets=[]){
+    let prev=null;
+    for(let i=0;i<points.length;i+=3){
+      const xy=project(points[i],points[i+1]),v=points[i+1];
+      if(prev&&!points[i+2]){
+        const k=Math.round(clip(Math.max(prev.v,v))*64);
+        const path=buckets[k]??(buckets[k]=new Path2D());
+        path.moveTo(prev.xy[0],prev.xy[1]);path.lineTo(xy[0],xy[1]);
+      }
+      prev={xy,v};
+    }
+    return buckets;
+  }
+  function wireStrokePalette(g,buckets,palette){
+    for(let k=0;k<buckets.length;k++)if(buckets[k]){
+      g.strokeStyle='rgb('+palette[k]+')';g.stroke(buckets[k]);
+    }
+  }
+  function wireContour(profile,w,h,rise,spans,key,columns,ratio,palette){
     if(profile.key===key)return profile;
     const points=[],raw=profile.raw,positions=profile.layout.positions,selected=new Int32Array(4);
     let col=-1,region=-1,first=-1,last=-1,lo=-1,hi=-1,started=false,spanAt=0;
@@ -5592,28 +5633,33 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     strip.width=columns;strip.height=Math.ceil(stripH*ratio);
     const ink=strip.getContext('2d');
     ink.setTransform(columns/w,0,0,strip.height/stripH,0,0);
-    ink.strokeStyle='#9bdaff';ink.lineWidth=.9;ink.lineJoin='round';ink.stroke(path);
+    ink.lineWidth=.9;ink.lineJoin='round';ink.lineCap='round';
+    if(palette)wireStrokePalette(ink,wirePalettePaths(points,(x,v)=>[x*w,pad+rise*(1-v)]),palette);
+    else{ink.lineCap='butt';ink.strokeStyle='#9bdaff';ink.stroke(path);}
     Object.assign(profile,{key,strip,stripH,pad,contour:Float64Array.from(points)});
     return profile;
   }
   function paintFastWire(w,h,t,frames){
-    const axis=spectrumAxis(),edges=spectrumEdges,home=h*.77,depth=Math.min(h*.25,w*.34,200),rise=Math.min(h*.115,w*.20,95);
+    const axis=spectrumAxis(),edges=spectrumEdges,home=h*.77,angle=wireTilt*Math.PI/180;
+    const incline=Math.sin(angle),depth=Math.min(h*(.25+.37*incline),w*(.34+.43*incline),h*.60);
+    const baseRise=Math.min(h*.115,w*.20,95),rise=baseRise*(1-.29*incline),taper=.62-.32*incline;
     const spans=visibleRuns.map(([a,b])=>[edges[a],edges[b]]);
     const ratio=Math.min(1.6,devicePixelRatio||1);
     const columns=Math.max(1,Math.min(2200,Math.ceil(w*ratio)));
-    const contourKey=w+':'+h+':'+columns+':'+spans.join(';');
-    const contourOf=profile=>wireContour(profile,w,h,rise,spans,contourKey,columns,ratio);
+    const palette=colorRampSelected()?selectedSpectrumRGB():null;
+    const contourKey=w+':'+h+':'+columns+':'+spans.join(';')+':'+(rainbow3D?'rainbow':heat3D?'heat':'blue');
+    const contourOf=profile=>wireContour(profile,w,h,baseRise,spans,contourKey,columns,ratio,palette);
     const isVisible=x=>spans.some(([a,b])=>x>=a&&x<=b);
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
-    const rotated=depthExplore?exploreProjection(w,h,cy,sy):null;
+    const rotated=depthExplore?exploreProjection(w,h,cy,sy,wireTilt ? .55+.36*incline : .55):null;
     const project=(f,age,level)=>{
       if(rotated)return rotated(f,age/wireSpan*span,level);
-      const a=clip(age/wireSpan),zoom=1-.62*a;
+      const a=clip(age/wireSpan),zoom=1-taper*a;
       return [w*(.5+(f-.5)*zoom),home-depth*a-rise*zoom*level];
     };
     const line=(A,B)=>{c.moveTo(A[0],A[1]);c.lineTo(B[0],B[1]);};
     c.save();
-    c.strokeStyle='#7952ae';c.globalAlpha=.40;c.lineWidth=.64;c.beginPath();
+    c.strokeStyle=palette?'#486783':'#7952ae';c.globalAlpha=.40;c.lineWidth=.64;c.beginPath();
     for(let i=0;i<=24;i++){
       const f=i/24;
       line(project(f,0,0),rotated?project(f,wireSpan,0):[w*(.5+(f-.5)*1.56),h*.985]);
@@ -5625,38 +5671,45 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     c.stroke();c.globalAlpha=1;
     const tint=c.createLinearGradient(0,0,w,0);
     tint.addColorStop(0,'#6380ff');tint.addColorStop(.5,'#98efff');tint.addColorStop(1,'#d395ff');
-    c.strokeStyle=tint;c.globalAlpha=.62;c.lineWidth=1.35;c.beginPath();line(project(0,0,0),project(1,0,0));c.stroke();c.globalAlpha=1;
+    c.strokeStyle=palette?'#7794af':tint;c.globalAlpha=.62;c.lineWidth=1.35;c.beginPath();line(project(0,0,0),project(1,0,0));c.stroke();c.globalAlpha=1;
 
     const bands=wireCenters,valid=bands.map(isVisible);
     const links=Array.from({length:7},()=>new Path2D()),ribs=Array.from({length:7},()=>new Path2D());
+    const coloredRibs=palette&&rotated?Array.from({length:7},()=>[]):null;
     let prev=null,last=-Infinity,slot=0;
     for(const frame of frames){
       if(frame.t<t-wireSpan||frame.t>t+.001)continue;
       const stored=wireProfiles.get(frame);if(!stored)continue;
       const row=stored.levels;
-      const dt=frame.t-last;if(dt>.16)prev=null;
-      const age=Math.max(0,t-frame.t),a=clip(age/wireSpan),alpha=(1-a)**1.3*Math.min(1,age*20);
-      const bucket=Math.round(alpha*6);
+      const dt=frame.t-last;if(dt>.22)prev=null;
+      const age=Math.max(0,t-frame.t),a=clip(age/wireSpan);
+      // Keep the newest second at full cadence. Older rows use whole
+      // recorded slices at a stable stride, never averaged values.
+      if(age>1.05&&stored.seq%3!==0)continue;
+      const alpha=(1-a)**.70*Math.min(1,age*20);
+      const bucket=alpha>.015?Math.max(1,Math.round(alpha*6)):0;
       const P=wireProjectedRows[slot];slot=1-slot;
       if(rotated){
         for(let i=0;i<wireBands;i++){const q=project(bands[i],age,row[i]);P[2*i]=q[0];P[2*i+1]=q[1];}
       }else{
-        const zoom=1-.62*a, zY=home-depth*a, zHeight=rise*zoom;
+        const zoom=1-taper*a, zY=home-depth*a, zHeight=rise*zoom;
         for(let i=0;i<wireBands;i++){P[2*i]=w*(.5+(bands[i]-.5)*zoom);P[2*i+1]=zY-zHeight*row[i];}
       }
       if(bucket){
         const r=ribs[bucket],p=links[bucket];
         const shape=contourOf(stored);
-        if(rotated){
+        if(coloredRibs){
+          wirePalettePaths(shape.contour,(x,v)=>project(x,age,v),coloredRibs[bucket]);
+        }else if(rotated){
           const v=shape.contour;
           for(let j=0;j<v.length;j+=3){
             const xy=project(v[j],age,v[j+1]);
             if(v[j+2])r.moveTo(...xy);else r.lineTo(...xy);
           }
         }else{
-          const zoom=1-.62*a;
-          c.globalAlpha=bucket/6*.54;
-          c.drawImage(shape.strip,w*(1-zoom)*.5,home-depth*a-(rise+shape.pad)*zoom,w*zoom,shape.stripH*zoom);
+          const zoom=1-taper*a;
+          c.globalAlpha=alpha*.54;
+          c.drawImage(shape.strip,w*(1-zoom)*.5,home-depth*a-(baseRise+shape.pad)*zoom*(1-.29*incline),w*zoom,shape.stripH*zoom*(1-.29*incline));
         }
         for(let i=0;i<wireBands;i++){
           if(!valid[i])continue;
@@ -5671,8 +5724,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       prev=P;last=frame.t;
     }
     for(let i=1;i<7;i++){
-      c.strokeStyle='#b183f9';c.globalAlpha=i/6*.28;c.lineWidth=.68;c.stroke(links[i]);
-      c.strokeStyle='#9bdaff';c.globalAlpha=i/6*.54;c.lineWidth=.82;if(rotated)c.stroke(ribs[i]);
+      c.strokeStyle=palette?'#7393ae':'#b183f9';c.globalAlpha=i/6*.28;c.lineWidth=.68;c.stroke(links[i]);
+      c.strokeStyle='#9bdaff';c.globalAlpha=i/6*.54;c.lineWidth=.82;
+      if(coloredRibs)wireStrokePalette(c,coloredRibs[i],palette);else if(rotated)c.stroke(ribs[i]);
     }
     c.globalAlpha=1;
     if(latestWaterfallCapture?.raw?.length&&latestWaterfallCapture.frame===frames.at(-1)){
@@ -5680,7 +5734,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const stored=wireProfiles.get(latestWaterfallCapture.frame);
       if(stored){
       const shape=contourOf(stored);
-      const key=[shape.contour,depthExplore,depthYaw,depthX,depthY,depthScale];
+      const key=[shape.contour,depthExplore,depthYaw,depthX,depthY,depthScale,wireTilt,palette];
       let ridge=wireRidgeMemo?.key.every((v,i)=>v===key[i])?wireRidgeMemo.path:null;
       if(!ridge){
         ridge=new Path2D();
@@ -5689,21 +5743,33 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           const point=project(v[i],0,v[i+1]);
           if(v[i+2])ridge.moveTo(...point);else ridge.lineTo(...point);
         }
-        wireRidgeMemo={key,path:ridge};
+        wireRidgeMemo={key,path:ridge,colors:palette?wirePalettePaths(v,(x,h)=>project(x,0,h)):null};
       }
-      c.strokeStyle=tint;c.lineJoin='round';c.lineWidth=4;c.globalAlpha=.13;c.stroke(ridge);
-      c.lineWidth=1.45;c.globalAlpha=1;c.stroke(ridge);
+      c.lineJoin='round';
+      if(palette){
+        c.lineWidth=1.45;c.globalAlpha=1;c.save();c.lineCap='round';
+        wireStrokePalette(c,wireRidgeMemo.colors,palette);c.restore();
+      }else{
+        c.strokeStyle=tint;c.lineWidth=4;c.globalAlpha=.13;c.stroke(ridge);
+        c.lineWidth=1.45;c.globalAlpha=1;c.stroke(ridge);
       }
-      paintWireDust(c,t,latestWaterfallCapture.frame,raw,axis,project,w,h,spans);
+      }
+      if(!palette)paintWireDust(c,t,latestWaterfallCapture.frame,raw,axis,project,w,h,spans);
     }
     c.fillStyle='#dce5ff';c.font='10px system-ui';c.textBaseline='bottom';
     c.textAlign='left';c.fillText('20 Hz',6,h-5);
     c.textAlign='right';c.fillText('20 kHz',w-6,h-5);
+    c.textBaseline='middle';c.textAlign='left';c.fillStyle='#b1c8ec';
+    for(const age of [0,2,4,6]){
+      const pt=project(0,age,0),x=Math.max(5,Math.min(w-42,pt[0]-23));
+      const y=Math.max(8,Math.min(h-18,pt[1]+(age?1:12)));
+      c.fillText(age?('−'+age+' s'):'Now',x,y);
+    }
     if(!frames.length){c.textAlign='center';c.fillText('Play audio to build the wireframe',w/2,h*.56);}
     c.restore();if(!viewerRunning())paintLevel(t,frames);
   }
   function paint() {
-    const fullWire=useWireframe&&!colorRampSelected()&&!scopeMode&&!flatMode&&!listenMode;
+    const fullWire=useWireframe&&!scopeMode&&!flatMode&&!listenMode;
     if(spectrumStage.closest('#audioViewer').hasAttribute('data-wire-edge')!==fullWire)
       spectrumStage.closest('#audioViewer').toggleAttribute('data-wire-edge',fullWire);
     if(listenMode){if(surfaceGPU)surfaceGPU.el.hidden=true;paintListen();return;}
@@ -5730,7 +5796,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     c.setTransform(d,0,0,d,0,0);
     const unlitWaterfall=!scopeMode&&!flatMode&&!useSideways3D&&!useSurface;
     const classicBlue=!scopeMode&&!flatMode&&useSurface&&!useColorSurface&&!colorRampSelected();
-    const wgbWire=unlitWaterfall&&useWireframe&&!colorRampSelected();
+    const exactWire=unlitWaterfall&&useWireframe;
+    const wgbWire=exactWire&&!colorRampSelected();
     if(!wgbWire&&wireSeen)clearWireDust();
     if(wgbWire){
       const sky=c.createLinearGradient(0,0,0,h);
@@ -5745,7 +5812,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     c.fillRect(0,0,w,h);
     const {t,frames}=snapshot();
-    if(!wgbWire||!viewerRunning())syncVisibleLufsRail(t,frames);
+    if(!exactWire||!viewerRunning())syncVisibleLufsRail(t,frames);
     if(doubled){paintSplitSurface(w,h,t,frames,baseH);return;}
     if(scopeMode){drawScope(w,h);paintLevel(t,frames);return;}
     if(flatMode)regionSnapshot.disabled=!flatCompareFrame&&!regionView&&!frames.length;
@@ -5760,7 +5827,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       }else paintRegion(w,h,regionView??{t,frames});
       paintLevel(t,frames);return;
     }
-    if(wgbWire){paintFastWire(w,h,t,frames);return;}
+    if(exactWire){paintFastWire(w,h,t,frames);return;}
     const cameraMoved=depthExplore;
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
     const project=useSideways3D?(frequency,age,level)=>{
@@ -5771,7 +5838,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const zoom=cameraMoved?depthScale:1;
       return [w*(.50+(.085+.73*time+.14*x-.50)*scale*zoom)+(cameraMoved?depthX:0),
         h*(.50+(.36-.43*x-.09*a-level*.315)*zoom)+(cameraMoved?depthY:0)];
-    }:cameraMoved?exploreProjection(w,h,cy,sy):originalRaisedProjection(w,h,classicBlue);
+    }:(cameraMoved||useWireframe&&wireTilt)?exploreProjection(w,h,cy,sy,useWireframe ? .55+.36*Math.sin(wireTilt*Math.PI/180) : .55):originalRaisedProjection(w,h,classicBlue);
     const path=(arr)=>{c.beginPath();arr.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));};
     if(wgbWire){
       const horizon=c.createLinearGradient(0,0,w,0);
@@ -6859,7 +6926,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         if(useSurface||flatMode||listenMode)frame.nativeFlat=captureFrontCyanBins(true);
         if(listenMode)frame.listenRaw=captureFrontCyanBins(true,true);
         if(!useSurface&&!flatMode&&!listenMode&&!scopeMode&&!useSideways3D){
-          const fast=useWireframe&&!colorRampSelected();
+          const fast=useWireframe;
           latestWaterfallCapture={frame,raw:captureFrontCyanBins(!fast)};
           if(fast)saveWireProfile(frame,latestWaterfallCapture.raw,spectrumAxis());
         }
@@ -6900,7 +6967,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     // Never draw a prospective sample: this RAF must just have measured it.
     const wallFresh=Boolean(wallGPU&&sampled&&clock>=(wallGPU.wallBlockedUntil??0)&&t>lastClothPaint);
     const buildSurface=liveGpu&&(wallFresh||t-lastClothPaint>=buildGap||t<lastClothPaint);
-    const fastWire=useWireframe&&!colorRampSelected()&&seekPreview===null;
+    const fastWire=useWireframe&&seekPreview===null;
     if(fastWire&&(t-lastWirePresentation>=1/60-.006||t<lastWirePresentation)){
       lastWirePresentation=t;paint();
     }
