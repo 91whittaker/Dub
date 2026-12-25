@@ -711,7 +711,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </div>
     <div id="dubDepthTools" class="dv-explore-tools" hidden>
       <label id="dubWireTiltControl" class="dv-wire-tilt" hidden>Tilt
-        <input id="dubWireTilt" aria-label="Wireframe tilt" type="range" min="0" max="60" step="1" value="0">
+        <input id="dubWireTilt" aria-label="Wireframe tilt" type="range" min="0" max="75" step="1" value="0">
         <output id="dubWireTiltValue" for="dubWireTilt">0°</output><em>6 sec history</em>
       </label>
       <small id="dubDepthHint">Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.</small>
@@ -2233,9 +2233,11 @@ function classifyScopeClip(e){
   const depthTools=byId('dubDepthTools'),depthHint=byId('dubDepthHint');
   const wireTiltControl=byId('dubWireTiltControl'),wireTiltInput=byId('dubWireTilt'),wireTiltValue=byId('dubWireTiltValue');
   let wireTilt=0;
+  const defaultWireTilt=()=>colorRampSelected()?0:60;
   const wireTiltActive=()=>useWireframe&&!flatMode&&!scopeMode&&!listenMode;
   function setWireTilt(n){
-    wireTilt=Math.max(0,Math.min(60,Math.round(n)||0));
+    const max=colorRampSelected()?60:75;wireTiltInput.max=String(max);
+    wireTilt=Math.max(0,Math.min(max,Math.round(n)||0));
     wireTiltInput.value=String(wireTilt);wireTiltValue.textContent=wireTilt+'°';
     wireTiltInput.setAttribute('aria-valuetext',wireTilt+' degrees');
   }
@@ -2290,7 +2292,7 @@ function classifyScopeClip(e){
   function resetDepth(){
     clearDepthPointers();
     depthExplore=false;depthYaw=depthX=depthY=0;depthScale=1;
-    if(wireTiltActive())setWireTilt(0);
+    if(wireTiltActive())setWireTilt(defaultWireTilt());
   }
   function toggleCenteredScope(){
     const centered=depthYaw===0&&depthScale===1&&depthX===0&&depthY===0;
@@ -2383,7 +2385,7 @@ function classifyScopeClip(e){
     if(!hadPointer||!canOrbitDepth()||tap?.id!==e.pointerId||depthPoints.size)return;
     if(e.timeStamp-tap.time<=depthTapTime&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<depthTapSlop){
       if(scopeMode)toggleCenteredScope();
-      else if(depthExplore||wireTiltActive()&&wireTilt){resetDepth();paint();}
+      else if(depthExplore||wireTiltActive()&&wireTilt!==defaultWireTilt()){resetDepth();paint();}
       else if(useSurface)toggleSurfaceShape();
     }
   });
@@ -5665,8 +5667,11 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   function paintFastWire(w,h,t,frames){
     const axis=spectrumAxis(),edges=spectrumEdges,home=h*.77,angle=wireTilt*Math.PI/180;
-    const incline=Math.sin(angle),depth=Math.min(h*(.25+.37*incline),w*(.34+.43*incline),h*.60);
+    const incline=Math.sin(angle),openBlue=!colorRampSelected();
     const baseRise=Math.min(h*.115,w*.20,95),rise=baseRise*(1-.29*incline),taper=.62-.32*incline;
+    const headroom=home-rise*(1-taper)-h*.045;
+    const depth=openBlue?Math.min(h*(.25+.64*incline),w*(.34+.94*incline),headroom):
+      Math.min(h*(.25+.37*incline),w*(.34+.43*incline),h*.60);
     const spans=visibleRuns.map(([a,b])=>[edges[a],edges[b]]);
     const ratio=Math.min(1.6,devicePixelRatio||1);
     const columns=Math.max(1,Math.min(2200,Math.ceil(w*ratio)));
@@ -7664,7 +7669,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;useSideways3D=nextSideways;
     paletteGroup3D.hidden=nextFlat||scopeMode||listenMode;
-    useWireframe=inWaterfall&&waterfallStep===2;useHybrid=inWaterfall&&waterfallStep===0;
+    const nextWire=inWaterfall&&waterfallStep===2;
+    if(nextWire!==useWireframe){useWireframe=nextWire;if(nextWire)setWireTilt(defaultWireTilt());}
+    useHybrid=inWaterfall&&waterfallStep===0;
     useSurface=mode==='depth-surface';
     useColorSurface=useSurface&&surfaceFlatMode;
     updateSplitControls();
@@ -7699,6 +7706,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   palette3D.addEventListener('change',()=>{
     heat3D=palette3D.value==='heat';rainbow3D=palette3D.value==='rainbow';paletteMeaning3D.hidden=!colorRampSelected();
+    if(wireTiltActive())setWireTilt(defaultWireTilt());
     regionLegend.classList.toggle('dv-heat-scale',(flatMode||useColorSurface)&&heat3D);
     regionLegend.classList.toggle('dv-rainbow-scale',(flatMode||useColorSurface)&&rainbow3D);
     flatControls();paint();
