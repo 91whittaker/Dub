@@ -704,7 +704,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     </section>
 <section id="dubListen" hidden aria-label="Listening mode">
   <article class="dl-panel dl-spectrum"><header><div><b>Spectrum</b><small> LIVE FREQUENCY</small></div><label>Channels <select id="dlChannel"><option value="sum">Mono sum</option><option value="stereo">Left / Right</option></select></label></header><canvas id="dlSpectrum" role="img" aria-label="Spectrum from 20 hertz to 20 kilohertz"></canvas><div class="dl-scale" aria-hidden="true"><span>20 Hz</span><span>100</span><span>500</span><span>2k</span><span>10k</span><span>20k</span></div></article>
-  <article class="dl-panel"><header><b>Spectrogram, now</b><small> LAST 6 SECONDS</small></header><canvas id="dlNow" role="img" aria-label="Scrolling mono spectrogram, bass at the bottom"></canvas></article>
+  <article class="dl-panel"><header><b>Spectrogram, now</b><label>Colors <select id="dlPalette" aria-label="Spectrogram colors"><option value="warm">Warm</option><option value="blue">Blue</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option></select></label></header><canvas id="dlNow" role="img" aria-label="Scrolling mono spectrogram, bass at the bottom"></canvas></article>
   <article class="dl-panel"><header><b>Stereo phase</b><output id="dlCorrelation" aria-label="Stereo correlation">—</output></header><canvas id="dlPhase" role="img" aria-label="Mid and side stereo phase scope"></canvas></article>
   <article class="dl-panel dl-whole"><header><b>The whole song</b><small id="dlWholeStatus" role="status">Choose an audio file to see its full spectrum history.</small></header><canvas id="dlWhole" role="slider" tabindex="0" aria-label="Seek on whole-song spectrogram" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas><div class="dl-scale"><span>0:00</span><span id="dlDuration">—</span></div></article>
 </section>
@@ -6753,7 +6753,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function load(newFile,bringIntoView=false) {
     if(!newFile)return;
     const epoch=++viewerFileEpoch;
-    listenGeneration++;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenFile=null;
+    listenGeneration++;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenRasterData=null;listenFile=null;
     listenUI.status.textContent='Waiting for audio…';
     flatCompareFrame=null;
     resetDeepBass();
@@ -7007,14 +7007,19 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
 
   const listenBox=byId('dubListen'), listenUI={
     spectrum:byId('dlSpectrum'),now:byId('dlNow'),phase:byId('dlPhase'),whole:byId('dlWhole'),
-    channel:byId('dlChannel'),correlation:byId('dlCorrelation'),status:byId('dlWholeStatus'),duration:byId('dlDuration')
+    channel:byId('dlChannel'),palette:byId('dlPalette'),correlation:byId('dlCorrelation'),status:byId('dlWholeStatus'),duration:byId('dlDuration')
   };
-  let listenMode=false,listenWorker=null,listenFile=null,listenRaster=null,listenGeneration=0,listenPaintAt=-Infinity;
+  let listenMode=false,listenWorker=null,listenFile=null,listenRaster=null,listenRasterData=null,listenGeneration=0,listenPaintAt=-Infinity;
   const listenFreq=(y)=>20*1000**y;
   const listenTicks=[20,100,500,2000,10000,20000].map(f=>Math.log(f/20)/Math.log(1000));
   const listenPaints=[[9,14,25],[40,20,61],[127,25,85],[206,56,83],[244,127,66],[255,210,100],[255,249,213]];
+  const listenPalettes=['warm','blue','heat','rainbow'];
+  try{const saved=localStorage.getItem('dubListenPalette');if(listenPalettes.includes(saved))listenUI.palette.value=saved;}catch(_){}
   function listenInk(v){
     if(!Number.isFinite(v)||v<=0)return 'rgb(9,14,25)';
+    const options={blue:spectralRGB,heat:heatRGB,rainbow:rainbowRGB};
+    const chosen=options[listenUI.palette.value];
+    if(chosen)return 'rgb('+chosen[v>=1?64:Math.min(63,measuredColorIndex(v))]+')';
     const z=clip(v)*(listenPaints.length-1),i=Math.min(listenPaints.length-2,Math.floor(z)),k=z-i;
     return 'rgb('+listenPaints[i].map((a,j)=>Math.round(a+(listenPaints[i+1][j]-a)*k)).join(',')+')';
   }
@@ -7057,7 +7062,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       g.strokeStyle=color;g.lineWidth=1.35;g.stroke();g.lineTo(last,base);g.lineTo(first,base);g.closePath();g.fillStyle=side?'#b296ff24':'#60d8f126';g.fill();
     });
   }
-  const listenHeatColumns=new WeakMap();
+  let listenHeatColumns=new WeakMap();
   function listenHeatColumn(f){
     let c=listenHeatColumns.get(f);if(c)return c;
     const raw=f.nativeFlat;if(!raw?.length)return null;
@@ -7141,7 +7146,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(!listenMode)return;
     const file=localFile;
     if(file===listenFile&&(listenRaster||listenWorker))return;
-    const generation=++listenGeneration;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenFile=file;
+    const generation=++listenGeneration;listenWorker?.terminate();listenWorker=null;listenRaster=null;listenRasterData=null;listenFile=file;
     const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
     if(!file){listenUI.status.textContent='Choose an audio file to see its full spectrum history.';return;}
     if(!Offline||!window.Worker||!dur()||dur()>600||file.size>64*1024*1024){listenUI.status.textContent='Overview needs a decoded file up to 10 minutes / 64 MB.';return;}
@@ -7156,14 +7161,19 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       worker.onerror=()=>{worker.terminate();if(generation===listenGeneration){listenWorker=null;listenUI.status.textContent='The whole-song overview could not be drawn.';}};
       worker.onmessage=({data:{W,H,out}})=>{
         worker.terminate();if(generation!==listenGeneration)return;listenWorker=null;
-        const raster=document.createElement('canvas');raster.width=W;raster.height=H;
-        const g=raster.getContext('2d'),im=g.createImageData(W,H);
-        const lut=Array.from({length:256},(_,i)=>listenInk(i/255).slice(4,-1).split(',').map(Number));
-        for(let i=0;i<out.length;i++){const c=lut[out[i]];im.data.set([c[0],c[1],c[2],255],i*4);}
-        g.putImageData(im,0,0);listenRaster=raster;listenUI.status.textContent='MONO SUM · TAP THE MAP TO SEEK';paint();
+        listenRasterData={W,H,out};recolorListenOverview();listenUI.status.textContent='MONO SUM · TAP THE MAP TO SEEK';paint();
       };
       worker.postMessage({samples:mix,rate:decoded.sampleRate},[mix.buffer]);
     }catch(_){if(generation===listenGeneration)listenUI.status.textContent='This file could not be decoded for the whole-song overview.';}
+  }
+  function recolorListenOverview(){
+    if(!listenRasterData)return;
+    const {W,H,out}=listenRasterData,raster=document.createElement('canvas');
+    raster.width=W;raster.height=H;
+    const g=raster.getContext('2d'),im=g.createImageData(W,H);
+    const lut=Array.from({length:256},(_,i)=>listenInk(i/255).slice(4,-1).split(',').map(Number));
+    for(let i=0;i<out.length;i++){const c=lut[out[i]],k=i*4;im.data[k]=c[0];im.data[k+1]=c[1];im.data[k+2]=c[2];im.data[k+3]=255;}
+    g.putImageData(im,0,0);listenRaster=raster;
   }
   function listenWhole(t){
     const b=listenCanvas(listenUI.whole);if(!b)return;
@@ -7186,6 +7196,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
   });
   listenUI.channel.addEventListener('change',paint);
+  listenUI.palette.addEventListener('change',()=>{
+    try{localStorage.setItem('dubListenPalette',listenUI.palette.value);}catch(_){}
+    listenHeatColumns=new WeakMap();
+    recolorListenOverview();
+    listenPaintAt=-Infinity;
+    paint();
+  });
   function paintListen(){
     const {t,frames}=snapshot(),stamp=performance.now();
     if(viewerRunning()&&stamp-listenPaintAt<33)return;
