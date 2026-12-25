@@ -474,16 +474,17 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 #dubStereoPanel header{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
 #dubStereoPanel header button{min-height:40px}
 #dubStereoPanel .st-note{color:#b2c4db;margin:3px 0;font-size:.9rem}
-#dubStereoPanel .st-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-top:10px}
+#dubStereoPanel .st-grid,#dubStereoChannelStack{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+#dubStereoPanel .st-grid{margin-top:10px}
+#dubStereoFlip{min-height:40px}
+#dubStereoOrder{margin-left:0}
 #dubStereoPanel article{min-width:0;padding:10px;border:1px solid #2e435d;border-radius:10px;background:#131f30}
-#dubStereoPanel article:first-child{grid-column:1/-1}
 #dubStereoPanel h3{font-size:.94rem;margin:0}
 #dubStereoPanel canvas{display:block;width:100%;height:140px;touch-action:pan-y;cursor:crosshair}
-#dubStereoPanel article:first-child canvas{height:185px}
+#dubStereoBoth{height:185px}
 #dubStereoPanel output{font-variant-numeric:tabular-nums}
 #dubStereoPanel header output{margin-left:auto;color:#b2d4ff}
-@media(max-width:610px){#dubStereoPanel .st-grid{grid-template-columns:1fr 1fr}#dubStereoPanel article:last-child{grid-column:1/-1}}
-@media(max-width:370px){#dubStereoPanel .st-grid{grid-template-columns:1fr}}
+
 </style>
 <style>#dubFullMonoPanel{margin:12px 0;border:1px solid #37556e;border-radius:12px;padding:14px;background:#111d2a;color:#eef6ff}
 #dubFullMonoPanel[hidden],#dubFullMono[hidden]{display:none}
@@ -801,10 +802,17 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <section id="dubStereoPanel" aria-label="Stereo spectrum comparison" hidden>
       <header><strong>Stereo comparison</strong><button id="dubStereoFreeze" type="button" class="quiet" aria-pressed="false" disabled>Freeze view</button><button id="dubStereoClose" type="button" class="quiet">Close</button><output id="dubStereoTime">—</output></header>
       <p id="dubStereoHint" class="st-note">Play audio to compare the same moment across all four views.</p>
+      <div class="actions">
+        <button id="dubStereoFlip" type="button" class="quiet" aria-controls="dubStereoChannelStack" aria-describedby="dubStereoOrder">Flip channels</button>
+        <output id="dubStereoOrder" class="st-note" aria-live="polite">Top: Left · Bottom: Right</output>
+      </div>
       <div class="st-grid">
+        <div id="dubStereoChannelStack" role="group" aria-label="Stacked left and right mono spectra" aria-describedby="dubStereoFlipHint">
+          <article><h3 style="color:#65e6f4">Left</h3><canvas id="dubStereoL" tabindex="0" aria-label="Left-channel spectrum"></canvas></article>
+          <article><h3 style="color:#ff8edb">Right</h3><canvas id="dubStereoR" tabindex="0" aria-label="Right-channel spectrum"></canvas></article>
+        </div>
+        <p id="dubStereoFlipHint" class="st-note">Right-click either channel or tap Flip channels to swap their positions.</p>
         <article><h3>Stereo Layers <span style="color:#65e6f4">L</span> <span style="color:#ff8edb">R</span></h3><p class="st-note">Both channels overlaid without cancellation.</p><canvas id="dubStereoBoth" tabindex="0" aria-label="Separate left and right spectrum traces together"></canvas></article>
-        <article><h3 style="color:#65e6f4">Left</h3><canvas id="dubStereoL" tabindex="0" aria-label="Left-channel spectrum"></canvas></article>
-        <article><h3 style="color:#ff8edb">Right</h3><canvas id="dubStereoR" tabindex="0" aria-label="Right-channel spectrum"></canvas></article>
         <article><h3 style="color:#ffcf82">Mono Sum</h3><canvas id="dubStereoM" tabindex="0" aria-label="Average of left and right before spectrum measurement"></canvas></article>
       </div>
       <p class="st-note"><output id="dubStereoReadout">Tap a chart to compare a frequency on all four views.</output></p>
@@ -5427,6 +5435,16 @@ function measuredProfile(raw,n=144,variant=0){
     stereoFreeze=byId('dubStereoFreeze'),stereoTime=byId('dubStereoTime'),stereoHint=byId('dubStereoHint'),
     stereoReadout=byId('dubStereoReadout'),stereoPlots=[['dubStereoBoth',[0,1]],['dubStereoL',[0]],['dubStereoR',[1]],['dubStereoM',[2]]].map(([k,v])=>[byId(k),v]);
   const stereoInk=['#65e6f4','#ff8edb','#ffcf82'];
+  const stereoStack=byId('dubStereoChannelStack'),stereoOrder=byId('dubStereoOrder'),
+    stereoLeftPlot=byId('dubStereoL').closest('article'),stereoRightPlot=byId('dubStereoR').closest('article');
+  function flipStereoStack(){
+    const rightOnTop=stereoStack.firstElementChild===stereoLeftPlot;
+    stereoStack.prepend(rightOnTop?stereoRightPlot:stereoLeftPlot);
+    stereoOrder.textContent=rightOnTop?'Top: Right · Bottom: Left':'Top: Left · Bottom: Right';
+    paintStereoComparison();
+  }
+  stereoStack.addEventListener('contextmenu',e=>{e.preventDefault();flipStereoStack();});
+  byId('dubStereoFlip').addEventListener('click',flipStereoStack);
   let stereoGraph=null,stereoLatest=null,stereoHeld=null,stereoFocusHz=null,stereoLast=-Infinity,stereoReadyAt=0;
   function closeStereoGraph(){
     if(!stereoGraph)return;
@@ -5524,7 +5542,7 @@ function measuredProfile(raw,n=144,variant=0){
     stereoFreeze.setAttribute('aria-pressed',String(Boolean(stereoHeld)));paintStereoComparison();
   });
   for(const [canvas] of stereoPlots){
-    canvas.addEventListener('pointerdown',e=>{const r=canvas.getBoundingClientRect();
+    canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;const r=canvas.getBoundingClientRect();
       const u=Math.max(0,Math.min(1,(e.clientX-r.left-33)/(r.width-41)));
       stereoFocusHz=20*(stereoUpper()/20)**u;paintStereoComparison();
     });
