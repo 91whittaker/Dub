@@ -4715,14 +4715,14 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const bucket=surfaceGPU.software?.096:.075; // Absolute audio-time phase, never age-based.
       for(let i=0;i<input.length;i++){const f=input[i];
         if(!Number.isFinite(f.t)||f.t<t-span-.235||f.t>t+.001)continue;
-        const gap=previousFrame&&f.t-previousFrame.t>.18;
+        const gap=previousFrame&&f.t-previousFrame.t>(splitStage?.30:.18);
         if(gap){if(run.length>1)runs.push({rows:run,tip,side});run=[];previousSlot=null;previousFrame=null;}
         const slot=Math.floor(f.t/bucket+1e-6);
         const attack=risingSurfaceFrame(previousFrame,f);
         // Preserve the first observation in each fixed bucket, every real rise,
         // and the forming live tip. Older rows never change neighbors by age.
         const ceilingEdge=!colorOnly&&!colorRampSelected()&&surfaceCeilingTransition(previousFrame,f);
-        if(slot!==previousSlot||attack||ceilingEdge||measuredSurfaceCrest(previousFrame,f,input[i+1])||f===tip)run.push(f);
+        if(splitStage||slot!==previousSlot||attack||ceilingEdge||measuredSurfaceCrest(previousFrame,f,input[i+1])||f===tip)run.push(f);
         previousFrame=f;previousSlot=slot;
       }
       if(run.length>1||(surfaceConePreview&&!colorOnly&&run.length===1&&run[0]===tip))runs.push({rows:run,tip,side});
