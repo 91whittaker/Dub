@@ -2434,6 +2434,7 @@ function classifyScopeClip(e){
     peakInspector.hidden=false;
   });
   const cols = 36, history = [], surfaceHalo = [], span = 6, frameGap = 1/30;
+  const wireTrail=[];
   let flatMode=false,lastFlatPaint=-Infinity,editDragRect=null;
   const detailRows=108; // Three separately measured cells per standard band.
   let detailBounds=[];
@@ -2523,7 +2524,7 @@ function classifyScopeClip(e){
       :useColorSurface?'Flat 3D spectrogram: bass to treble, six seconds of scrolling time. Tap or press Enter for the detailed live 2D spectrogram.'
       :depthExplore?'Interactive frequency waterfall camera'
       :useHybrid?'3D waterfall with wireframe links between nearby measured spectrum slices.'
-      :useWireframe?'3D frequency wireframe: measured frequency rows connected across time, from 20 hertz to 20 kilohertz.'
+      :useWireframe?'3D frequency wireframe: twelve seconds of measured frequency rows from 20 hertz to 20 kilohertz.'
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
     if(flatMode&&!regionBounds()&&!frozen)regionInfo.textContent=(flatLiveVariant==='surface'?'A · Flattened surface':'B · HD spectrogram')+' · Tap A/B · Swipe sideways for 3D · Time → · Frequency ↑';
@@ -3269,7 +3270,7 @@ function classifyScopeClip(e){
     const label=micActive()?'LIVE · '+fmt(t):fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {clearSplit();monoReset();resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {clearSplit();monoReset();resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;wireTrail.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -5526,7 +5527,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   // Lightweight WGB projection for the Blue Wireframe only. Measured front
   // spectra and real timestamps are retained; no coarse 165 ms row picks.
-  const wireProfiles=new WeakMap(),wireSpan=6,wireBands=32;
+  const wireProfiles=new WeakMap(),wireSpan=12,wireBands=32;
   let wireSequence=0;
   let lastWirePresentation=-Infinity,wireRidgeMemo=null;
   const wireProjectedRows=[new Float64Array(wireBands*2),new Float64Array(wireBands*2)];
@@ -5556,6 +5557,22 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   // The front and receding rows use the same ordered measured points.
   // Only the screen projection and opacity change as a row moves away.
+  function retainWireFrame(frame){
+    if(wireTrail.length&&frame.t<wireTrail.at(-1).t)wireTrail.length=0;
+    wireTrail.push(frame);
+    let write=0,olderSlot=-1;
+    for(const row of wireTrail){
+      const age=frame.t-row.t;
+      if(age>wireSpan+.04)continue;
+      if(age>2.05){
+        const bucket=Math.floor(row.t/.18+1e-6);
+        if(bucket===olderSlot)continue;
+        olderSlot=bucket;
+      }
+      wireTrail[write++]=row;
+    }
+    wireTrail.length=write;
+  }
   function wirePalettePaths(points,project,buckets=[]){
     let prev=null;
     for(let i=0;i<points.length;i+=3){
@@ -5648,7 +5665,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   // WhoGotBarz blue horizon: original scene palette, vertically textured
   // light band, and actual perspective floor; no logo or additional horizon.
   const wgbWireCore='143 234 255',wgbWireUpper='36 131 255',wgbWireLower='214 142 255';
-  let wireBandMemo=null,wireBendMemo=null;
+  let wireBandMemo=null,wireBendMemo=null,wireHistoryLayer=null;
   function paintWgbWireSky(w,h,hy){
     const fill=(g,x,y,ww,hh)=>{c.fillStyle=g;c.fillRect(x,y,ww,hh);};
     const stops=(g,pairs)=>{for(const [at,color] of pairs)g.addColorStop(at,color);return g;};
@@ -5663,12 +5680,12 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const g=bandTexture.getContext('2d'),B=bandTexture.height,W=bandTexture.width;
       const rgba=(v,alpha)=>'rgb('+v+' / '+alpha+')';
       const linear=g.createLinearGradient(0,0,0,B);
-      for(const [at,color,alpha] of [[0,wgbWireUpper,0],[.29,wgbWireUpper,.26],[.47,wgbWireUpper,.67],[.495,wgbWireCore,1],[.51,wgbWireCore,1],[.55,wgbWireLower,.54],[1,wgbWireLower,0]])linear.addColorStop(at,rgba(color,alpha));
+      for(const [at,color,alpha] of [[0,wgbWireUpper,0],[.485,wgbWireUpper,0],[.495,wgbWireCore,1],[.51,wgbWireCore,1],[.55,wgbWireLower,.54],[1,wgbWireLower,0]])linear.addColorStop(at,rgba(color,alpha));
       g.fillStyle=linear;g.fillRect(0,0,W,B);
       const rx=W*Math.max(centerX,1-centerX)*Math.SQRT2,ry=B*.51*Math.SQRT2;
       g.translate(W*centerX,B*.51);g.scale(rx,ry);
       const glow=g.createRadialGradient(0,0,0,0,0,1);glow.addColorStop(0,rgba(wgbWireLower,.50));glow.addColorStop(.36,rgba(wgbWireLower,0));
-      g.fillStyle=glow;g.fillRect(-W*centerX/rx,-B*.51/ry,W/rx,B/ry);
+      g.fillStyle=glow;g.fillRect(-W*centerX/rx,0,W/rx,B*.49/ry);
       wireBandMemo={key:textureKey,bandTexture};wireBendMemo=null;
     }
     const all=spans.length===1&&spans[0][0]<=0&&spans[0][1]>=1;
@@ -5708,6 +5725,27 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const {plane,origin,d:factor}=wireBendMemo;
     c.drawImage(plane,0,origin,w,plane.height/factor);
   }
+  function wireHistoryContext(w,h,d){
+    if(!wireHistoryLayer)wireHistoryLayer=document.createElement('canvas');
+    const W=Math.max(1,Math.round(w*d)),H=Math.max(1,Math.round(h*d));
+    if(wireHistoryLayer.width!==W||wireHistoryLayer.height!==H){wireHistoryLayer.width=W;wireHistoryLayer.height=H;}
+    const g=wireHistoryLayer.getContext('2d');
+    g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);return g;
+  }
+  function softenWireOverlap(g,shape,project){
+    const p=new Path2D(),q=shape.contour;
+    for(let i=0;i<q.length;i+=3){
+      const xy=project(q[i],0,q[i+1]);
+      if(q[i+2])p.moveTo(...xy);else p.lineTo(...xy);
+    }
+    // Erase only some history alpha where it visually crosses the latest line.
+    // The grid, colors and measured positions are not part of this mask.
+    g.save();g.globalCompositeOperation='destination-out';
+    g.lineJoin='round';g.lineCap='round';g.strokeStyle='#000';
+    g.lineWidth=13;g.globalAlpha=.24;g.stroke(p);
+    g.lineWidth=6;g.globalAlpha=.52;g.stroke(p);
+    g.restore();
+  }
   function paintFastWire(w,h,t,frames){
     // Same normalized projection as WhoGotBarz, keeping Dub's full 20 Hz–20 kHz width.
     const axis=spectrumAxis(),edges=spectrumEdges,home=h*(w<=660?.75:.77);
@@ -5743,6 +5781,12 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     tint.addColorStop(0,'#6380ff');tint.addColorStop(.5,'#98efff');tint.addColorStop(1,'#d395ff');
     if(palette){c.strokeStyle='#7794af';c.globalAlpha=.62;c.lineWidth=1.35;c.beginPath();line(project(0,0,0),project(1,0,0));c.stroke();}c.globalAlpha=1;
 
+    const main=c;
+    const frontStored=!ended&&latestWaterfallCapture&&latestWaterfallCapture.frame===frames.at(-1)?wireProfiles.get(latestWaterfallCapture.frame):null;
+    if(frontStored){
+      c=wireHistoryContext(w,h,main.getTransform().a);
+      c.save();
+    }
     const bands=wireCenters,valid=bands.map(isVisible);
     const links=Array.from({length:7},()=>new Path2D());
     let prev=null,last=-Infinity,slot=0,drawnSlot=-1;
@@ -5753,7 +5797,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const age=Math.max(0,t-frame.t),a=clip(age/wireSpan);
       // WGB-style depth spacing: give the recent contours more definition.
       // Older time buckets still draw an actual recorded contour, never an average.
-      const take=Math.floor(frame.t/(age>2.05?.100:.047)+1e-6)+(age>2.05?0:1e9);
+      const take=Math.floor(frame.t/(age>2.05?.180:.047)+1e-6)+(age>2.05?0:1e9);
       if(take===drawnSlot)continue;
       drawnSlot=take;
       if(frame.t-last>.22)prev=null;
@@ -5783,6 +5827,11 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       c.strokeStyle=palette?'#7393ae':'#b183f9';c.globalAlpha=i/6*.28;c.lineWidth=.68;c.stroke(links[i]);
     }
     c.globalAlpha=1;
+    if(frontStored){
+      softenWireOverlap(c,contourOf(frontStored),project);
+      c.restore();c=main;
+      c.drawImage(wireHistoryLayer,0,0,w,h);
+    }
     if(!ended&&latestWaterfallCapture?.raw?.length&&latestWaterfallCapture.frame===frames.at(-1)){
       const raw=latestWaterfallCapture.raw;
       const stored=wireProfiles.get(latestWaterfallCapture.frame);
@@ -5813,7 +5862,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     c.textAlign='left';c.fillText('20 Hz',6,h-5);
     c.textAlign='right';c.fillText('20 kHz',w-6,h-5);
     c.textBaseline='middle';c.textAlign='left';c.fillStyle='#b1c8ec';
-    for(const age of [0,2,4,6]){
+    for(const age of [0,3,6,9,12]){
       const pt=project(0,age,0),x=Math.max(5,Math.min(w-42,pt[0]-23));
       const y=Math.max(8,Math.min(h-18,pt[1]+(age?1:12)));
       c.fillText(age?('−'+age+' s'):'Now',x,y);
@@ -5880,7 +5929,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       }else paintRegion(w,h,regionView??{t,frames});
       paintLevel(t,frames);return;
     }
-    if(exactWire){paintFastWire(w,h,t,frames);return;}
+    if(exactWire){
+      const full=seekPreview===null?wireTrail:wireTrail.filter(row=>row.t<=t+.001&&row.t>=t-wireSpan);
+      paintFastWire(w,h,t,full.length?full:frames);return;
+    }
     const cameraMoved=depthExplore;
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
     const project=useSideways3D?(frequency,age,level)=>{
@@ -6983,7 +7035,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         if(!useSurface&&!flatMode&&!listenMode&&!scopeMode&&!useSideways3D){
           const fast=useWireframe;
           latestWaterfallCapture={frame,raw:captureFrontCyanBins(!fast)};
-          if(fast)saveWireProfile(frame,latestWaterfallCapture.raw,spectrumAxis());
+          if(fast){saveWireProfile(frame,latestWaterfallCapture.raw,spectrumAxis());retainWireFrame(frame);}
         }
 
         frame.detail=measureDetail(frame.surfaceFine,frame.surfaceFineHz);frame.upper2D=new Uint8Array(upperCells);
