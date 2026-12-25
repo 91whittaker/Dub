@@ -659,8 +659,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas">
         <optgroup label="Spectrum">
           <option value="listen">Listening Mode</option>
-          <option value="depth">3D Waterfall</option>
-          <option value="depth-surface" selected>3D surface</option>
+          <option value="depth" selected>3D Waterfall</option>
+          <option value="depth-surface">3D surface</option>
           <option value="scope">Oscilloscope Waterfall</option>
         </optgroup>
       </select>
@@ -1590,7 +1590,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
   const audio = byId('dubViewerAudio'), views = byId('dubViewerView');
   const waterfallMode=byId('dubWaterfallMode'),waterfallModeText=byId('dubWaterfallModeText');
   const waterfallModes=['Waterfall + Wireframe','Waterfall','Wireframe'];
-  let waterfallStep=0;
+  let waterfallStep=views.value==='depth'?2:0;
   let surfaceFlatMode=false,scopeMode=false,scopeTraceOnly=false,scopeHeld=null,scopeLast=-Infinity,scopeCleanAt=0,scopeBuffer=null;
   let scopeOrigin=null,scopeHeight=1,scopeHeldOffset=0,scopePointCache=new WeakMap(),scopePointMs=0,scopePaintStamp=null;
   const scopeRows=[],scopeSpan=6,scopeGap=.065;
@@ -5631,7 +5631,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   // recede still joins the existing compact Surface body; no extra FFT read.
   const surfaceWireProfile=new WeakMap();
   function measuredSurfaceEdge(frame,axis,w){
-    if(surfacePreviewQuery.get('surface-wire-edge')==='no'||visibleRuns.length!==1||visibleRuns[0][0]!==0||visibleRuns[0][1]!==cols||!frame?.surfaceEdgeRaw?.length)return null;
+    if(surfacePreviewQuery.get('surface-wire-edge')!=='yes'||visibleRuns.length!==1||visibleRuns[0][0]!==0||visibleRuns[0][1]!==cols||!frame?.surfaceEdgeRaw?.length)return null;
     const raw=frame.surfaceEdgeRaw, columns=Math.max(1,Math.min(2200,Math.ceil(w*Math.min(1.6,devicePixelRatio||1))));
     const memo=surfaceWireProfile.get(frame);
     if(memo?.axis===axis&&memo.columns===columns)return memo.row;
@@ -6947,7 +6947,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         if(useSurface&&!useColorSurface&&(!surfaceUnavailable||surfaceWallFront))frame.frontExtrema=readFrontExtrema();
         // Same current analyser read as the wall, with no extra FFT or future frame.
         const adaptiveCapture=adaptiveSurfacePreview&&surfaceGPU&&!surfaceUnavailable&&surfaceWallFront;
-        const surfaceEdgeCapture=surfacePreviewQuery.get('surface-wire-edge')!=='no'&&surfaceWallFront&&!splitActive()&&visibleRuns.length===1&&visibleRuns[0][0]===0&&visibleRuns[0][1]===cols;
+        const surfaceEdgeCapture=surfacePreviewQuery.get('surface-wire-edge')==='yes'&&surfaceWallFront&&!splitActive()&&visibleRuns.length===1&&visibleRuns[0][0]===0&&visibleRuns[0][1]===cols;
         if((frontCyanPreview||adaptiveCapture||surfaceEdgeCapture)&&useSurface&&!useColorSurface){
           const raw=captureFrontCyanBins();
           if(surfaceEdgeCapture)frame.surfaceEdgeRaw=raw;
@@ -8307,7 +8307,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   if('ResizeObserver' in window)new ResizeObserver(paint).observe(canvas);
   else window.addEventListener('resize',paint);
   window.addEventListener('pagehide',event=>{stopMic();if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
-  syncFrontCyanToggle();updateSplitControls();paint();
+  selectView();
   const warmVisibleSurface=()=>{if(useSurface&&visible&&!document.hidden)startSurfaceGPU();};
   if('requestIdleCallback' in window)window.requestIdleCallback(warmVisibleSurface,{timeout:700});
   else window.setTimeout(warmVisibleSurface,180);
