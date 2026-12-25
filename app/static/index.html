@@ -399,7 +399,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-stage-meter #dubViewerCanvas { height: var(--dub-spectrum-height); }
 .dub-viewer .dv-stage-meter .dv-stereo-extended{position:relative}
 .dub-viewer #dubSurfaceOverlay{display:block;position:absolute;inset:0 auto auto 0;pointer-events:none}
-.dub-viewer #dubSurfaceOverlay[hidden]{display:none}
+.dub-viewer #dubSurfaceOverlay[hidden],.dub-viewer #dubSurfaceRoom[hidden]{display:none}
+.dub-viewer #dubSurfaceRoom{height:calc(var(--dub-spectrum-height) * .26)}
 .dub-viewer #dubSurfaceActions[hidden]{display:none}
 /* Do not re-anchor the page to the lower controls as the chart grows. */
 #audioViewer{overflow-anchor:none}
@@ -708,6 +709,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
         <span id="dub2DColorKey" class="dv-2d-key" hidden aria-label="Spectrum levels from minus 83 to minus 14 analyzer decibels. Pure white marks a band at the display ceiling, not waveform clipping." title="Pure white: band reaches the −14 analyzer dB ceiling. Not peak dBFS or LUFS.">−83 <i aria-hidden="true"></i> −14 dB</span>
       </div>
       <canvas id="dubViewerCanvas" role="img" aria-label="3D frequency surface: bass to treble, with connected measured rows of the last six seconds."></canvas>
+      <div id="dubSurfaceRoom" aria-hidden="true" hidden></div>
       <canvas id="dubSurfaceOverlay" aria-hidden="true" hidden></canvas>
       <div id="dubScopeRuler" class="dv-scope-ruler" aria-hidden="true" hidden><span><b>+1</b><i></i></span><span><b>0</b><i></i></span><span><b>−1</b><i></i></span></div>
       <div id="dubScopePins" class="dv-scope-pins" aria-label="Detected clipping marked along the 3D history" hidden></div>
@@ -2170,7 +2172,7 @@ function classifyScopeClip(e){
   const sourceFile = byId('sourceFile');
   let activeSignal=null,signalBusy=false,signalEpoch=0;
   const canvas = byId('dubViewerCanvas'), monoCanvasContext=canvas.getContext('2d'),
-    splitOverlay=byId('dubSurfaceOverlay'), splitCanvasContext=splitOverlay.getContext('2d');
+    splitOverlay=byId('dubSurfaceOverlay'),splitRoom=byId('dubSurfaceRoom'), splitCanvasContext=splitOverlay.getContext('2d');
   let c=monoCanvasContext;
   const regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const spectrumAngleKey=byId('dub3DAngleKey');
@@ -3486,10 +3488,7 @@ function classifyScopeClip(e){
                 float rz=(age-.5)*surfaceCamera.x-(x-.5)*surfaceCamera.y;
                 planeY=.47+surfaceCamera.z*(-rz*.55*1.12)/(1.46+rz*.83516465)+surfacePan.y;
               }
-              float room=max(0.0,.976-planeY),amount=max(0.0,planeY-screenY)*.32;
-              float knee=.70*room;
-              float depth=room<=0.0?0.0:amount<=knee?amount:knee+.30*room*(1.0-exp(-(amount-knee)/(.30*room)));
-              screenY=planeY+depth;
+              screenY=2.0*planeY-screenY;
             }
             return screenY*splitViewport;
           }
@@ -5189,8 +5188,8 @@ function measuredProfile(raw,n=144,variant=0){
     return (f,age,level,below=false)=>{
       const [x,y]=native(f,age,level);
       if(!below)return [x,y];
-      const [,seam]=native(f,age,0),room=Math.max(0,h*.976-seam),amount=Math.max(0,seam-y)*.32,knee=room*.70;
-      return [x,seam+(room<=0?0:amount<=knee?amount:knee+.30*room*(1-Math.exp(-(amount-knee)/(.30*room))))];
+      const [,seam]=native(f,age,0);
+      return [x,2*seam-y];
     };
   }
   function paint() {
@@ -5200,7 +5199,7 @@ function measuredProfile(raw,n=144,variant=0){
     c=doubled?splitCanvasContext:monoCanvasContext;
     if(!c)return;
     const r=canvas.getBoundingClientRect(),w=r.width,baseH=r.height,
-      h=baseH;
+      h=doubled?baseH+splitRoom.getBoundingClientRect().height:baseH;
     if(doubled){
       splitOverlay.style.left=canvas.offsetLeft+'px';splitOverlay.style.top=canvas.offsetTop+'px';
       splitOverlay.style.width=w+'px';splitOverlay.style.height=h+'px';
@@ -5811,7 +5810,7 @@ function measuredProfile(raw,n=144,variant=0){
     const raised=useSurface&&!useColorSurface&&!flatMode&&!scopeMode,active=splitActive();
     spectrumStage.classList.toggle('dv-stereo-extended',active);
     byId('dubSurfaceActions').hidden=!raised;
-    splitOverlay.hidden=!active;
+    splitRoom.hidden=splitOverlay.hidden=!active;
     splitButton.hidden=!raised;splitFlip.hidden=!active;splitStatus.hidden=!active;
     splitButton.textContent=active?'Switch to mono sum':'Show stereo front';
     splitButton.setAttribute('aria-pressed',String(active));
