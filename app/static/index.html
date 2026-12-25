@@ -3600,7 +3600,7 @@ function classifyScopeClip(e){
         `;
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
-          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},surfaceLegacyBlue:{value:0},wallBandPalette:{value:wallBandPalette},lowerWallPalette:{value:lowerWallPalette},splitViewport:{value:1},frontFlareTime:{value:0},
+          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},surfaceLegacyBlue:{value:0},wallBandPalette:{value:wallBandPalette},lowerWallPalette:{value:lowerWallPalette},splitViewport:{value:1},splitFrontVeil:{value:new T.Vector2(-1,-1)},frontFlareTime:{value:0},
             surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)},scopeScroll:{value:0},scopeTail:{value:new T.Vector2(2,3)}},
 
           vertexShader:`
@@ -3630,7 +3630,7 @@ function classifyScopeClip(e){
             #endif
             void main(){
               belowPlane=splitSide;
-              solidWall=vec2(step(normal.x,-1.5),normal.x< -3.5?2.0:step(-2.5,normal.x));
+              solidWall=vec2(step(normal.x,-1.5),normal.x< -4.5?3.0:normal.x< -3.5?2.0:step(-2.5,normal.x));
               clothNormal=vec3(solidWall.x>0.5?0.0:normal.x,normal.yz);clothPigment=pigment;clothPosition=position;
               // Preserve magnitude separately from the cosmetic rear lowering.
               clothMeasuredHeight=clamp(position.y/0.37,0.0,1.0);
@@ -3729,6 +3729,7 @@ function classifyScopeClip(e){
             uniform float frontFlareTime;
             uniform sampler2D wallBandPalette;
             uniform sampler2D lowerWallPalette;
+            uniform vec2 splitFrontVeil;
             varying float belowPlane;
             uniform float surfaceLegacyBlue;
             uniform float surfaceFlat;
@@ -3755,10 +3756,16 @@ function classifyScopeClip(e){
               if(clothPosition.z>=1.0)discard;
               float exitFade=1.0-smoothstep(0.990,1.0,clothPosition.z);
               if(surfaceFlat>0.5){gl_FragColor=vec4(clothPigment,exitFade);return;}
+              if(solidWall.y>2.5){
+                gl_FragColor=vec4(.54,.80,1.0,.88*(1.0-smoothstep(splitFrontVeil.x,splitFrontVeil.y,clothPosition.x)));
+                return;
+              }
               if(solidWall.y>1.5){gl_FragColor=vec4(.470588,1.0,.941176,1.0);return;}
               if(solidWall.x>0.5){
                 vec2 uv=vec2(clamp(clothPosition.x,0.0,1.0),.5);
-                gl_FragColor=belowPlane>.5?texture2D(lowerWallPalette,uv):texture2D(wallBandPalette,uv);
+                vec4 wall=belowPlane>.5?texture2D(lowerWallPalette,uv):texture2D(wallBandPalette,uv);
+                if(splitFrontVeil.x>=0.0)wall.a*=mix(.19,1.0,smoothstep(splitFrontVeil.x,splitFrontVeil.y,uv.x));
+                gl_FragColor=wall;
                 return;
               }
               #ifdef LOW_SURFACE_GPU
@@ -4539,25 +4546,25 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     return capture.row={axis,x,h,bands};
   }
-  function paintFrontCyan(g,frame,axis,age,below=false){
+  function paintFrontCyan(g,frame,axis,age,below=false,measuredLine=false){
     const row=frontCyanContour(frame,axis);if(!row)return;
-    const {x,h,bands}=row,need=2*bands.length;
+    const {x,h}=row,bands=measuredLine?row.bands.filter(i=>x[i]<frequencyPosition(4600,axis)):row.bands,need=2*bands.length;
     if(!need)return;
     const {T,scene,material}=g;
     const slot=below?'cyanLower':'cyanFront';
     let line=g[slot];
-    if(!line||line.position.count<need){
+    if(!line||line.position.count<need||line.measuredLine!==measuredLine){
       if(line){scene.remove(line.mesh);line.geometry.dispose();}
       const count=Math.max(256,2**Math.ceil(Math.log2(need)));
       const geometry=new T.BufferGeometry(),p=new Float32Array(3*count),n=new Float32Array(3*count),ink=new Float32Array(3*count);
-      for(let i=0;i<count;i++){n[i*3]=-4;n[i*3+2]=-1;}
+      for(let i=0;i<count;i++){n[i*3]=measuredLine?-5:-4;n[i*3+2]=-1;}
       const position=new T.BufferAttribute(p,3).setUsage(T.DynamicDrawUsage);
       geometry.setAttribute('position',position);geometry.setAttribute('normal',new T.BufferAttribute(n,3));
       geometry.setAttribute('pigment',new T.BufferAttribute(ink,3));
       geometry.setAttribute('splitSide',new T.BufferAttribute(new Float32Array(count).fill(below?1:0),1));
       const mesh=new T.LineSegments(geometry,material);
       mesh.frustumCulled=false;mesh.renderOrder=.5;scene.add(mesh);
-      line=g[slot]={mesh,geometry,position};
+      line=g[slot]={mesh,geometry,position,measuredLine};
     }
     const a=line.position.array;
     let k=0;
@@ -4648,6 +4655,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         Object.assign(surfaceGPU,{W:w,H:h,d});
       }else if(!plane&&(el.offsetTop!==canvas.offsetTop||el.offsetLeft!==canvas.offsetLeft)){el.style.top=canvas.offsetTop+'px';el.style.left=canvas.offsetLeft+'px';}
       surfaceGPU.material.uniforms.splitViewport.value=splitStage?Math.floor(splitStage.cameraHeight*d)/r.getContext().drawingBufferHeight:1;
+      const contourBlue=splitStage&&!rainbow3D&&!heat3D;
+      const veil=surfaceGPU.material.uniforms.splitFrontVeil.value;
+      if(contourBlue)veil.set(frequencyPosition(1250,splitStage.axis),frequencyPosition(4600,splitStage.axis));
+      else veil.set(-1,-1);
       surfaceGPU.cacheFlat=Boolean(plane)&&!surfaceGPU.software;
       if(surfaceGPU.cacheFlat){
         const memo=surfaceGPU.flatMemo;
@@ -4691,7 +4702,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       function drawCone(front,frame,strip,axis){
         const n=front.x.length,bands=taperBands(front.h);
         if(liveWall){
-          if(frontCyanPreview&&useSurface&&!colorOnly&&frame.t<=t)paintFrontCyan(surfaceGPU,frame,axis,pos[front.base*3+2],below);
+          if((frontCyanPreview||contourBlue)&&useSurface&&!colorOnly&&frame.t<=t)paintFrontCyan(surfaceGPU,frame,axis,pos[front.base*3+2],below,!frontCyanPreview);
           if(!bands.length||count+2*n>pos.length/3||faces+6*bands.length>idx.length)return;
           const rim={base:count,x:front.x},floor={base:count+n,x:front.x};
           mapWallBandTexture(frame,axis,pigmentRamp,surfaceGPU.material.uniforms[below?'lowerWallPalette':'wallBandPalette'].value);
@@ -6095,7 +6106,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   function exactSplitTicks(axis,w){
     if(axis===spectrumAxis())return frequencyTicks(axis);
-    const label=f=>f>=1000?(f/1000).toFixed(f===axis.hi?1:0).replace(/\.0$/,'')+'k':Number(f.toFixed(f<10?1:0))+'';
+    const label=f=>f>=1000?(f/1000).toFixed(f===axis.hi?1:0).replace(/\.0$/,'')+'k':Number(f.toFixed(f===axis.lo?2:f<10?1:0))+'';
     const mids=w<290?[20,200,2000]:[20,100,500,2000,10000];
     return [[axis.lo,label(axis.lo)+' Hz'],...mids.filter(f=>f>axis.lo*1.35&&f<axis.hi*.79).map(f=>[f,label(f)]),[axis.hi,label(axis.hi)]];
   }
@@ -6186,7 +6197,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         recent.xy=Array.from(recent.x,(x,i)=>project(x,age,recent.h[i],sign<0));
         // Close just the live edge down to the common reference plane.
         const planePoint=x=>project(x,age,0,sign<0);
-        const frame=front.rows[side].frame,edges=wallMeasurementGrid(frame);
+        const frame=front.rows[side].frame,edges=wallMeasurementGrid(frame),contourBlue=!colorRampSelected();
+        const veilLow=frequencyPosition(1250,axis),veilHigh=frequencyPosition(4600,axis);
         const paints=measuredWallBandPalette(frame,colorRampSelected()?palette:surfaceRaisedBlueRGB,edges);
         const linear=frame.splitAxis?splitWallInk(frame,colorRampSelected()?palette:surfaceRaisedBlueRGB):wallInkModel(frame,axis,edges,paints);
         c.save();c.beginPath();
@@ -6209,7 +6221,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
             const u=lo+(hi-lo)*k/n,v=lo+(hi-lo)*(k+1)/n;
             const A=project(u,age,1.03,sign<0),B=project(v,age,1.03,sign<0),U=planePoint(u),V=planePoint(v);
             c.beginPath();c.moveTo(...U);c.lineTo(...A);c.lineTo(...B);c.lineTo(...V);c.closePath();
-            c.fillStyle='rgb('+(linear?linear.sample(j,(u+v)*.5).join(','):paints[j])+')';c.fill();
+            const x=(u+v)*.5;
+            if(contourBlue&&veilHigh>veilLow){const t=clip((x-veilLow)/(veilHigh-veilLow));c.globalAlpha=.19+.81*t*t*(3-2*t);}
+            c.fillStyle='rgb('+(linear?linear.sample(j,x).join(','):paints[j])+')';c.fill();
           }
         }
         c.restore();
@@ -6230,7 +6244,16 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           for(let j=2;j<trace.length;j+=2)if(Math.max(trace[j-1],trace[j+1])>0)
             line(project(frequencyPosition(trace[j-2],axis),age,trace[j-1],sign<0),project(frequencyPosition(trace[j],axis),age,trace[j+1],sign<0));
         }else for(let j=1;j<recent.x.length;j++)if(Math.max(recent.h[j-1],recent.h[j])>0)line(recent.xy[j-1],recent.xy[j]);
-        c.strokeStyle=frontCyanPreview?'#6ff9ef':'rgba(160,219,255,.32)';c.lineWidth=frontCyanPreview?1.25:.65;c.stroke();
+        if(!frontCyanPreview&&contourBlue){
+          const x0=planePoint(0)[0],x1=planePoint(1)[0];
+          if(Math.abs(x1-x0)>1){
+            const ink=c.createLinearGradient(x0,0,x1,0);
+            ink.addColorStop(0,'rgba(139,204,255,.90)');ink.addColorStop(veilLow,'rgba(139,204,255,.90)');
+            ink.addColorStop(veilHigh,'rgba(160,219,255,.32)');ink.addColorStop(1,'rgba(160,219,255,.32)');
+            c.strokeStyle=ink;
+          }else c.strokeStyle='rgba(139,204,255,.8)';
+        }else c.strokeStyle=frontCyanPreview?'#6ff9ef':'rgba(160,219,255,.32)';
+        c.lineWidth=frontCyanPreview?1.25:.7;c.stroke();
       }
     }
     drawSplitTicks(w,base,axis);
