@@ -2203,15 +2203,37 @@ function classifyScopeClip(e){
     depthPoints.clear();
   }
   const canOrbitDepth=()=>!flatMode&&!useColorSurface;
-  let flatSwipe=null;
+  let flatSwipe=null,flatCompareFrame=null;
+  const flatCompareEnabled=new URLSearchParams(location.search).get('flat-compare')==='1';
+  function captureFlatCompare(){
+    if(!flatCompareEnabled||!useColorSurface||!snapshot().frames.length)return null;
+    // Render and copy in one turn before the browser clears the WebGL backbuffer.
+    paint();
+    const gl=surfaceGPU&&!surfaceGPU.el.hidden?surfaceGPU.el:null;
+    const r=canvas.getBoundingClientRect();
+    if(r.width<1||r.height<1||(!gl&&!surfaceUnavailable))return null;
+    const image=document.createElement('canvas');
+    image.width=canvas.width;image.height=canvas.height;
+    const g=image.getContext('2d');if(!g)return null;
+    g.drawImage(canvas,0,0);
+    if(gl){
+      const b=gl.getBoundingClientRect(),sx=image.width/r.width,sy=image.height/r.height;
+      g.drawImage(gl,(b.left-r.left)*sx,(b.top-r.top)*sy,b.width*sx,b.height*sy);
+    }
+    return {image,t:snapshot().t};
+  }
+  function leaveFlatCompare(){
+    flatCompareFrame=null;flatControls();paint();
+  }
   function openRaisedFromSpectrum(){
     if(!flatMode||regionView)return;
-    surfaceFlatMode=false;
+    flatCompareFrame=null;surfaceFlatMode=false;
     views.value='depth-surface';
     selectView();
   }
   function openSpectrumFromFlat(){
     if(!useColorSurface)return;
+    flatCompareFrame=captureFlatCompare();
     selectView('2d');
   }
   function resetDepth(){
@@ -2447,7 +2469,7 @@ function classifyScopeClip(e){
     inspectPeaks.hidden=!useSurface||useColorSurface;
     if(inspectPeaks.hidden)peakInspector.hidden=true;
     regionInfo.hidden=!flatMode;
-    regionLegend.hidden=!flatMode&&!useColorSurface;
+    regionLegend.hidden=!!flatCompareFrame||!flatMode&&!useColorSurface;
     regionLegend.classList.toggle('dv-heat-scale',(flatMode||useColorSurface)&&heat3D);
     regionLegend.classList.toggle('dv-rainbow-scale',(flatMode||useColorSurface)&&rainbow3D);
     canvas.classList.toggle('dv-region-on',frozen);
@@ -2467,6 +2489,12 @@ function classifyScopeClip(e){
       :useSurface?'3D frequency surface: bass to treble, with connected measured rows of the last six seconds.':regionAria);
     regionReadout();
     if(flatMode&&!regionBounds()&&!frozen)regionInfo.textContent='Time → · Frequency ↑ · Tap for 3D, or use Snapshot to freeze and zoom.';
+    if(flatMode&&flatCompareFrame){
+      regionInfo.textContent='Frozen flat 3D picture at '+exactTime(flatCompareFrame.t)+' · Original axes · Audio keeps playing';
+      regionSnapshot.disabled=false;regionSnapshot.textContent='Show live 2D';
+      regionSnapshot.setAttribute('aria-pressed','false');
+      canvas.setAttribute('aria-label','Captured flat 3D picture in the 2D viewer. Use Show live 2D to compare.');
+    }
   }
   function resetRegion(keepSnapshot=false){
     const pointer=regionPointer;
@@ -2837,7 +2865,7 @@ function classifyScopeClip(e){
       c.strokeStyle='#fff';c.lineWidth=2;c.strokeRect(x-3,y,6,Y(col)-y);
     }
   }
-  regionSnapshot.addEventListener('click',toggleSnapshot);
+  regionSnapshot.addEventListener('click',()=>flatCompareFrame?leaveFlatCompare():toggleSnapshot());
   regionClear.addEventListener('click',()=>{resetRegion(true);paint();canvas.focus();});
   canvas.addEventListener('pointerdown',e=>{
     if(!regionView||regionPointer!==null||e.button!==0)return;
@@ -5424,11 +5452,17 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     syncVisibleLufsRail(t,frames);
     if(doubled){paintSplitSurface(w,h,t,frames,baseH);return;}
     if(scopeMode){drawScope(w,h);paintLevel(t,frames);return;}
-    if(flatMode)regionSnapshot.disabled=!regionView&&!frames.length;
+    if(flatMode)regionSnapshot.disabled=!flatCompareFrame&&!regionView&&!frames.length;
     const currentPeaks=displayedPeaks((regionView?.frames??frames).at(-1));
     if(peaks.textContent!==currentPeaks)peaks.textContent=currentPeaks;
     if(flatMode){
-      paintRegion(w,h,regionView??{t,frames});paintLevel(t,frames);return;
+      if(flatCompareFrame){
+        if(surfaceGPU)surfaceGPU.el.hidden=true;
+        const img=flatCompareFrame.image,scale=Math.min(w/img.width,h/img.height);
+        const W=img.width*scale,H=img.height*scale;
+        c.drawImage(img,(w-W)/2,(h-H)/2,W,H);
+      }else paintRegion(w,h,regionView??{t,frames});
+      paintLevel(t,frames);return;
     }
     const cameraMoved=depthExplore;
     const cy=Math.cos(depthYaw*2*Math.PI),sy=Math.sin(depthYaw*2*Math.PI);
@@ -6686,6 +6720,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function load(newFile,bringIntoView=false) {
     if(!newFile)return;
     const epoch=++viewerFileEpoch;
+    flatCompareFrame=null;
     resetDeepBass();
     resetTrackWave();stopMic();
     peakInspector.hidden=true;
@@ -6949,6 +6984,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(nextScope!==scopeMode){scopeMode=nextScope;scopeTraceOnly=false;resetDepth();clearScope();}
     trackClipPanel.hidden=!scopeMode;scopeTools.hidden=!scopeMode;scopePins.hidden=!scopeMode;scopeRuler.hidden=!scopeMode;syncScopeHits();
     const nextFlat=mode==='2d';
+    if(!nextFlat)flatCompareFrame=null;
     const nextSideways=mode==='sideways';
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;useSideways3D=nextSideways;
