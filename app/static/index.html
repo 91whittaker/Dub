@@ -1517,10 +1517,11 @@ $("#fileForm").addEventListener("submit", async (event) => {
       const meter = result.experimental_preview?.meter || "Unclear";
       $("#dubMeterValue").textContent = meter + (result.experimental_preview?.confidence === "estimated" ? " (estimated)" : "");
       $("#previewResult").hidden = false;
-      $("#fileBarCount").hidden = true;
       $("#fileBpm").textContent = result.bpm == null ? "Unclear" : Math.round(result.bpm);
-      $("#fileAlt").textContent = "";
-      $("#fileBar").textContent = "";
+      $("#fileAlt").textContent = result.alternate_bpm == null ? "" : "Alternate " + Math.round(result.alternate_bpm) + " BPM";
+      $("#fileBar").textContent = result.bar_bpm == null ? "" : "Bar " + Math.round(result.bar_bpm) + " BPM";
+      $("#fileBarCount").hidden = !result.beats_per_bar;
+      $("#fileBarCount").textContent = result.beats_per_bar ? result.beats_per_bar + " beats per bar" : "";
       $("#fileTempo").hidden = false;
       $("#fileStatus").textContent = "";
     } else {
@@ -6101,8 +6102,11 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     stereo.channelCount=2;stereo.channelCountMode='explicit';stereo.channelInterpretation='speakers';
     muted.gain.value=0;
     const lowFFT=bassAnalyser?.fftSize??(ctx.sampleRate>56000?32768:16384);
-    const taps=[0,1].map(channel=>[lowFFT,8192].map(size=>{
-      const a=ctx.createAnalyser();a.fftSize=size;a.smoothingTimeConstant=.08;
+    // Multi-resolution bass: the long window only measures deep sub-bass,
+    // where frequency resolution needs it. Higher bass uses shorter
+    // windows so a hit rises in tens of ms, not ~150 ms.
+    const taps=[0,1].map(channel=>[[lowFFT,.08],[8192,.04],[4096,0]].map(([size,smoothing])=>{
+      const a=ctx.createAnalyser();a.fftSize=size;a.smoothingTimeConstant=smoothing;
       divider.connect(a,channel);a.connect(muted);return a;
     }));
     source.connect(stereo);stereo.connect(divider);muted.connect(ctx.destination);
@@ -6226,8 +6230,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           if(Number.isFinite(db)&&level>0&&db>=(deep[i-1]??-Infinity)&&db>(deep[i+1]??-Infinity))candidates.push([i*step,db]);
         }
       }
-      for(let j=0;j<2;j++){
-        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize,lo=j?bassSplit:useSub||useFast?deepBassAnalysisFloor:usePulse?anchor:step,hi=j?axis.hi+1e-8:bassSplit;
+      const bassLo=useSub||useFast?deepBassAnalysisFloor:usePulse?anchor:ctx.sampleRate/pair[0].fftSize;
+      for(const [j,lo,hi] of [[0,bassLo,35],[1,35,90],[2,90,bassSplit],[1,bassSplit,axis.hi+1e-8]]){
+        const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize;
         a.getFloatFrequencyData(bins);
         for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
           const hz=i*step,db=bins[i],level=Number.isFinite(db)?spectrumLevel(db):0;
@@ -7532,8 +7537,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(viewerGraphReady)return true;
     if(ctx?.state!=='running')return false;
     try{
-        analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.54;
-        bassAnalyser=ctx.createAnalyser();bassAnalyser.fftSize=ctx.sampleRate>56000?32768:16384;bassAnalyser.smoothingTimeConstant=.54;
+        analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.35;
+        bassAnalyser=ctx.createAnalyser();bassAnalyser.fftSize=ctx.sampleRate>56000?32768:16384;bassAnalyser.smoothingTimeConstant=.20;
         const input=ctx.createGain();
         input.connect(analyser);input.connect(bassAnalyser);
         onsetAnalyser=ctx.createAnalyser();onsetAnalyser.fftSize=4096;onsetAnalyser.smoothingTimeConstant=0;
