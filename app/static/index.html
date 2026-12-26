@@ -262,7 +262,8 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer #sourceFile::file-selector-button {border:0;border-radius:5px;background:#2d5276;color:#fff;padding:7px 8px;margin-right:7px;font:inherit;font-weight:600}
 .dub-viewer #fileLimit,.dub-viewer #fileStatus {color:#adbed5;margin:7px 0;font-size:.76rem}
 .dub-viewer #fileStatus:empty {display:none}
-.dub-viewer .dv-metrics {display:flex;flex-wrap:wrap;gap:8px}
+.dub-viewer .dv-metrics {display:flex;flex-wrap:wrap;gap:8px;position:sticky;top:0;z-index:6;padding:4px 0;background:linear-gradient(#0d1728,#0d1728ee)}
+.dub-viewer #fileBarCount {margin:2px 0 8px;padding:0;border:0;color:#d5e6f6;font-size:.86rem;max-width:none}
 .dub-viewer .dv-metric {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-width:116px;min-height:55px;padding:7px 12px;margin:3px 0 6px;border-radius:9px;border:1px solid #355571;background:#162942;color:#ecf6ff}
 .dub-viewer .dv-metric .unit {font-size:.66rem;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:#9dd4e2;margin:0}
 .dub-viewer .dv-metric strong {font-size:clamp(1rem,4vw,1.35rem);font-family:var(--display);color:#f3faff;line-height:1.12;font-weight:800}
@@ -1556,8 +1557,10 @@ $("#fileForm").addEventListener("submit", async (event) => {
       $("#fileBpm").textContent = result.bpm == null ? "Unclear" : Math.round(result.bpm);
       $("#fileAlt").textContent = result.alternate_bpm == null ? "" : "Alternate " + Math.round(result.alternate_bpm) + " BPM";
       $("#fileBar").textContent = result.bar_bpm == null ? "" : "Bar " + Math.round(result.bar_bpm) + " BPM";
-      $("#fileBarCount").hidden = !result.beats_per_bar;
-      $("#fileBarCount").textContent = result.beats_per_bar ? result.beats_per_bar + " beats per bar" : "";
+      const meterBeats = {"3/4":3,"4/4":4,"5/4":5}[String(meter).replace(" (estimated)","")] || null;
+      const beats = result.beats_per_bar || meterBeats;
+      $("#fileBarCount").hidden = !beats;
+      $("#fileBarCount").textContent = beats ? beats + " beats per bar" : "";
       $("#fileTempo").hidden = false;
       $("#fileStatus").textContent = "";
     } else {
@@ -4003,7 +4006,7 @@ function classifyScopeClip(e){
     if(delta<-.001||delta>.130)return; // Do not carry the mesh across a playback jump.
     // Apply the playback pacing limit to fresh meshes as well as sliding meshes.
     // Immediate non-playback paints (seek, camera, resizing, view changes) still bypass it.
-    if(!force&&now-g.lastPresent<(g.software?33:16))return;
+    if(!force&&now-g.lastPresent<(g.software?20:16))return;
     g.slide.value=Math.max(0,delta);
     try{
       if(g.unwarpPlane)presentUnwarpedSurface(g,g.unwarpPlane,time);
@@ -4808,7 +4811,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       let run=[],previousFrame=null,previousSlot=null;
       const series=splitStage?.frames[side]??frames,tip=series.at(-1);
       const input=series===history&&surfaceHalo.length?surfaceHalo.concat(series):series;
-      const bucket=surfaceGPU.software?.050:1/30; // Absolute audio-time phase, never age-based.
+      const bucket=1/30; // Absolute audio-time phase, never age-based.
       for(let i=0;i<input.length;i++){const f=input[i];
         if(!Number.isFinite(f.t)||f.t<t-span-.235||f.t>t+.001)continue;
         const gap=previousFrame&&f.t-previousFrame.t>(splitStage?.30:.18);
@@ -6566,9 +6569,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   const splitActive=()=>splitSampling()&&!useColorSurface;
   function detachSplit(){
     if(!splitInput)return;
-    const {source,stereo,divider,taps,subTaps,muted}=splitInput;splitInput=null;
+    const {source,stereo,divider,taps,fastTaps,subTaps,muted}=splitInput;splitInput=null;
     try{source.disconnect(stereo);}catch(_){}
-    for(const node of [stereo,divider,...taps.flat(),...subTaps,muted])try{node.disconnect();}catch(_){}
+    for(const node of [stereo,divider,...taps.flat(),...(fastTaps||[]),...subTaps,muted])try{node.disconnect();}catch(_){}
   }
   const splitAttackBuckets=new Map(),splitAttackStep=.30;
   function clearSplit(){splitFront=null;splitRows=[];splitAttackBuckets.clear();splitLastPaint=-Infinity;splitLastSample=-Infinity;}
@@ -6621,26 +6624,31 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const source=analysisInput,stereo=ctx.createGain(),divider=ctx.createChannelSplitter(2),muted=ctx.createGain();
     stereo.channelCount=2;stereo.channelCountMode='explicit';stereo.channelInterpretation='speakers';
     muted.gain.value=0;
-    const lowFFT=bassAnalyser?.fftSize??(ctx.sampleRate>56000?32768:16384);
-    // Multi-resolution bass: the long window only measures deep sub-bass,
-    // where frequency resolution needs it. Higher bass uses shorter
-    // windows so a hit rises in tens of ms, not ~150 ms.
-    const taps=[0,1].map(channel=>[[lowFFT,.08],[8192,.04],[4096,0]].map(([size,smoothing])=>{
+    // Multi-resolution bass: keep a long window only below 20 Hz.
+    // 20–250 Hz uses shorter windows plus a 2048-sample attack tap so
+    // kick/bass hits rise in tens of milliseconds instead of ~170–340 ms.
+    const lowFFT=8192;
+    const taps=[0,1].map(channel=>[[lowFFT,0],[8192,0],[4096,0]].map(([size,smoothing])=>{
       const a=ctx.createAnalyser();a.fftSize=size;a.smoothingTimeConstant=smoothing;
       divider.connect(a,channel);a.connect(muted);return a;
     }));
+    const fastTaps=[0,1].map(channel=>{
+      const a=ctx.createAnalyser();a.fftSize=2048;a.smoothingTimeConstant=0;
+      divider.connect(a,channel);a.connect(muted);return a;
+    });
     source.connect(stereo);stereo.connect(divider);muted.connect(ctx.destination);
     const bins=taps.map(pair=>pair.map(a=>new Float32Array(a.frequencyBinCount)));
+    const fastBins=fastTaps.map(a=>new Float32Array(a.frequencyBinCount));
     // Only the deep sub-bass gets a longer measurement window. Keep the
     // original hit timing and measured values at and above 20 Hz.
     const subSize=lowFFT<32768?lowFFT*2:0;
     const subTaps=subSize?taps.map((pair,channel)=>{
-      const a=ctx.createAnalyser();a.fftSize=subSize;a.smoothingTimeConstant=.25;
+      const a=ctx.createAnalyser();a.fftSize=subSize;a.smoothingTimeConstant=.04;
       divider.connect(a,channel);a.connect(muted);return a;
     }):[];
     const subBins=subTaps.map(a=>new Float32Array(a.frequencyBinCount));
     const axis=Object.freeze({lo:ctx.sampleRate/(subSize||lowFFT),hi:(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize});
-    return splitInput={source,stereo,divider,taps,subTaps,muted,bins,subBins,axis,ready:ctx.currentTime+.028,subReady:ctx.currentTime+(subSize||lowFFT)/ctx.sampleRate};
+    return splitInput={source,stereo,divider,taps,fastTaps,subTaps,muted,bins,fastBins,subBins,axis,ready:ctx.currentTime+.028,fastReady:ctx.currentTime+2048/ctx.sampleRate,subReady:ctx.currentTime+(subSize||lowFFT)/ctx.sampleRate,scratch:null};
   }
   // Use only this file's decoded low-frequency measurements into the raised
   // stereo view. Worker output stays in memory; no new upload or playback path.
@@ -6711,11 +6719,33 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       // below the old minimum, rather than displacing the useful 2–6 Hz band.
       base:g.axis,anchor,at:frequencyPosition(anchor,g.axis),shelf:.24*frequencyPosition(anchor,g.axis)
     }});
+    if(!g.scratch)g.scratch=[0,1].map(()=>({raw:[],candidates:[],v:new Float32Array(cols),upper:new Float32Array(upperCells),surfaceFine:new Float32Array((upperFirstCol-bassCols)*3)}));
     const rows=g.taps.map((pair,side)=>{
-      const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
+      const scratch=g.scratch[side],raw=scratch.raw,candidates=scratch.candidates,v=scratch.v,upper=scratch.upper,surfaceFine=scratch.surfaceFine;
+      raw.length=0;candidates.length=0;v.fill(0);upper.fill(0);surfaceFine.fill(0);
       let coarse=0,mid=0,treble=0;
       const sub=g.subTaps[side],useCached=cached?.row>=0,usePulse=cached?.pulseRow>=0,
         useFast=cached?.fastRow>=0,useSub=!!sub&&ctx.currentTime>=g.subReady;
+      const fast=g.fastTaps?.[side],fastData=g.fastBins?.[side],fastStep=fast?ctx.sampleRate/fast.fftSize:0;
+      if(fast&&ctx.currentTime>=(g.fastReady??0))fast.getFloatFrequencyData(fastData);
+      // Keep each measured bass bin's shape. The short window only supplies a
+      // band-wide attack lift so kick transients rise without smearing strands.
+      let fastBand=-Infinity,slowBand=-Infinity;
+      if(fastData&&ctx.currentTime>=(g.fastReady??0)){
+        for(let i=1;i<fastData.length;i++){
+          const hz=i*fastStep;
+          if(hz>=20&&hz<=250&&Number.isFinite(fastData[i]))fastBand=Math.max(fastBand,fastData[i]);
+        }
+      }
+      for(const [j,lo,hi] of [[0,deepBassAnalysisFloor,35],[1,35,90],[2,90,Math.min(250,bassSplit)]]){
+        const bins=g.bins[side][j],step=ctx.sampleRate/pair[j].fftSize;
+        pair[j].getFloatFrequencyData(bins);
+        for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
+          const hz=i*step;if(hz>=20&&hz<=250&&Number.isFinite(bins[i]))slowBand=Math.max(slowBand,bins[i]);
+        }
+      }
+      const bassLift=Number.isFinite(fastBand)&&Number.isFinite(slowBand)?Math.max(0,fastBand-slowBand):0;
+      const liveBassDb=(hz,db)=>hz>=20&&hz<=250&&Number.isFinite(db)?db+bassLift:db;
       function addCached(layer,row,lo,hi){
         const {step,width,frames}=layer,values=frames[side]??frames[0],offset=row*width;
         for(let i=0;i<width&&(i+1)*step<hi;i++){
@@ -6755,7 +6785,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize;
         a.getFloatFrequencyData(bins);
         for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
-          const hz=i*step,db=bins[i],level=Number.isFinite(db)?spectrumLevel(db):0;
+          const hz=i*step,db=liveBassDb(hz,bins[i]),level=Number.isFinite(db)?spectrumLevel(db):0;
           raw.push(hz,level);
           if(Number.isFinite(db)&&level>0&&db>=(bins[i-1]??-Infinity)&&db>(bins[i+1]??-Infinity))candidates.push([hz,db]);
           while(coarse<cols-1&&hz>=bounds[coarse+1])coarse++;
@@ -7038,7 +7068,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(t-last>=frameGap-.003){
       sampled=true;
       if(!stereoPanel.hidden)captureStereoComparison(t);
-      sampleSplit(t);
+      if(!splitActive()||splitFront?.t!==t)sampleSplit(t);
       const surfaceHz=analyser?new Float32Array(upperFirstCol+upperCells):null;
       const frame={t,surfaceHz,v:analyser?read(t,surfaceHz):silent,...meterStats(t),peaks:lastPeakLabel,bandPeaks:lastBandPeaks,lufs:lufsValue};
       if(!monoPanel.hidden)captureMonoDetail(t);
@@ -8444,8 +8474,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(viewerGraphReady)return true;
     if(ctx?.state!=='running')return false;
     try{
-        analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.35;
-        bassAnalyser=ctx.createAnalyser();bassAnalyser.fftSize=ctx.sampleRate>56000?32768:16384;bassAnalyser.smoothingTimeConstant=.20;
+        analyser=ctx.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.18;
+        bassAnalyser=ctx.createAnalyser();bassAnalyser.fftSize=ctx.sampleRate>56000?16384:8192;bassAnalyser.smoothingTimeConstant=.04;
         const input=ctx.createGain();
         input.connect(analyser);input.connect(bassAnalyser);
         onsetAnalyser=ctx.createAnalyser();onsetAnalyser.fftSize=4096;onsetAnalyser.smoothingTimeConstant=0;

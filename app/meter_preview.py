@@ -20,7 +20,7 @@ def infer(x, bpm):
     pulse = .53*x[0]+.37*x[1]+.10*x[2]
     hats = .12*x[1]+.30*x[2]+.58*x[3]
     axis = np.arange(n)
-    scores = {m: [] for m in ('3/4','4/4','5/4','6/8')}
+    scores = {m: [] for m in ('3/4','4/4','5/4','6/8','7/8')}
     compound_windows=0
     for start in np.arange(0, n-12*t, 12*t):
         end = min(n, start+24*t)
@@ -44,9 +44,10 @@ def infer(x, bpm):
         compound = triple>=.64 and simple<=.24
         compound_windows += int(compound)
         feat = np.stack([sample(ch,g) for ch in x[:3]],axis=1)
-        for m,count in [('3/4',3),('4/4',4),('5/4',5),('6/8',2)]:
+        for m,count in [('3/4',3),('4/4',4),('5/4',5),('6/8',2),('7/8',7)]:
             if m=='6/8':
                 if not compound: continue
+            if m=='7/8' and compound: continue
             # Swung simple meters can also contain triplet subdivisions.
             total=len(feat)//count
             if total<3: continue
@@ -60,8 +61,9 @@ def infer(x, bpm):
             agreement=np.einsum('bij,ij->b',hold,template)/(np.maximum(.08,np.linalg.norm(hold,axis=(1,2)))*norm)
             # Subdivision is supporting evidence, not a mandatory binary cue.
             # Require stronger recurrence when the subdivision is not explicit.
-            penalty = .06 if m != "6/8" and not (simple>=.58 and triple<=.36) else 0.0
+            penalty = .06 if m not in {"6/8","7/8"} and not (simple>=.58 and triple<=.36) else 0.0
             if compound and m!="6/8": penalty += .08
+            if m=="7/8": penalty += .04
             scores[m].append(float(np.mean(agreement))-penalty)
     ranked=sorted(((float(np.median(v)),m) for m,v in scores.items() if len(v)>=1),reverse=True)
     # Uniform kick/snare beats can leave no per-beat accent template even
@@ -75,7 +77,7 @@ def infer(x, bpm):
         if ac[0]>0:
             ac=ac/ac[0]
             bar_scores=[]
-            for m,count in [('3/4',3),('4/4',4),('5/4',5)]:
+            for m,count in [('3/4',3),('4/4',4),('5/4',5),('7/8',7)]:
                 lag=int(round(count*t))
                 if lag+2<len(ac): bar_scores.append((float(ac[lag-2:lag+3].max()),m))
             bar_scores.sort(reverse=True)

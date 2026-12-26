@@ -194,7 +194,7 @@ def analyze_path(src, duration, has_audio, preview=False):
     except Exception:
         bands = None
     try:
-        beats_per_bar = estimate_bars(pcm, tempos)
+        beats_per_bar = estimate_bars(pcm, tempos[:2])
     except Exception:
         beats_per_bar = None
     result = dict(zip(("bpm","alternate_bpm","bar_bpm"),stock or (consensus, None, None)),
@@ -202,6 +202,9 @@ def analyze_path(src, duration, has_audio, preview=False):
     if preview:
         from .meter_preview import analyze_pcm
         result["experimental_preview"] = analyze_pcm(pcm, tempos[0], beats_per_bar)
+        meter = (result["experimental_preview"] or {}).get("meter")
+        if result["beats_per_bar"] is None and meter in {"3/4", "4/4", "5/4"}:
+            result["beats_per_bar"] = int(meter.split("/")[0])
         result["analysis_revision"] = os.environ.get("RENDER_GIT_COMMIT", "")
     return result
 
