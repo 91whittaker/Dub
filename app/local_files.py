@@ -393,8 +393,11 @@ async def execute(request: Request, operation: str, fmt: str = "", quality: str 
             result = await run_in_threadpool(analyze_v2_path,src,d,a)
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
         if operation == "bpm":
-            analysis = analyze_golden_path if preview in ("meter", "golden") else analyze_path
-            result = await run_in_threadpool(analysis,src,d,a)
+            # The standard route supplies the public BPM and meter. Golden is opt-in only.
+            if preview == "golden":
+                result = await run_in_threadpool(analyze_golden_path,src,d,a)
+            else:
+                result = await run_in_threadpool(analyze_path,src,d,a,preview == "meter")
             result["source_audio"] = source[0]
             return JSONResponse(result, headers={"Cache-Control":"no-store"})
         out = folder/f"converted.{fmt}"
