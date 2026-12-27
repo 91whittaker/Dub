@@ -230,7 +230,14 @@ function simpleFilter(ctx,type,value){const node=stockFilterNode(ctx,type,value)
  return simpleEffect(ctx,node,p=>writeParam(ctx,node.frequency,Math.min(p.value,ctx.sampleRate*.49)))}
 
 export const linear=db=>10**(db/20);
-export function stripData(id,name,kind){return {id,name,kind,level:0,output:'main',fx:Array.from({length:SLOT_COUNT},()=>({type:'',value:0,on:true})),sends:Array.from({length:SLOT_COUNT},()=>({target:'',db:-18}))}}
+export const DESK_EQ_BANDS=[
+ {label:'LOW',hz:100,type:'lowshelf',color:'#b2503e'},
+ {label:'LOW MID',hz:350,type:'peaking',color:'#a36516'},
+ {label:'HIGH MID',hz:2400,type:'peaking',color:'#167f6e'},
+ {label:'HIGH',hz:8500,type:'highshelf',color:'#3d6cad'}
+];
+export const deskEqValues=value=>DESK_EQ_BANDS.map((_,i)=>typeof value?.[i]==='number'&&Number.isFinite(value[i])?Math.max(-12,Math.min(12,value[i])):0);
+export function stripData(id,name,kind){return {id,name,kind,deskEq:[0,0,0,0],level:0,output:'main',fx:Array.from({length:SLOT_COUNT},()=>({type:'',value:0,on:true})),sends:Array.from({length:SLOT_COUNT},()=>({target:'',db:-18}))}}
 // Same mid/side width and 3 dB depth taper as the standalone Orbit Lab.
 // Pan stays in the DAW's native panner. The neutral stage is unity.
 export function orbitCoefficients(width=1,depth=0){
@@ -253,7 +260,8 @@ export function createRouter(ctx,destination){
    const split=ctx.createChannelSplitter(2);post=ctx.createChannelMerger(2);panSum=ctx.createGain();pan.connect(panSum);panSum.connect(split);
    space=Array.from({length:4},(_,i)=>{const n=ctx.createGain();split.connect(n,i%2);n.connect(post,0,i>>1);return n.gain;});
   }
-  const n={input,output,pan,panSum,post,space,chain:[],fxKey:null,patches:[],patchKey:null};
+  const preFx=ctx.createGain();input.connect(preFx);
+  const n={input,preFx,output,pan,panSum,post,space,chain:[],fxKey:null,patches:[],patchKey:null};
   strips.set(d.id,n);setSpace(d,true);return n;
  }
  function setSpace(d,initial=false){
@@ -285,6 +293,21 @@ export function createRouter(ctx,destination){
   const n=strips.get(id);
   for(const p of [n?.pan,n?.monoStereo?.midPan])p?.pan.setTargetAtTime(value,ctx.currentTime,.012);
  }
+ function setDeskEq(d,immediate=false){
+  const n=strips.get(d.id);if(!n)return;
+  const values=deskEqValues(d.deskEq);
+  if(!n.eq&&values.some(Boolean)){
+   n.input.disconnect(n.preFx);let tail=n.input;
+   n.eq=DESK_EQ_BANDS.map(band=>{
+    const part=ctx.createBiquadFilter();part.type=band.type;part.frequency.value=Math.min(band.hz,ctx.sampleRate*.46);part.Q.value=1;tail.connect(part);tail=part;return part;
+   });tail.connect(n.preFx);
+  }
+  n.eq?.forEach((part,i)=>{
+   const value=values[i];if(n.eqGains?.[i]===value)return;
+   if(immediate)part.gain.value=value;else part.gain.setTargetAtTime(value,ctx.currentTime,.018);
+  });
+  n.eqGains=values;
+ }
  function updateChain(d,n){
   const channels=d.kind==='track'&&(d.format==='mono'||d.format==='midi'||((!d.format||d.format==='auto')&&d.clips?.length&&d.clips.every(c=>c.buffer?.numberOfChannels===1)))?1:2;
   const stockChannels=d.fx.some(s=>s.on&&(stockDynamics.has(s.type)||['widener','dubcomp','reverb'].includes(s.type)))?channels:null;
@@ -296,8 +319,8 @@ export function createRouter(ctx,destination){
   if(n.stockChannels===stockChannels&&prior?.length===sig.length&&sig.every(([id,p],i)=>prior[i][0]===id&&(prior[i][1]===p||typeof n.chain[i].update==='function'))){
    enabled.forEach((x,i)=>{if(prior[i][1]!==sig[i][1])n.chain[i].update(x.params)});
   }else{
-   n.input.disconnect();for(const part of n.chain)part.disconnect();n.chain=[];
-   let tail=n.input;
+   n.preFx.disconnect();for(const part of n.chain)part.disconnect();n.chain=[];
+   let tail=n.preFx;
    let currentChannels=channels;
    for(const {s,params} of enabled){
     const part=INSERTS[s.type].make(ctx,params.value??s.value,params,currentChannels);
@@ -322,9 +345,10 @@ export function createRouter(ctx,destination){
   for(const [id,n] of strips)if(!ids.has(id)){
    for(const effect of n.chain)effect.disconnect();for(const [,g] of n.patches)g?.disconnect();
    routeTrackPan(d,n,false);
-   for(const a of new Set([n.input,n.output,n.pan,n.panSum,n.post]))a?.disconnect();strips.delete(id);
+   for(const band of n.eq||[])band.disconnect();
+   for(const a of new Set([n.input,n.preFx,n.output,n.pan,n.panSum,n.post]))a?.disconnect();strips.delete(id);
   }
-  for(const d of data)node(d);for(const d of data){const n=node(d);updateChain(d,n);patches(d,n,ids);
+  for(const d of data)node(d);for(const d of data){const n=node(d);setDeskEq(d,ctx.state!=='running'||typeof ctx.startRendering==='function');updateChain(d,n);patches(d,n,ids);
    if(d.kind!=='track')n.output.gain.setTargetAtTime(linear(d.level),ctx.currentTime,.012);}}
  function insertEffect(id,slot,type='dubcomp'){
   const n=strips.get(id),i=n?.fxSignature?.findIndex(([key])=>key===slot+':'+type)??-1;
@@ -335,5 +359,5 @@ export function createRouter(ctx,destination){
    n.fxKey=null;n.fxSignature=null;updateChain(d,n);
   }
  }
- return {node,rebuild,setSpace,setPan,insertEffect,resetTimeEffects};
+ return {node,rebuild,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects};
 }

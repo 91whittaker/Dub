@@ -181,3 +181,24 @@
  #consoleBank .console-patch{margin-inline:-5px;gap:6px}
  #consoleBank .desk-jack{width:22px;height:22px;min-width:22px}
 }
+
+/* Four color-coded tone bands on top of each strip, in a hardware zigzag. */
+#consoleBank .console-strip{min-height:592px;grid-template-rows:73px auto 155px auto 76px minmax(135px,1fr)}
+.desk-eq{display:grid;grid-template-rows:repeat(4,1fr);min-width:0;border-block:1px solid #4a556566;border-radius:3px;box-shadow:inset 0 1px #fff8}
+.desk-eq-row{
+ display:flex;justify-content:space-around;align-items:center;min-width:0;gap:3px;
+ background:linear-gradient(155deg,transparent calc(50% - .4px),#58667a39 50%,transparent calc(50% + .4px));
+}
+.desk-eq-row:nth-child(even){flex-direction:row-reverse;background:linear-gradient(25deg,transparent calc(50% - .4px),#58667a39 50%,transparent calc(50% + .4px))}
+.desk-eq-label{color:#253040;text-align:center;font:800 8px ui-monospace,monospace;line-height:1.2;letter-spacing:.04em;border-inline-start:2px solid var(--desk-band-color);padding-inline-start:3px}
+.desk-eq-label small{display:block;font-size:8px;font-weight:600;color:#4b5564}
+#consoleBank .desk-eq-row .knob{display:grid;grid-template-columns:auto;align-items:center;gap:0;justify-items:center}
+#consoleBank .desk-eq-row .knob>span:first-child{display:none}
+#consoleBank .desk-eq-row .rotary{
+ width:26px;height:26px;min-width:26px;min-height:26px;border:1px solid #44515f;border-radius:50%;touch-action:none;
+ background:radial-gradient(circle at 50% 52%,var(--desk-band-color) 0 21%,transparent 25%),
+   radial-gradient(circle at 36% 32%,#f8fbff,#b1bcc8 55%,#697687 88%);
+ box-shadow:0 2px 4px #0006,inset 0 1px #fff,0 0 0 2px var(--desk-band-color);
+}
+#consoleBank .desk-eq-row .rotary .fx-knob-indicator{background:#243140}
+#consoleBank .desk-eq-row .rotaryvalue{font:650 7px ui-monospace,monospace;color:#303d4c}

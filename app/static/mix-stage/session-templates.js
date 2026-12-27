@@ -1,4 +1,4 @@
-import {INSERTS,SLOT_COUNT,fxParams,stripData} from './routing.js?v=29';
+import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues} from './routing.js?v=31';
 
 export const TEMPLATE_KEY='dub-session-templates-v1';
 export const templateName=value=>String(value??'').trim().replace(/\s+/g,' ').slice(0,56);
@@ -21,6 +21,7 @@ export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalI
  if(ids.size!==1+tracks.length+auxes.length+buses.length)throw Error('Template channel IDs must be unique.');
  const pack=(t,id,kind,name)=>{
   const d=stripData(id,named(t?.name,name),kind);
+  d.deskEq=deskEqValues(t?.deskEq);
   d.level=clamp(t?.level,-60,kind==='main'?3.5:12,0);
   const output=ids.get(t?.output);
   if((kind==='track'||kind==='aux')&&typeof output==='string'&&output.startsWith('bus-'))d.output=output;

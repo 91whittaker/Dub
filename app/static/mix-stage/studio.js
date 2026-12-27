@@ -1,13 +1,13 @@
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export.js?v=2';
-import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=11';
+import {exportSession} from './audio-export.js?v=3';
+import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=12';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
-import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=6';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=9';
-import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=7';
+import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=7';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=10';
+import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=8';
 import {mountOrbit} from './dub-orbit.js?v=3';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js';
 import {listPluginPackages} from './plugin-inventory.js';
@@ -15,8 +15,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=59';
 import {createMasterSpectrogram,spectrogramWindow} from './master-spectrogram.js?v=54';
 import {paintWave,prepareWaveform} from './waveform.js?v=49';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics} from './routing.js?v=30';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=52';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues} from './routing.js?v=31';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=53';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function lockWorkspaceGestures(doc){
@@ -1722,6 +1722,19 @@ function renderMixerConsole(){
    const group=isTrack?'CH':isMaster?'SUM':t.kind==='aux'?'AUX':'BUS';
    kind.textContent=isMaster?'SUM':group+' '+String(counts[group]=(counts[group]||0)+1).padStart(2,'0');
    name.textContent=t.name;name.title=t.name;label.append(kind,name,E('i','desk-channel-color'));
+   const eqBank=E('div','desk-eq');
+   eqBank.setAttribute('role','group');eqBank.setAttribute('aria-label',t.name+' four-band EQ');
+   const eqKnobs=DESK_EQ_BANDS.map((band,i)=>{
+    const row=E('div','desk-eq-row'),caption=E('span','desk-eq-label'),hz=E('small');caption.textContent=band.label;
+    hz.textContent=band.hz>=1000?(band.hz/1000)+' kHz':band.hz+' Hz';caption.append(hz);
+    row.style.setProperty('--desk-band-color',band.color);
+    const knob=rotary(t,band.label+' EQ',-12,12,.5,()=>t.deskEq?.[i]??0,v=>(v>0?'+':'')+v.toFixed(1)+' dB',v=>{
+     if(!editOK())return;
+     const values=deskEqValues(t.deskEq);if(values[i]===v)return;
+     values[i]=v;t.deskEq=values;router?.setDeskEq(t);queueMasterOverview();scheduleLocalRecovery();
+    },0);
+    row.append(caption,knob);eqBank.append(row);return knob;
+   });
    const switches=E('div','console-switches');
    const pan=isTrack?rotary(t,'Pan',-100,100,1,()=>Math.round(t.pan*100),v=>v===0?'C':Math.abs(v)+(v<0?' L':' R'),v=>{
     t.pan=v/100;if(nodes.has(t.id))router.setPan(t.id,t.pan);queueMasterOverview();
@@ -1771,13 +1784,13 @@ function renderMixerConsole(){
      }else{t.level=v;syncRouting();}
      refreshChannelFaders(t.id);
     },isTrack);
-   deck.append(fader,db.u);strip.append(patchBay,label,hardware,switches,deck);consoleBank.append(strip);
-   consoleControls.set(t.id,{t,db,fader,pan,mute,solo,slots,patch,jack});
+   deck.append(fader,db.u);strip.append(patchBay,label,eqBank,hardware,switches,deck);consoleBank.append(strip);
+   consoleControls.set(t.id,{t,db,fader,pan,mute,solo,slots,patch,jack,eqKnobs});
   }
   consoleBank.scrollLeft=left;
  }
  paintConsolePatch();
- for(const {t,fader,pan,mute,solo,slots} of consoleControls.values()){
+ for(const {t,fader,pan,mute,solo,slots,eqKnobs} of consoleControls.values()){
   for(const [i,{slot,bypass}] of slots.entries()){
    const f=t.fx[i],name=INSERTS[f.type]?.title;
    slot.textContent=name||('Insert '+(i+1));
@@ -1785,6 +1798,7 @@ function renderMixerConsole(){
    slot.dataset.loaded=String(!!name);slot.dataset.bypassed=String(!!name&&!f.on);
    bypass.disabled=!name;bypass.setAttribute('aria-pressed',String(!!name&&!f.on));
   }
+  for(const knob of eqKnobs)knob.refreshLevel();
   fader.refreshLevel?.();pan?.refreshLevel?.();mute?.setAttribute('aria-pressed',String(t.mute));solo?.setAttribute('aria-pressed',String(t.solo));
  }
 }

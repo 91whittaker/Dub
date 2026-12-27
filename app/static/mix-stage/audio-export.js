@@ -1,4 +1,4 @@
-import {MAX_MIX_BYTES,renderSessionMix,sessionMixBounds} from './session-mix.js?v=6';
+import {MAX_MIX_BYTES,renderSessionMix,sessionMixBounds} from './session-mix.js?v=7';
 
 const MAX_STEM_BYTES=240e6;
 const clipLength=c=>c.length??c.buffer.duration;

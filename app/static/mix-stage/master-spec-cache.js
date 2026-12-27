@@ -1,4 +1,4 @@
-import {prepareStockDynamics} from './routing.js?v=29';
+import {prepareStockDynamics} from './routing.js?v=31';
 const RATE=48000;
 // Cache ephemeral unmuted stereo contributions in the worker, limited by
 // actual occupied span (not by the entire timeline for short clips).
@@ -12,12 +12,12 @@ export function cachedPlan(data,length,clipId,sourceTime,clipTime,budget=CACHE_B
  const shared=data.filter(x=>x.kind!=='track');
  if(shared.some(t=>t.fx.some(f=>enabled(f)&&!linearFx.has(f.type))))return null;
  const total=Math.ceil(length*RATE),width=Math.min(1536,Math.max(120,Math.ceil(length*24)));
- const sharedKey=JSON.stringify(shared.map(t=>[t.id,t.kind,t.level,t.output,t.fx]));
+ const sharedKey=JSON.stringify(shared.map(t=>[t.id,t.kind,t.level,t.output,t.fx,t.deskEq]));
  const sharedDelay=shared.reduce((n,t)=>n+delaySeconds(t),0);
  // With no processing state, the waveform contribution is independent of
  // timeline placement. Cache each clip at zero and position it when summing.
  const tracks=data.filter(t=>t.kind==='track'&&t.clips.length);
- const dry=[...shared,...tracks].every(t=>!t.fx.some(enabled));
+ const dry=[...shared,...tracks].every(t=>!t.fx.some(enabled)&&!t.deskEq?.some(Boolean));
  if(dry){
   let bytes=0;const entries=[];
   for(const t of tracks)for(const c of t.clips){
@@ -38,12 +38,12 @@ export function cachedPlan(data,length,clipId,sourceTime,clipTime,budget=CACHE_B
   const from=Math.floor(Math.min(...t.clips.map(c=>c.at))*RATE);
   // Preserve IIR/compressor decay by retaining through the session end when
   // there is processing; a dry track only needs its actual clip span.
-  const tail=shared.some(t=>t.fx.some(enabled))||t.fx.some(enabled)||sharedDelay>0;
+  const tail=shared.some(t=>t.fx.some(enabled)||t.deskEq?.some(Boolean))||t.fx.some(enabled)||t.deskEq?.some(Boolean)||sharedDelay>0;
   const to=tail?total:Math.min(total,Math.ceil(Math.max(...t.clips.map(c=>c.at+clipTime(c)))*RATE)+2);
   const start=Math.max(0,from-2),frames=to-start;
   bytes+=frames*8;
   if(frames<=0||bytes>budget)return null;
-  const key=JSON.stringify([sharedKey,t.id,start,to,t.output,t.fx,t.sends,t.pan,t.orbitDepth,t.orbitWidth,t.clips.map(c=>[clipId(c),c.at,sourceTime(c),clipTime(c)])]);
+  const key=JSON.stringify([sharedKey,t.id,start,to,t.output,t.fx,t.deskEq,t.sends,t.pan,t.orbitDepth,t.orbitWidth,t.clips.map(c=>[clipId(c),c.at,sourceTime(c),clipTime(c)])]);
   entries.push({track:t,key,start,frames});
  }
  return {total,width,rate:RATE,shared,entries,topology:JSON.stringify(entries.map(t=>t.key))};
