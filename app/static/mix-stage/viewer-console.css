@@ -1,0 +1,61 @@
+/* Full-size analog console; existing editor and Channel Strip styles stay intact. */
+#dubMixerConsole[hidden]{display:none}
+#dubMixerConsole{
+ --console-metal:#222831;--console-top:#343d46;--console-well:#0b1016;--console-ink:#e3ecf1;
+ --console-dim:#a9bbca;--console-line:#4b5864;--console-rail:#506779;
+ display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0;overflow:hidden;
+ padding:clamp(5px,1.5vw,16px);gap:7px;color:var(--console-ink);
+ background:radial-gradient(ellipse at 50% 0,#243043,#0e141d 74%);
+}
+:root[data-finish=pearl] #dubMixerConsole{
+ --console-metal:#d6dce3;--console-top:#f0f3f6;--console-well:#202c38;--console-ink:#172736;
+ --console-dim:#42566b;--console-line:#95a6b6;--console-rail:#60778e;
+ background:radial-gradient(ellipse at 50% 0,#f1f5fa,#bac7d6 85%);
+}
+.console-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;border:1px solid var(--console-line);border-radius:6px;background:linear-gradient(var(--console-top),var(--console-metal))}
+.console-head strong{font:750 14px system-ui}
+.console-head span{margin-inline-start:9px;color:var(--console-dim);font:700 9px ui-monospace,monospace;letter-spacing:.13em}
+#consolePlay{min-width:65px;min-height:32px}
+#consoleBank{display:flex;min-width:0;min-height:0;align-items:stretch;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;padding:3px 4px 8px;gap:5px}
+.console-strip{
+ --console-accent:#81aac8;position:relative;box-sizing:border-box;flex:1 0 122px;max-width:168px;min-height:218px;
+ display:grid;grid-template-rows:auto auto minmax(120px,1fr);gap:7px;padding:9px 7px 7px;border:1px solid var(--console-line);
+ border-radius:6px;border-block-start:3px solid var(--console-accent);
+ background:repeating-linear-gradient(90deg,#fff0 0 2px,#ffffff07 2px 3px),linear-gradient(var(--console-top),var(--console-metal) 45%);
+ box-shadow:inset 0 1px #ffffff28,0 3px 4px #0004;
+}
+.console-strip[data-bank-kind=master]{--console-accent:#dfad69;margin-inline-start:6px}
+.console-label{display:grid;gap:3px;text-align:center;min-width:0}
+.console-label span,.console-mix-switches>span{font:700 9px ui-monospace,monospace;color:var(--console-dim);letter-spacing:.1em}
+.console-label strong{font:700 12px system-ui;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.console-switches{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px}
+.console-switches .rotary{touch-action:none}
+.console-mix-switches{display:flex;gap:4px}
+.console-mix-switches button{min-width:30px;min-height:32px;padding:2px;font-weight:800}
+.console-mix-switches button:first-child[aria-pressed=true]{background:#85263b;color:#fff;border-color:#d16b7f}
+.console-mix-switches button:last-child[aria-pressed=true]{background:#805715;color:#fff;border-color:#dea94c}
+.console-deck{
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.82fr);
+ min-height:0;padding:5px 2px;background:var(--console-well);border-radius:5px;color:#cbdfed;box-shadow:inset 0 2px 6px #000b;
+}
+.console-deck .track-fader,.console-deck .trackdb{min-width:0;min-height:0;align-self:stretch;grid-template-rows:minmax(86px,1fr) 16px;gap:2px}
+.console-deck .track-fader-control{height:100%;min-height:0;width:100%;touch-action:none}
+.console-deck .track-fader-slot{width:5px;background:#03070a;border-color:#61717e;box-shadow:inset 0 1px 2px #000}
+.console-deck .track-fader-control::before{content:'';position:absolute;inset:6px auto 6px calc(50% + 7px);width:8px;background:repeating-linear-gradient(to bottom,#8293a65a 0 1px,transparent 1px 10%);pointer-events:none}
+.console-deck .track-fader-cap{width:26px;height:14px;background:linear-gradient(#f5f6f8,#aeb9c6 44%,#171c23 45% 52%,#778a9e 55%,#b4c4d3);box-shadow:0 2px 5px #000c}
+.console-deck .track-fader-value{color:#cfe2f0}
+.console-deck .trackdb{grid-template-columns:minmax(0,1fr) 18px;padding-right:2px;font-size:8px;color:#bfd0df}
+.console-deck :is(.dbrails,.dbrail,.dbticks){height:100%;min-height:0}
+.console-deck .dbrail::before{content:'';position:absolute;inset:0;background:linear-gradient(to top,#138c6f,#53dc95 73%,#f6d052 92%,#f4666b);opacity:.17}
+.console-deck .dbrail::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 3px,#080e1490 3px 4px);pointer-events:none}
+.console-deck .dbfill{background-size:100% calc(100dvh - 195px)}
+.console-deck .dbfooter{font-size:8px}
+.console-deck .dbreset{font-size:8px;padding-inline:2px;min-height:16px}
+.console-deck .track-gr{display:none}
+@media(max-width:620px){.console-strip{flex:0 0 116px;max-width:116px}.console-head span{font-size:8px}}
+@media(max-height:475px){
+ #dubMixerConsole{padding:3px 5px;gap:3px}
+ .console-head{padding-block:2px}
+ .console-strip{min-height:187px;gap:4px;padding-top:5px}
+ .console-switches{min-height:33px}
+}

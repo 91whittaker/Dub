@@ -5,7 +5,7 @@ import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImp
 import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=6';
 import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=8';
 import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=7';
-import {mountOrbit} from './dub-orbit.js?v=2';
+import {mountOrbit} from './dub-orbit.js?v=3';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js';
 import {listPluginPackages} from './plugin-inventory.js';
 import {waitForMic} from './mic-permission.js';
@@ -1303,6 +1303,61 @@ const orbitPanel=$('dubOrbit'),stripPanel=$('dubChannelStrip'),stripSelect=$('vi
 let stripOverride=null,stripKey='';
 const viewerLowerMode=$('viewerLowerMode'),viewerFaderBank=$('viewerFaderBank');
 const viewerFaderMeters=[],viewerFaders=new Map();
+const consolePanel=$('dubMixerConsole'), consoleBank=$('consoleBank'), consolePlay=$('consolePlay');
+const consoleControls=new Map();
+let consoleKey='';
+consolePlay.onclick=()=>{
+ if(recording)return;
+ if(running){stop();status('Paused at '+clockTime(offset));}else void transportPlay();
+};
+function renderMixerConsole(){
+ if(viewerDock.hidden||viewMode!=='mixer-console')return;
+ const channels=[...tracks,...auxes,...buses,mainStrip];
+ const key=JSON.stringify(channels.map(t=>[t.id,t.name,t.color,trackMeterChannels(t)]));
+ if(key!==consoleKey||channels.some(t=>consoleControls.get(t.id)?.t!==t)){
+  consoleKey=key;consoleControls.clear();
+  const left=consoleBank.scrollLeft;consoleBank.replaceChildren();
+  const counts={};
+  for(const t of channels){
+   const isTrack=t.kind==='track',isMaster=t.id==='main',strip=E('section','console-strip');
+   strip.dataset.channel=String(t.id);strip.dataset.bankKind=isMaster?'master':t.kind;
+   if(isTrack&&/^#[0-9a-f]{3,8}$/i.test(t.color))strip.style.setProperty('--console-accent',t.color);
+   const label=E('header','console-label'),kind=E('span'),name=E('strong');
+   const group=isTrack?'CH':isMaster?'SUM':t.kind==='aux'?'AUX':'BUS';
+   kind.textContent=isMaster?'SUM':group+' '+String(counts[group]=(counts[group]||0)+1).padStart(2,'0');
+   name.textContent=t.name;name.title=t.name;label.append(kind,name);
+   const switches=E('div','console-switches');
+   const pan=isTrack?rotary(t,'Pan',-100,100,1,()=>Math.round(t.pan*100),v=>v===0?'C':Math.abs(v)+(v<0?' L':' R'),v=>{
+    t.pan=v/100;if(nodes.has(t.id))router.setPan(t.id,t.pan);queueMasterOverview();
+   },0):null;
+   if(pan)switches.append(pan);
+   const mix=E('div','console-mix-switches');
+   const mute=isTrack?control('M','Mute '+t.name,()=>toggleMix(t,'mute')):null;
+   const solo=isTrack?control('S','Solo '+t.name,()=>toggleMix(t,'solo')):null;
+   if(mute)mix.append(mute,solo);
+   else{const tag=E('span');tag.textContent=isMaster?'MAIN OUT':channelTag(t);mix.append(tag);}
+   switches.append(mix);
+   const deck=E('div','console-deck'),db=trackDisplay(t);
+   const fader=verticalFader(t,isTrack||isMaster?3.5:12,
+    ()=>isTrack?Math.max(-60,20*Math.log10(t.gain)):t.level,
+    v=>{
+     if(isTrack){
+      t.gain=v<=-60?0:Math.pow(10,v/20);
+      if(nodes.has(t.id))trackNode(t).gain.gain.setTargetAtTime(validGain(t),audio.currentTime,.012);
+      queueMasterOverview();
+     }else{t.level=v;syncRouting();}
+     refreshChannelFaders(t.id);
+    },isTrack);
+   deck.append(fader,db.u);strip.append(label,switches,deck);consoleBank.append(strip);
+   consoleControls.set(t.id,{t,db,fader,pan,mute,solo});
+  }
+  consoleBank.scrollLeft=left;
+ }
+ for(const {t,fader,pan,mute,solo} of consoleControls.values()){
+  fader.refreshLevel?.();pan?.refreshLevel?.();mute?.setAttribute('aria-pressed',String(t.mute));solo?.setAttribute('aria-pressed',String(t.solo));
+ }
+}
+
 let viewerMixerKey='',viewerSpectrumLast=-Infinity;
 const viewerFFT=[new Float32Array(4096),new Float32Array(4096)];
 function renderViewerFaders(channels,selected){
@@ -1335,6 +1390,7 @@ function renderViewerFaders(channels,selected){
 function refreshChannelFaders(id){
  for(const f of [$('track-'+id)?.querySelector('.track-fader'),$(String(id))?.querySelector('.track-fader'),document.querySelector('.master-track-row .track-fader')].filter((f,i)=>i<2||id==='main'))f?.refreshLevel?.();
  viewerFaders.get(id)?.fader.refreshLevel?.();
+ consoleControls.get(id)?.fader.refreshLevel?.();
 }
 viewerLowerMode.onchange=()=>{
  const spectrum=viewerLowerMode.value==='spectrum';
@@ -1342,7 +1398,14 @@ viewerLowerMode.onchange=()=>{
  viewerSpectrumLast=-Infinity;paint();
 };
 function paintViewerLower(){
- if(viewerDock.hidden||viewMode!=='channel-strip')return false;
+ if(viewerDock.hidden)return false;
+ if(viewMode==='mixer-console'){
+  const text=running?'Pause':'Play';if(consolePlay.textContent!==text)consolePlay.textContent=text;
+  consolePlay.disabled=!!recording;
+  for(const [id,e] of consoleControls)drawTrackDb(id,e.db);
+  return true;
+ }
+ if(viewMode!=='channel-strip')return false;
  if(viewerLowerMode.value==='faders'){for(const [id,e] of viewerFaderMeters)drawTrackDb(id,e);return true;}
  const now=performance.now();if(now-viewerSpectrumLast<38)return true;viewerSpectrumLast=now;
  const canvas=$('viewerSpectrumCanvas'),g=canvas.getContext('2d'),d=Math.min(2,devicePixelRatio||1);
@@ -1367,9 +1430,11 @@ function paintViewerLower(){
  g.strokeStyle='#77e6f7';g.lineWidth=1.5*d;g.stroke();canvas.dataset.live='true';canvas.dataset.peakHz=peakHz.toFixed(1);return true;
 }
 
-const dockLocalView=mode=>mode==='orbit'||mode==='channel-strip';
+const dockLocalView=mode=>mode==='orbit'||mode==='channel-strip'||mode==='mixer-console';
 function renderViewerStrip(){
- if(viewerDock.hidden||viewMode!=='channel-strip')return;
+ if(viewerDock.hidden)return;
+ if(viewMode==='mixer-console'){renderMixerConsole();return;}
+ if(viewMode!=='channel-strip')return;
  if(stripOverride&&stripOverride.track!==active)stripOverride=null;
  const channels=[...tracks,...auxes,...buses,mainStrip];
  const selected=channels.find(c=>c.id===(stripOverride?.id??active))||mainStrip;
@@ -1483,9 +1548,9 @@ viewerDock.addEventListener('keydown',e=>{
 viewerView.onchange=()=>{
  viewMode=viewerView.value==='scope'?viewerScope.value:viewerView.value;syncViewerWorkspace();
  if(viewMode!=='channel-strip'){stripKey='';$('viewerStripEffects').replaceChildren();}
- orbitPanel.hidden=viewMode!=='orbit';stripPanel.hidden=viewMode!=='channel-strip';viewerFrame.hidden=dockLocalView(viewMode);
+ orbitPanel.hidden=viewMode!=='orbit';stripPanel.hidden=viewMode!=='channel-strip';consolePanel.hidden=viewMode!=='mixer-console';viewerFrame.hidden=dockLocalView(viewMode);
  if(dockLocalView(viewMode)){
-  viewerApi()?.detach();viewerLinked=false;viewerSyncKey='';syncViewerControls(null);if(viewMode==='orbit')updateOrbit();else{orbit.hide();renderViewerStrip();}
+  viewerApi()?.detach();viewerLinked=false;viewerSyncKey='';syncViewerControls(null);if(viewMode==='orbit')updateOrbit();else{orbit.hide();renderViewerStrip();paint();}
  }else{
   orbit.hide();syncViewerControls(null);linkDubViewer();viewerApi()?.setView(viewMode);
  }
@@ -1640,7 +1705,7 @@ function rotary(track,label,min,max,step,read,format,update,reset){
  face.oncontextmenu=e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()};
  face.ondblclick=e=>{e.preventDefault();set(reset)};
  face.onkeydown=e=>{const add={ArrowUp:step,ArrowRight:step,ArrowDown:-step,ArrowLeft:-step,PageUp:step*10,PageDown:-step*10}[e.key];if(add!==undefined||['Home','End','0'].includes(e.key)){e.preventDefault();set(e.key==='0'?reset:e.key==='Home'?min:e.key==='End'?max:read()+add)}};
- paint();return wrap;
+ wrap.refreshLevel=paint;paint();return wrap;
 }
 function verticalFader(track,max,read,update,hardMute=false){
  const wrap=E('div','track-fader'),ctl=E('button','track-fader-control'),slot=E('i','track-fader-slot'),cap=E('i','track-fader-cap'),zero=E('i','track-fader-unity'),value=E('output','track-fader-value');
@@ -2606,7 +2671,7 @@ function handleTransportKeys(e,viewer=false){
  if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||activeCommand||fly||document.querySelector('dialog[open]'))return false;
  if(e.key!==' '&&e.key!=='Enter')return false;
  const target=e.target,native=target?.closest?.('button,a,summary');
- if(target?.closest?.(protectedTransportInput)||target?.ownerDocument?.querySelector('dialog[open]'))return false;
+ if(native?.closest('#dubMixerConsole')||target?.closest?.(protectedTransportInput)||target?.ownerDocument?.querySelector('dialog[open]'))return false;
  if(native&&!viewer&&!native.matches('#play,#stop'))return false;
  e.preventDefault();e.stopPropagation();
  if(!e.repeat){

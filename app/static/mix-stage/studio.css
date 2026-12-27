@@ -865,3 +865,17 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 .row[data-track-drop=after]>:is(.track,.lane){box-shadow:inset 0 -3px var(--accent-border,#78a4e2)}
 
 .export-extra{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+
+/* Optional visual-only Orbit Clouds look. The existing mixer controls are unchanged. */
+#dubOrbit [data-orbit-cloud-size][hidden]{display:none!important}
+#dubOrbit .orbit-look span,#dubOrbit [data-orbit-cloud-size] span{display:inline}
+#dubOrbit [data-orbit-cloud-size]{font-size:11px;color:#cee5f8;white-space:nowrap}
+#dubOrbit [data-orbit-radius]{width:clamp(59px,9vw,114px);margin:0;accent-color:#9edcf2;cursor:ew-resize}
+#dubOrbit [data-orbit-radius]:focus-visible,#dubOrbit [data-orbit-look]:focus-visible{outline:2px solid #a6dfef;outline-offset:2px}
+#dubOrbit[data-look="clouds"]{background:radial-gradient(ellipse at 54% 39%,#152840,#071322 62%,#050910)}
+#dubOrbit .cloud-pick{cursor:pointer}
+#dubOrbit .orbit-clouds{isolation:isolate}
+#dubOrbit .orbit-cloud{mix-blend-mode:screen}
+#dubOrbit .cloud-label{font-size:12px;fill:#eff9ff}
+#dubOrbit .cloud-label[data-selected="true"]{font-size:13px;fill:#f7feff}
+@media(max-width:520px){#dubOrbit .orbit-look span{display:none}#dubOrbit [data-orbit-cloud-size] span{font-size:10px}#dubOrbit [data-orbit-radius]{width:min(18vw,70px)}}

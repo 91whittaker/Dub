@@ -1,11 +1,14 @@
 // Orbit renderer extracted from the Dub Mix Stage Audio Lab. No audio transport here.
 export function mountOrbit(panel,{select,change}){
- const svg=panel.querySelector('svg'),NS=svg.namespaceURI,list=panel.querySelector('select');
+ const svg=panel.querySelector('svg'),NS=svg.namespaceURI,list=panel.querySelector('select[aria-label="Orbit track"]');
+ const lookSelect=panel.querySelector('[data-orbit-look]'),radiusField=panel.querySelector('[data-orbit-radius]'),radiusBox=panel.querySelector('[data-orbit-cloud-size]');
+ const radii=new Map();let cloudNodes=[],cloudTick=0;
  const knobs=[...panel.querySelectorAll('[data-orbit-param]')];
  const mute=panel.querySelector('[data-orbit-mute]'), readout=panel.querySelector('output');
  const colors={x:'#ffa2a2',y:'#8ff0a7',z:'#92cbff'},limits={x:[-100,100],y:[-60,3.5],z:[0,100],width:[0,150]};
  const controlBypasses={y:new Set()},trackBypass=()=>false;
  const unit=v=>Math.max(0,Math.min(1,v));
+ const cloudRadius=t=>radii.get(t.id)??100;
  const levelFraction=db=>unit(db<=0?.5+db/120:.5+db/7);
  const levelFromFraction=v=>unit(v)<=.5?(unit(v)-.5)*120:(unit(v)-.5)*7;
  const levelText=db=>db<=-60?'−∞ dB':(db>0?'+':'')+String(db).replace('-','−')+' dB';
@@ -39,8 +42,8 @@ function child(parent,type,attrs){
 function defs(){
  const d=add('defs',{});
  for(let i=0;i<tracks.length;i++){
-  const grad=child(d,'radialGradient',{id:'cloud-'+i});
-  [[0,.47],[.26,.31],[.58,.15],[.79,.05],[1,0]].forEach(([offset,opacity])=>child(grad,'stop',{offset,'stop-color':tracks[i].color,'stop-opacity':opacity}));
+  const grad=child(d,'radialGradient',{id:'orbit-cloud-'+i,cx:'49%',cy:'53%',r:'53%'});
+  [[0,.77],[.23,.60],[.49,.31],[.74,.085],[.94,.009],[1,0]].forEach(([offset,opacity])=>child(grad,'stop',{offset,'stop-color':tracks[i].color,'stop-opacity':opacity}));
  }
  return d;
 }
@@ -76,7 +79,7 @@ function verticalPosition(t,r){
  return [x,low+(high-low)*fraction];
 }
 function orbitAnchor(t){return verticalPosition(t,orbitBallRadius(t));}
-function ballPoint(t){return look==='orbit'?orbitAnchor(t):verticalPosition(t,15);}
+function ballPoint(t){return look==='orbit'||look==='clouds'?orbitAnchor(t):verticalPosition(t,15);}
 function levelPoint(t){
  const P=ballPoint(t);
  return [P[0],Math.max(Y_CEILING,P[1]-(look==='orbit'?39:55))];
@@ -130,22 +133,54 @@ function drawTrackOrbits(){
  });
 }
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-function canRotate(){return !panel.hidden&&!panel.closest('#dubViewDock').hidden&&look==='orbit'&&!reduced.matches&&!document.hidden&&!drag;}
+const cloudPuffs=[[-.39,.09, .68,.58],[-.19,-.22,.64,.54],[.22,-.12,.61,.55],[.41,.19,.56,.52],[.03,.24,.69,.52],[0,0,.66,.53]];
+function drawClouds(order){
+ const layer=add('g',{class:'orbit-clouds','pointer-events':'none','aria-hidden':'true'});
+ for(const i of order){
+  const t=tracks[i],[x,y]=ballPoint(t);
+  const cloud=child(layer,'g',{'class':'orbit-cloud','data-cloud-track':i,'data-cloud-id':t.id,'data-level':'0'});
+  const puffs=cloudPuffs.map(([cx,cy,rx,ry],j)=>child(cloud,'ellipse',{cx,cy,rx,ry,fill:'url(#orbit-cloud-'+i+')',opacity:j===5?.77:.58}));
+  cloudNodes.push({i,x,y,cloud,puffs,level:null,scale:null});
+ }
+ paintClouds(0,!reduced.matches);
+}
+function paintClouds(dt,motion){
+ for(const c of cloudNodes){
+  const t=tracks[c.i],s=cloudRadius(t);
+  const meter=t.mute?0:unit(levels.get(t.id)||0);
+  const old=c.level??meter;
+  c.level=motion&&dt>0?old+(meter-old)*(1-Math.exp(-dt/(meter>old?79:183))):meter;
+  const v=Math.round(c.level*1000)/1000;
+  if(c.cloud.dataset.level!==String(v))c.cloud.dataset.level=String(v);
+  const density=(t.mute?.105:t.loaded?.25:.145)+(t.mute?0:Math.sqrt(v)*.69);
+  c.cloud.setAttribute('opacity',density.toFixed(3));
+  // Radius changes the field's scale only, not its position or any audio parameter.
+  const size=48*(s/100)*(1-.17*t.z/100);
+  const outer='translate('+c.x+' '+c.y+') scale('+size.toFixed(2)+')';
+  if(outer!==c.scale){c.cloud.setAttribute('transform',outer);c.scale=outer;c.cloud.dataset.radius=String(s);}
+  if(!motion||!(dt>0))continue;
+  for(let j=0;j<c.puffs.length;j++){
+   const p=phase*(5.1+j%3*.85)+c.i*.81+j*1.97;
+   c.puffs[j].setAttribute('transform','translate('+(.056*Math.sin(p)).toFixed(3)+' '+(.068*Math.cos(p*.83)).toFixed(3)+')');
+  }
+ }
+}
+function canRotate(){return !panel.hidden&&!panel.closest('#dubViewDock')?.hidden&&(look==='orbit'||(look==='clouds'&&cloudNodes.length))&&!reduced.matches&&!document.hidden&&!drag;}
 function frame(at){
- af=0;if(!canRotate()){lastFrame=0;return;}
+ af=0;if(!canRotate()){lastFrame=0;cloudTick=0;return;}
  if(!lastFrame)lastFrame=at;
- if(at>lastFrame){
-  phase+=Math.min(40,at-lastFrame)*.00028;lastFrame=at;
-  trackOrbitLayer?.querySelectorAll('.track-orbit-glint').forEach(e=>{const i=+e.dataset.orbitTrack;e.setAttribute('stroke-dashoffset',-(phase*(19+i)+i*13)%100);const level=levels.get(tracks[i]?.id)||0;e.style.opacity=String(.78+.22*level);});
-
+ if(at>lastFrame&&((look==='orbit')||!cloudTick||at-cloudTick>=32)){
+  const elapsed=Math.min(64,at-lastFrame);phase+=elapsed*.00028;lastFrame=at;
+  if(look==='clouds'){cloudTick=at;paintClouds(elapsed,true);}
+  else trackOrbitLayer?.querySelectorAll('.track-orbit-glint').forEach(e=>{const i=+e.dataset.orbitTrack;e.setAttribute('stroke-dashoffset',-(phase*(19+i)+i*13)%100);const level=levels.get(tracks[i]?.id)||0;e.style.opacity=String(.78+.22*level);});
  }
  af=requestAnimationFrame(frame);
 }
 function animate(){
  if(canRotate()){if(!af){lastFrame=0;af=requestAnimationFrame(frame);}}
- else{cancelAnimationFrame(af);af=0;lastFrame=0;}
+ else{cancelAnimationFrame(af);af=0;lastFrame=0;cloudTick=0;if(look==='clouds'&&reduced.matches&&!panel.hidden&&!panel.closest('#dubViewDock')?.hidden)paintClouds(0,false);}
 }
-reduced.addEventListener('change',animate);
+reduced.addEventListener('change',()=>{if(look==='clouds')paint();animate();});
 document.addEventListener('visibilitychange',animate);
 function line(a,b,stroke,width=1,extra={}){return add('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke,'stroke-width':width,...extra});}
 function begin(axis,e){
@@ -189,9 +224,9 @@ function fitStageCamera(){
 if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(!drag)paint();}).observe(svg);
 function paint(){
  fitStageCamera();
- svg.replaceChildren();svg.dataset.look=look;trackOrbitLayer=null;masterGlyph=null;
+ svg.replaceChildren();svg.dataset.look=look;trackOrbitLayer=null;masterGlyph=null;cloudNodes=[];
 
- planetDefs();
+ if(look==='clouds')defs();else planetDefs();
  if(look==='orbit')spaceStars();
  for(let x=-100;x<=100;x+=25){
   const major=x%50===0;
@@ -233,9 +268,18 @@ function paint(){
   add('ellipse',{class:'floor-anchor','data-floor':i,cx:ground[0],cy:ground[1],rx:15,ry:5,fill:t.color,opacity:t.mute?.12:.26});
  }
  if(look==='orbit'){drawTrackOrbits();for(const i of farFirst){const t=tracks[i];floor(i,t,orbitAnchor(t));}}
- const ballOrder=look==='orbit'&&tracks[active]?farFirst.filter(i=>i!==active).concat(active):farFirst;
+ if(look==='clouds')drawClouds(farFirst);
+ const ballOrder=(look==='orbit'||look==='clouds')&&tracks[active]?farFirst.filter(i=>i!==active).concat(active):farFirst;
  for(const i of ballOrder){
   const t=tracks[i],P=ballPoint(t),bypassed=trackBypass(i);
+  if(look==='clouds'){
+   const [cx,cy]=P;
+   const hit=add('circle',{class:'cloud-pick',cx,cy,r:19,fill:'transparent','aria-hidden':'true','data-select-cloud':i});
+   child(hit,'title',{}).textContent='Select '+t.name;
+   hit.onpointerdown=e=>{if(e.button===0){e.preventDefault();select(t.id);}};
+   if(i===active)add('path',{d:'M'+(cx-3)+' '+cy+'h6M'+cx+' '+(cy-3)+'v6',fill:'none',stroke:'#e1f9ff','stroke-width':1.3,'pointer-events':'none'});
+   continue;
+  }
   if(look!=='orbit')floor(i,t,P);
   const space=look==='orbit',r=space?orbitBallRadius(t):15;
   if(space){
@@ -250,6 +294,22 @@ function paint(){
   const tags=[t.mute?'M':'',bypassed?'B':''].filter(Boolean);
   add('text',{x:P[0]+19,y:P[1]-10,fill:t.mute?'#a4afbe':bypassed?'#c6b5a0':'#eefaff','font-weight':i===active?700:500,'pointer-events':'none',...(space?{'paint-order':'stroke fill',stroke:'#020407','stroke-width':3}:{} )},t.name+(tags.length?' · '+tags.join('/'):''));
 
+ }
+ if(look==='clouds'){
+  const occupied=[];
+  const ordered=tracks[active]?[active,...farFirst.filter(i=>i!==active)]:farFirst;
+  for(const i of ordered){
+   const t=tracks[i],[cx,cy]=ballPoint(t);
+   const tag=(t.mute?' · M':'')+(trackBypass(i)?' · B':'');
+   const label=t.name.length>19?t.name.slice(0,18)+'…'+tag:t.name+tag;
+   const w=label.length*7.3;
+   // Clouds can overlap freely; the legending doesn't have to overlap with them.
+   const options=[[cx+8,cy+22],[cx+8,cy+38],[cx-w-9,cy+22],[cx-w-9,cy+38],[cx+12,cy-19],[cx-w-12,cy-19]];
+   const placement=options.map(([x,y])=>[Math.max(84,Math.min(716-w,x)),Math.max(58,Math.min(373,y))]).find(([x,y])=>!occupied.some(([rx,ry,rw])=>x<rx+rw+4&&x+w+4>rx&&Math.abs(y-ry)<15));
+   if(!placement&&i!==active)continue;
+   const [x,y]=placement??options[0];occupied.push([x,y,w]);
+   add('text',{class:'cloud-label',x,y,'data-cloud-label':i,'data-selected':String(i===active),'font-weight':i===active?750:550,'pointer-events':'none','paint-order':'stroke fill',stroke:'#071324','stroke-width':3.5},label);
+  }
  }
  drawMasterGlyph();
  const t=tracks[active];if(!t)return;const P=ballPoint(t);
@@ -280,8 +340,10 @@ function paint(){
   if(image)masterImage=image;paintMasterGlyph();
   levels=new Map(data.map(t=>[t.id,t.level]));
   const next=JSON.stringify([activeId,data.map(({level,...t})=>t)]);
-  if(next===key){animate();return;}
+  if(next===key){if(look==='clouds'&&(reduced.matches||drag))paintClouds(0,false);animate();return;}
   key=next;tracks=data;active=tracks.findIndex(t=>t.id===activeId);
+  const existing=new Set(data.map(t=>t.id));for(const id of radii.keys())if(!existing.has(id))radii.delete(id);
+  syncCloudControls();
   const wanted=tracks.map(t=>[String(t.id),t.name]);
   if(JSON.stringify([...list.options].map(o=>[o.value,o.textContent]))!==JSON.stringify(wanted)){
    list.replaceChildren(...wanted.map(([id,name])=>new Option(name,id)));
@@ -294,6 +356,22 @@ function paint(){
   paint();animate();
  }
  function labelFor(k,v){return k==='y'?(v<=-60?'Silence':v+' dB'):k==='x'?(v===0?'Center':Math.abs(v)+(v<0?' left':' right')):v+'%';}
+ function syncCloudControls(){
+  const clouds=look==='clouds',t=tracks[active];panel.dataset.look=look;
+  if(radiusBox)radiusBox.hidden=!clouds;
+  if(radiusField){radiusField.disabled=!t;const v=t?cloudRadius(t):100;radiusField.value=String(v);radiusField.setAttribute('aria-valuetext',v+' percent visual size');}
+ }
+ lookSelect?.addEventListener('change',()=>{
+  look=lookSelect.value==='clouds'?'clouds':'orbit';widthOpen=false;drag=null;
+  svg.setAttribute('aria-label',look==='clouds'?'Session tracks as clouds. Track and axis controls select or move a cloud; Cloud size only changes its display.':'Session tracks as planets; select a track above to adjust its mix');
+  syncCloudControls();paint();animate();
+ });
+ radiusField?.addEventListener('input',()=>{
+  const t=tracks[active],v=Number(radiusField.value);if(!t||!Number.isFinite(v))return;
+  radii.set(t.id,Math.max(40,Math.min(185,Math.round(v))));
+  radiusField.setAttribute('aria-valuetext',cloudRadius(t)+' percent visual size');paintClouds(0,false);
+ });
+ syncCloudControls();
  list.onchange=()=>select(Number(list.value));
  mute.onclick=()=>{const t=tracks[active];if(t)change(t.id,'mute',!t.mute);};
  for(const n of knobs){
