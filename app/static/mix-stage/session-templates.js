@@ -1,4 +1,4 @@
-import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs} from './routing.js?v=33';
+import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs} from './routing.js?v=34';
 
 export const TEMPLATE_KEY='dub-session-templates-v1';
 export const templateName=value=>String(value??'').trim().replace(/\s+/g,' ').slice(0,56);
@@ -24,8 +24,8 @@ export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalI
   const d=stripData(id,named(t?.name,name),kind);
   d.deskEq=deskEqValues(t?.deskEq);
   d.level=clamp(t?.level,-60,kind==='main'?3.5:12,0);
-  const output=ids.get(routes.get(t?.id));
-  if(kind==='track'&&typeof output==='number'||(kind==='track'||kind==='aux')&&typeof output==='string'&&output.startsWith('bus-'))d.output=output;
+  const route=routes.get(t?.id),output=route==='none'?'none':ids.get(route);
+  if(kind==='track'&&typeof output==='number'||(kind==='track'||kind==='aux')&&typeof output==='string'&&(output==='none'||output.startsWith('bus-')))d.output=output;
   d.fx=d.fx.map((unused,i)=>slot(t?.fx?.[i]));
   if(kind==='track'){
    d.sends=d.sends.map((unused,i)=>{

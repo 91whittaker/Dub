@@ -264,7 +264,7 @@ export function resolveStripOutputs(strips){
  const ids=strips instanceof Map?strips:new Map(strips.filter(Boolean).map(d=>[d.id,d])),out=new Map();
  for(const d of ids.values()){
   const target=ids.get(d.output);
-  out.set(d.id,d.kind==='main'?null:
+  out.set(d.id,d.kind==='main'?null:d.output==='none'&&(d.kind==='track'||d.kind==='aux')?'none':
    trackDestination(d,target)||target?.kind==='bus'&&(d.kind==='track'||d.kind==='aux')?target.id:'main');
  }
  const visited=new Set();
@@ -403,7 +403,7 @@ export function createRouter(ctx,destination){
   return n.patchKey===key?null:{d,n,key,route,sends};
  }
  function connectPatches({n,key,route,sends},ids){
-  const out=route===null?destination:node(ids.get(route)).input;n.post.connect(out);n.patches.push([out,null]);
+  if(route!=='none'){const out=route===null?destination:node(ids.get(route)).input;n.post.connect(out);n.patches.push([out,null]);}
   for(const s of sends){const g=ctx.createGain(),aux=node(ids.get(s.target)).input;g.gain.value=linear(s.db);n.post.connect(g);g.connect(aux);n.patches.push([aux,g]);}
   n.patchKey=key;
  }

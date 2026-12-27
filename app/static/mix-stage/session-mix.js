@@ -1,4 +1,4 @@
-import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan} from './routing.js?v=33';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan} from './routing.js?v=34';
 
 export const MAX_MIX_BYTES=128*1024**2;
 const gain=db=>10**(db/20);
@@ -21,7 +21,7 @@ const chainTail=strip=>strip?.fx?.reduce((sum,effect)=>sum+insertTail(effect),0)
 const duration=c=>c.length??c.buffer.duration;
 export function sessionMixBounds(strips){
  const tracks=strips.filter(s=>s.kind==='track'),routes=new Map(strips.map(s=>[s.id,s])),outputs=resolveStripOutputs(routes),audible=trackSoloPlan(strips,outputs);
- const main=chainTail(routes.get('main')),memo=new Map([['main',main]]);
+ const main=chainTail(routes.get('main')),memo=new Map([['main',main],['none',-Infinity]]);
  const busOrAuxTail=id=>{
   if(memo.has(id))return memo.get(id);
   const d=routes.get(id);if(!d)return main;

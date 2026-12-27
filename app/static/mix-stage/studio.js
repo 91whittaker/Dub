@@ -1,13 +1,13 @@
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export.js?v=5';
-import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=14';
+import {exportSession} from './audio-export.js?v=6';
+import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=15';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
-import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=9';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=12';
-import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=10';
+import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=10';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=13';
+import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=11';
 import {mountOrbit} from './dub-orbit.js?v=3';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js';
 import {listPluginPackages} from './plugin-inventory.js';
@@ -15,8 +15,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=59';
 import {createMasterSpectrogram,spectrogramWindow} from './master-spectrogram.js?v=54';
 import {paintWave,prepareWaveform} from './waveform.js?v=49';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues,canRouteTrackOutput,trackSoloPlan} from './routing.js?v=33';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=55';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues,canRouteTrackOutput,trackSoloPlan} from './routing.js?v=34';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=56';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function lockWorkspaceGestures(doc){
@@ -1666,7 +1666,7 @@ maker.textContent='WHO GOT BARZ';gold.textContent='MIX STAGE';model.append('DUB 
 const leds=E('span','muse-io-leds'),power=E('i','muse-led muse-on-green');
 leds.append(power);ioRight.append(leds);deskHeader.append(ioLeft,plate,ioRight);
 for(const corner of ['tl','tr','bl','br']){const screw=E('i','muse-screw muse-'+corner);screw.setAttribute('aria-hidden','true');deskChassis.append(screw);}
-consoleBank.before(deskScroll);deskScroll.append(deskChassis);deskChassis.append(deskHeader,deskSvg,consoleBank);
+consoleBank.before(deskScroll);deskScroll.append(deskChassis);deskChassis.append(deskHeader,consoleTransport,deskSvg,consoleBank);
 const deskJackCoords=node=>{if(!node)return null;const r=node.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];};
 function drawDeskCords(){
  if(consoleCordFrame)return;
@@ -1701,9 +1701,21 @@ function paintConsolePatch(){
  for(const {t,patch} of consoleControls.values()){
   if(!patch)continue;
   patch.setAttribute('aria-pressed',String(consolePatchSource===t));
-  patch.title='OUT · '+(routingData().find(b=>b.id===t.output)?.name||mainStrip.name);
+  patch.title='OUT · '+(t.output==='none'?'No Output':routingData().find(b=>b.id===t.output)?.name||mainStrip.name);
  }
  drawDeskCords();
+}
+function trackOutputChoices(t){
+ const strips=routingData();
+ return [['main',mainStrip.name],...buses.map(b=>[String(b.id),b.name]),...tracks.filter(d=>canRouteTrackOutput(t.id,d.id,strips)).map(d=>[String(d.id),d.name]),['none','No Output']];
+}
+function setTrackOutput(t,value){
+ if(!editOK()||!routingData().includes(t))return false;
+ if(value==='none'){
+  t.output='none';consolePatchSource=null;consoleDragPoint=null;
+  syncRouting();draw();scheduleLocalRecovery();status(t.name+' · No Output (sends still active)');return true;
+ }
+ return patchConsoleOutput(t,value);
 }
 function patchConsoleOutput(t,dest){
  if(!editOK()||!t||!routingData().includes(t)||!['track','aux'].includes(t.kind))return false;
@@ -1826,6 +1838,24 @@ function renderMixerConsole(){
     slot.setAttribute('aria-haspopup','dialog');
     row.append(slot,bypass);inserts.append(row);return {slot,bypass};
    });
+   const sendRack=E('div','desk-sends'),sendLabel=E('div','desk-inserts-label');
+   sendLabel.textContent='SENDS';sendRack.setAttribute('role','group');sendRack.setAttribute('aria-label',t.name+' sends');sendRack.append(sendLabel);
+   const sendButtons=isTrack?Array.from({length:SLOT_COUNT},(_,i)=>{
+    const slot=control('',t.name+' send '+(i+1),()=>showSlot(t,'send',i));
+    slot.type='button';slot.className='desk-send-slot';slot.setAttribute('aria-haspopup','dialog');slot.dataset.consoleSend=String(i);
+    const letter=E('span','desk-send-letter'),value=E('span','desk-send-value');
+    letter.textContent=String.fromCharCode(65+i);slot.append(letter,value);sendRack.append(slot);return {slot,value};
+   }):[];
+   if(!isTrack){sendRack.setAttribute('aria-hidden','true');sendRack.classList.add('desk-sends-spacer');}
+   const outputSelect=(isTrack||t.kind==='aux')?selectField('Output',t.output,trackOutputChoices(t),(v,select)=>{
+    if(!setTrackOutput(t,v))select.value=String(t.output||'main');
+   }):null;
+   if(outputSelect){
+    switches.append(outputSelect);outputSelect.classList.add('desk-output-control');
+    outputSelect.querySelector('select').setAttribute('aria-label',t.name+' output destination');
+   }
+
+
    let patch=null,jack=null;
    const jackWrap=(button,label,direction)=>{
     const wrap=E('div','desk-jack-wrap desk-jack-'+direction),tag=E('span');tag.textContent=label;
@@ -1851,19 +1881,33 @@ function renderMixerConsole(){
      }else{t.level=v;syncRouting();}
      refreshChannelFaders(t.id);
     },isTrack);
-   deck.append(fader,db.u);strip.append(patchBay,label,hardware,eqBank,switches,deck);consoleBank.append(strip);
-   consoleControls.set(t.id,{t,db,fader,pan,mute,solo,slots,patch,jack,eqKnobs});
+   deck.append(fader,db.u);strip.append(patchBay,label,hardware,sendRack,eqBank,switches,deck);consoleBank.append(strip);
+   consoleControls.set(t.id,{t,db,fader,pan,mute,solo,slots,patch,jack,eqKnobs,sendButtons,outputSelect});
   }
   deskScroll.scrollLeft=left;
  }
  paintConsolePatch();
- for(const {t,fader,pan,mute,solo,slots,eqKnobs} of consoleControls.values()){
+ for(const {t,fader,pan,mute,solo,slots,eqKnobs,sendButtons,outputSelect} of consoleControls.values()){
   for(const [i,{slot,bypass}] of slots.entries()){
    const f=t.fx[i],name=INSERTS[f.type]?.title;
    const short={peq:'EQ',nodeEq:'DUB EQ',graphicEq:'GRAPHIC EQ',dubcomp:'COMP',comp:'COMP',dubdelay:'DLY',delay:'DLY',reverb:'VERB',widener:'WIDE',gate:'GATE',limiter:'LIMIT',high:'HPF',low:'LPF'}[f.type];
    slot.textContent=name?(short||name):'—';slot.title=t.name+' · '+(name||('Insert '+(i+1)));slot.dataset.slotColor=({peq:'mint',nodeEq:'mint',graphicEq:'mint',dubcomp:'amber',comp:'amber',reverb:'violet',widener:'cyan',dubdelay:'violet'})[f.type]||'mint';
    slot.dataset.loaded=String(!!name);slot.dataset.bypassed=String(!!name&&!f.on);
    bypass.disabled=!name;bypass.setAttribute('aria-pressed',String(!!name&&!f.on));
+  }
+  if(outputSelect){
+   const select=outputSelect.querySelector('select'),choices=trackOutputChoices(t),signature=JSON.stringify(choices);
+   if(select.dataset.choices!==signature){
+    select.replaceChildren(...choices.map(([id,name])=>{const o=E('option');o.value=id;o.textContent=name;return o;}));select.dataset.choices=signature;
+   }
+   const out=String(t.output||'main');select.value=choices.some(([id])=>id===out)?out:'main';
+  }
+  for(const [i,{slot,value}] of sendButtons.entries()){
+   const item=t.sends[i],target=auxes.find(a=>a.id===item?.target);
+   const title=target?target.name:'Off';
+   if(value.textContent!==title)value.textContent=title;
+   slot.dataset.active=String(!!target);
+   slot.title=target?title+' · '+Math.round(item.db*10)/10+' dB':'Assign send '+String.fromCharCode(65+i);
   }
   for(const knob of eqKnobs)knob.refreshLevel();
   fader.refreshLevel?.();pan?.refreshLevel?.();mute?.setAttribute('aria-pressed',String(t.mute));solo?.setAttribute('aria-pressed',String(t.solo));
@@ -2704,7 +2748,7 @@ function renderMixer(){
  }
  const top=E('div','mixsettings');const name=E('input');name.type='text';name.value=d.name;name.maxLength=56;name.setAttribute('aria-label','Channel name');
  name.onchange=()=>{d.name=name.value.trim()||d.name;draw();renderMixer()};const label=E('label','mixfield'),l=E('span');l.textContent='Channel name';label.append(l,name);top.append(label);
- if(d.kind==='track'||d.kind==='aux')top.append(selectField('Output',d.output,[['main',mainStrip.name],...buses.map(b=>[b.id,b.name]),...tracks.filter(t=>canRouteTrackOutput(d.id,t.id,routingData())).map(t=>[String(t.id),t.name])],v=>{d.output=routingData().find(t=>String(t.id)===v)?.id??'main';syncRouting();scheduleLocalRecovery()}));
+ if(d.kind==='track'||d.kind==='aux')top.append(selectField('Output',d.output,trackOutputChoices(d),v=>{if(setTrackOutput(d,v))renderMixer()}));
  if(d.kind!=='track')top.append(valueField('Fader',d.level,-60,12,.5,'dB',v=>{d.level=v;syncRouting()}));detail.append(top);
  const ihead=E('h4');ihead.textContent='Inserts';detail.append(ihead);
  for(const [i,f] of d.fx.entries()){
@@ -3036,7 +3080,7 @@ function showSlot(t,key,i){
  if(key==='insert'&&INSERTS[t.fx[i]?.type]){openPluginWindow(t,i,true);return}
  const d=$('slotDialog'), box=$('slotDetails');focusedSlot=[t.id,key,i];box.replaceChildren();
  $('slotTitle').textContent=t.name+' · '+(key==='insert'?'Insert ':'Send ')+(i+1);
- const update=()=>{syncRouting();draw();showSlot(t,key,i)};
+ const update=()=>{syncRouting();draw();if(key==='send')scheduleLocalRecovery();showSlot(t,key,i)};
  if(key==='insert'){
   const f=t.fx[i];box.append(selectField('Effect',f.type,[['','Empty'],...Object.entries(INSERTS).filter(([k])=>!['comp','delay'].includes(k)||f.type===k).map(([k,v])=>[k,v.title])],v=>{if(editInsert(t,i,slot=>initFx(slot,v)))update()}));
   const def=INSERTS[f.type];if(def){box.append(...fxFields(f,syncRouting));
@@ -3048,11 +3092,11 @@ function showSlot(t,key,i){
    if(next>=0){showSlot(t,'send',next);box.querySelector('select')?.focus();}
   });
   plus.disabled=next<0;row.append(plus);box.append(row);
-  if(f.target)box.append(valueField('Send level',f.db,-60,0,.5,'dB',v=>{f.db=v;syncRouting()}));
+  if(f.target)box.append(valueField('Send level',f.db,-60,0,.5,'dB',v=>{f.db=v;syncRouting();renderMixerConsole();scheduleLocalRecovery()}));
  }
  if(!d.open)d.showModal();
 }
-$('slotDialog').onclose=()=>{if(focusedSlot){const [t,k,i]=focusedSlot;document.querySelector('[data-slot-track="'+t+'"][data-slot-kind="'+k+'"][data-slot-index="'+i+'"]')?.focus()}};
+$('slotDialog').onclose=()=>{if(focusedSlot){const [t,k,i]=focusedSlot;const slot=viewerDock.hidden||viewMode!=='mixer-console'?null:consoleControls.get(t)?.sendButtons?.[i]?.slot;(slot??document.querySelector('[data-slot-track="'+t+'"][data-slot-kind="'+k+'"][data-slot-index="'+i+'"]'))?.focus({preventScroll:true})}};
 function openMixer(id){mixSelected=id;renderMixer();const dialog=$('mixerDialog');if(!dialog.open)dialog.showModal();dialog.scrollTop=0;}
 $('mixerBtn').onclick=()=>openMixer(active);
 $('addAux').onclick=()=>nameAuxReturn(d=>{mixSelected=d.id;syncRouting();draw();renderMixer()});

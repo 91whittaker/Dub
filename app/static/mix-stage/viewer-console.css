@@ -395,3 +395,66 @@
  .muse-console .muse-xlr i:nth-child(3){left:8px;bottom:4px}
  .muse-console .muse-trs{width:18px;height:18px}
 }
+
+/* A full-width chassis with fixed modules. A wider screen adds desk space, not wider controls. */
+#dubMixerConsole{padding:3px clamp(3px,1vw,12px) 4px;gap:4px}
+.muse-desk-scroll{padding:1px 1px 5px}
+.muse-console{min-width:100%;min-height:100%;margin:0;display:flex;flex-direction:column}
+.muse-console .muse-io{min-height:65px;padding-block:7px}
+.muse-console #consoleBank{flex:1 0 auto}
+.muse-console #consoleBank .console-strip,
+.muse-console #consoleBank .console-strip[data-bank-kind=master]{
+ grid-template-rows:clamp(78px,10dvh,104px) 47px 104px 116px 132px 59px minmax(140px,1fr);
+}
+.muse-console #consoleBank .console-insert button{height:16px;min-height:16px;}
+.muse-console #consoleBank .desk-eq-row .muse-knob{width:27px;height:27px;min-width:27px;min-height:27px}
+.muse-console #consoleBank .desk-knob-line .muse-knob{width:29px;height:29px;min-width:29px;min-height:29px}
+.muse-console #consoleBank .console-switches{grid-template-rows:34px 24px;}
+.muse-console #consoleBank .console-mix-switches button{min-height:24px;padding-top:5px}
+.muse-console #consoleBank .console-deck{padding-top:4px}
+.desk-sends{display:grid;grid-template-rows:12px repeat(5,minmax(0,1fr));gap:2px;padding:1px 0 2px;border-block-start:1px solid #59626c68;min-width:0;}
+.desk-sends-spacer{visibility:hidden}
+#consoleBank .desk-send-slot{
+ display:grid;grid-template-columns:12px minmax(0,1fr);align-items:center;gap:3px;text-align:left;min-height:0;min-width:0;
+ padding:0 4px;font:700 9px/1.2 system-ui,sans-serif;color:#354951;border-radius:4px;
+ border:1px solid #61758186;background:#ffffff35;box-shadow:inset 0 1px #fff8;
+}
+#consoleBank .desk-send-slot[data-active=true]{color:#bafbe9;background:linear-gradient(#29434b,#142831);border-color:#15363c;box-shadow:inset 0 1px #64788392}
+.desk-send-letter{font:800 8px/1.2 ui-monospace,monospace}
+.desk-send-value{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.muse-console #consoleBank .console-strip,
+.muse-console #consoleBank .console-strip[data-bank-kind=master]{
+ grid-template-rows:clamp(78px,10dvh,104px) 47px 104px 116px 132px 87px minmax(132px,1fr);
+}
+.muse-console #consoleBank .console-switches{grid-template-rows:34px 24px 24px;gap:1px}
+#consoleBank .desk-output-control{
+ grid-row:3;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px;align-items:center;margin:1px 0 0;min-width:0;color:#263843;
+ font:750 8px/1 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.03em;
+}
+#consoleBank .desk-output-control select{
+ min-width:0;width:100%;min-height:21px;padding:1px 2px;border-radius:3px;border:1px solid #637687;
+ color:#172733;background:#edf2f5;font:650 9px/1 system-ui,sans-serif;text-transform:none;
+}
+
+/* The original faceplate is the page chrome in Mixer Console, including behind the view header. */
+#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden])){
+ grid-template-rows:minmax(0,1fr);
+ background:#c8d0d8;
+}
+#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden]))>.dub-dock-head{
+ position:absolute;z-index:9;top:max(4px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));
+ height:31px;min-height:0;padding:0 8px;pointer-events:none;background:none;border:0;box-shadow:none;
+}
+#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden]))>.dub-dock-head h2{visibility:hidden}
+#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden]))>.dub-dock-head .dub-dock-tools{pointer-events:auto}
+#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden]))>.dub-dock-head .dub-dock-tools>label{color:#283846}
+#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden])) #dubMixerConsole{
+ grid-row:1;grid-template-rows:minmax(0,1fr);padding:0;background:#c8d0d8;
+}
+#dubMixerConsole .muse-desk-scroll{padding:0}
+#dubMixerConsole .muse-console{border-radius:0}
+#dubMixerConsole .muse-io{padding-top:33px;min-height:92px}
+#dubMixerConsole #consoleTransport{position:relative;z-index:3;margin:3px 1px;min-width:0;max-width:calc(100vw - 54px)}
+@media(max-width:680px){
+ #dubMixerConsole #consoleTransport{max-width:calc(100vw - 22px)}
+}
