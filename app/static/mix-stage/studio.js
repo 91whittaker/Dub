@@ -64,6 +64,7 @@ let playGeneration=0,tailUntil=0,ringingTail=false;
 let tracks=[], instrumentalTrackId=1, active=0, audio, master, monoNode, analyserL, analyserR, mic, worklet, running=false, recording=null, saving=false, origin=0, offset=0, scheduled=new Map(), nodes=new Map(), snap=true, id=0, outlines=[], headBars=[];
 let rulerMode='bars';try{if(localStorage.getItem('mix-stage-ruler')==='time')rulerMode='time'}catch{}
 function clockTime(t,places=2){const f=10**places,total=Math.max(0,Math.floor(t*f+1e-7)),mins=Math.floor(total/(60*f)),sec=Math.floor(total/f)%60;return String(mins).padStart(2,'0')+':'+String(sec).padStart(2,'0')+(places?'.'+String(total%f).padStart(places,'0'):'')}
+const signedGridTime=(t,places=3)=>(t<0?'−':'')+clockTime(Math.abs(t),places);
 function gridSpec(){if(rulerMode==='bars')return {major:bar(),minor:beat(),places:0,origin:gridOrigin};const major=[.25,.5,1,2,5,10,15,30,60,120,300,600].find(s=>s*px()>=68)||600;const minor=major===2||major===.5||major===.25?major/4:major/5;return {major,minor,places:major<1?2:0,origin:0}}
 const pearl=['#234c91','#146853','#603eb0','#92482c','#755600','#26673e'];
 let noticeTimer;
@@ -1401,7 +1402,8 @@ function makeCandidateLines(clock,endTime){
  }return {minor,major};
 }
 function offerGrid(r){
- closeGridReview(false);gridOffer=r?.bpmValue&&Number.isFinite(r?.suggested)?r:null;$('reviewGrid').hidden=!gridOffer;
+ closeGridReview(false);gridOffer=r?.bpmValue&&Number.isFinite(r?.suggested)?r:null;
+ const button=$('reviewGrid');button.hidden=!gridOffer;button.textContent=gridOffer&&gridOffer.downbeat!==true?'Compare Grids · Bar 1 needs a tap':'Compare Grids';
 }
 function resolveGridChoice(r,option){
  if(!r||typeof option!=='string')return null;
@@ -1461,7 +1463,7 @@ function selectGridPreview(){
   gridPreview={...p,option:'cursor',at,map,clock:candidateClock(at,map,step,count,p.zero)};
  }
  $('gridBarOne').value=String(Math.round(gridPreview.at*1000)/1000);
- $('gridHint').textContent='Cyan: '+gridPreview.bpm+' BPM · '+gridPreview.meter+' · Bar 1 '+clockTime(gridPreview.at,3)+' · turn on the metronome to audition. The active grid stays in place until you switch.';
+ $('gridHint').textContent='Cyan: '+gridPreview.bpm+' BPM · '+gridPreview.meter+' · Bar 1 '+signedGridTime(gridPreview.at)+' · turn on the metronome to audition. The active grid stays in place until you switch.';
  metronome.clear();tickMetro();draw();
 }
 function closeGridReview(refresh=true){
@@ -1487,7 +1489,7 @@ $('gridChoice').onchange=selectGridPreview;
 $('gridBarOne').onchange=()=>{
  if(!gridPreview)return;
  const entered=$('gridBarOne').valueAsNumber;
- if(Number.isFinite(entered)&&entered>=0&&entered<=86400)gridCompareAnchor=entered;
+ if(Number.isFinite(entered)&&Math.abs(entered)<=86400)gridCompareAnchor=entered;
  selectGridPreview();
 };
 $('gridUseCursor').onclick=()=>{
@@ -1499,7 +1501,7 @@ $('applyGrid').onclick=()=>{
  const p=gridPreview;if(!p||recording)return;
  const proposal=gridOffer;
  if(Math.abs(p.at-beatAt(0))<.001&&Math.abs(p.bpm-bpm())<.001&&p.meter===$('meter').value){closeGridReview();return;}
- const n=countCyanSwitch(proposal,p);commitActiveGrid(p);
+ const n=countCyanSwitch(proposal,p);commitActiveGrid(p);$('reviewGrid').textContent='Compare Grids';
  closeGridReview();status('Cyan grid applied · correction '+n+' on this device');
 };
 function originalForDub(c){
