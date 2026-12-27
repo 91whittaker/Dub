@@ -532,3 +532,9 @@
  background:radial-gradient(circle 3px at 50% 6px,#fff8be 96%,transparent),linear-gradient(#ffe76b,#f6c632 67%,#d69a16);
  box-shadow:0 0 8px #ffd5488e,inset 0 1px #fff9,0 2px 3px #0005;
 }
+
+/* One strip grid for channels, aux returns and Master. Names never change the face geometry. */
+.muse-desk-scroll{--muse-master-width:var(--muse-channel-width)}
+.muse-console #consoleBank .console-strip[data-bank-kind=master]{padding-inline:6px}
+.muse-console #consoleBank .muse-ch-head{min-width:0;grid-template-columns:minmax(0,1fr)}
+.muse-console #consoleBank .muse-ch-name{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
