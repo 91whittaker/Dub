@@ -1,3 +1,4 @@
+import {isStemZip,zipAudioEntries} from './stem-zip.js?v=1';
 import {exportSession} from './audio-export.js?v=2';
 import {listLocalSessions,markRecent,packSession,readLocalSession,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=8';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
@@ -1866,16 +1867,27 @@ async function decodeFile(f){
 }
 async function importFiles(list,targetId,dropAt=null){
  if(!list.length||recording||saving||importing)return;
- const start=targetId===null?null:tracks.find(t=>t.id===(targetId??active));const fail=[];let count=0,shown='';
+ const start=targetId===null?null:tracks.find(t=>t.id===(targetId??active));const fail=[];let count=0,stems=0,ignored=0,shown='';
  const instrumental=instrumentalTrack();
  importing=true;buttons();$('importBtn').textContent='Importing…';
  try{
-  for(const f of list){
-   status('Importing '+f.name+'…');
+  const queue=[];
+  for(const file of list){
+   if(!isStemZip(file)){queue.push({file,stem:false});continue;}
+   status('Looking for audio in '+file.name+'…');
    try{
-    const midi=isMidiFile(f);
-    if(targetId!==undefined&&start&&(start.format==='midi')!==midi)throw Error(midi?'drop MIDI onto a MIDI track':'drop audio onto an audio track');
-    const target=targetId!==undefined
+    const zip=await zipAudioEntries(file);ignored+=zip.ignored;
+    if(!zip.entries.length)fail.push(file.name+' (no audio files found)');
+    for(const entry of zip.entries)queue.push({entry,stem:true});
+   }catch(e){fail.push(file.name+' ('+(e.message||'could not open ZIP')+')');}
+  }
+  for(const item of queue){
+   const stem=item.stem,name=item.entry?.name??item.file.name;
+   status('Importing '+name+'…');
+   try{
+    const f=stem?await item.entry.read():item.file,midi=!stem&&isMidiFile(f);
+    if(!stem&&targetId!==undefined&&start&&(start.format==='midi')!==midi)throw Error(midi?'drop MIDI onto a MIDI track':'drop audio onto an audio track');
+    const target=stem?null:targetId!==undefined
      ? (count===0?start:null)
      : midi
       ? (count===0&&start?.format==='midi'?start:null)
@@ -1895,15 +1907,15 @@ async function importFiles(list,targetId,dropAt=null){
     const at=dropAt??(target&&t.clips.length?Math.max(...t.clips.map(c=>c.at+clipTime(c))):0);
     const isFirstInstrumental=!midi&&t===instrumental&&!instrumentalImportUsed;
     if(!midi&&t===instrumental)instrumentalImportUsed=true;
-    const c={at,buffer,name:f.name,original:f,...(notes?{midi:notes}:{})};t.clips.push(c);t.rowId='track-'+t.id;active=t.id;setSelection([clipId(c)]);shown=t.name;count++;
+    const c={at,buffer,name:f.name,original:f,...(notes?{midi:notes}:{})};t.clips.push(c);t.rowId='track-'+t.id;active=t.id;setSelection([clipId(c)]);shown=t.name;count++;if(stem)stems++;
     // Appending another take must not re-anchor all existing tracks.
     // A deliberate Analyze Beat can still use the newly selected clip.
-    if(!midi){if(isFirstInstrumental)void beatCheck(c);queueCopy(c,f);}
-   }catch(e){const reason=e?.name==='EncodingError'?'unsupported or damaged audio; try a PCM WAV':(e?.message||'could not decode audio');fail.push(f.name+' ('+reason+')');}
+    if(!midi){if(isFirstInstrumental)void beatCheck(c);if(!stem)queueCopy(c,f);}
+   }catch(e){const reason=e?.name==='EncodingError'?'unsupported or damaged audio; try a PCM WAV':(e?.message||'could not decode audio');fail.push(name+' ('+reason+')');}
   }
   if(count){undoStack=[];redoStack=[];}if(count&&running)engine(position());draw();
   if(count){const sc=$('scroll');sc.scrollLeft=0;const row=document.getElementById('track-'+active);if(row){const top=sc.getBoundingClientRect(),box=row.getBoundingClientRect();if(box.bottom>top.bottom||box.top<top.top+28)sc.scrollTop+=box.top-top.top-32;}}
-  status((count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(fail.length?' · '+fail.slice(0,2).join('; ')+(fail.length>2?' +' +(fail.length-2)+' more':''):''));
+  status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.slice(0,2).join('; ')+(fail.length>2?' +' +(fail.length-2)+' more':''):''));
  }finally{importing=false;$('importBtn').textContent='Import';buttons();queueMasterOverview();setTimeout(nextCopy,0)}
 }
 $('signalGenBtn').onclick=()=>{
@@ -2734,6 +2746,21 @@ document.addEventListener('keyup',e=>{
 },true);
 for(const ev of ['pointerdown','wheel','blur'])window.addEventListener(ev,()=>{revealShift=null;},true);
 
+// A pointer press makes a one-shot command; it should not leave Space
+// activating the same button. Keyboard focus and modal menus stay native.
+document.addEventListener('click',e=>{
+ if(!e.detail||!(e.target instanceof Element))return;
+ const button=e.target.closest('button:not([role=slider])');
+ if(!button||!e.composedPath().some(el=>el instanceof Element&&el.matches('.studio,#pluginWindows,#insertFlyout')))return;
+ queueMicrotask(()=>{
+  if((document.activeElement!==button&&document.activeElement!==document.body)||fly||activeCommand||document.querySelector('dialog[open]'))return;
+  if(!viewerDock.hidden)focusViewerWorkspace();
+  else{
+   const workspace=document.querySelector('.studio');
+   workspace.tabIndex=-1;workspace.focus({preventScroll:true});
+  }
+ });
+});
 function handleTransportKeys(e,viewer=false){
  if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||activeCommand||fly||document.querySelector('dialog[open]'))return false;
  if(e.key!==' '&&e.key!=='Enter')return false;
