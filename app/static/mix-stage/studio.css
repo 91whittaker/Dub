@@ -879,3 +879,9 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 #dubOrbit .cloud-label{font-size:12px;fill:#eff9ff}
 #dubOrbit .cloud-label[data-selected="true"]{font-size:13px;fill:#f7feff}
 @media(max-width:520px){#dubOrbit .orbit-look span{display:none}#dubOrbit [data-orbit-cloud-size] span{font-size:10px}#dubOrbit [data-orbit-radius]{width:min(18vw,70px)}}
+
+/* The track name is a label until rename is invoked; drag its text like the rest of the track. */
+.track-name-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font:700 14px/1.2 system-ui;padding:3px 0;cursor:inherit}
+.track-name-label[hidden],.chstrip>input[hidden]{display:none}
+@media(max-width:700px){.track-name-label{font-size:12px}}
+#tracks .row>.lane[data-track]{cursor:grab}
