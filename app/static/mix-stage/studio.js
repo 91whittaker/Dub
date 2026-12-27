@@ -1410,8 +1410,20 @@ function resolveGridChoice(r,option){
  if(option.startsWith('meter-')){
   const alternate=option.slice(6),[beats,den]=alternate.split('/').map(Number);
   if(alternate===meter||![3,4,6].includes(beats)||![4,8].includes(den)||!['3/4','4/4','6/8'].includes(alternate))return null;
-  const base=resolveGridChoice(r,'0'),tempo=Math.round(r.bpmValue*unit/den*100)/100;
-  if(!base||tempo<30||tempo>320)return null;
+  const base=resolveGridChoice(r,'0');
+  if(!base)return null;
+  // A simple beat becomes one dotted-quarter pulse in a compound audition.
+  // Show three eighth-note subdivisions for each observed pulse, not one.
+  if(alternate==='6/8'&&meter!=='6/8'){
+   const pulse=base.map?.length>=2?base.map[1]-base.map[0]:step, eighth=pulse/3;
+   const tempo=Math.round(30/eighth*100)/100;
+   if(!Number.isFinite(tempo)||tempo<30||tempo>320)return null;
+   const ticks=base.map?.flatMap((time,i)=>i+1===base.map.length?[time]:[time,time+(base.map[i+1]-time)/3,time+2*(base.map[i+1]-time)/3])??null;
+   const zero=base.zero*3;
+   return {option,at:base.at,map:ticks,zero,meter:alternate,bpm:tempo,clock:candidateClock(base.at,ticks,eighth,beats,zero)};
+  }
+  const tempo=Math.round(r.bpmValue*unit/den*100)/100;
+  if(tempo<30||tempo>320)return null;
   return {...base,option,meter:alternate,bpm:tempo,clock:candidateClock(base.at,base.map,step,beats,base.zero)};
  }
  if(option==='tempo-half'||option==='tempo-double'){
@@ -1440,13 +1452,20 @@ function resolveGridChoice(r,option){
  }
  return {option,at,map,zero,meter,bpm:r.bpmValue,clock:candidateClock(at,map,step,count,zero)};
 }
+let gridCompareAnchor=null;
 function selectGridPreview(){
  gridPreview=resolveGridChoice(gridOffer,$('gridChoice').value);if(!gridPreview)return;
+ if(gridCompareAnchor!==null){
+  const p=gridPreview,delta=gridCompareAnchor-p.at,at=gridCompareAnchor;
+  const map=p.map?.map(v=>v+delta)??null,step=60/p.bpm*4/Number(p.meter.split('/')[1]),count=Number(p.meter.split('/')[0]);
+  gridPreview={...p,option:'cursor',at,map,clock:candidateClock(at,map,step,count,p.zero)};
+ }
+ $('gridBarOne').value=String(Math.round(gridPreview.at*1000)/1000);
  $('gridHint').textContent='Cyan: '+gridPreview.bpm+' BPM · '+gridPreview.meter+' · Bar 1 '+clockTime(gridPreview.at,3)+' · turn on the metronome to audition. The active grid stays in place until you switch.';
  metronome.clear();tickMetro();draw();
 }
 function closeGridReview(refresh=true){
- gridPreview=null;$('gridReview').hidden=true;$('reviewGrid').setAttribute('aria-expanded','false');
+ gridCompareAnchor=null;gridPreview=null;$('gridReview').hidden=true;$('reviewGrid').setAttribute('aria-expanded','false');
  if(refresh){metronome.clear();tickMetro();draw();}
 }
 $('reviewGrid').onclick=()=>{
@@ -1459,12 +1478,22 @@ $('reviewGrid').onclick=()=>{
  if(gridOffer.recalled)items[0][1]='Your saved start';
  else if(gridOffer.compareBeatIndex!=null)items[0][1]='First detected beat (bar 1 unconfirmed)';
  else if(gridOffer.suggestionMeasured&&!gridOffer.downbeat)items[0][1]='Grid phase (bar 1 unconfirmed)';
- for(const meter of ['3/4','4/4','6/8']){const option='meter-'+meter;if(resolveGridChoice(gridOffer,option))items.push([option,meter+' · keep beat spacing']);}
+ for(const meter of ['3/4','4/4','6/8']){const option='meter-'+meter;if(resolveGridChoice(gridOffer,option))items.push([option,meter+(meter==='6/8'?' · compound pulse':' · keep beat spacing')]);}
  const s=$('gridChoice');s.replaceChildren(...items.map(([v,name])=>{const o=E('option');o.value=v;o.textContent=name;return o;}));
- s.value='0';
+ s.value='0';gridCompareAnchor=null;
  $('gridReview').hidden=false;$('reviewGrid').setAttribute('aria-expanded','true');selectGridPreview();
 };
 $('gridChoice').onchange=selectGridPreview;
+$('gridBarOne').onchange=()=>{
+ if(!gridPreview)return;
+ const entered=$('gridBarOne').valueAsNumber;
+ if(Number.isFinite(entered)&&entered>=0&&entered<=86400)gridCompareAnchor=entered;
+ selectGridPreview();
+};
+$('gridUseCursor').onclick=()=>{
+ if(!gridPreview)return;
+ gridCompareAnchor=Math.max(0,editCursor??audiblePosition());selectGridPreview();
+};
 $('cancelGrid').onclick=()=>closeGridReview();
 $('applyGrid').onclick=()=>{
  const p=gridPreview;if(!p||recording)return;
