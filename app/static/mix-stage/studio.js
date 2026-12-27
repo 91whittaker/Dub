@@ -1,5 +1,5 @@
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
-import {isStemZip,zipAudioEntries} from './stem-zip.js?v=2';
+import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession} from './audio-export.js?v=2';
 import {listLocalSessions,markRecent,packSession,readLocalSession,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=8';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
@@ -1907,9 +1907,9 @@ function retainedImportBytes(){
  return total;
 }
 let pendingImportDecode=null;
-async function decodeFile(f){
+async function decodeFile(f,{stem=false}={}){
  if(!f.size)throw Error('empty file');
- if(f.size>200*1024*1024)throw Error('over 200 MB');
+ if(!stem&&f.size>200*1024*1024)throw Error('over 200 MB');
  if(!isImportAudio(f))throw Error('choose an audio file, not a video or document');
  // A timeout does not cancel decodeAudioData. Do not start a second decode
  // while the browser still retains working memory for the first one.
@@ -1924,7 +1924,7 @@ async function decodeFile(f){
   if(channels>8)throw Error('more than eight audio channels');
   estimated=Math.ceil(((await localMediaDuration(f))+.25)*IMPORT_RATE)*channels*4;
  }
- assertImportBudget(estimated,retainedImportBytes());
+ if(!stem)assertImportBudget(estimated,retainedImportBytes());
  if(!decoder)decoder=new OfflineAudioContext(2,1,IMPORT_RATE);
  const bytes=info.kind==='aiff'?await aiffForDecode(f,info):await f.arrayBuffer();let timer;
  const work=decoder.decodeAudioData(bytes);
@@ -1934,7 +1934,7 @@ async function decodeFile(f){
  try{
   const buffer=await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('decoding timed out; try a shorter PCM WAV')),25000)})]);
   if(buffer.numberOfChannels>8)throw Error('more than eight decoded audio channels');
-  assertImportBudget(bufferBytes(buffer),retainedImportBytes());
+  if(!stem)assertImportBudget(bufferBytes(buffer),retainedImportBytes());
   return buffer;
  }finally{clearTimeout(timer)}
 }
@@ -1974,7 +1974,7 @@ async function importFiles(list,targetId,dropAt=null){
      assertImportBudget(Math.ceil((notes.duration+.015)*rate)*8,retainedImportBytes());
      const rendered=midiPreview(notes,rate);
      buffer=new AudioBuffer({length:rendered.length,numberOfChannels:1,sampleRate:rate});buffer.copyToChannel(rendered,0);
-    }else buffer=await decodeFile(f);
+    }else buffer=await decodeFile(f,{stem});
     if(recording||saving)throw Error('stop recording and try again');
     const t=target||newTrack(f.name.replace(/\.[^.]+$/,''),midi?'midi':'auto');
     const at=dropAt??(target&&t.clips.length?Math.max(...t.clips.map(c=>c.at+clipTime(c))):0);
