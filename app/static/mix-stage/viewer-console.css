@@ -587,3 +587,5 @@
 .muse-console .desk-drag-cords{z-index:3}
 .muse-console .desk-drag-cords path{filter:drop-shadow(0 2px 2px #0007)}
 #consoleBank .desk-send-jack::before{content:'';position:absolute;inset:-3px -5px}
+/* Taps still use the jack; wire drops also accept its label and nearby pixels. */
+.muse-console #consoleBank .desk-jack-wrap.desk-jack-in{width:min(70px,95%);justify-content:center}

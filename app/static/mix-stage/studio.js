@@ -1801,6 +1801,20 @@ function patchArmedConsoleInput(t,dest,index=consolePatchIndex){
  slot.target=aux.id;consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;
  syncRouting();draw();scheduleLocalRecovery();status(t.name+' Send '+String.fromCharCode(65+index)+' → '+aux.name);return true;
 }
+function locateConsoleDrop(x,y,pointerType){
+ const direct=document.elementFromPoint(x,y)?.closest('[data-console-input],[data-console-input-label]');
+ if(direct)return direct.dataset.consoleInput??direct.dataset.consoleInputLabel;
+ const board=deskScroll.getBoundingClientRect();
+ if(x<board.left||x>board.right||y<board.top||y>board.bottom)return null;
+ let target=null,distance=pointerType==='touch'?28:14;
+ for(const {jack} of consoleControls.values()){
+  if(!jack)continue;
+  const p=deskJackCoords(jack);if(!p||p[0]<board.left||p[0]>board.right||p[1]<board.top||p[1]>board.bottom)continue;
+  const d=Math.hypot(x-p[0],y-p[1]);
+  if(d<distance){distance=d;target=jack.dataset.consoleInput;}
+ }
+ return target;
+}
 function wireConsolePatch(plug,t,index=null){
  let held=null,swallow=false;
  plug.addEventListener('pointerdown',e=>{
@@ -1821,9 +1835,11 @@ function wireConsolePatch(plug,t,index=null){
  const end=(e,commit)=>{
   if(held?.id!==e.pointerId)return;
   if(held.drag){
+   const lastPoint=consoleDragPoint;
    swallow=true;consoleDragPoint=null;drawMovingDeskCord();
-   const jack=commit&&document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-console-input]');
-   if(!jack||!patchArmedConsoleInput(t,jack.dataset.consoleInput,index)){
+   const point=(e.clientX||e.clientY||!lastPoint)?{x:e.clientX,y:e.clientY}:lastPoint;
+   const destination=commit?locateConsoleDrop(point.x,point.y,e.pointerType):null;
+   if(destination==null||!patchArmedConsoleInput(t,destination,index)){
     consolePatchSource=null;consolePatchIndex=null;paintConsolePatch();
    }
   }
@@ -1943,7 +1959,7 @@ function renderMixerConsole(){
    let patch=null,jack=null;
    const jackWrap=(button,label,direction)=>{
     const wrap=E('div','desk-jack-wrap desk-jack-'+direction),tag=E('span');tag.textContent=label;
-    button.classList.add('desk-jack');wrap.append(...(direction==='out'?[tag,button]:[button,tag]));return wrap;
+    button.classList.add('desk-jack');if(direction==='in')wrap.dataset.consoleInputLabel=button.dataset.consoleInput;wrap.append(...(direction==='out'?[tag,button]:[button,tag]));return wrap;
    };
    if(isTrack||t.kind==='aux'){
     patch=control('','Patch '+t.name+' output');patch.setAttribute('data-console-out','');
