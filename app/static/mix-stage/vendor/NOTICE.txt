@@ -1,0 +1,5 @@
+LameJS MP3 encoder, copyright its respective contributors.
+Unmodified distribution from https://github.com/zhuker/lamejs/tree/582bbba6a12f981b984d8fb9e1874499fed85675
+Corresponding source: https://github.com/zhuker/lamejs/archive/582bbba6a12f981b984d8fb9e1874499fed85675.tar.gz
+Distributed under the license in lame-LICENSE.txt. The encoder is separate from the Mix Stage program.
+Original LAME project: https://lame.sourceforge.io/

@@ -1,0 +1,43 @@
+// Fit the full-session spectrogram to its own dock, independent of timeline scrolling and zoom.
+import {paletteLut,maxLevelAt} from './master-palettes.js';
+const H=256,LO=20,HI=20000;
+export function createMasterSpectrogram(){
+ let version=0,prev=null,compressed=null,source=null,name='blue',lut=paletteLut(name);
+ function fit(w,h){
+  const W=Math.min(w,source.width),R=Math.min(h,source.rows);
+  if(compressed?.width===W&&compressed?.height===R)return compressed;
+  const out=new Uint8ClampedArray(W*R*4),input=source.data,L=source.width;
+  for(let y=0;y<R;y++)for(let x=0;x<W;x++){
+   const v=maxLevelAt(input,L,source.rows,W,R,x,y),p=(y*W+x)*4,k=v*4;
+   out[p]=lut[k];out[p+1]=lut[k+1];out[p+2]=lut[k+2];out[p+3]=255;
+  }
+  compressed=document.createElement('canvas');compressed.width=W;compressed.height=R;
+  compressed.getContext('2d').putImageData(new ImageData(out,W,R),0,0);return compressed;
+ }
+ function set(data,w,rows=H){
+  source=data&&w?{data,width:w,rows}:null;compressed=null;version++;
+ }
+ function setPalette(value){if(value===name)return;name=value;lut=paletteLut(name);compressed=null;version++;}
+ return {set,setPalette,paint(canvas,elapsed,message){
+  if(!canvas?.isConnected)return;
+  const dpr=Math.min(2,devicePixelRatio||1),width=canvas.clientWidth,height=canvas.clientHeight;
+  const key=[width,height,elapsed,message,version,dpr];if(prev?.c===canvas&&key.every((v,i)=>v===prev.key[i]))return;prev={c:canvas,key};
+  const w=Math.round(width*dpr),h=Math.round(height*dpr);if(w<1||h<1)return;
+  canvas.width=w;canvas.height=h;canvas.dataset.ready=String(!!source);canvas.dataset.rendering=String(!!message);canvas.dataset.span=String(elapsed);canvas.dataset.timelineOffset='0';
+  const c=canvas.getContext('2d');c.fillStyle='#070d19';c.fillRect(0,0,w,h);c.imageSmoothingEnabled=false;
+  if(source&&elapsed>0){
+   const image=fit(w,h);
+   c.imageSmoothingEnabled=image.width<w||image.height<h;
+   c.imageSmoothingQuality='low';
+   c.drawImage(image,0,0,w,h);
+   canvas.dataset.spectralColumns=String(source.width);
+   canvas.dataset.spectralRows=String(source.rows);
+  }else{delete canvas.dataset.spectralColumns;delete canvas.dataset.spectralRows;}
+  c.font=10*dpr+'px system-ui';c.textBaseline='middle';
+  for(const f of [50,100,250,500,1000,2000,5000,10000]){
+   const y=h*(1-Math.log(f/LO)/Math.log(HI/LO));c.fillStyle='#a1bad4';c.fillText(f>=1000?f/1000+'k':String(f),5*dpr,y);
+   c.fillStyle='#7186ad26';c.fillRect(32*dpr,Math.round(y),w-32*dpr,1);
+  }
+  if(message){c.font=11*dpr+'px system-ui';c.fillStyle='#b4c9df';c.textAlign='center';const y=source?h-10*dpr:h/2;if(source){c.fillStyle='#070d19e6';const size=Math.min(w,c.measureText(message).width+16*dpr);c.fillRect((w-size)/2,y-7*dpr,size,14*dpr);c.fillStyle='#b4c9df';}c.fillText(message,w/2,y,w-12*dpr);c.textAlign='start';}
+ }};
+}

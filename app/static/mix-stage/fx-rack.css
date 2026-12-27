@@ -1,0 +1,635 @@
+
+/* ===== Dub Mix Stage premium FX rack (fx-rack.css) =====
+   Studio-hardware faceplates. Same geometry both finishes; only materials
+   and ink change. Black Glass = smoked glass + brushed dark metal.
+   Pearl White = satin pearl + dark engraved markings. */
+:is(#fxRack,.plugin-window){--fx-face-hi:#2b3038;--fx-face-lo:#14171d;--fx-ink:#edf2f8;--fx-dim:#9fb0c3;
+ --fx-display:#070a10;--fx-display-edge:#000;--fx-screw:#8b96a5;--fx-knob-hi:#f4f7fb;
+ --fx-knob-mid:#8d97a6;--fx-knob-lo:#232a35;--fx-mark:#0d1622;--fx-engrave:#c7d3e2}
+:is(#fxRack,#pluginWindows){flex:0 0 auto;border-top:1px solid var(--track-edge);
+ background:linear-gradient(180deg,#1a1e26,#0d1016);padding:10px 12px 12px;
+ box-shadow:inset 0 1px #ffffff14,inset 0 12px 24px #0006}
+:root[data-finish=pearl] :is(#fxRack,.plugin-window){--fx-face-hi:#ffffff;--fx-face-lo:#dde5ef;--fx-ink:#182432;
+ --fx-dim:#4a5b70;--fx-display:#16202e;--fx-display-edge:#8fa2b8;--fx-screw:#7d8ea3;
+ --fx-knob-hi:#ffffff;--fx-knob-mid:#b9c6d6;--fx-knob-lo:#5d6f84;--fx-mark:#16283f;
+ --fx-engrave:#33465e}
+:root[data-finish=pearl] :is(#fxRack,#pluginWindows){background:linear-gradient(180deg,#f2f5f9,#dde5ef);
+ box-shadow:inset 0 1px #fff,inset 0 12px 24px #54658118}
+#fxRack[hidden]{display:none}
+.fx-rack-head{display:flex;gap:12px;align-items:baseline;margin:0 2px 9px}
+.fx-rack-head strong{font:800 11px ui-monospace,monospace;letter-spacing:.22em;
+ text-transform:uppercase;color:var(--fx-engrave)}
+.fx-rack-head span{color:var(--fx-dim);font-size:12px}
+.fx-rack-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(272px,1fr));gap:12px}
+.fx-hardware{position:relative;border-radius:14px;padding:13px 15px 12px;color:var(--fx-ink);
+ border:1px solid #00000088;
+ background:
+  repeating-linear-gradient(90deg,#ffffff05 0 1px,transparent 1px 3px),
+  radial-gradient(120% 90% at 50% -20%,#ffffff22,transparent 55%),
+  linear-gradient(168deg,var(--fx-face-hi),var(--fx-face-lo) 62%);
+ box-shadow:inset 0 1px #ffffff2e,inset 0 -1px #0009,inset 1px 0 #ffffff12,
+  0 14px 28px #0008,0 2px 5px #0007}
+:root[data-finish=pearl] .fx-hardware{border-color:#93a5ba;
+ box-shadow:inset 0 1px #fff,inset 0 -1px #54658133,inset 1px 0 #ffffff90,
+  0 14px 28px #54658130,0 2px 5px #54658122}
+.fx-hardware::before{content:'';position:absolute;inset:0;border-radius:14px;pointer-events:none;
+ background:linear-gradient(115deg,#ffffff14 0%,transparent 34%,transparent 72%,#ffffff08 100%)}
+.fx-hardware.bypassed{border-color:var(--fx-display-edge)}
+.fx-hardware.bypassed .fx-brand{opacity:.7}
+.fx-screws i{position:absolute;width:9px;height:9px;border-radius:50%;
+ background:radial-gradient(circle at 35% 30%,#fff,var(--fx-screw) 45%,#39424f 90%);
+ box-shadow:inset 0 0 0 1px #0007,0 1px 1px #fff3}
+.fx-screws i::after{content:'';position:absolute;left:1px;right:1px;top:50%;height:1.4px;
+ margin-top:-.7px;background:#1c242f;transform:rotate(38deg);border-radius:1px}
+.fx-screws i:nth-child(1){top:7px;left:7px}.fx-screws i:nth-child(2){top:7px;right:7px}
+.fx-screws i:nth-child(3){bottom:7px;left:7px}.fx-screws i:nth-child(4){bottom:7px;right:7px}
+.fx-face-top{display:flex;justify-content:space-between;align-items:center;margin:0 12px 2px}
+.fx-brand{font:800 9px ui-monospace,monospace;letter-spacing:.3em;color:var(--fx-dim)}
+.fx-hardware button.fx-led,.fx-hardware button.fx-led:hover:not(:disabled),.fx-hardware button.fx-led:active{
+ appearance:none;-webkit-tap-highlight-color:transparent;width:24px;height:24px;min-height:24px;
+ border-radius:50%;padding:0;cursor:pointer;border:1px solid #566274;
+ background:radial-gradient(circle at 38% 32%,#475362,#1c232d 70%);
+ box-shadow:inset 0 1px 2px #fff3,0 1px 2px #0008}
+.fx-hardware button.fx-led.on,.fx-hardware button.fx-led.on:hover:not(:disabled),.fx-hardware button.fx-led.on:active{
+ background:radial-gradient(circle at 38% 32%,var(--fx-accent),#27384c 67%);
+ box-shadow:0 0 6px var(--fx-accent),inset 0 1px 2px #fff6}
+.fx-hardware button.fx-led:focus-visible{outline:2px solid var(--fx-accent);outline-offset:2px}
+.fx-card-name{display:block;text-align:center;font-size:17px;font-weight:750;letter-spacing:.01em;
+ color:var(--fx-ink);text-shadow:0 1px 0 #ffffff22}
+:root[data-finish=pearl] .fx-card-name{text-shadow:0 1px 0 #fff}
+.fx-card-where{display:block;text-align:center;color:var(--fx-dim);font-size:11px;margin:1px 0 9px;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx-display{position:relative;border-radius:9px;padding:7px 9px 5px;background:
+  radial-gradient(90% 120% at 50% 0%,#ffffff10,transparent 60%),var(--fx-display);
+ border:1px solid var(--fx-display-edge);
+ box-shadow:inset 0 3px 10px #000c,inset 0 -1px #ffffff14,0 1px #ffffff18}
+.fx-display::after{content:'';position:absolute;inset:0;border-radius:9px;pointer-events:none;
+ background:linear-gradient(112deg,#ffffff12,transparent 38%)}
+.fx-display-svg{width:100%;height:74px;display:block}
+.fx-grid line{stroke:#ffffff14;stroke-width:1}
+.fx-zero{stroke:#ffffff30;stroke-width:1;stroke-dasharray:3 4}
+.fx-curve{stroke:var(--fx-accent);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;
+ filter:drop-shadow(0 0 5px var(--fx-accent))}
+.fx-echo{opacity:.4;stroke-width:1.6}
+.fx-node{fill:#0a0f16;stroke:var(--fx-accent);stroke-width:2}
+.fx-image{fill:#ffffff08;stroke:var(--fx-accent);stroke-width:1.8}
+.fx-tap{stroke:var(--fx-accent);stroke-width:3;stroke-linecap:round;
+ filter:drop-shadow(0 0 4px var(--fx-accent))}
+.fx-readout{display:block;text-align:center;font:700 10.5px ui-monospace,monospace;
+ letter-spacing:.06em;color:#cfe6ff;padding:3px 0 1px;font-variant-numeric:tabular-nums}
+.fx-knobs{display:flex;justify-content:center;gap:13px;flex-wrap:wrap;margin:11px 0 9px}
+.fx-knob-wrap{display:grid;justify-items:center;gap:2px;flex:0 0 58px;min-width:0}
+.fx-knob{--p:.5;--turn:0deg;position:relative;width:46px;height:46px;min-height:46px;
+ border-radius:50%;padding:0;cursor:ns-resize;touch-action:none;border:1px solid #000a;
+ background:
+  radial-gradient(circle at 32% 26%,var(--fx-knob-hi),var(--fx-knob-mid) 42%,var(--fx-knob-lo) 88%);
+ box-shadow:0 0 0 3px #00000055,0 0 0 4px #ffffff14,0 5px 9px #000a,
+  inset 0 1px 2px #ffffffcc,inset 0 -6px 10px #0007}
+.fx-knob::before{content:'';position:absolute;inset:-6px;border-radius:50%;z-index:-1;
+ background:conic-gradient(from 225deg,var(--fx-accent) calc(var(--p)*270deg),#ffffff1c 0 270deg,transparent 270deg);
+ -webkit-mask:radial-gradient(circle,transparent 58%,#000 60%,#000 72%,transparent 74%);
+ mask:radial-gradient(circle,transparent 58%,#000 60%,#000 72%,transparent 74%);
+ filter:drop-shadow(0 0 3px var(--fx-accent))}
+.fx-knob::after{content:'';position:absolute;inset:4px;border-radius:50%;
+ transform:rotate(var(--turn));
+ background:
+  repeating-conic-gradient(#00000026 0 3deg,transparent 3deg 9deg),
+  linear-gradient(var(--fx-mark),var(--fx-mark)) center 1px/3px 11px no-repeat;
+ -webkit-mask:radial-gradient(circle,transparent 62%,#000 64%);
+ mask:radial-gradient(circle,transparent 62%,#000 64%)}
+.fx-knob:focus-visible{outline:2px solid var(--fx-accent);outline-offset:5px}
+.fx-knob-label{font:700 9.5px ui-monospace,monospace;letter-spacing:.09em;
+ text-transform:uppercase;color:var(--fx-engrave);text-align:center}
+.fx-knob-value{font:700 10.5px ui-monospace,monospace;color:var(--fx-ink);
+ font-variant-numeric:tabular-nums;inline-size:100%;text-align:center;white-space:nowrap}
+.fx-face-foot{display:flex;gap:7px;justify-content:center;align-items:center}
+.fx-preset,.fx-mini{min-height:31px;border-radius:7px;padding:4px 10px;font-size:12.5px;
+ color:var(--fx-ink);border:1px solid #00000066;
+ background:linear-gradient(180deg,var(--fx-face-hi),var(--fx-face-lo));
+ box-shadow:inset 0 1px #ffffff2a,0 2px 4px #0006;cursor:pointer}
+.fx-preset:hover,.fx-mini:hover{border-color:var(--fx-accent)}
+@media(max-width:1100px){.fx-rack-grid{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}}
+@media(max-width:620px){#fxRack{padding:8px 7px 9px}.fx-rack-head span{display:none}
+ .fx-rack-grid{grid-template-columns:1fr;gap:9px}.fx-knobs{gap:9px}
+ .fx-knob{width:42px;height:42px;min-height:42px}}
+@media(max-height:640px){#fxRack{max-height:52dvh;overflow:auto}}
+
+/* Rack stays reachable at phone/iPad heights. */
+#fxRack{flex:0 1 auto;min-height:0;overflow:auto}
+
+/* Bounded, scrollable dock: the transport, timeline and Master stay reachable. */
+#fxRack{box-sizing:border-box;min-height:0;max-height:min(29dvh,260px);overflow:auto;overscroll-behavior:contain;padding-top:0;scrollbar-gutter:stable}
+.fx-rack-bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;background:var(--fx-face-lo);color:var(--fx-ink)}
+.fx-rack-bar strong{font-size:12px;letter-spacing:.04em}
+#fxRackClose{min-width:36px;min-height:32px;padding:0 8px;line-height:1;font-size:22px}
+.fx-rack-empty{margin:0;padding:9px 0;color:var(--fx-dim);font-size:13px}
+#fxRack .fx-rack-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:9px}
+#fxRack .fx-rack-head{margin:6px 2px 7px}
+#fxRack .fx-rack-head>strong{display:none}
+#fxRack .fx-knob{touch-action:none}
+@media(max-width:620px){#fxRack{max-height:min(30dvh,220px)}#fxRack .fx-rack-grid{grid-template-columns:1fr}}
+@media(max-height:570px){#fxRack{max-height:22dvh}}
+
+/* Modeless effect windows share the rack finish, without changing layout. */
+#pluginWindows{position:fixed;inset:76px 12px auto auto;z-index:40;display:flex;flex-wrap:wrap;justify-content:flex-end;align-content:flex-start;gap:10px;width:min(660px,calc(100vw - 24px));max-height:calc(100dvh - 92px);background:none;box-shadow:none;border:0;padding:0;overflow:auto;pointer-events:none}
+#pluginWindows:empty{display:none}
+.plugin-window{--plugin-face-width:min(314px,calc(100vw - 30px));pointer-events:auto;min-width:0;width:var(--plugin-face-width);overflow:hidden;border:1px solid var(--track-edge);border-radius:12px;background:var(--sub);color:var(--ink);box-shadow:0 16px 45px #0009}
+.plugin-window-head,.plugin-window-tools{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--sub);color:var(--ink)}
+.plugin-window-head strong{font-size:13px;white-space:nowrap}
+.plugin-window-head span{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.plugin-window-head button{min-width:32px;min-height:32px;font-size:18px;padding:0}
+.plugin-window-tools{flex-wrap:wrap}
+.plugin-window-tools button{font-size:12px;min-height:34px;padding:4px 8px}
+.plugin-window-body .fx-rack-grid{grid-template-columns:1fr}
+.plugin-window-body .fx-hardware{border-radius:0;box-shadow:none;padding:8px 12px}
+.plugin-window-body .fx-card-name,.plugin-window-body .fx-card-where{display:none}
+.plugin-window-body .fx-knob{touch-action:none}
+@media(max-width:620px){#pluginWindows{inset:auto 6px 8px;max-height:61dvh;width:auto;flex-wrap:nowrap;justify-content:flex-start;overflow:auto}.plugin-window{--plugin-face-width:min(305px,calc(100vw - 24px));flex:0 0 auto;max-height:60dvh;overflow:auto}}
+
+:root[data-finish=pearl] #pluginWindows{background:none;box-shadow:none}
+
+.plugin-window{position:relative}
+.plugin-window-head{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.plugin-window-head:active{cursor:grabbing}
+.plugin-window-head button{cursor:pointer}
+.plugin-window-head:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.plugin-window.plugin-window-floated{position:fixed;right:auto;bottom:auto;max-height:calc(100dvh - 12px);overflow:auto}
+
+.fx-compressor-history,.fx-timing{border:1px solid var(--fx-display-edge);border-radius:6px;background:var(--fx-display);padding:4px 6px;margin:5px 0;color:var(--fx-engrave)}
+.fx-scope{display:block;width:100%;height:103px;color:var(--fx-engrave);--fx-scope-in:#85cfff;--fx-scope-out:#a9f5d0;--fx-scope-threshold:#ffd482;--fx-scope-gr:#41f9ee}
+.fx-scope-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px;font:10px system-ui}
+.fx-scope-legend .in{color:#85cfff}.fx-scope-legend .out{color:#a9f5d0}.fx-scope-legend .threshold{color:#ffd482}.fx-scope-legend .gr{color:#41f9ee}
+.fx-scope-readout,.fx-timing-label{font:11px system-ui;color:var(--fx-engrave)}
+.fx-knee-band{fill:var(--fx-accent);opacity:.19}
+.fx-timing-svg{display:block;width:100%;height:33px}
+:root[data-finish=pearl] .fx-scope{color:#c7d3e2;--fx-scope-in:#85cfff;--fx-scope-out:#a9f5d0;--fx-scope-threshold:#ffd482;--fx-scope-gr:#41f9ee}
+:root[data-finish=pearl] .fx-scope-legend .in{color:#145983}:root[data-finish=pearl] .fx-scope-legend .out{color:#06755c}
+:root[data-finish=pearl] .fx-scope-legend .threshold{color:#834600}:root[data-finish=pearl] .fx-scope-legend .gr{color:#41f9ee}
+
+.fx-input-wave{height:106px;margin:2px 0 7px}
+.fx-input-threshold{font:11px system-ui;margin:0 0 3px;color:var(--fx-engrave)}
+
+.fx-compressor-history{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:6px}
+.fx-comp-plots{min-width:0}
+.fx-gr-meter{min-width:0;display:grid;grid-template-rows:auto minmax(65px,1fr) auto;gap:5px;align-items:stretch;text-align:center;border-left:1px solid var(--fx-display-edge);padding-left:4px;color:var(--fx-engrave);font:10px ui-monospace,monospace}
+.fx-gr-track{position:relative;min-height:65px;width:100%;background:linear-gradient(90deg,#0a0d11 0 38%,transparent 38%);border-radius:4px}
+.fx-gr-fill{position:absolute;top:0;left:0;width:32%;height:0;background:linear-gradient(180deg,#75fff7,#0eb1ca);border-radius:3px;transition:height 45ms linear}
+.fx-gr-scale{position:absolute;inset:0 0 0 45%;display:flex;justify-content:space-between;flex-direction:column;text-align:left}
+.fx-gr-value{font-weight:700;color:var(--fx-engrave)}
+.fx-gr-value::after{content:' dB';font-size:8px}
+:root[data-finish=pearl] .fx-gr-track{background:linear-gradient(90deg,#d8e1ed 0 38%,transparent 38%)}
+:root[data-finish=pearl] .fx-gr-fill{background:linear-gradient(180deg,#75fff7,#0eb1ca)}
+@media(prefers-reduced-motion:reduce){.fx-gr-fill{transition:none}}
+
+.fx-comp-overlay{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);
+ background:radial-gradient(ellipse at top,#ffffff0b,transparent 70%);min-width:0}
+.fx-comp-overlay>.fx-input-wave,.fx-comp-overlay>.fx-display{grid-area:1/1}
+.fx-comp-overlay>.fx-input-wave{height:144px;margin:0;opacity:.62;pointer-events:none}
+.fx-comp-overlay>.fx-display{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:space-between;border:0;box-shadow:none;padding:0;background:none;pointer-events:none}
+.fx-comp-overlay>.fx-display::after{display:none}
+.fx-comp-overlay .fx-display-svg{height:120px}
+.fx-comp-overlay .fx-threshold-grab{pointer-events:stroke}
+.fx-comp-overlay .fx-curve{filter:drop-shadow(0 1px 1px #000) drop-shadow(0 0 2px #000);stroke-width:2.7}
+.fx-comp-overlay .fx-readout{background:#090d16d9;border-radius:3px;color:#dce9fa}
+.fx-comp-overlay .fx-threshold-guide{stroke:#ffd482}
+:root[data-finish=pearl] .fx-comp-overlay .fx-threshold-guide{stroke:#ffd482}
+:root[data-finish=pearl] .fx-comp-overlay .fx-input-wave{opacity:.76}
+.fx-comp-plots .fx-scope-legend{border-top:1px solid var(--fx-display-edge);padding:5px 0}
+.fx-comp-plots .fx-scope-legend output{font-variant-numeric:tabular-nums}
+.fx-comp-plots .fx-input-wave{margin-bottom:1px}
+.fx-measured-point{fill:#a9f5d0;stroke:#173d38;stroke-width:1;pointer-events:none}
+.fx-threshold-guide{stroke:#ffd482;stroke-width:1;stroke-dasharray:3 3;pointer-events:none}
+.fx-threshold-grab{stroke:transparent;stroke-width:14;cursor:ew-resize;touch-action:none}
+:root[data-finish=pearl] .fx-threshold-guide{stroke:#834600}
+:root[data-finish=pearl] .fx-measured-point{fill:#06755c;stroke:#e1fff4}
+
+.fx-wave-modebar{display:flex;align-items:center;gap:4px;min-width:0;padding-bottom:3px}
+.fx-wave-modebar button{min-height:25px;padding:2px 5px;font-size:10px}
+.fx-wave-modebar .fx-input-threshold{display:flex;align-items:baseline;gap:5px;margin:0 0 0 auto;white-space:nowrap;font-size:10px}
+.fx-threshold-value{flex:0 0 10ch;inline-size:10ch;text-align:right;font-variant-numeric:tabular-nums}
+
+/* Keep the title bar reachable without covering the command menu. */
+#pluginWindows{inset:var(--plugin-top,76px) var(--plugin-right,12px) auto auto;
+ width:min(660px,calc(100vw - var(--plugin-left,6px) - var(--plugin-right,12px)));
+ max-height:var(--plugin-height,calc(100dvh - 92px))}
+.plugin-window{display:flex;flex-direction:column;max-height:var(--plugin-height,calc(100dvh - 92px));overflow:hidden}
+.plugin-window-head,.plugin-window-tools{flex:none}
+.plugin-window-body{min-height:0;overflow:auto;overscroll-behavior:contain}
+.plugin-window.plugin-window-floated{max-height:var(--plugin-height,calc(100dvh - 12px));overflow:hidden}
+@media(max-width:620px){
+ #pluginWindows{inset:auto var(--plugin-right,6px) var(--plugin-bottom,8px) var(--plugin-left,6px);
+ width:auto;max-height:min(61dvh,var(--plugin-height,61dvh))}
+ .plugin-window:not(.plugin-window-floated){max-height:min(60dvh,var(--plugin-height,60dvh))}
+}
+
+/* Keep meters and captions anchored rather than letting readout strings size the grid. */
+.fx-comp-plots .fx-scope-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-block-size:32px;gap:2px 4px}
+.fx-scope-legend>span{white-space:nowrap;min-inline-size:0}
+.fx-scope-legend .fx-scope-readout{grid-column:1/-1}
+.fx-gr-meter{align-self:start;block-size:144px;margin-block-start:28px}
+.fx-gr-value{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* The scope is dark in both finishes, so use mid/high contrast ink on it. */
+:root[data-finish=pearl] .fx-comp-plots :is(.fx-input-threshold,.fx-scope-readout),
+:root[data-finish=pearl] .fx-gr-meter,
+:root[data-finish=pearl] .fx-gr-value,
+:root[data-finish=pearl] .fx-timing-label{color:#c5d6e9}
+:root[data-finish=pearl] .fx-scope-legend .in{color:#85cfff}
+:root[data-finish=pearl] .fx-scope-legend .out{color:#a9f5d0}
+:root[data-finish=pearl] .fx-gr-track{background:linear-gradient(90deg,#0a0d11 0 38%,transparent 38%)}
+:root[data-finish=pearl] .fx-gr-fill{background:linear-gradient(180deg,#75fff7,#0eb1ca)}
+:root[data-finish=pearl] .fx-comp-overlay>.fx-input-wave{opacity:.9}
+.fx-comp-overlay{touch-action:none}
+
+.fx-wave-modebar{min-block-size:25px}
+.fx-output-title{color:#c5d6e9;font:650 10px system-ui;white-space:nowrap}
+.fx-live-image{position:relative;isolation:isolate;display:grid;border:1px solid var(--fx-display-edge);border-radius:8px;background:#080e19;color:#bfd1e8;overflow:hidden}
+.fx-live-image .fx-image-canvas,.fx-live-image .fx-display{grid-area:1/1}
+.fx-image-canvas{display:block;width:100%;height:115px}
+.fx-live-image .fx-display{display:flex;justify-content:flex-end;align-items:flex-start;pointer-events:none;border:none;background:none;box-shadow:none;padding:3px 4px 0}
+.fx-live-image .fx-display-svg,.fx-live-image .fx-display::after{display:none}
+.fx-live-image .fx-readout{font-size:9px;text-align:right}
+.fx-image-readouts{display:flex;justify-content:space-between;gap:5px;padding:4px 6px;border-top:1px solid #304058;font:10px ui-monospace,monospace;white-space:nowrap}
+.fx-image-readouts output{font-variant-numeric:tabular-nums;color:#8ffeee}
+.fx-image-readouts output[data-polarity=negative]{color:#ff899c}
+.fx-image-readouts output[data-polarity=near-zero]{color:#ffe290}
+/* The reference curve is static geometry, not a gain-reduction trace. */
+.fx-comp-overlay .fx-curve,.fx-timing .fx-curve{stroke:#bfd3e7}
+.fx-comp-overlay .fx-knee-band{fill:#bfd3e7;opacity:.13}
+/* Fit the full compressor panel without widening or squeezing the timeline. */
+.plugin-window-head{margin:0;padding:3px 6px;min-height:35px;align-items:center}
+.plugin-window-head strong{font-size:12px}
+.plugin-window-head span{font-size:10px}
+.plugin-window-head button{min-width:34px;min-height:34px}
+.plugin-window-tools{gap:5px;padding:4px 6px}
+.plugin-window-tools button{min-height:32px}
+.plugin-window-body .fx-hardware{padding:6px 9px}
+.plugin-window-body .fx-face-top{margin:0 7px 2px}
+.plugin-window-body .fx-timing{margin:3px 0;padding:2px 5px}
+.plugin-window-body .fx-timing-svg{height:25px}
+.plugin-window-body .fx-face-foot{gap:4px}
+.plugin-window:has([data-fx=dubcomp]){--plugin-face-width:min(370px,calc(100vw - 30px))}
+.plugin-window-body [data-fx=dubcomp] .fx-knobs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:7px 0 6px}
+.plugin-window-body [data-fx=dubcomp] .fx-knob{width:39px;height:39px;min-height:39px}
+.plugin-window-body [data-fx=dubcomp] .fx-knob-label{font-size:8px;letter-spacing:0;white-space:nowrap}
+.plugin-window-body [data-fx=dubcomp] .fx-knob-value{font-size:9px}
+.plugin-window-body .fx-comp-overlay>.fx-input-wave{height:216px}
+.plugin-window-body .fx-comp-overlay .fx-display-svg{height:190px}
+.plugin-window-body .fx-gr-meter{block-size:216px}
+@media(max-width:620px){
+ #pluginWindows{max-height:min(76dvh,var(--plugin-height,76dvh))}
+ .plugin-window:not(.plugin-window-floated){max-height:min(75dvh,var(--plugin-height,75dvh))}
+ .plugin-window:has([data-fx=dubcomp]){--plugin-face-width:min(340px,calc(100vw - 24px))}
+ .plugin-window-body [data-fx=dubcomp] .fx-knobs{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:4px}
+ .plugin-window-body [data-fx=dubcomp] .fx-knob{width:41px;height:41px;min-height:41px}
+}
+/* Keep the original compressor control grouping in the compact pop-up. */
+.plugin-window-body [data-fx=dubcomp] .fx-knobs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.plugin-window-body [data-fx=dubcomp] .fx-knob-wrap:nth-child(5){grid-column:2}
+.plugin-window-body [data-fx=dubcomp] .fx-knob-wrap:nth-child(6){grid-column:3}
+
+.plugin-window-preset-actions{display:flex;gap:5px;align-items:center}
+.plugin-window-preset-actions:empty{display:none}
+.plugin-window-tools .fx-preset{min-height:32px;margin:0;font-size:12px;padding:4px 6px;max-width:96px}
+
+.fx-save-preset{width:min(360px,calc(100vw - 24px));border:1px solid var(--border);border-radius:12px;background:var(--sub);color:var(--ink);padding:16px}
+.fx-save-preset h3{margin:0 0 12px}.fx-save-preset label{display:grid;gap:5px}.fx-save-preset input{min-height:42px;padding:6px 8px;color:var(--ink);background:var(--sub);border:1px solid var(--border);border-radius:6px}
+.fx-save-preset p{font-size:12px}.fx-save-preset::backdrop{background:#0008}.fx-save-actions{display:flex;justify-content:flex-end;gap:8px}
+
+.fx-effect-history{margin:4px 0;padding:5px 6px;border:1px solid var(--fx-display-edge);border-radius:6px;background:var(--fx-display);color:#c6d9eb}
+.fx-effect-history>strong{display:block;font:700 10px system-ui,sans-serif}
+.fx-history-canvas{display:block;width:100%;height:64px;margin-top:2px}
+.fx-history-legend{display:flex;justify-content:space-between;gap:3px;flex-wrap:wrap;font:9px system-ui,sans-serif}
+.fx-history-legend span{white-space:nowrap}
+.fx-history-legend i{display:inline-block;width:6px;height:6px;border-radius:50%;margin-inline-end:3px}
+.fx-history-legend output{font-variant-numeric:tabular-nums}
+.fx-history-note{margin:3px 0 0;font:8px system-ui,sans-serif;color:#a4bcd4}
+
+.fx-effect-history.layered .fx-history-overlap{display:grid;position:relative;isolation:isolate;min-width:0}
+.fx-history-overlap>.fx-history-canvas{grid-area:1/1;align-self:stretch;height:100%;min-height:74px;margin:0;opacity:.48;pointer-events:none}
+.fx-history-overlap>.fx-display,.fx-history-overlap>.fx-live-image{grid-area:1/1;z-index:1;background:none;border:0;box-shadow:none}
+.fx-history-overlap>.fx-display::after{display:none}
+.fx-history-overlap .fx-curve{filter:drop-shadow(0 1px 1px #02060c) drop-shadow(0 0 2px #02060c)}
+.fx-history-overlap .fx-readout{background:#070d17e6;border-radius:4px;color:#dbeaff}
+.fx-history-overlap .fx-image-readouts{background:#070d17ce}
+
+.fx-effect-history.eq-live-spectrum .fx-history-overlap>.fx-history-canvas{opacity:.86;min-height:102px}
+.fx-effect-history.eq-live-spectrum .fx-display-svg{height:94px}
+
+/* Brushed fader bank and editable graph; the face stays identical docked. */
+.fx-graphic-bank{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:2px;margin:6px 0 10px}
+.fx-graphic-band{min-width:0;display:grid;justify-items:center;gap:3px;font:700 9px/1.2 system-ui;color:inherit}
+.fx-graphic-band output{font-variant-numeric:tabular-nums;min-height:12px}
+.fx-graphic-slider{appearance:none;writing-mode:vertical-lr;direction:rtl;width:24px;height:106px;margin:0;touch-action:none;cursor:ns-resize;background:linear-gradient(0deg,transparent 49%,var(--fx-accent) 49% 51%,transparent 51%) center/16px 100% no-repeat,linear-gradient(90deg,#090d15,#354252,#090d15) center/5px 100% no-repeat;border:0;border-radius:4px}
+.fx-graphic-slider::-webkit-slider-thumb{appearance:none;width:21px;height:16px;border:1px solid #667886;border-radius:3px;background:linear-gradient(#c6d1d8,#7c8d98 43%,#f0f2f3 48% 53%,#72818f 56%,#38464f);box-shadow:0 2px 4px #0009}
+.fx-graphic-slider::-moz-range-thumb{width:19px;height:14px;border:1px solid #667886;border-radius:3px;background:linear-gradient(#c6d1d8,#7c8d98 43%,#f0f2f3 48% 53%,#72818f 56%,#38464f);box-shadow:0 2px 4px #0009}
+.fx-node-editor,.fx-node-fields{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.fx-node-editor{margin:6px 0 10px}
+.fx-node-fields label{display:grid;gap:2px;font-size:9px}
+.fx-node-fields label[hidden]{display:none}
+.fx-node-fields input,.fx-node-editor select{color:inherit;background:transparent;border:1px solid #7e9ab077;border-radius:4px;min-height:28px;box-sizing:border-box}
+.fx-node-fields input{width:52px;padding:2px 3px;font-variant-numeric:tabular-nums}
+.fx-eq-node{cursor:grab;touch-action:none;pointer-events:all}
+.fx-eq-node text{font:bold 7px system-ui;fill:#071118;pointer-events:none}
+.fx-eq-node.selected .fx-node{stroke:#fff;stroke-width:1.6}
+.fx-eq-hit{fill:transparent;stroke:none}
+.fx-card[data-fx="nodeEq"] .fx-display:has(.fx-eq-node:active){cursor:grabbing}
+.fx-card[data-fx="nodeEq"] .fx-display-svg:has(.fx-eq-node){touch-action:none}
+.fx-history-legend [hidden]{display:none}
+
+/* A single physical face template for built-in insert editors. Each
+   effect still draws its own calibrated live signal and model. */
+.plugin-window:has(.fx-hardware){
+ --face-reference:531px;
+ --face-chart:139px;
+ --face-screen:206px;
+ --face-knob:46px;
+ --plugin-face-width:min(314px,calc(100vw - 24px));
+}
+.plugin-window:has(.fx-hardware):not(.viewer-plugin-collapsed){height:var(--face-reference)}
+.plugin-window:has(.fx-hardware) .plugin-window-body{flex:1 1 auto}
+.plugin-window:has(.fx-hardware) .fx-rack-grid{min-height:100%}
+.plugin-window .fx-hardware{display:flex;flex-direction:column}
+.plugin-window .fx-effect-history,.plugin-window .fx-compressor-history{min-height:var(--face-screen);flex:none;margin:4px 0;padding:5px 6px}
+.plugin-window .fx-history-overlap{height:var(--face-chart)}
+.plugin-window .fx-history-overlap>.fx-history-canvas{position:absolute;inset:0;min-height:0;width:100%;height:100%;margin:0}
+.plugin-window .fx-effect-history .fx-display-svg{height:calc(var(--face-chart) - 45px)}
+.plugin-window .fx-knobs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:minmax(66px,auto);gap:8px 4px;margin:10px 0 6px}
+.plugin-window .fx-knob-wrap{grid-column:span 2}
+.plugin-window .fx-knob{width:var(--face-knob);height:var(--face-knob);min-height:var(--face-knob)}
+.plugin-window [data-fx=peq] .fx-knob-wrap[data-param=low]{grid-area:2 / 2 / 3 / 4}
+.plugin-window [data-fx=peq] .fx-knob-wrap[data-param=high]{grid-area:2 / 4 / 3 / 6}
+.plugin-window [data-fx=peq] .fx-knob-wrap:is([data-param=mid],[data-param=midFreq],[data-param=midQ]){grid-row:1}
+.plugin-window :is([data-fx=reverb],[data-fx=dubdelay]) .fx-knob-wrap[data-param=lowDamp]{margin-top:6px}
+.plugin-window .fx-knobs:has(>.fx-knob-wrap:only-child)>.fx-knob-wrap{grid-column:3 / 5}
+.plugin-window-body [data-fx=dubcomp] .fx-knobs{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(63px,auto);margin:7px 0 6px}
+.plugin-window-body [data-fx=dubcomp] .fx-knob-wrap{grid-column:auto}
+.plugin-window-body [data-fx=dubcomp] .fx-knob-wrap:nth-child(5){grid-column:2}
+.plugin-window-body [data-fx=dubcomp] .fx-knob-wrap:nth-child(6){grid-column:3}
+.plugin-window .fx-comp-overlay>.fx-input-wave{height:var(--face-chart)}
+.plugin-window .fx-comp-overlay .fx-display-svg{height:calc(var(--face-chart) - 25px)}
+.plugin-window .fx-gr-meter{block-size:var(--face-chart);margin-block-start:14px}
+.plugin-window .fx-compressor-history .fx-timing{padding:1px 3px;margin:2px 0}
+.plugin-window .fx-compressor-history .fx-timing-svg{height:21px}
+.plugin-window .fx-live-image .fx-image-canvas{height:var(--face-chart)}
+.plugin-window .fx-graphic-slider{height:min(100px,calc(var(--face-chart) - 14px))}
+.plugin-window .plugin-window-tools{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px}
+.plugin-window .plugin-window-preset-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0;gap:4px}
+.plugin-window .plugin-window-tools :is(button,select){width:auto;min-width:0;font-size:11px;padding:3px 6px}
+#viewerStripEffects{container-type:size}
+#viewerStripEffects .viewer-plugin:not(.viewer-plugin-collapsed){height:min(var(--face-reference,531px),100cqh)}
+@media(max-width:620px){
+ .plugin-window:has(.fx-hardware){--face-reference:552px;--plugin-face-width:min(305px,calc(100vw - 24px))}
+}
+@media(max-height:650px){
+ .plugin-window:has(.fx-hardware){--face-reference:min(470px,calc(100dvh - 56px));--face-chart:112px;--face-screen:166px;--face-knob:42px}
+ .plugin-window .fx-knobs,.plugin-window-body [data-fx=dubcomp] .fx-knobs{grid-auto-rows:minmax(59px,auto);margin:5px 0 2px;gap:4px}
+}
+@media(max-height:475px){
+ .plugin-window:has(.fx-hardware){--face-reference:calc(100dvh - 52px);--face-chart:74px;--face-screen:109px;--face-knob:38px}
+ .plugin-window .fx-effect-history,.plugin-window .fx-compressor-history{padding:2px 4px;margin:2px 0}
+ .plugin-window .fx-history-note,.plugin-window .fx-comp-plots .fx-scope-legend{font-size:8px;margin-block:1px;padding-block:1px}
+ .plugin-window .fx-knobs,.plugin-window-body [data-fx=dubcomp] .fx-knobs{grid-auto-rows:minmax(52px,auto)}
+ .plugin-window-body .fx-hardware{padding:3px 7px}
+ .plugin-window .fx-comp-overlay .fx-display-svg{height:calc(var(--face-chart) - 18px)}
+ .plugin-window .fx-gr-meter{grid-template-rows:auto minmax(32px,1fr) auto;margin-block-start:8px;gap:2px}
+ .plugin-window .fx-compressor-history .fx-timing-svg{height:15px}
+ .plugin-window .fx-node-editor{margin:2px 0 3px;gap:4px}
+}
+/* The compressor keeps its waveform, numeric GR and timing in the shared screen. */
+.plugin-window .fx-comp-plots .fx-scope-legend{min-block-size:25px;padding:2px 0;gap:1px 4px}
+.plugin-window .fx-comp-plots :is(.fx-scope-readout,.fx-timing-label){font-size:9px;line-height:1.15}
+.plugin-window .fx-compressor-history .fx-timing-svg{height:16px}
+@media(max-height:475px){
+ .plugin-window:has(.fx-hardware){--plugin-face-width:min(590px,calc(100vw - 24px));--face-chart:55px;--face-screen:89px}
+ .plugin-window .fx-hardware{display:grid;grid-template-columns:minmax(0,1.13fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-items:start;gap:4px 10px}
+ .plugin-window .fx-hardware>:is(.fx-effect-history,.fx-compressor-history,.fx-display,.fx-live-image){grid-area:1/1;margin:0}
+ .plugin-window .fx-face-top{grid-area:1/2;margin:0 3px}
+ .plugin-window .fx-hardware>:is(.fx-knobs,.fx-graphic-bank,.fx-node-editor){grid-area:1/2;margin:25px 0 0}
+ .plugin-window .fx-effect-history .fx-display-svg{height:calc(var(--face-chart) - 16px)}
+ .plugin-window .fx-knobs:empty{display:none}
+ .plugin-window .fx-comp-plots .fx-scope-legend{min-block-size:0;padding:1px 0;font-size:8px}
+ .plugin-window .fx-comp-plots :is(.fx-scope-readout,.fx-timing-label){font-size:8px}
+ .plugin-window .fx-compressor-history .fx-timing-svg{height:12px}
+ .plugin-window .fx-gr-track{min-height:30px}
+ .plugin-window .fx-graphic-slider{height:62px}
+ .plugin-window .plugin-window-head,.plugin-window .plugin-window-tools{padding-block:2px}
+}
+@media(max-height:475px){
+ .plugin-window [data-fx=dubcomp] .fx-wave-modebar{margin:0 0 1px;padding:0;min-height:0}
+ .plugin-window [data-fx=dubcomp] .fx-scope-readout{display:none}
+ .plugin-window-body [data-fx=dubcomp] .fx-knob{width:36px;height:36px;min-height:36px}
+ .plugin-window .fx-hardware>:is(.fx-knobs,.fx-graphic-bank,.fx-node-editor){margin-top:20px}
+ .plugin-window .fx-face-top button.fx-led{width:19px;height:19px;min-height:19px}
+}
+@media(max-height:475px){
+ .plugin-window .fx-hardware>.fx-knobs{margin-top:18px;grid-auto-rows:minmax(38px,auto);row-gap:4px}
+ .plugin-window .fx-knob-wrap{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr 1fr;justify-items:start;align-items:center;gap:0 4px;min-width:0}
+ .plugin-window .fx-knob-wrap .fx-knob{grid-area:1/1/3/2}
+ .plugin-window .fx-knob-label{grid-area:1/2;align-self:end;font-size:8px;letter-spacing:0;text-align:left;line-height:1.04;overflow-wrap:anywhere}
+ .plugin-window .fx-knob-value{grid-area:2/2;align-self:start;font-size:8.5px;text-align:left}
+ .plugin-window .fx-comp-plots .fx-timing-label{font-size:7.5px}
+}
+
+/* The inner screens align as well as the outside frames. */
+.plugin-window :is([data-fx=peq] .fx-effect-history,[data-fx=dubcomp] .fx-compressor-history){
+ block-size:var(--matching-screen,var(--face-screen));min-block-size:0;
+}
+.plugin-window [data-fx=dubcomp] .fx-compressor-history{grid-template-columns:minmax(0,1fr) 40px;gap:4px}
+.plugin-window [data-fx=dubcomp] .fx-comp-plots{
+ display:grid;grid-template-rows:15px minmax(0,1fr) 15px 17px;gap:2px;min-height:0;
+}
+.plugin-window [data-fx=dubcomp] .fx-wave-modebar{min-block-size:0;padding:0;margin:0}
+.plugin-window [data-fx=dubcomp] .fx-comp-overlay{height:100%;min-height:0}
+.plugin-window [data-fx=dubcomp] .fx-input-wave{height:100%;min-height:0;margin:0}
+.plugin-window [data-fx=dubcomp] .fx-comp-overlay .fx-display-svg{height:calc(100% - 21px);min-height:0}
+.plugin-window [data-fx=dubcomp] .fx-scope-legend{display:flex;justify-content:space-between;align-items:center;min-block-size:0;padding:0;gap:3px;font-size:9px}
+.plugin-window [data-fx=dubcomp] .fx-scope-readout{overflow:hidden;text-overflow:ellipsis;font-size:8px}
+.plugin-window [data-fx=dubcomp] .fx-timing{display:flex;align-items:center;gap:3px;padding:0 3px;margin:0;min-width:0}
+.plugin-window [data-fx=dubcomp] .fx-timing-label{white-space:nowrap;font-size:8px}
+.plugin-window [data-fx=dubcomp] .fx-timing-svg{width:56px;min-width:24px;height:13px;margin-left:auto}
+.plugin-window [data-fx=dubcomp] .fx-gr-meter{block-size:auto;align-self:stretch;margin-block:15px 18px;gap:2px;grid-template-rows:auto minmax(24px,1fr) auto}
+.plugin-window [data-fx=dubcomp] .fx-gr-track{min-height:0}
+@media(max-height:650px){.plugin-window:has(.fx-hardware){--matching-screen:180px}}
+@media(max-height:475px){
+ .plugin-window:has(.fx-hardware){--matching-screen:111px}
+ .plugin-window [data-fx=dubcomp] .fx-comp-plots{grid-template-rows:13px minmax(0,1fr) 12px 14px;gap:1px}
+ .plugin-window [data-fx=dubcomp] .fx-gr-meter{margin-block:5px}
+ .plugin-window [data-fx=dubcomp] .fx-comp-overlay .fx-display-svg{height:calc(100% - 12px)}
+}
+
+/* A single, full-size Width control in the same hardware finish. */
+.plugin-window [data-fx=widener] .fx-knobs{margin-top:15px}
+.plugin-window [data-fx=widener] .fx-knob-wrap:only-child{grid-column:1/-1;gap:5px}
+.plugin-window [data-fx=widener] .fx-knob{width:80px;height:80px;min-height:80px}
+.plugin-window [data-fx=widener] .fx-knob::before{inset:-7px}
+.plugin-window [data-fx=widener] .fx-knob::after{inset:6px}
+.plugin-window [data-fx=widener] .fx-knob-label{font-size:10px;letter-spacing:.20em}
+.plugin-window [data-fx=widener] .fx-knob-value{font-size:13px}
+.fx-live-image{border-color:#456477;border-radius:7px;box-shadow:inset 0 0 12px #02060ecc;background:#07111b}
+.fx-image-readouts{background:#0d1c2c;border-color:#39566c;color:#c3ddf1}
+@media(max-height:475px){
+ .plugin-window [data-fx=widener] .fx-knobs{margin-top:21px}
+ .plugin-window [data-fx=widener] .fx-knob-wrap:only-child{display:grid;grid-template-columns:auto;grid-template-rows:auto auto auto;justify-items:center;gap:3px}
+ .plugin-window [data-fx=widener] .fx-knob-wrap :is(.fx-knob,.fx-knob-label,.fx-knob-value){grid-area:auto}
+ .plugin-window [data-fx=widener] .fx-knob{width:54px;height:54px;min-height:54px}
+}
+
+/* Shared instrument-grade screen styling without changing meter geometry. */
+.fx-hardware :is(.fx-effect-history,.fx-compressor-history){
+ border-color:#344d65;
+ background:radial-gradient(ellipse at 48% 21%,#17263a 0,#0d1928 58%,#080e17 100%);
+ box-shadow:inset 0 1px 0 #7ea5c52b,inset 0 0 14px #030912a8;
+}
+.fx-hardware .fx-effect-history>strong{letter-spacing:.045em;color:#c6ddef}
+.fx-hardware .fx-grid{stroke:#8fafd5;opacity:.23}
+.fx-hardware .fx-zero{stroke:#abc0d7;opacity:.48}
+.fx-hardware .fx-readout{letter-spacing:.025em}
+.fx-graphic-slider{
+ background:linear-gradient(to bottom,transparent var(--band-start,50%),#83e5bf var(--band-start,50%) var(--band-end,50%),transparent var(--band-end,50%)) center/3px 100% no-repeat,
+ repeating-linear-gradient(0deg,transparent 0 calc(25% - 1px),#a9bad367 calc(25% - 1px) 25%) center/15px 100% no-repeat,
+ linear-gradient(90deg,#0a1019,#384857,#0a1019) center/5px 100% no-repeat;
+}
+.fx-graphic-band[data-gain=boost] output{color:var(--fx-accent)}
+.fx-graphic-band[data-gain=cut] output{color:var(--fx-dim)}
+/* Node controls use the same tactile hardware as the other stock faces. */
+.fx-node-editor{display:grid;gap:8px;align-items:center;margin:6px 0 5px}
+.fx-band-selector{display:flex;align-items:center;justify-content:center;gap:7px;font:700 9px ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
+.fx-band-selector select{font:650 11px system-ui;padding:3px 12px;min-height:29px;text-transform:none}
+.fx-node-fields{display:flex;align-items:center;justify-content:center;gap:9px}
+.fx-node-control{flex:0 1 85px;min-width:0;display:grid;justify-items:center;gap:4px}
+.fx-node-control[hidden]{display:none}
+.fx-node-value{display:flex!important;align-items:center;gap:3px;font:9px ui-monospace,monospace}
+.fx-node-value input{width:51px;padding:2px 3px;text-align:center;min-height:24px}
+@media(max-height:475px){
+ .fx-node-editor{gap:5px}
+ .fx-node-control{gap:2px}
+ .fx-node-value input{min-height:21px}
+}
+.fx-node-fields{flex-wrap:nowrap;min-width:0}
+
+
+/* Keep the preview face's internal layout independent of its scale. */
+#viewerStripEffects .viewer-plugin:not(.viewer-plugin-collapsed){height:var(--face-reference,531px)}
+.plugin-window.time-effect-window:not(.viewer-plugin-collapsed){
+ display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+}
+.time-effect-window>.plugin-window-head{grid-row:1;min-width:0}
+.time-effect-window>.plugin-window-body{grid-row:2;min-height:0;min-width:0}
+.time-effect-window>.plugin-window-tools{
+ grid-row:3;position:relative;z-index:1;min-width:0;align-self:end;
+ box-shadow:inset 0 1px var(--track-edge);
+}
+#viewerStripEffects .time-effect-window>.plugin-window-body{overflow:hidden}
+.plugin-window.time-effect-window .fx-knobs{margin-block-end:4px}
+.plugin-window.time-effect-window .fx-knob-wrap[data-param=lowDamp]{margin-top:3px}
+
+/* Let the plot flex, not the legend or the text. Safari must not use
+   canvas or unbroken readout strings to set the screen's minimum size. */
+.plugin-window .fx-effect-history.layered{
+ height:var(--matching-screen,var(--face-screen));min-height:0;min-width:0;
+ display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;
+}
+.plugin-window .fx-effect-history.eq-live-spectrum{grid-template-rows:auto minmax(0,1fr) auto auto auto}
+.plugin-window .fx-effect-history.layered .fx-history-overlap{height:100%;min-height:0;min-width:0;grid-template-rows:minmax(0,1fr)}
+.plugin-window .fx-effect-history.layered .fx-history-canvas{min-height:0}
+.plugin-window .fx-history-overlap>.fx-display,
+.plugin-window .fx-comp-overlay>.fx-display{
+ display:flex;flex-direction:column;min-height:0;min-width:0;padding-block:2px;
+}
+.plugin-window .fx-history-overlap .fx-display-svg,
+.plugin-window .fx-comp-overlay .fx-display-svg{
+ flex:1 1 auto;width:100%;height:0;min-height:0;
+}
+.plugin-window :is(.fx-effect-history,.fx-compressor-history) .fx-readout{
+ flex:none;min-width:0;font-size:9px;line-height:1.18;white-space:normal;overflow-wrap:anywhere;
+}
+.plugin-window .fx-effect-history .fx-history-note{
+ margin-block:2px 0;min-width:0;line-height:1.12;white-space:normal;
+}
+.plugin-window .fx-history-legend{line-height:1.12;min-width:0}
+.plugin-window .fx-history-legend span{min-width:0;white-space:normal}
+.time-effect-window .fx-history-legend{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 4px;
+}
+.plugin-window .fx-history-overlap>.fx-live-image{grid-template-rows:minmax(0,1fr) auto;min-height:0;min-width:0}
+.plugin-window .fx-live-image .fx-image-canvas{height:100%;min-height:0}
+.plugin-window .fx-live-image .fx-image-readouts{font-size:9px;min-width:0;white-space:normal;padding:2px 3px}
+.plugin-window [data-fx=dubcomp] .fx-compressor-history{grid-template-columns:minmax(0,1fr) 47px}
+.plugin-window [data-fx=dubcomp] .fx-comp-plots{grid-template-rows:auto minmax(0,1fr) auto auto}
+.plugin-window [data-fx=dubcomp] .fx-comp-overlay{grid-template-rows:minmax(0,1fr)}
+.plugin-window [data-fx=dubcomp] .fx-scope-legend{flex-wrap:wrap;gap:2px 4px}
+.plugin-window [data-fx=dubcomp] .fx-scope-readout:not(:empty){display:block;flex-basis:100%;white-space:normal}
+.plugin-window [data-fx=dubcomp] .fx-scope-readout:empty{display:none}
+.plugin-window .fx-gr-value{font-size:9px}
+.plugin-window .fx-gr-value::after{font-size:7px}
+.plugin-window .fx-gr-scale{inset-inline-start:39%;font-size:9px}
+@media(max-height:475px){
+ .plugin-window :is(.fx-effect-history,.fx-compressor-history) .fx-readout{font-size:8px}
+ .plugin-window .fx-history-legend,.plugin-window .fx-live-image .fx-image-readouts{font-size:8px}
+ .plugin-window.time-effect-window .fx-hardware>.fx-knobs{margin-top:18px}
+}
+
+/* Values update without resizing their instrument screen. */
+.plugin-window :is(.fx-effect-history,.fx-compressor-history) .fx-readout{
+ inline-size:100%;min-inline-size:0;box-sizing:border-box;
+ block-size:23px;line-height:10px;padding:1px 2px;
+ display:grid;align-content:center;
+}
+.plugin-window [data-fx=widener] .fx-live-image .fx-readout{text-align:center}
+.plugin-window [data-fx=widener] .fx-image-readouts{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;
+ block-size:16px;font-variant-numeric:tabular-nums;
+}
+.plugin-window [data-fx=widener] .fx-image-readouts>span:last-child{text-align:end}
+.plugin-window .fx-effect-history .fx-history-note{min-block-size:9px}
+.plugin-window .fx-effect-history.eq-live-spectrum .fx-history-note:last-child{min-block-size:17px}
+.plugin-window [data-fx=dubcomp] .fx-scope-readout:empty{display:block;visibility:hidden}
+.plugin-window [data-fx=dubcomp] .fx-scope-readout{
+ flex:0 0 100%;min-block-size:9px;line-height:9px;
+}
+@media(max-height:475px){
+ .plugin-window :is(.fx-effect-history,.fx-compressor-history) .fx-readout{
+  block-size:20px;line-height:9px;
+ }
+}
+/* Signal readouts use a fixed number of rows even when a channel is silent. */
+.plugin-window .fx-effect-history .fx-history-legend{
+ display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+ align-items:center;block-size:13px;line-height:11px;font-variant-numeric:tabular-nums;
+}
+.plugin-window .time-effect-window .fx-history-legend,
+.plugin-window.time-effect-window .fx-history-legend{
+ grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));
+ grid-template-rows:repeat(2,11px);block-size:24px;
+}
+.plugin-window .fx-effect-history .fx-history-legend span{white-space:nowrap;min-width:0}
+.plugin-window .fx-effect-history .fx-history-note{block-size:18px;line-height:9px}
+.plugin-window .fx-scope-legend .in,.plugin-window .fx-scope-legend .out{min-inline-size:40%;font-variant-numeric:tabular-nums}
+
+.fx-dynamics{display:grid;gap:4px;color:#c7dfef;background:#0b131e}
+.fx-dynamics-canvas{display:block;width:100%;height:88px;pointer-events:none}
+.fx-dynamics-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;font:9px system-ui;font-variant-numeric:tabular-nums}
+.fx-dynamics-legend strong{color:#88e6d6;min-width:7ch}
+.fx-dynamics-legend output:nth-child(2){color:#ffd391}
+.fx-dynamics-legend output:nth-child(3){color:#9ee4ff}
+.fx-dynamics-key{color:#b7cbd8;font:8px system-ui}
+
+/* Pearl scope chrome uses dark, readable traces on a pale instrument face. */
+:root[data-finish=pearl] :is(#fxRack,.plugin-window){--fx-display:#eaf1f8;--fx-display-edge:#9aafc4;--fx-engrave:#334b66}
+:root[data-finish=pearl] :is(.fx-effect-history,.fx-compressor-history,.fx-live-image,.fx-dynamics){background:var(--fx-display);color:#334b66;box-shadow:none}
+:root[data-finish=pearl] :is(.fx-image-readouts,.fx-history-overlap .fx-image-readouts){background:#dce7f3;color:#334b66;border-color:#a0b3c9}
+:root[data-finish=pearl] :is(.fx-image-readouts output,.fx-dynamics-legend strong){color:#0b665a}
+:root[data-finish=pearl] .fx-image-readouts output[data-polarity=negative]{color:#a21e43}
+:root[data-finish=pearl] .fx-image-readouts output[data-polarity=near-zero]{color:#865309}
+:root[data-finish=pearl] :is(.fx-output-title,.fx-comp-plots .fx-input-threshold,.fx-comp-plots .fx-scope-readout,.fx-gr-meter,.fx-gr-value,.fx-timing-label,.fx-dynamics-key){color:#334b66}
+:root[data-finish=pearl] .fx-scope{color:#334b66;--fx-scope-grid:#57718b45;--fx-scope-in:#0d5a84;--fx-scope-out:#08705a;--fx-scope-threshold:#865309;--fx-scope-gr:#087c86}
+:root[data-finish=pearl] .fx-scope-legend .in,:root[data-finish=pearl] .fx-dynamics-legend output:nth-child(3){color:#145983}
+:root[data-finish=pearl] .fx-scope-legend .out{color:#06755c}
+:root[data-finish=pearl] .fx-scope-legend .gr{color:#087c86}
+:root[data-finish=pearl] .fx-dynamics-legend output:nth-child(2){color:#865309}
+:root[data-finish=pearl] .fx-gr-track{background:linear-gradient(90deg,#ccd9e8 0 38%,transparent 38%)}
+:root[data-finish=pearl] .fx-gr-fill{background:linear-gradient(180deg,#1ba6ac,#117483)}
+:root[data-finish=pearl] :is(.fx-comp-overlay .fx-readout,.fx-history-overlap .fx-readout){background:#ecf3faec;color:#223b55}
+:root[data-finish=pearl] :is(.fx-comp-overlay .fx-curve,.fx-timing .fx-curve){stroke:#315876;filter:none}
+:root[data-finish=pearl] .fx-comp-overlay .fx-knee-band{fill:#7593ad}
+:root[data-finish=pearl] .fx-comp-overlay .fx-threshold-guide{stroke:#865309}

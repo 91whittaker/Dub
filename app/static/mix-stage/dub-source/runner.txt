@@ -1,0 +1,44 @@
+# Only the transport/decode boundary changes; evaluation uses the pinned Dub source.
+import ast, json, logging, math, os
+from pathlib import Path
+from app.frequency import RATE as BAND_RATE, analyze_pcm as analyze_bands
+from app.beat_bars import from_pcm as estimate_bars
+from app.tempo import RATE as TEMPO_RATE, estimate_pcm_readings
+
+SAMPLE_WIDTH = 2
+INPUT = []
+HTTPException = RuntimeError
+def decode_upload_analysis(src, duration):
+    return (src.parent / "master48.raw").read_bytes()
+def tempo_pcm(pcm):
+    return Path("/dubjob/standard8.raw").read_bytes()
+def ffmpeg(args, timeout):
+    # The exact command was run locally by the WASM decoder.
+    return None
+
+need = {"_finite_number","analyze_path","golden_bpm","_golden_pulse_supported","_obvious_octave_error","analyze_golden_path"}
+tree = ast.parse(Path("/dubjob/local_files.py").read_text())
+tree.body = [f for f in tree.body if isinstance(f, ast.FunctionDef) and f.name in need]
+assert {f.name for f in tree.body} == need
+os.environ["RENDER_GIT_COMMIT"] = "07b78cb41754f74656ba48e596af07f4d72c97e2"
+__package__ = "app"
+exec(compile(tree, "dub/app/local_files.py", "exec"), globals())
+def run_dub(duration, use_golden=False):
+    source = Path("/dubjob/source")
+    if use_golden:
+        result = analyze_golden_path(source, duration, True)
+    else:
+        result = analyze_path(source, duration, True, preview=True)
+        result.update(meter=result["experimental_preview"].get("meter"), tempo_model="dub-standard", meter_model="dub-standard-meter", model="dub-standard-meter")
+    # Keep the product fields; frequency_analysis is not needed by the editor.
+    return json.dumps({k:result.get(k) for k in ("bpm","meter","tempo_model","meter_model","model","experimental_preview")}, default=str)
+
+def run_dub_section():
+    # The continuity pass only needs tempo and meter, not the primary
+    # result's broad spectrum, chart analysis, or export metadata.
+    from app.meter_preview import analyze_pcm
+    stock, consensus = estimate_pcm_readings(Path("/dubjob/standard8.raw").read_bytes())
+    bpm = (stock[0] if stock else consensus)
+    wide = Path("/dubjob/master48.raw").read_bytes()
+    preview = analyze_pcm(wide, bpm, None)
+    return json.dumps({"bpm": bpm, "experimental_preview": preview}, default=str)

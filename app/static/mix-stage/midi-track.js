@@ -1,0 +1,74 @@
+// Standard MIDI File formats 0 and 1, with a PPQ clock.
+const MAX_BYTES=2*1024*1024,MAX_EVENTS=60000,MAX_SECONDS=900;
+export const isMidiFile=f=>/\.(mid|midi)$/i.test(f.name)||/^audio\/(?:x-)?midi$/i.test(f.type);
+export function readMidi(buffer){
+ const b=new Uint8Array(buffer),v=new DataView(b.buffer,b.byteOffset,b.byteLength);
+ const bad=()=>{throw Error('invalid or truncated MIDI file')};
+ if(b.length>MAX_BYTES)throw Error('MIDI files must be 2 MB or smaller');
+ if(b.length<14||v.getUint32(0)!==0x4d546864)bad();
+ const h=v.getUint32(4),format=v.getUint16(8),tracks=v.getUint16(10),ppq=v.getUint16(12);
+ if(h<6||h+8>b.length||!tracks||tracks>256)bad();
+ if(format>1||(format===0&&tracks!==1)||!ppq||(ppq&0x8000))throw Error('use a format 0 or 1 MIDI file with PPQ timing');
+ let p=h+8,eventCount=0;const notes=[],tempos=[{tick:0,us:500000}];
+ for(let track=0;track<tracks;track++){
+  if(p+8>b.length||v.getUint32(p)!==0x4d54726b)bad();
+  const limit=p+8+v.getUint32(p+4);p+=8;if(limit>b.length)bad();
+  const get=()=>{if(p>=limit)bad();return b[p++]},vlq=()=>{let n=0;for(let i=0;i<4;i++){const x=get();n=n*128+(x&127);if(x<128)return n;}bad();};
+  const value=()=>{const x=get();if(x>=128)bad();return x;};
+  const active=new Map();let tick=0,running=0;
+  const finish=(on,to)=>{if(to>on.tick)notes.push({...on,to});};
+  while(p<limit){
+   if(++eventCount>MAX_EVENTS)throw Error('too many MIDI events');
+   tick+=vlq();
+   let status=b[p];if(status>=128){p++;running=status<240?status:0;}else{status=running;if(!status)bad();}
+   if(status===255){
+    const kind=get(),len=vlq();if(p+len>limit)bad();
+    if(kind===81&&len===3){const us=(b[p]<<16)|(b[p+1]<<8)|b[p+2];if(us)tempos.push({tick,us});}
+    p+=len;if(kind===47)break;continue;
+   }
+   if(status===240||status===247){const len=vlq();if(p+len>limit)bad();p+=len;continue;}
+   if(status>=240)bad();
+   const kind=status>>4,channel=status&15,note=value(),velocity=(kind===12||kind===13)?0:value();
+   if(kind!==8&&kind!==9)continue;
+   const key=channel*128+note;
+   if(kind===9&&velocity>0){const list=active.get(key)??[];list.push({tick,note,velocity,channel,track});active.set(key,list);}
+   else if(active.has(key)){const list=active.get(key);finish(list.shift(),tick);if(!list.length)active.delete(key);}
+  }
+  for(const list of active.values())for(const on of list)finish(on,tick);
+  p=limit;
+ }
+ if(!notes.length)throw Error('this MIDI file has no playable notes');
+ tempos.sort((a,b)=>a.tick-b.tick);
+ const clock=[];let at=0,last=0,us=500000;
+ for(const point of tempos){at+=(point.tick-last)*us/ppq/1e6;clock.push({...point,at});last=point.tick;us=point.us;}
+ function time(tick){let lo=0,hi=clock.length;while(lo+1<hi){const mid=(lo+hi)>>1;if(clock[mid].tick<=tick)lo=mid;else hi=mid;}const c=clock[lo];return c.at+(tick-c.tick)*c.us/ppq/1e6;}
+ const events=notes.map(n=>({...n,start:time(n.tick),end:time(n.to)})).sort((a,b)=>a.start-b.start);
+ const duration=events.reduce((max,n)=>Math.max(max,n.end),0);
+ if(duration>MAX_SECONDS)throw Error('MIDI preview is limited to 15 minutes');
+ return {format,ppq,tracks,tempos,events,duration};
+}
+export function midiPreview(data,rate=24000){
+ const frames=Math.ceil((data.duration+.015)*rate),work=data.events.reduce((n,e)=>n+Math.ceil((e.end-e.start)*rate),0);
+ if(work>24000000)throw Error('MIDI arrangement is too dense for the built-in preview');
+ const output=new Float32Array(frames);
+ for(const e of data.events){
+  const from=Math.round(e.start*rate),to=Math.min(frames,Math.round(e.end*rate)),step=2*Math.PI*440*2**((e.note-69)/12)/rate,a=.11*e.velocity/127;
+  if(step>=Math.PI)continue;
+  for(let i=from;i<to;i++){const j=i-from;output[i]+=Math.sin(j*step)*a*Math.min(1,j/(rate*.004),(to-i)/(rate*.014));}
+ }
+ for(let i=0;i<frames;i++){const x=output[i];output[i]=x/(1+Math.abs(x));}
+ return output;
+}
+export function paintMidi(canvas,data,from,duration,width,left,right,color){
+ const css=Math.ceil(right-left);if(css<1)return;
+ const dpr=Math.min(2,devicePixelRatio||1),w=Math.ceil(css*dpr),h=Math.round(42*dpr),begin=from+left/width*duration,end=from+right/width*duration;
+ canvas.style.left=left+'px';canvas.style.width=css+'px';canvas.width=w;canvas.height=h;
+ const g=canvas.getContext('2d'),min=data.events.reduce((m,n)=>Math.min(m,n.note),127),max=data.events.reduce((m,n)=>Math.max(m,n.note),0);
+ const low=min-2,high=max+2,step=h/(high-low+1);g.clearRect(0,0,w,h);g.fillStyle=color;
+ for(const n of data.events){
+  if(n.start>=end)break;if(n.end<=begin)continue;
+  const x=(Math.max(n.start,begin)-begin)*w/(end-begin),to=(Math.min(n.end,end)-begin)*w/(end-begin);
+  g.globalAlpha=.4+.6*n.velocity/127;g.fillRect(x,(high-n.note)*step,Math.max(dpr,to-x),Math.max(dpr,step*.68));
+ }
+ g.globalAlpha=1;
+}

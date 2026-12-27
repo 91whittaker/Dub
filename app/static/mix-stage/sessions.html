@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sessions · Mix Stage</title><link rel="stylesheet" href="sessions.css?v=3">
+</head>
+<body>
+<header class="site-header"><div class="frame brand-bar"><span class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 15V9m4 9V6m4 14V4m4 14V6m4 9V9"/></svg></span>Mix Stage</span><span class="workspace-label">Studio workspace</span></div></header>
+<main class="frame hub">
+ <section class="intro" aria-labelledby="sessionTitle">
+  <div><p class="kicker">Project workspace</p><h1 id="sessionTitle">Sessions</h1><p class="description">Start a mix, pick up where you left off, or begin with a session template.</p></div>
+  <div class="actions project-actions"><a class="primary" href="./" id="newSessionLink">New Session</a><button id="fileBtn" type="button">Open Session File</button><input id="fileInput" type="file" accept=".dub,application/octet-stream" hidden></div>
+ </section>
+ <details class="new-details"><summary>Add artist and song for a new session</summary><div class="detail-fields"><label>Artist <input type="text" id="artist" maxlength="100" autocomplete="off" placeholder="Optional"></label><label>Song <input type="text" id="song" maxlength="100" autocomplete="off" placeholder="Optional"></label></div></details>
+ <div class="panels">
+  <section class="panel recent-panel" aria-labelledby="recentTitle"><div class="panel-heading"><h2 id="recentTitle">Previous Sessions</h2><p>All locally saved sessions, most recently opened first.</p></div><div class="session-table-wrap"><table><thead><tr><th scope="col">Session</th><th scope="col">Artist</th><th scope="col">Song</th><th scope="col">Recorded</th><th scope="col">Finished</th><th scope="col">Tracks</th></tr></thead><tbody id="recent"></tbody></table></div></section>
+  <div class="columns">
+   <section class="panel" aria-labelledby="savedTitle"><div class="panel-heading"><h2 id="savedTitle">All Saved Sessions</h2></div><label for="all">Session</label><div class="actions"><select id="all"></select><button id="open" type="button">Open</button></div></section>
+   <section class="panel" aria-labelledby="templatesTitle"><div class="panel-heading"><h2 id="templatesTitle">Session Templates</h2></div><label for="templates">Template</label><div class="actions"><select id="templates"></select><button id="useTemplate" type="button">Use Template</button></div></section>
+  </div>
+ </div>
+ <output id="note" role="status"></output>
+ <footer><span>Local storage</span> Sessions stay in this browser. Download a session file to keep a backup.</footer>
+</main>
+<script type="module" src="sessions-home.js?v=6"></script>
+</body></html>

@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .mix_stage import mount_mix_stage
 from .tempo import detect_bpm_readings
 from . import frequency, local_files
 from .youtube import (
@@ -576,4 +577,5 @@ def favicon() -> FileResponse:
     )
 
 
+mount_mix_stage(app)
 app.mount("/", StaticFiles(directory=BASE_DIR / "static", html=True), name="static")
