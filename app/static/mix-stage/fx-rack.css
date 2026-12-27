@@ -724,7 +724,7 @@ button.rotary.fx-knob::before{
 /* Dub EQ: etched spectrum glass, color-coded band keys and stock metal knobs. */
 .plugin-window:has([data-fx=nodeEq]){
  --plugin-face-width:min(680px,calc(100vw - 24px));
- --face-screen:clamp(192px,33dvh,292px);
+ --face-screen:clamp(148px,30dvh,252px);
 }
 [data-fx=nodeEq] .fx-effect-history.eq-live-spectrum{
  background:#08111b;color:#d6e5f5;border-color:#354b60;
@@ -757,4 +757,10 @@ button.rotary.fx-knob::before{
  .dub-eq-band{font-size:8px;min-height:38px;}
  .dub-eq-band output{font-size:7px;}
  [data-fx=nodeEq] .dub-eq-plot{min-height:80px;}
+}
+
+@media(max-height:475px){
+ .plugin-window:has([data-fx=nodeEq]){--face-screen:clamp(110px,53dvh,218px);}
+ .plugin-window [data-fx=nodeEq] .dub-eq-bank{grid-template-columns:repeat(3,minmax(0,1fr));}
+ .plugin-window [data-fx=nodeEq] .dub-eq-controls .fx-node-fields{column-gap:4px;}
 }
