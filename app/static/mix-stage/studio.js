@@ -1362,7 +1362,7 @@ function localLearnedGrid(r){
 }
 function countCyanSwitch(r,p){
  const data=readCyanChoices(),choices=Object.fromEntries(Object.entries(data.choices??{}).slice(-99));
- if(feedbackOn&&r?.identity&&p.option!=='cursor')choices[r.identity]={option:p.option,bpm:p.bpm,meter:p.meter};
+ if(feedbackOn&&r?.identity&&p.option!=='cursor'&&!/^(tempo|meter)-/.test(p.option))choices[r.identity]={option:p.option,bpm:p.bpm,meter:p.meter};
  const total=(Number.isSafeInteger(data.total)?data.total:0)+1;
  try{localStorage.setItem(localGridChoiceKey,JSON.stringify({total,choices}));}catch{}
  return total;
@@ -1378,13 +1378,14 @@ function applyBeatResult(result){
  result=recallGridCorrection(result);
  const {bpmValue,meterValue,source,name,run,meterEstimated}=result;
  const untouched=result.bpmWas===tempoEdit&&result.meterWas===meterEdit&&result.originWas===originEdit;
- const verified=untouched&&bpmValue&&meterValue&&!result.gridReason&&Number.isFinite(result.origin)&&(result.map?.length>=8||result.fullMap?.length>=8);
+ const verified=untouched&&bpmValue&&meterValue&&result.downbeat===true&&!result.gridReason&&Number.isFinite(result.origin)&&(result.map?.length>=8||result.fullMap?.length>=8);
  if(verified){
   const chosen=localLearnedGrid(result)??{at:result.origin,map:result.fullMap??result.map,zero:result.fullMap?(result.barBeatIndex??0):0,bpm:bpmValue,meter:meterValue};
   commitActiveGrid(chosen);result.autoApplied=true;status('Grid detected and applied · Bar 1 at '+clockTime(chosen.at,3));
  }else if(result.gridReason)status(result.gridReason+' · current grid kept.');
+ else if(bpmValue&&result.downbeat!==true)status('Current grid kept · Bar 1 needs a tap. Open Compare Grids to review.');
  offerGrid(result);
- const timing=' · Bar 1 '+(verified?'applied at ':'kept at ')+clockTime(beatAt(0),3)+' · Compare grids for a cyan alternative';
+ const timing=verified?' · Bar 1 applied at '+clockTime(beatAt(0),3)+' · Compare grids':result.downbeat!==true?' · Bar 1 needs a tap · current grid kept · Compare grids':' · Bar 1 kept at '+clockTime(beatAt(0),3)+' · Compare grids';
  beatStatus(bpmValue?name+' · '+bpmValue+' BPM'+(source==='windows'||result.shortPulse?' estimated':'')+(source==='dub-original'?' · original file':'')+' · '+(meterValue?(meterValue+(meterEstimated?' estimated':'')):'meter unclear')+(result.recalled?' · your saved start recalled':'')+timing:name+' · tempo unclear; try a steady section of at least 6 seconds',bpmValue?'done':'unclear',run?'Analyze Again':'Analyze Beat');
  tickMetro();draw();
 }
@@ -1406,6 +1407,21 @@ function resolveGridChoice(r,option){
  if(!r||typeof option!=='string')return null;
  const meter=r.meterValue||$('meter').value,[count,unit]=meter.split('/').map(Number);
  const step=60/r.bpmValue*4/unit,which=+option;
+ if(option.startsWith('meter-')){
+  const alternate=option.slice(6),[beats,den]=alternate.split('/').map(Number);
+  if(alternate===meter||![3,4,6].includes(beats)||![4,8].includes(den)||!['3/4','4/4','6/8'].includes(alternate))return null;
+  const base=resolveGridChoice(r,'0'),tempo=Math.round(r.bpmValue*unit/den*100)/100;
+  if(!base||tempo<30||tempo>320)return null;
+  return {...base,option,meter:alternate,bpm:tempo,clock:candidateClock(base.at,base.map,step,beats,base.zero)};
+ }
+ if(option==='tempo-half'||option==='tempo-double'){
+  const base=resolveGridChoice(r,'0'),tempo=r.bpmValue*(option==='tempo-half'?.5:2);
+  if(!base||tempo<30||tempo>320)return null;
+  // These are manual auditions only. Starting from the actual suggested beat
+  // avoids showing an extrapolated downbeat as evidence for an alternate tempo.
+  const alt=60/tempo*4/unit;
+  return {option,at:base.at,map:null,zero:0,meter,bpm:tempo,clock:candidateClock(base.at,null,alt,count)};
+ }
  if(option!=='cursor'&&(!Number.isFinite(which)||Math.abs(which)>12))return null;
  const nearest=r.map?.length>1?r.map[1]-r.map[0]:step;
  const compareBeatIndex=r.recalled?null:r.compareBeatIndex;
@@ -1426,7 +1442,7 @@ function resolveGridChoice(r,option){
 }
 function selectGridPreview(){
  gridPreview=resolveGridChoice(gridOffer,$('gridChoice').value);if(!gridPreview)return;
- $('gridHint').textContent='Cyan: '+clockTime(gridPreview.at,3)+' · turn on the metronome to audition. The active grid stays in place until you switch.';
+ $('gridHint').textContent='Cyan: '+gridPreview.bpm+' BPM · '+gridPreview.meter+' · Bar 1 '+clockTime(gridPreview.at,3)+' · turn on the metronome to audition. The active grid stays in place until you switch.';
  metronome.clear();tickMetro();draw();
 }
 function closeGridReview(refresh=true){
@@ -1439,11 +1455,13 @@ $('reviewGrid').onclick=()=>{
  const bars=Number((gridOffer.meterValue||$('meter').value).split('/')[0])||4;
  const items=[[0,gridOffer.suggestionMeasured?'Dub candidate':'Clip start (not detected)'],[.5,'Other half-beat (cyan)'],[-2,'Bar 1 two beats earlier'],[-1,'Bar 1 one beat earlier'],[1,'Bar 1 one beat later'],[2,'Bar 1 two beats later'],[-bars,'Bar 1 one bar earlier'],[bars,'Bar 1 one bar later']];
  if(gridOffer.fullMap?.length>=2)items.push(['cursor','Nearest beat to edit cursor']);
+ for(const [option,label] of [['tempo-half','Half tempo'],['tempo-double','Double tempo']]){const p=resolveGridChoice(gridOffer,option);if(p)items.push([option,label+' · '+p.bpm+' BPM']);}
  if(gridOffer.recalled)items[0][1]='Your saved start';
  else if(gridOffer.compareBeatIndex!=null)items[0][1]='First detected beat (bar 1 unconfirmed)';
  else if(gridOffer.suggestionMeasured&&!gridOffer.downbeat)items[0][1]='Grid phase (bar 1 unconfirmed)';
+ for(const meter of ['3/4','4/4','6/8']){const option='meter-'+meter;if(resolveGridChoice(gridOffer,option))items.push([option,meter+' · keep beat spacing']);}
  const s=$('gridChoice');s.replaceChildren(...items.map(([v,name])=>{const o=E('option');o.value=v;o.textContent=name;return o;}));
- if(gridOffer.autoApplied){const half=resolveGridChoice(gridOffer,'0.5');s.value=half&&Math.abs(half.at-beatAt(0))<.001?'0':'0.5';}
+ s.value='0';
  $('gridReview').hidden=false;$('reviewGrid').setAttribute('aria-expanded','true');selectGridPreview();
 };
 $('gridChoice').onchange=selectGridPreview;
