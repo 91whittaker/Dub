@@ -10,6 +10,7 @@ YouTube's Terms of Service or copyright law.
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -30,7 +31,7 @@ from pydantic import BaseModel
 
 from .mix_stage import mount_mix_stage
 from .tempo import detect_bpm_readings
-from . import frequency, local_files
+from . import frequency, grid_learn, local_files
 from .youtube import (
     Downloader, LIMITED, REFUSED, QuietLog, SourceStopped, check_available,
     clean_url, pause, preview, remaining,
@@ -495,6 +496,25 @@ def start_learning_probe():
 def health() -> dict:
     return {"ok": True, "ffmpeg": shutil.which("ffmpeg") is not None,
             "frequency_analysis": "48khz-multiresolution-v1", "frequency_self_check": frequency.self_check()}
+
+
+@app.get("/api/mix-stage/grid-learn")
+def read_grid_learn(request: Request) -> dict:
+    check_rate(request, "grid-learn-read", 60)
+    return grid_learn.public_store()
+
+
+@app.post("/api/mix-stage/grid-learn")
+async def write_grid_learn(request: Request) -> dict:
+    check_rate(request, "grid-learn-write", 20)
+    body = await request.body()
+    if len(body) > grid_learn.MAX_BODY:
+        raise HTTPException(413, "Correction is too large.")
+    try:
+        payload = json.loads(body or b"null")
+        return grid_learn.record_correction(payload)
+    except (ValueError, json.JSONDecodeError):
+        raise HTTPException(400, "Correction was not accepted.") from None
 
 
 @app.post("/api/file/bpm")

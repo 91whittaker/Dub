@@ -13,14 +13,14 @@ class GridCompareTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_compare_ui_has_cyan_change_control(self):
+    def test_compare_ui_shares_anonymous_corrections(self):
         html = (ROOT / "app/static/mix-stage/index.html").read_text()
         css = (ROOT / "app/static/mix-stage/studio.css").read_text()
         js = (ROOT / "app/static/mix-stage/studio.js").read_text()
-        self.assertIn('id="changeGrid"', html)
-        self.assertIn("Change grid", html)
+        self.assertIn("Use cyan grid", html)
+        self.assertIn("shared so later automatic detection can improve for everyone", html)
+        self.assertNotIn("stay in this browser", html)
         self.assertIn("alternativeGrid", css)
         self.assertIn("#3ee0e0", css)
-        self.assertIn("shouldAutoApplyGrid", js)
-        self.assertIn("rejected", (ROOT / "app/static/mix-stage/grid-compare.js").read_text())
-        self.assertIn("stay in this browser", html)
+        self.assertIn("postSharedCorrection", js)
+        self.assertIn("/api/mix-stage/grid-learn", (ROOT / "app/static/mix-stage/grid-compare.js").read_text())

@@ -3,6 +3,7 @@ import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession} from './audio-export.js?v=2';
 import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=11';
+import {readLearnStore,writeLearnStore,situationKey,defaultCandidate,recordGridCorrection,fetchSharedLearn,postSharedCorrection,timingSnapshot,GRID_LEARN_KEY} from './grid-compare.js?v=2';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
 import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=6';
@@ -334,7 +335,7 @@ function indexAt(t){return mapped()?mappedIndexAt(beatMap,t,beat())-beatMapZero:
 const quantize=t=>snap?Math.max(0,beatAt(Math.round(indexAt(t)))):t;
 function linesFor(endTime){const minor=[],major=[],per=sig()[0];for(let i=Math.ceil(indexAt(0));i<Math.min(16000,Math.ceil(indexAt(endTime))+1);i++){const t=beatAt(i);if(t<0)continue;(i%per===0?major:minor).push(Math.round(t*px())+.5);}
  return {minor,major};}
-function appendGrid(lane,width,lines,preview=false){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class',preview?'trackedGrid candidateGrid':'trackedGrid');svg.setAttribute('aria-hidden','true');svg.setAttribute('width',width);svg.setAttribute('height','100%');for(const k of ['minor','major']){const g=document.createElementNS('http://www.w3.org/2000/svg','path');g.setAttribute('class',k);g.setAttribute('d',lines[k].map(x=>'M'+x+' 0v200').join(' '));svg.append(g);}lane.append(svg);}
+function appendGrid(lane,width,lines,preview=false){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class',preview?'trackedGrid alternativeGrid':'trackedGrid');svg.setAttribute('aria-hidden','true');svg.setAttribute('width',width);svg.setAttribute('height','100%');for(const k of ['minor','major']){const g=document.createElementNS('http://www.w3.org/2000/svg','path');g.setAttribute('class',k);g.setAttribute('d',lines[k].map(x=>'M'+x+' 0v200').join(' '));svg.append(g);}lane.append(svg);}
 
 const validGain=(t)=>t.mute||(tracks.some(x=>x.solo)&&!t.solo)?0:t.gain;
 const trackSamples=new Float32Array(8192), trackHolds=new Map();
@@ -1353,8 +1354,12 @@ function beatStatus(text,state,label){
  const btn=$('analyzeBtn');btn.textContent=label||(state==='busy'?'Analyzing…':'Analyze Beat');btn.setAttribute('aria-busy',String(state==='busy'));
 }
 const localGridChoiceKey='dub-local-cyan-choices-v1';
+let gridLearn=readLearnStore(localStorage),sharedGridLearn=null;
+void fetchSharedLearn().then(store=>{sharedGridLearn=store;});
 function readCyanChoices(){try{return JSON.parse(localStorage.getItem(localGridChoiceKey)||'{}')||{};}catch{return {};}}
 function localLearnedGrid(r){
+ const learned=defaultCandidate(r,gridLearn,{sessionMeter:$('meter').value,cursorTime:editCursor??audiblePosition()},sharedGridLearn);
+ if(learned&&learned.option&&learned.option!=='0')return resolveGridChoice(r,learned.option);
  if(!feedbackOn||!r?.identity)return null;
  const choice=readCyanChoices().choices?.[r.identity];
  if(!choice||choice.meter!==r.meterValue||Math.abs(choice.bpm-r.bpmValue)>.5)return null;
@@ -1362,9 +1367,14 @@ function localLearnedGrid(r){
 }
 function countCyanSwitch(r,p){
  const data=readCyanChoices(),choices=Object.fromEntries(Object.entries(data.choices??{}).slice(-99));
- if(feedbackOn&&r?.identity&&p.option!=='cursor')choices[r.identity]={option:p.option,bpm:p.bpm,meter:p.meter};
+ if(r?.identity&&p.option!=='cursor')choices[r.identity]={option:p.option,bpm:p.bpm,meter:p.meter};
  const total=(Number.isSafeInteger(data.total)?data.total:0)+1;
  try{localStorage.setItem(localGridChoiceKey,JSON.stringify({total,choices}));}catch{}
+ const rejected={at:beatAt(0),zero:beatMapZero,bpm:bpm(),meter:$('meter').value,kind:gridOffer?.autoApplied?'detected':'manual'};
+ const toward=p.option==='0'?'automatic':'alternative';
+ gridLearn=recordGridCorrection(gridLearn,{situation:situationKey(r),rejected,corrected:{...p,kind:p.option==='0.5'?'half-beat':p.option==='1'?'bar-phase':'candidate'},toward,option:p.option});
+ writeLearnStore(localStorage,gridLearn);
+ void postSharedCorrection({situation:situationKey(r),toward,option:p.option,rejected:timingSnapshot(rejected),corrected:timingSnapshot({...p,kind:p.option==='0.5'?'half-beat':p.option==='1'?'bar-phase':'candidate'})}).then(store=>{if(store)sharedGridLearn=store;feedbackUI();});
  return total;
 }
 function commitActiveGrid(p){
@@ -1378,9 +1388,11 @@ function applyBeatResult(result){
  result=recallGridCorrection(result);
  const {bpmValue,meterValue,source,name,run,meterEstimated}=result;
  const untouched=result.bpmWas===tempoEdit&&result.meterWas===meterEdit&&result.originWas===originEdit;
- const verified=untouched&&bpmValue&&meterValue&&!result.gridReason&&Number.isFinite(result.origin)&&(result.map?.length>=8||result.fullMap?.length>=8);
+ const meter=meterValue||$('meter').value;
+ const verified=untouched&&bpmValue&&meter&&!result.gridReason&&Number.isFinite(result.origin)&&(result.map?.length>=8||result.fullMap?.length>=8);
  if(verified){
-  const chosen=localLearnedGrid(result)??{at:result.origin,map:result.fullMap??result.map,zero:result.fullMap?(result.barBeatIndex??0):0,bpm:bpmValue,meter:meterValue};
+  if(!result.meterValue)result.meterValue=meter;
+  const chosen=localLearnedGrid(result)??{at:result.origin,map:result.fullMap??result.map,zero:result.fullMap?(result.barBeatIndex??0):0,bpm:bpmValue,meter};
   commitActiveGrid(chosen);result.autoApplied=true;status('Grid detected and applied · Bar 1 at '+clockTime(chosen.at,3));
  }else if(result.gridReason)status(result.gridReason+' · current grid kept.');
  offerGrid(result);
@@ -1426,7 +1438,7 @@ function resolveGridChoice(r,option){
 }
 function selectGridPreview(){
  gridPreview=resolveGridChoice(gridOffer,$('gridChoice').value);if(!gridPreview)return;
- $('gridHint').textContent='Cyan: '+clockTime(gridPreview.at,3)+' · turn on the metronome to audition. The active grid stays in place until you switch.';
+ $('gridHint').textContent='Cyan: '+clockTime(gridPreview.at,3)+' · turn on the metronome to audition. Switch only if the automatic grid is wrong. Corrections are shared as anonymous timing.';
  metronome.clear();tickMetro();draw();
 }
 function closeGridReview(refresh=true){
@@ -1453,7 +1465,7 @@ $('applyGrid').onclick=()=>{
  const proposal=gridOffer;
  if(Math.abs(p.at-beatAt(0))<.001&&Math.abs(p.bpm-bpm())<.001&&p.meter===$('meter').value){closeGridReview();return;}
  const n=countCyanSwitch(proposal,p);commitActiveGrid(p);
- closeGridReview();status('Cyan grid applied · correction '+n+' on this device');
+ closeGridReview();status('Corrected grid applied · shared correction '+n);
 };
 function originalForDub(c){
  const b=c.buffer,start=Math.floor(sourceTime(c)*b.sampleRate),n=Math.min(b.length-start,Math.ceil(clipTime(c)*b.sampleRate)),k=Math.min(2,b.numberOfChannels);
@@ -1511,7 +1523,8 @@ async function beatCheck(c,manual=false){
    if(meterValue&&/^[2-9]\/([248]|16)$/.test(meterValue)&&!Array.from($('meter').options).some(o=>o.value===meterValue)){const option=E('option');option.value=meterValue;option.textContent=meterValue;$('meter').append(option);}
    $('analysis').title=[file.name,file.size+' bytes',(original?'Original file':'Recorded take'),r?.tempo_model||'Dub',r?.bpm==null?'Raw BPM unclear':'Raw BPM '+r.bpm,Number.isFinite(r?.gridAnalysisSeconds)?'Grid scanned '+clockTime(r.gridAnalysisSeconds):null,r?.modelCoverage?'Tempo/meter windows '+r.modelCoverage.read+'/'+r.modelCoverage.windows:null].filter(Boolean).join(' · ');
    lastDub={bpm:bpmValue,meter:meterValue,model:r?.tempo_model||'dub-original',feedbackId:Math.random().toString(36).slice(2)};
-   beatBusy=false;setTimeout(nextCopy,0);const found={shortPulse:r?.shortPulse===true,compareBeatIndex,identity,feedbackFile:original?file:null,shift,bpmValue,meterValue,origin,bpmWas,meterWas,originWas,map,fullMap,barBeatIndex,gridReason:grid?.uncertain?grid.reason:null,name:original?file.name:name,run,suggested:suggested??current?.at??c.at,suggestionMeasured:suggested!==null,clockFit:grid?.clockFit??null,downbeat:!!grid?.downbeat,source:c.generatedAnalysisFile?'dub-all-trackouts':original?'dub-original':'dub-recorded-take',meterEstimated:r?.experimental_preview?.confidence==='estimated'};
+   beatBusy=false;setTimeout(nextCopy,0);const found={shortPulse:r?.shortPulse===true,compareBeatIndex,identity,feedbackFile:original?file:null,shift,bpmValue,meterValue,origin,bpmWas,meterWas,originWas,map,fullMap,barBeatIndex,gridReason:grid?.uncertain?grid.reason:null,name:original?file.name:name,run,suggested:suggested??current?.at??c.at,suggestionMeasured:suggested!==null,clockFit:grid?.clockFit??null,downbeat:!!grid?.downbeat,halfBeatCorrected:!!grid?.halfBeatCorrected,source:c.generatedAnalysisFile?'dub-all-trackouts':original?'dub-original':'dub-recorded-take',meterEstimated:r?.experimental_preview?.confidence==='estimated'};
+   if(!sharedGridLearn)sharedGridLearn=await fetchSharedLearn();
    if(recording){pendingBeat=found;beatStatus(bpmValue?name+' · '+bpmValue+' BPM · applies when stopped':name+' · tempo unclear','done','Analyze Again');buttons();}
    else applyBeatResult(found);
   };
@@ -1962,8 +1975,10 @@ function rememberGridCorrection(r,p){
 }
 function feedbackUI(){
  const count=corrections.length+Object.keys(gridCorrections).length;
- $('feedbackInfo').textContent=count+' example'+(count===1?'':'s')+' on this device';
- $('feedbackDownload').disabled=!count;$('forgetGridFeedback').disabled=!Object.keys(gridCorrections).length;
+ const local=gridLearn?.corrections?.length||0,shared=sharedGridLearn?.corrections?.length||0;
+ const toAlt=sharedGridLearn?.counts?.toAlternative||0,toAuto=sharedGridLearn?.counts?.toAutomatic||0;
+ $('feedbackInfo').textContent=count+' example'+(count===1?'':'s')+' on this device · '+local+' correction'+(local===1?'':'s')+' remembered here · '+shared+' shared correction'+(shared===1?'':'s')+' ('+toAlt+' to a cyan grid, '+toAuto+' back to the detected grid). Shared counts are anonymous timing only.';
+ $('feedbackDownload').disabled=!count;$('forgetGridFeedback').disabled=!Object.keys(gridCorrections).length&&!local;
 }
 $('feedbackDownload').onclick=()=>{
  const clean=[...corrections.map(({analysis,...record})=>record),...Object.values(gridCorrections)];if(!clean.length)return;
@@ -1977,7 +1992,7 @@ $('feedbackOpt').onchange=()=>{
  if(!feedbackOn)corrections=[];feedbackUI();
 };
 $('forgetGridFeedback').onclick=()=>{
- try{localStorage.removeItem(gridFeedbackKey);localStorage.removeItem(localGridChoiceKey);gridCorrections={};feedbackUI();}catch{}
+ try{localStorage.removeItem(gridFeedbackKey);localStorage.removeItem(localGridChoiceKey);localStorage.removeItem(GRID_LEARN_KEY);gridCorrections={};gridLearn=readLearnStore(localStorage);feedbackUI();}catch{}
 };
 function recordDubCorrection(){
  if(!feedbackOn||!lastDub||(!lastDub.bpm&&!lastDub.meter))return;

@@ -1,10 +1,10 @@
-// Compare-grid candidates and local correction learning.
+// Compare-grid candidates and correction learning.
 // Timing numbers only: no audio, filenames, or personal data.
 import {mappedBeatAt,mappedIndexAt} from './metronome.js?v=59';
 
 export const GRID_LEARN_KEY='dub-grid-choice-learn-v1';
-export const LEARN_THRESHOLD=3;
 export const MAX_CORRECTIONS=100;
+export const GRID_LEARN_URL='/api/mix-stage/grid-learn';
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const countOf=n=>Number.isFinite(n)&&n>0?Math.floor(n):0;
@@ -84,9 +84,24 @@ export function gridsDiffer(a,b,tol=.008){
  return Math.abs((a.at??0)-(b.at??0))>tol||Math.abs((a.bpm??0)-(b.bpm??0))>.05||a.meter!==b.meter;
 }
 
-export function chooseDefaultKind(offer,store){
- const stats=store?.bySituation?.[situationKey(offer)]||{};
- return countOf(stats.toAlternative)-countOf(stats.toAutomatic)>=LEARN_THRESHOLD?'alternative':'detected';
+export function learnedOption(offer,localStore,sharedStore){
+ const key=situationKey(offer);
+ const local=localStore?.bySituation?.[key];
+ if(typeof local?.option==='string'&&local.option)return local.option;
+ const shared=sharedStore?.bySituation?.[key],options=shared?.options&&typeof shared.options==='object'?shared.options:{};
+ let best='0',bestCount=countOf(options['0']??shared?.toAutomatic);
+ for(const [option,count] of Object.entries(options)){
+  const n=countOf(count);
+  if(n>bestCount){best=option;bestCount=n;}
+ }
+ if(best!=='0'&&bestCount>countOf(shared?.toAutomatic))return best;
+ if(countOf(shared?.toAlternative)>countOf(shared?.toAutomatic))
+  return offer?.halfBeatCorrected||offer?.downbeat?'0.5':'1';
+ return '0';
+}
+
+export function chooseDefaultKind(offer,store,sharedStore){
+ return learnedOption(offer,store,sharedStore)==='0'?'detected':'alternative';
 }
 
 export function timingSnapshot(grid){
@@ -108,10 +123,12 @@ export function recordGridCorrection(store,entry){
  const toward=entry?.toward==='automatic'?'automatic':'alternative';
  next.counts[toward==='automatic'?'toAutomatic':'toAlternative']++;
  const situation=typeof entry?.situation==='string'&&entry.situation?entry.situation:'unknown';
- const sit={toAlternative:0,toAutomatic:0,halfBeat:0,barPhase:0,...(next.bySituation[situation]||{})};
+ const sit={toAlternative:0,toAutomatic:0,halfBeat:0,barPhase:0,option:'0',...(next.bySituation[situation]||{})};
  sit[toward==='automatic'?'toAutomatic':'toAlternative']=countOf(sit[toward==='automatic'?'toAutomatic':'toAlternative'])+1;
  if(entry?.corrected?.kind==='half-beat')sit.halfBeat=countOf(sit.halfBeat)+1;
  if(entry?.corrected?.kind==='bar-phase')sit.barPhase=countOf(sit.barPhase)+1;
+ if(typeof entry?.option==='string'&&entry.option)sit.option=entry.option;
+ else sit.option=toward==='automatic'?'0':(entry?.corrected?.kind==='bar-phase'?'1':'0.5');
  next.bySituation[situation]=sit;
  next.corrections.push({situation,rejected:timingSnapshot(entry?.rejected),corrected:timingSnapshot(entry?.corrected),toward});
  next.corrections=next.corrections.slice(-MAX_CORRECTIONS);
@@ -126,9 +143,29 @@ export function shouldAutoApplyGrid({offer,originEdit,barOneEstablished,manual,g
  return true;
 }
 
-export function defaultCandidate(offer,store,opts){
- const detected=detectedCandidate(offer,opts),alternative=alternativeCandidate(offer,store,opts);
- if(chooseDefaultKind(offer,store)==='alternative'&&alternative&&gridsDiffer(detected,alternative))
-  return {...alternative,appliedKind:'alternative'};
- return detected?{...detected,appliedKind:'detected'}:null;
+export function defaultCandidate(offer,store,opts,sharedStore){
+ const option=learnedOption(offer,store,sharedStore);
+ if(option==='0'){
+  const detected=detectedCandidate(offer,opts);
+  return detected?{...detected,appliedKind:'detected',option:'0'}:null;
+ }
+ const grid=candidateFromOffer(offer,option,opts);
+ return grid?{...grid,kind:option==='0.5'?'half-beat':option==='1'?'bar-phase':'candidate',appliedKind:'alternative',option}:null;
+}
+
+export async function fetchSharedLearn(fetchImpl=fetch){
+ try{
+  const response=await fetchImpl(GRID_LEARN_URL,{headers:{Accept:'application/json'}});
+  if(!response.ok)return emptyLearnStore();
+  const data=await response.json();
+  return data&&data.version===1?data:emptyLearnStore();
+ }catch{return emptyLearnStore();}
+}
+
+export async function postSharedCorrection(entry,fetchImpl=fetch){
+ try{
+  const response=await fetchImpl(GRID_LEARN_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(entry)});
+  if(!response.ok)return null;
+  return await response.json();
+ }catch{return null;}
 }

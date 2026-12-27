@@ -33,7 +33,8 @@ class BrowserLocalFiles(StaticFiles):
             policy = "connect-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self'; frame-src 'none'"
         else:
             frames = "'self'" if path in (".", "index.html") else "'none'"
-            policy = f"connect-src 'none'; frame-src {frames}; form-action 'none'; media-src 'self' blob:; worker-src 'self' blob:"
+            connect = "'self'" if path in (".", "index.html") else "'none'"
+            policy = f"connect-src {connect}; frame-src {frames}; form-action 'none'; media-src 'self' blob:; worker-src 'self' blob:"
         response.headers["Content-Security-Policy"] = policy
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-cache"
