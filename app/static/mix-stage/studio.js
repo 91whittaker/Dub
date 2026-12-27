@@ -1,3 +1,4 @@
+import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=1';
 import {exportSession} from './audio-export.js?v=2';
 import {listLocalSessions,markRecent,packSession,readLocalSession,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=8';
@@ -746,7 +747,7 @@ function draw(){
  const gain=verticalFader(mainStrip,3.5,()=>mainStrip.level,v=>{mainStrip.level=v;syncRouting();refreshChannelFaders(mainStrip.id)});
  mast.append(group,controls,inlineSlots(mainStrip),gain,db.u);outlines.push(['main',db]);
  area.style.width=w+'px';area.setAttribute('aria-hidden','true');mainRow.append(mast,area);wrap.append(mainRow);
- renderViewerStrip();renderFxRack();for(const w of pluginWindows.values())renderPluginWindow(w);buttons();paintEditCursor();paint();queueWaves();queueMasterOverview();
+ renderViewerStrip();renderFxRack();for(const w of pluginWindows.values())renderPluginWindow(w);buttons();paintEditCursor();paint();queueWaves();queueMasterOverview();queueStemGridAudit();
 }
 function paintMasterSpecPlayhead(t){
  const span=overviewSpan||sessionTail();
@@ -1336,6 +1337,58 @@ async function beatCheck(c,manual=false){
  }catch(e){fail(e?.message||'Dub could not analyze this clip.');}
 }
 let lastDub=null;
+const stemGridDialog=$('stemGridDialog'),stemGridSummary=$('stemGridSummary'),stemGridRows=$('stemGridRows');
+let stemGridKey='',stemGridTimer=0,stemGridRun=0,stemGridPending=null,stemGridBusy=false,stemGridResult=null;
+function stemGridInput(){
+ const audioTracks=tracks.map(t=>({id:t.id,name:t.name,clips:t.clips.filter(c=>!c.midi&&c.buffer).map(c=>({id:clipId(c),at:c.at,sourceStart:sourceTime(c),duration:clipTime(c),buffer:c.buffer}))})).filter(t=>t.clips.length);
+ const duration=Math.max(0,...audioTracks.flatMap(t=>t.clips.map(c=>c.at+c.duration)));
+ const first=Math.max(-8192,Math.floor(indexAt(0))),last=Math.min(first+4095,Math.ceil(indexAt(duration)));
+ const beats=[];for(let n=first;n<=last;n++){const time=beatAt(n);if(Number.isFinite(time)&&time>=0&&time<=duration)beats.push(time);}
+ const key=JSON.stringify([audioTracks.map(t=>[t.id,t.name,t.clips.map(c=>[c.id,c.at,c.sourceStart,c.duration])]),beats]);
+ return {tracks:audioTracks,beats,key,limited:last===first+4095};
+}
+function paintStemGrid(){
+ if(!stemGridResult){
+  stemGridRows.replaceChildren();stemGridSummary.textContent=stemGridPending||stemGridBusy?'Checking trackouts…':'Import audio onto at least two tracks to compare the grid.';return;
+ }
+ const {rows,limited,error}=stemGridResult;
+ if(error){stemGridRows.replaceChildren();stemGridSummary.textContent=error;return;}
+ const timed=rows.filter(r=>r.offsetMs!=null);
+ stemGridSummary.textContent=rows.length+' audio '+(rows.length===1?'track':'tracks')+' checked · '+timed.length+' with measurable beat evidence'+(limited?' · first 4,096 beats':'');
+ stemGridRows.replaceChildren(...rows.map(r=>{
+  const line=E('div','stem-grid-result'),name=E('strong'),meta=E('small');name.textContent=r.name;
+  const ms=(n)=>Math.abs(Math.round(n))+' ms';
+  const offset=r.offsetMs==null?'Weak beat evidence':Math.abs(r.offsetMs)<8?'On the grid':ms(r.offsetMs)+(r.offsetMs>0?' late':' early');
+  const drift=r.driftMs!=null&&Math.abs(r.driftMs)>=8?' · changes by '+ms(r.driftMs):'';
+  meta.textContent=offset+drift+(r.matchedBeats?' · '+r.matchedBeats+' beat hits':'');
+  line.append(name,meta);return line;
+ }));
+}
+function queueStemGridAudit(force=false){
+ clearTimeout(stemGridTimer);
+ if(importing||recording||saving){if(force){stemGridResult={error:'Finish importing or recording first.'};paintStemGrid();}return;}
+ // Changing a fader, solo, palette, or zoom does not invalidate the dry
+ // trackout evidence; actual clip, tempo and grid changes do.
+ const input=stemGridInput();
+ if(!force&&input.key===stemGridKey){if(stemGridPending&&!stemGridBusy)stemGridTimer=setTimeout(runStemGridAudit,650);return;}
+ stemGridKey=input.key;const run=++stemGridRun;
+ stemGridResult=null;stemGridPending=input.tracks.length>=2&&input.beats.length>=4?{input,run}:null;
+ if(stemGridPending&&!stemGridBusy)stemGridTimer=setTimeout(runStemGridAudit,force?0:650);
+ if(!stemGridDialog.hidden&&stemGridDialog.open)paintStemGrid();
+}
+async function runStemGridAudit(){
+ if(stemGridBusy||!stemGridPending)return;
+ if(importing||recording||saving||dragging){stemGridTimer=setTimeout(runStemGridAudit,650);return;}
+ const {input,run}=stemGridPending;stemGridPending=null;stemGridBusy=true;
+ if(stemGridDialog.open)paintStemGrid();
+ try{
+  const result=await auditStemGrid(input);
+  if(run===stemGridRun)stemGridResult={...result,limited:input.limited};
+ }catch{
+  if(run===stemGridRun)stemGridResult={error:'Could not compare these trackouts on this device.'};
+ }finally{stemGridBusy=false;if(stemGridDialog.open)paintStemGrid();if(stemGridPending)stemGridTimer=setTimeout(runStemGridAudit,650);}
+}
+$('stemGridBtn').onclick=()=>{if(!stemGridDialog.open)stemGridDialog.showModal();queueStemGridAudit();paintStemGrid();};
 function targetClip(){const hit=selectClip(),a=tracks.find(t=>t.id===active);return hit&&hit.t===a?hit.c:a?.clips.length===1?a.clips[0]:undefined}
 $('analyzeBtn').onclick=()=>{
  const c=targetClip();if(!c||c.midi){status('Select an audio clip to analyze its beat.');return;}
@@ -1936,7 +1989,7 @@ async function importFiles(list,targetId,dropAt=null){
   if(count){undoStack=[];redoStack=[];}if(count&&running)engine(position());draw();
   if(count){const sc=$('scroll');sc.scrollLeft=0;const row=document.getElementById('track-'+active);if(row){const top=sc.getBoundingClientRect(),box=row.getBoundingClientRect();if(box.bottom>top.bottom||box.top<top.top+28)sc.scrollTop+=box.top-top.top-32;}}
   status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.slice(0,2).join('; ')+(fail.length>2?' +' +(fail.length-2)+' more':''):''));
- }finally{importing=false;$('importBtn').textContent='Import';buttons();queueMasterOverview();setTimeout(nextCopy,0)}
+ }finally{importing=false;$('importBtn').textContent='Import';buttons();queueMasterOverview();queueStemGridAudit();setTimeout(nextCopy,0)}
 }
 $('signalGenBtn').onclick=()=>{
  if(!editOK())return;
@@ -2806,6 +2859,12 @@ document.addEventListener('keydown',e=>{
  if(target?.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role=slider],#dubViewDock,#metroSound'))return;
  const key=e.key,mod=e.ctrlKey||e.metaKey;
  if(!mod&&!e.altKey&&!e.shiftKey){
+  if((key==='ArrowUp'||key==='ArrowDown')&&viewerDock.hidden&&!target?.closest('#masterSpecSeek,button')){
+   e.preventDefault();e.stopPropagation();
+   const sc=$('scroll');
+   const rowHeight=sc.querySelector('#tracks > .row')?.getBoundingClientRect().height??88;
+   sc.scrollTop+=rowHeight*(key==='ArrowUp'?-1:1);return;
+  }
   if((key==='ArrowLeft'||key==='ArrowRight')&&editOK()){
    e.preventDefault();e.stopPropagation();
    const position=indexAt(audiblePosition()),direction=key==='ArrowRight'?1:-1;

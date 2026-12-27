@@ -885,3 +885,12 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 .track-name-label[hidden],.chstrip>input[hidden]{display:none}
 @media(max-width:700px){.track-name-label{font-size:12px}}
 #tracks .row>.lane[data-track]{cursor:grab}
+
+#stemGridDialog{width:min(590px,calc(100vw - 26px))}
+#stemGridDialog .export-body{padding:14px;display:grid;gap:8px}
+#stemGridDialog :is(h2,p){margin:0}
+#stemGridDialog p,#stemGridSummary{color:var(--muted);font-size:13px}
+#stemGridRows:not(:empty){display:grid;gap:5px;padding-block:4px}
+.stem-grid-result{border-top:1px solid var(--track-edge);padding:6px 0;display:grid;gap:3px}
+.stem-grid-result strong,.stem-grid-result small{font:600 12px system-ui;overflow-wrap:anywhere;color:var(--ink)}
+.stem-grid-result small{font-weight:400;color:var(--muted)}
