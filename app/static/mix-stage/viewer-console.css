@@ -583,3 +583,7 @@
 }
 #consoleBank .desk-inline-send-level[hidden]{display:none}
 #consoleBank .desk-inline-send-level::-webkit-inner-spin-button{appearance:none}
+/* Moving cable uses one persistent overlay path. Saved patch paths remain untouched. */
+.muse-console .desk-drag-cords{z-index:3}
+.muse-console .desk-drag-cords path{filter:drop-shadow(0 2px 2px #0007)}
+#consoleBank .desk-send-jack::before{content:'';position:absolute;inset:-3px -5px}

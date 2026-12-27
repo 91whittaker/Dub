@@ -1657,6 +1657,30 @@ const consoleControls=new Map();
 let consoleKey='',consolePatchSource=null,consolePatchIndex=null,consoleDragPoint=null,consoleCordFrame=0;
 const deskSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');
 deskSvg.classList.add('desk-cords');deskSvg.setAttribute('aria-hidden','true');
+const movingDeskSvg=document.createElementNS(deskSvg.namespaceURI,'svg'),movingDeskPath=document.createElementNS(deskSvg.namespaceURI,'path');
+movingDeskSvg.classList.add('desk-cords','desk-drag-cords');movingDeskSvg.setAttribute('aria-hidden','true');movingDeskSvg.append(movingDeskPath);
+movingDeskPath.setAttribute('visibility','hidden');movingDeskPath.setAttribute('stroke-width','4.5');
+let movingDeskFrame=0;
+const consoleCableColor=t=>/^#[0-9a-f]{6}$/i.test(t?.color??'')?t.color:'#148974';
+function deskCordD(a,b){
+ const sag=Math.min(33,9+Math.abs(a[0]-b[0])*.09);
+ return 'M '+a.join(' ')+' C '+a[0]+' '+(a[1]+sag)+' '+b[0]+' '+(b[1]+sag)+' '+b.join(' ');
+}
+function drawMovingDeskCord(){
+ if(!consolePatchSource||!consoleDragPoint){movingDeskPath.setAttribute('visibility','hidden');return;}
+ if(movingDeskFrame)return;
+ movingDeskFrame=requestAnimationFrame(()=>{
+  movingDeskFrame=0;
+  const source=consolePatchSource,point=consoleDragPoint;
+  if(!source||!point){movingDeskPath.setAttribute('visibility','hidden');return;}
+  const view=consoleControls.get(source.id),jack=consolePatchIndex===null?view?.patch:view?.sendButtons[consolePatchIndex]?.sendJack;
+  const a=deskJackCoords(jack),box=movingDeskSvg.getBoundingClientRect();
+  if(!a){movingDeskPath.setAttribute('visibility','hidden');return;}
+  movingDeskPath.setAttribute('d',deskCordD([a[0]-box.left,a[1]-box.top],[point.x-box.left,point.y-box.top]));
+  movingDeskPath.setAttribute('stroke',consoleCableColor(source));movingDeskPath.setAttribute('visibility','visible');
+ });
+}
+
 const deskScroll=E('div','muse-desk-scroll'),deskChassis=E('div','muse-console');
 const deskHeader=E('div','muse-io');deskHeader.setAttribute('aria-hidden','true');
 const ioLeft=E('div','muse-io-group'),ioRight=E('div','muse-io-group'),plate=E('div','muse-plate');
@@ -1666,7 +1690,7 @@ maker.textContent='WHO GOT BARZ';gold.textContent='MIX STAGE';model.append('DUB 
 const leds=E('span','muse-io-leds'),power=E('i','muse-led muse-on-green');
 leds.append(power);ioRight.append(leds);deskHeader.append(ioLeft,plate,ioRight);
 for(const corner of ['tl','tr','bl','br']){const screw=E('i','muse-screw muse-'+corner);screw.setAttribute('aria-hidden','true');deskChassis.append(screw);}
-consoleBank.before(deskScroll);deskScroll.append(deskChassis);deskChassis.append(deskHeader,consoleTransport,deskSvg,consoleBank);
+consoleBank.before(deskScroll);deskScroll.append(deskChassis);deskChassis.append(deskHeader,consoleTransport,deskSvg,movingDeskSvg,consoleBank);
 const auxOnDesk=control('+ Aux Return','Add an aux return for patching',()=>nameAuxReturn(aux=>{
  syncRouting();draw();scheduleLocalRecovery();status(aux.name+' ready for patching');
 }));
@@ -1684,7 +1708,7 @@ function drawDeskCords(){
   const pending=document.createDocumentFragment();
   const wire=(a,b,color)=>{
    if(!a||!b)return;
-   const sag=Math.min(32,9+Math.abs(a[0]-b[0])*.09),path='M '+a.join(' ')+' C '+a[0]+' '+(a[1]+sag)+' '+b[0]+' '+(b[1]+sag)+' '+b.join(' ');
+   const path=deskCordD(a,b);
    for(const [stroke,w,opacity,shift] of [['#34343a',6,'.36',2],[color,4,'1',0],['#fff',1,'.55',-1]]){
     const el=document.createElementNS(deskSvg.namespaceURI,'path');el.setAttribute('d',path);el.setAttribute('stroke',stroke);el.setAttribute('stroke-width',w);el.setAttribute('opacity',opacity);el.setAttribute('transform','translate(0 '+shift+')');pending.append(el);
    }
@@ -1693,22 +1717,17 @@ function drawDeskCords(){
   for(const {t,patch,sendButtons} of all){
    const from=midpoint(patch);if(!from)continue;
    const target=t.output||'main',dest=consoleControls.get(target)?.jack,to=midpoint(dest);
-   if(to&&(visibleJack(patch)||visibleJack(dest))&&count++<48)wire(from,to,t.color||'#c2752a');
+   if(to&&(visibleJack(patch)||visibleJack(dest))&&count++<48)wire(from,to,consoleCableColor(t));
    for(const [i,send] of (t.sends||[]).entries()){
     const dest=consoleControls.get(send.target)?.jack,origin=sendButtons?.[i]?.sendJack,input=midpoint(dest);
-    if(origin&&input&&(visibleJack(origin)||visibleJack(dest))&&count++<48)wire(midpoint(origin),input,'#30a2a1');
+    if(origin&&input&&(visibleJack(origin)||visibleJack(dest))&&count++<48)wire(midpoint(origin),input,consoleCableColor(t));
    }
 
   }
-  if(consolePatchSource&&consoleDragPoint){
-   const view=consoleControls.get(consolePatchSource.id),source=consolePatchIndex===null?view?.patch:view?.sendButtons[consolePatchIndex]?.sendJack;
-   wire(midpoint(source),[consoleDragPoint.x-box.left,consoleDragPoint.y-box.top],consolePatchIndex===null?'#24262c':'#30a2a1');
-  }
-
   deskSvg.replaceChildren(pending);
  });
 }
-deskScroll.addEventListener('scroll',drawDeskCords,{passive:true});
+deskScroll.addEventListener('scroll',()=>{drawDeskCords();drawMovingDeskCord();},{passive:true});
 new ResizeObserver(drawDeskCords).observe(consoleBank);
 const patchToast=E('div','desk-patch-toast');patchToast.setAttribute('role','status');patchToast.hidden=true;
 consolePanel.append(patchToast);
@@ -1727,7 +1746,7 @@ function paintConsolePatch(){
   patch.setAttribute('aria-pressed',String(consolePatchSource===t&&consolePatchIndex===null));
   patch.title='OUT · '+(t.output==='none'?'No Output':routingData().find(b=>b.id===t.output)?.name||mainStrip.name);
  }
- drawDeskCords();
+ drawDeskCords();drawMovingDeskCord();
 }
 function trackOutputChoices(t){
  const strips=routingData();
@@ -1766,7 +1785,10 @@ function scrollDeskDuringPatch(){
   const b=deskScroll.getBoundingClientRect(),x=consoleDragPoint.x;
   if(x>b.right-38)deskScroll.scrollLeft+=Math.min(24,Math.max(0,(x-b.right+38)*.55));
   else if(x<b.left+38)deskScroll.scrollLeft-=Math.min(24,Math.max(0,(b.left+38-x)*.55));
-  drawDeskCords();deskDragScroll=requestAnimationFrame(tick);
+  const y=consoleDragPoint.y;
+  if(y>b.bottom-24&&y<=b.bottom+16)deskScroll.scrollTop+=Math.min(12,Math.max(0,(y-b.bottom+24)*.4));
+  else if(y<b.top+24&&y>=b.top-16)deskScroll.scrollTop-=Math.min(12,Math.max(0,(b.top+24-y)*.4));
+  deskDragScroll=requestAnimationFrame(tick);
  }
  deskDragScroll=requestAnimationFrame(tick);
 }
@@ -1783,20 +1805,23 @@ function wireConsolePatch(plug,t,index=null){
  let held=null,swallow=false;
  plug.addEventListener('pointerdown',e=>{
   if(e.button!==0||!e.isPrimary)return;
-  swallow=false;held={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false};
+  swallow=false;held={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false,slop:e.pointerType==='touch'?4:7};
   plug.setPointerCapture(e.pointerId);
  });
  plug.addEventListener('pointermove',e=>{
   if(held?.id!==e.pointerId)return;
-  if(!held.drag&&Math.hypot(e.clientX-held.x,e.clientY-held.y)>=7){
+  if(!held.drag&&Math.hypot(e.clientX-held.x,e.clientY-held.y)>=held.slop){
    held.drag=true;consolePatchSource=t;consolePatchIndex=index;paintConsolePatch();
   }
-  if(held.drag){consoleDragPoint={x:e.clientX,y:e.clientY};drawDeskCords();scrollDeskDuringPatch();}
+  if(held.drag){
+   const points=e.getCoalescedEvents?.(),p=points?.at(-1)??e;
+   consoleDragPoint={x:p.clientX,y:p.clientY};drawMovingDeskCord();scrollDeskDuringPatch();
+  }
  });
  const end=(e,commit)=>{
   if(held?.id!==e.pointerId)return;
   if(held.drag){
-   swallow=true;consoleDragPoint=null;
+   swallow=true;consoleDragPoint=null;drawMovingDeskCord();
    const jack=commit&&document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-console-input]');
    if(!jack||!patchArmedConsoleInput(t,jack.dataset.consoleInput,index)){
     consolePatchSource=null;consolePatchIndex=null;paintConsolePatch();
