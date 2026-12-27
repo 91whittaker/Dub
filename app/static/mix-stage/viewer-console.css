@@ -526,3 +526,14 @@
  padding:6px 10px;border:1px solid #506070;border-radius:5px;color:#f0f4f8;background:#313e4c;
  box-shadow:0 3px 10px #0006;pointer-events:none;font:700 12px system-ui,sans-serif;
 }
+/* Console switch lamps: red is Mute, yellow is Solo. */
+.muse-console #consoleBank .console-mix-switches .muse-mute[aria-pressed=true]{
+ color:#fff5f3;border-color:#981c32;text-shadow:none;
+ background:radial-gradient(circle 3px at 50% 6px,#ffd0c5 96%,transparent),linear-gradient(#ef5469,#be1735 68%,#8f142b);
+ box-shadow:0 0 8px #ec405c88,inset 0 1px #ffffff9d,0 2px 3px #0005;
+}
+.muse-console #consoleBank .console-mix-switches .muse-solo[aria-pressed=true]{
+ color:#291e06;border-color:#a98219;text-shadow:none;
+ background:radial-gradient(circle 3px at 50% 6px,#fff8be 96%,transparent),linear-gradient(#ffe76b,#f6c632 67%,#d69a16);
+ box-shadow:0 0 8px #ffd5488e,inset 0 1px #fff9,0 2px 3px #0005;
+}
