@@ -671,7 +671,7 @@ main{padding-bottom:0}
 #settingsTemplates p,#templateMessage{font-size:13px;line-height:1.4}
 /* Stretch only the timeline preview during a pinch; keep its touch targets
    mounted and leave the track headers and browser viewport at their size. */
-#scroll[data-timeline-pinch] :is(#ticks,.lane[data-track]){
+#scroll[data-timeline-pinch] :is(#ticks,.lane[data-pinch-lane]){
  transform-origin:left center;transform:scaleX(var(--timeline-pinch-scale,1))
 }
 

@@ -39,11 +39,12 @@ export async function writeLocalSession(id,name,blob,details=null){
 export async function readLocalSession(id){
  const conn=await db();return new Promise((resolve,reject)=>{
   const tx=conn.transaction(['projects','media'],'readonly'),store=tx.objectStore('media'),meta=tx.objectStore('projects').get(id);
-  let file,parts;
+  let file,parts,source;
   meta.onsuccess=()=>{
    const row=meta.result;
    if(row?.draft&&row.draftHeader instanceof Blob&&Array.isArray(row.draftMedia))
     parts=row.draftMedia.map(key=>store.get(key));
+   else if(row?.draft&&row.queuedZip===id+'/source')source=store.get(row.queuedZip);
    else if(row)file=store.get(id);
   };
   tx.oncomplete=()=>{
@@ -52,6 +53,8 @@ export async function readLocalSession(id){
     const blob=new Blob([row.draftHeader,...parts.map(r=>r.result)],{type:'application/octet-stream'});
     recoveredIdentity.set(blob,row.draftMedia);
     resolve({row,blob});
+   }else if(row?.draft&&source?.result instanceof Blob){
+    const queuedZip=new File([source.result],row.queuedName??'Trackouts.zip',{type:'application/zip'});resolve({row,queuedZip});
    }else if(!row||!(file?.result instanceof Blob))reject(Error('That session is missing from this browser.'));
    else resolve({row,blob:file.result});
   };
@@ -107,6 +110,20 @@ export function resetLocalDraftId(){
  draftId=null;try{sessionStorage.removeItem('dub-local-draft-id');}catch{}
  return localDraftId();
 }
+export async function stageLocalZipRecovery(id,file,details=null){
+ if(typeof id!=='string'||!id.startsWith('draft:')||!(file instanceof Blob)||!file.size)throw Error('Invalid archive for draft recovery.');
+ const conn=await db(),now=Date.now(),key=id+'/source';
+ return new Promise((resolve,reject)=>{
+  const tx=conn.transaction(['projects','media'],'readwrite'),projects=tx.objectStore('projects'),media=tx.objectStore('media');let saved=null;
+  tx.oncomplete=()=>resolve(saved);tx.onabort=()=>reject(tx.error??Error('Archive recovery copy was not saved.'));
+  const previous=projects.get(id);
+  previous.onsuccess=()=>{
+   if(previous.result?.draftHeader||previous.result&&!previous.result.draft)return;
+   saved={id,name:'Unsaved Session',saved:now,recent:now,bytes:file.size,...sessionDetails(details),draft:true,queuedZip:key,queuedName:String(file.name??'Trackouts.zip').slice(0,260)};
+   media.put(file,key);projects.put(saved);
+  };
+ });
+}
 export async function writeLocalDraft(id,name,setup,tracks,timing,details=null){
  if(typeof id!=='string'||!id.startsWith('draft:'))throw Error('Invalid recovery draft ID.');
  const title=templateName(name)||'Untitled session',snapshot=sessionParts(title,setup,tracks,timing,details,null);
@@ -125,6 +142,7 @@ export async function writeLocalDraft(id,name,setup,tracks,timing,details=null){
   const previous=projects.get(id);
   previous.onsuccess=()=>{
    if(previous.result&&!previous.result.draft){tx.abort();return;}
+   if(previous.result?.queuedZip===id+'/source')media.delete(id+'/source');
    for(const key of previous.result?.draftMedia??[])if(typeof key==='string'&&key.startsWith(prefix)&&!keep.has(key))media.delete(key);
    draftMedia.forEach((key,i)=>{
     const existing=media.getKey(key);
@@ -140,7 +158,7 @@ export async function clearLocalDraft(id){
   const tx=conn.transaction(['projects','media'],'readwrite'),projects=tx.objectStore('projects'),media=tx.objectStore('media');
   tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error??Error('Draft was not removed.'));
   const old=projects.get(id);
-  old.onsuccess=()=>{if(old.result?.draft===true){for(const key of old.result.draftMedia??[])if(typeof key==='string'&&key.startsWith(id+'/'))media.delete(key);projects.delete(id);}};
+  old.onsuccess=()=>{if(old.result?.draft===true){if(old.result.queuedZip===id+'/source')media.delete(id+'/source');for(const key of old.result.draftMedia??[])if(typeof key==='string'&&key.startsWith(id+'/'))media.delete(key);projects.delete(id);}};
  });
 }
 export async function packSessionCompact(name,setup,tracks,timing,details=null,onProgress=()=>{}){
@@ -182,7 +200,7 @@ async function sessionMetadata(file){
  return {m,size};
 }
 export async function sessionCatalogEntry(id){
- const {blob}=await readLocalSession(id),{m}=await sessionMetadata(blob);
+ const {row,blob}=await readLocalSession(id);if(!blob)return sessionDetails(row,row?.trackCount);const {m}=await sessionMetadata(blob);
  return sessionDetails(m.details,m.setup?.tracks?.length);
 }
 export async function unpackSession(file,{decode=null,metadataOnly=false}={}){
