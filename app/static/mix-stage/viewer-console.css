@@ -528,9 +528,9 @@
  box-shadow:0 0 8px #ec405c88,inset 0 1px #ffffff9d,0 2px 3px #0005;
 }
 .muse-console #consoleBank .console-mix-switches .muse-solo[aria-pressed=true]{
- color:#291e06;border-color:#a98219;text-shadow:none;
- background:radial-gradient(circle 3px at 50% 6px,#fff8be 96%,transparent),linear-gradient(#ffe76b,#f6c632 67%,#d69a16);
- box-shadow:0 0 8px #ffd5488e,inset 0 1px #fff9,0 2px 3px #0005;
+ color:#262400;border-color:#928b00;text-shadow:none;
+ background:radial-gradient(circle 3px at 50% 6px,#ffffce 96%,transparent),#fff200;
+ box-shadow:0 0 8px #fff20078,inset 0 1px #fff9,0 2px 3px #0005;
 }
 
 /* One strip grid for channels, aux returns and Master. Names never change the face geometry. */
