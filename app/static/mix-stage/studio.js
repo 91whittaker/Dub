@@ -403,7 +403,27 @@ async function init(forMic=false){
 }
 function newTrack(name,format='auto'){const t={format,...stripData(++id,name||'Track '+(tracks.length+1),'track'),color:palette[tracks.length%palette.length],clips:[],gain:1,pan:0,mute:false,solo:false,arm:false};tracks.push(t);if(router)router.rebuild(routingData());return t}
 function trackNode(t){if(nodes.has(t.id))return nodes.get(t.id);const route=router.node(t),gain=route.output,tap=audio.createGain(),splitter=audio.createChannelSplitter(2);tap.channelCount=2;tap.channelCountMode='explicit';gain.gain.value=validGain(t);route.post.connect(tap);tap.connect(splitter);const meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=8192;splitter.connect(a,i);return a});const n={gain,meters,pan:route.pan,input:route.input};nodes.set(t.id,n);return n}
-function toggleMix(t,k){t[k]=!t[k];for(const u of tracks)if(nodes.has(u.id))trackNode(u).gain.gain.setTargetAtTime(validGain(u),audio.currentTime,.012);draw()}
+let mixOverviewTimer=0;
+function mixSwitch(t,k){
+ const button=control(k==='solo'?'S':'M',(k==='solo'?'Solo ':'Mute ')+t.name,()=>toggleMix(t,k));
+ button.dataset.mixTrack=t.id;button.dataset.mixAction=k;
+ button.setAttribute('aria-pressed',String(t[k]));return button;
+}
+function toggleMix(t,k){
+ const before=t[k],wasSolo=tracks.some(u=>u.solo);
+ t[k]=!before;
+ const nowSolo=tracks.some(u=>u.solo),time=audio?.currentTime??0;
+ for(const u of tracks){
+  const node=nodes.get(u.id); if(!node)continue;
+  const prevMute=u===t&&k==='mute'?before:u.mute,prevSolo=u===t&&k==='solo'?before:u.solo;
+  const previous=prevMute||(wasSolo&&!prevSolo)?0:u.gain;
+  const next=u.mute||(nowSolo&&!u.solo)?0:u.gain;
+  // A brief smooth ramp avoids clicks without waiting for a full UI redraw.
+  if(next!==previous)node.gain.gain.setTargetAtTime(next,time,.0025);
+ }
+ for(const button of document.querySelectorAll('[data-mix-track="'+t.id+'"][data-mix-action="'+k+'"]'))button.setAttribute('aria-pressed',String(t[k]));
+ clearTimeout(mixOverviewTimer);mixOverviewTimer=setTimeout(queueMasterOverview,85);
+}
 function disposeVoice(v,when,fade=0){
  if(!v)return;
  try{if(fade){v.g.gain.cancelScheduledValues(when);v.g.gain.setValueAtTime(1,when);v.g.gain.linearRampToValueAtTime(0,when+fade);}
@@ -635,7 +655,7 @@ function draw(){
    name.hidden=true;nameLabel.hidden=false;renderViewerStrip();
   };
   name.onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();if(e.key==='Escape')name.value=t.name;name.blur();left.focus();}};
-  const m=control('M','Mute '+t.name,()=>toggleMix(t,'mute')),s=control('S','Solo '+t.name,()=>toggleMix(t,'solo'));
+  const m=mixSwitch(t,'mute'),s=mixSwitch(t,'solo');
   const a=control('R',(t.arm?'Disarm ':'Arm ')+t.name,()=>{void armTrack(t)});a.classList.add('record');
   for(const [btn,on] of [[m,t.mute],[s,t.solo],[a,t.arm]])btn.setAttribute('aria-pressed',on);
   const pan=rotary(t,'Pan',-100,100,1,()=>Math.round(t.pan*100),v=>v===0?'C':Math.abs(v)+(v<0?' L':' R'),v=>{t.pan=v/100;if(nodes.has(t.id))router.setPan(t.id,t.pan);queueMasterOverview()},0);
@@ -1357,8 +1377,8 @@ function renderMixerConsole(){
    },0):null;
    if(pan)switches.append(pan);
    const mix=E('div','console-mix-switches');
-   const mute=isTrack?control('M','Mute '+t.name,()=>toggleMix(t,'mute')):null;
-   const solo=isTrack?control('S','Solo '+t.name,()=>toggleMix(t,'solo')):null;
+   const mute=isTrack?mixSwitch(t,'mute'):null;
+   const solo=isTrack?mixSwitch(t,'solo'):null;
    if(mute)mix.append(mute,solo);
    else{const tag=E('span');tag.textContent=isMaster?'MAIN OUT':channelTag(t);mix.append(tag);}
    switches.append(mix);
