@@ -1677,7 +1677,10 @@ function drawMovingDeskCord(){
   const a=deskJackCoords(jack),box=movingDeskSvg.getBoundingClientRect();
   if(!a){movingDeskPath.setAttribute('visibility','hidden');return;}
   movingDeskPath.setAttribute('d',deskCordD([a[0]-box.left,a[1]-box.top],[point.x-box.left,point.y-box.top]));
-  movingDeskPath.setAttribute('stroke',consoleCableColor(source));movingDeskPath.setAttribute('visibility','visible');
+  movingDeskPath.setAttribute('stroke',consoleCableColor(source));
+  if(consolePatchIndex===null)movingDeskPath.removeAttribute('stroke-dasharray');
+  else movingDeskPath.setAttribute('stroke-dasharray','7 5');
+  movingDeskPath.setAttribute('visibility','visible');
  });
 }
 
@@ -1706,11 +1709,11 @@ function drawDeskCords(){
   const midpoint=node=>{const p=deskJackCoords(node);return p?[p[0]-box.left,p[1]-box.top]:null;};
   const visibleJack=node=>{const p=deskJackCoords(node);return p&&p[0]>=visible.left-32&&p[0]<=visible.right+32;};
   const pending=document.createDocumentFragment();
-  const wire=(a,b,color)=>{
+  const wire=(a,b,color,isSend=false)=>{
    if(!a||!b)return;
    const path=deskCordD(a,b);
    for(const [stroke,w,opacity,shift] of [['#34343a',6,'.36',2],[color,4,'1',0],['#fff',1,'.55',-1]]){
-    const el=document.createElementNS(deskSvg.namespaceURI,'path');el.setAttribute('d',path);el.setAttribute('stroke',stroke);el.setAttribute('stroke-width',w);el.setAttribute('opacity',opacity);el.setAttribute('transform','translate(0 '+shift+')');pending.append(el);
+    const el=document.createElementNS(deskSvg.namespaceURI,'path');el.setAttribute('d',path);el.setAttribute('stroke',stroke);el.setAttribute('stroke-width',isSend?Math.max(1,w-1):w);if(isSend)el.setAttribute('stroke-dasharray','7 5');el.setAttribute('opacity',opacity);el.setAttribute('transform','translate(0 '+shift+')');pending.append(el);
    }
   };
   const all=[...consoleControls.values()];let count=0;
@@ -1720,7 +1723,7 @@ function drawDeskCords(){
    if(to&&(visibleJack(patch)||visibleJack(dest))&&count++<48)wire(from,to,consoleCableColor(t));
    for(const [i,send] of (t.sends||[]).entries()){
     const dest=consoleControls.get(send.target)?.jack,origin=sendButtons?.[i]?.sendJack,input=midpoint(dest);
-    if(origin&&input&&(visibleJack(origin)||visibleJack(dest))&&count++<48)wire(midpoint(origin),input,consoleCableColor(t));
+    if(origin&&input&&(visibleJack(origin)||visibleJack(dest))&&count++<48)wire(midpoint(origin),input,consoleCableColor(t),true);
    }
 
   }
@@ -1740,17 +1743,22 @@ function showPatchFeedback(id){
 }
 function paintConsolePatch(){
  for(const {t,patch,sendButtons,jack} of consoleControls.values()){
-  if(jack)jack.classList.toggle('desk-send-target',consolePatchIndex!==null&&t.kind==='aux'&&canRouteAuxSend(consolePatchSource,t,routingData()));
+  if(jack){
+   jack.classList.toggle('desk-send-target',consolePatchIndex!==null&&t.kind==='aux'&&canRouteAuxSend(consolePatchSource,t,routingData()));
+   const source=consolePatchSource;
+   jack.classList.toggle('desk-output-target',consolePatchIndex===null&&!!source&&(t.id==='main'||t.kind==='bus'||t.kind==='track'&&canRouteTrackOutput(source.id,t.id,routingData())));
+  }
   for(const [i,{sendJack}] of sendButtons.entries())sendJack.setAttribute('aria-pressed',String(consolePatchSource===t&&consolePatchIndex===i));
   if(!patch)continue;
   patch.setAttribute('aria-pressed',String(consolePatchSource===t&&consolePatchIndex===null));
-  patch.title='OUT · '+(t.output==='none'?'No Output':routingData().find(b=>b.id===t.output)?.name||mainStrip.name);
+  patch.title='OUT · '+(t.output==='none'?'No Output':outputChannelName(routingData().find(b=>b.id===t.output)||mainStrip));
  }
  drawDeskCords();drawMovingDeskCord();
 }
+const outputChannelName=channel=>channel.id==='main'&&channel.name==='Main Master'?'Master':channel.name;
 function trackOutputChoices(t){
  const strips=routingData();
- return [['main',mainStrip.name],...buses.map(b=>[String(b.id),b.name]),...tracks.filter(d=>canRouteTrackOutput(t.id,d.id,strips)).map(d=>[String(d.id),d.name]),['none','No Output']];
+ return [['main',outputChannelName(mainStrip)],...buses.map(b=>[String(b.id),b.name]),...tracks.filter(d=>canRouteTrackOutput(t.id,d.id,strips)).map(d=>[String(d.id),d.name]),['none','No Output']];
 }
 function setTrackOutput(t,value){
  if(!editOK()||!routingData().includes(t))return false;
@@ -1763,19 +1771,12 @@ function setTrackOutput(t,value){
 function patchConsoleOutput(t,dest){
  if(!editOK()||!t||!routingData().includes(t)||!['track','aux'].includes(t.kind))return false;
  const target=routingData().find(c=>String(c.id)===String(dest));if(!target)return false;
- dest=target.id;const aux=target.kind==='aux'?target:null;
- if(aux){
-  if(!canRouteAuxSend(t.id,aux.id,routingData())){showPatchFeedback(aux.id);return false;}
-  const pick=t.sends.find(s=>s.target===dest)||t.sends.find(s=>!s.target);
-  if(!pick){status('No free send on '+t.name);return false;}
-  pick.target=dest;
- }else{
-  if(target.kind==='track'){if(!canRouteTrackOutput(t.id,dest,routingData())){showPatchFeedback(dest);return false;}}
-  else if(dest!=='main'&&target.kind!=='bus')return false;
-  t.output=dest;
- }
- consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;syncRouting();draw();scheduleLocalRecovery();
- status(t.name+(aux?' send → ':' → ')+(aux?.name||target.name));return true;
+ dest=target.id;
+ if(target.kind==='aux'){status('Use a Send jack to patch into an Aux Return.');return false;}
+ if(target.kind==='track'){if(!canRouteTrackOutput(t.id,dest,routingData())){showPatchFeedback(dest);return false;}}
+ else if(dest!=='main'&&target.kind!=='bus')return false;
+ t.output=dest;consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;syncRouting();draw();scheduleLocalRecovery();
+ status(t.name+' OUT → '+outputChannelName(target));return true;
 }
 let deskDragScroll=0;
 function scrollDeskDuringPatch(){

@@ -589,3 +589,5 @@
 #consoleBank .desk-send-jack::before{content:'';position:absolute;inset:-3px -5px}
 /* Taps still use the jack; wire drops also accept its label and nearby pixels. */
 .muse-console #consoleBank .desk-jack-wrap.desk-jack-in{width:min(70px,95%);justify-content:center}
+#consoleBank .desk-jack.desk-output-target{outline:2px solid #4191c4;outline-offset:2px}
+#consoleBank .desk-jack.desk-send-target{outline-style:dashed}
