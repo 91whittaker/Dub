@@ -2515,7 +2515,7 @@ $('rulerMode').value=rulerMode;
 $('rulerMode').onchange=()=>{rulerMode=$('rulerMode').value==='time'?'time':'bars';try{localStorage.setItem('mix-stage-ruler',rulerMode)}catch{}draw()};
 $('snap').title='Snap seeks and clip moves to the nearest musical beat in either ruler view';
 $('finish').value=document.documentElement.dataset.finish==='pearl'?'pearl':'glass';
-$('finish').onchange=()=>{const v=$('finish').value==='pearl'?'pearl':'glass';document.documentElement.dataset.finish=v;try{localStorage.setItem('mix-stage-finish',v)}catch{}draw()};
+$('finish').onchange=()=>{const v=$('finish').value==='pearl'?'pearl':'glass';document.documentElement.dataset.finish=v;try{localStorage.setItem('mix-stage-finish',v)}catch{}applyMasterPaletteForFinish();draw()};
 $('split').onclick=splitClip;$('copy').onclick=()=>copyClip(false);$('cut').onclick=()=>copyClip(true);$('paste').onclick=pasteClip;$('del').onclick=deleteClip;$('undo').onclick=()=>stepHistory(true);$('redo').onclick=()=>stepHistory(false);
 $('zoomOut').onclick=()=>zoomBy(-1);$('zoomIn').onclick=()=>zoomBy(1);$('zoomFit').onclick=()=>{fitView=true;$('scroll').scrollLeft=0;draw()};
 const boxScroll=$('scroll');
@@ -2760,9 +2760,21 @@ setAudioMode('playback');
 addEventListener('pageshow',()=>{if(!micActive()&&!micLoading){try{if(navigator.audioSession)navigator.audioSession.type='auto';}catch{}setAudioMode('playback');}});
 
 const masterSpecPalette=$('masterSpecPalette');
-try{const value=localStorage.getItem('dub-master-spec-palette');if([...masterSpecPalette.options].some(o=>o.value===value))masterSpecPalette.value=value;}catch{}
-masterSpectrogram.setPalette(masterSpecPalette.value);
-masterSpecPalette.onchange=()=>{masterSpectrogram.setPalette(masterSpecPalette.value);try{localStorage.setItem('dub-master-spec-palette',masterSpecPalette.value);}catch{}paint();};
+function applyMasterPaletteForFinish(){
+ const pearl=document.documentElement.dataset.finish==='pearl';
+ let value=pearl?'blue':'warm';
+ if(pearl)try{
+  const saved=localStorage.getItem('dub-master-spec-palette-pearl')??localStorage.getItem('dub-master-spec-palette');
+  if([...masterSpecPalette.options].some(o=>o.value===saved))value=saved;
+ }catch{}
+ masterSpecPalette.value=value;masterSpectrogram.setPalette(value);
+}
+applyMasterPaletteForFinish();
+masterSpecPalette.onchange=()=>{
+ masterSpectrogram.setPalette(masterSpecPalette.value);
+ if(document.documentElement.dataset.finish==='pearl')try{localStorage.setItem('dub-master-spec-palette-pearl',masterSpecPalette.value);}catch{}
+ paint();
+};
 let masterOverviewNote='Import audio to build the master spectrogram',overviewTimer,overviewKey='',overviewToken=0,overviewSpan=0,overviewWorker;
 let specCacheWorker=null,specCacheEntries=new Set(),pendingOverview=null,cacheBusy=false,cacheDisabled=false;
 let specMovePreview='',specPreviewAt=0;
