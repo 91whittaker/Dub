@@ -259,6 +259,7 @@ export async function unpackSession(file,{decode=null,metadataOnly=false}={}){
   barOneEstablished:typeof t.barOneEstablished==='boolean'?t.barOneEstablished:null,
   gridOrigin:ok(t.gridOrigin)?t.gridOrigin:0,gridPinned:t.gridPinned===true,gridPinAt:ok(t.gridPinAt)?t.gridPinAt:null,
   followBeat:t.followBeat!==false,userMeterSet:t.userMeterSet===true,snap:t.snap!==false,
+  gridAppliedKind:t.gridAppliedKind==='detected'||t.gridAppliedKind==='alternative'||t.gridAppliedKind==='manual'?t.gridAppliedKind:null,
   editCursor:ok(t.editCursor)?t.editCursor:null,offset:ok(t.offset)?t.offset:0,
   zoom:ok(t.zoom)?t.zoom:92,fitView:t.fitView===true
  }};
