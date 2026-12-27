@@ -821,12 +821,13 @@ function finishSpecScrub(e,commit){
  if(specScrub?.id!==e.pointerId)return;
  const time=commit?specScrub.time:null;
  specScrub=null;
- if(time!==null){
-  // Releasing the navigation scrub cues Play instead of leaving a hidden
-  // running transport that interprets the next Play press as Stop/rewind.
-  if(running)stop();
-  specPin=null;loc(time,true);revealScrubTime(time);
- }else paintTransport();
+ if(time!==null)cueSpecTime(time);else paintTransport();
+}
+function cueSpecTime(time){
+ // Seek a playing transport immediately without changing its Play/Pause
+ // state. The exact last frame of the song has no source audio left.
+ if(running&&sessionTail()>0&&time>=sessionTail()-1e-6)stop();
+ specPin=null;loc(time,true);revealScrubTime(time);
 }
 masterSpecSeek.onpointerup=e=>finishSpecScrub(e,true);
 masterSpecSeek.onpointercancel=masterSpecSeek.onlostpointercapture=e=>finishSpecScrub(e,false);
@@ -834,7 +835,7 @@ masterSpecSeek.onkeydown=e=>{
  if(recording||recStarting||masterSpecSeek.hidden)return;
  const span=Number(masterSpecCanvas.dataset.span),step=e.shiftKey?5:1,t=audiblePosition();
  const next={Home:0,End:span,ArrowLeft:t-step,ArrowRight:t+step,ArrowDown:t-step,ArrowUp:t+step}[e.key];
- if(next===undefined)return;e.preventDefault();e.stopPropagation();specPin=null;const time=limit(next,0,span);if(running)stop();loc(time,true);revealScrubTime(time);
+ if(next===undefined)return;e.preventDefault();e.stopPropagation();cueSpecTime(limit(next,0,span));
 };
 masterSpecZoom.onchange=()=>{specPin=null;paintMasterSpecPlayhead(specScrub?.time??audiblePosition());};
 function paintTransport(frame=performance.now(),now=performance.now()){
