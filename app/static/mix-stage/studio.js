@@ -1884,13 +1884,26 @@ function renderMixerConsole(){
    const sendRack=E('div','desk-sends'),sendLabel=E('div','desk-inserts-label');
    sendLabel.textContent='SENDS';sendRack.setAttribute('role','group');sendRack.setAttribute('aria-label',t.name+' sends');sendRack.append(sendLabel);
    const sendButtons=(isTrack||t.kind==='aux')?Array.from({length:SLOT_COUNT},(_,i)=>{
-    const slot=control('',t.name+' send '+(i+1),()=>showSlot(t,'send',i));
-    slot.type='button';slot.className='desk-send-slot';slot.setAttribute('aria-haspopup','dialog');slot.dataset.consoleSend=String(i);
-    const letter=E('span','desk-send-letter'),value=E('span','desk-send-value');
-    letter.textContent=String.fromCharCode(65+i);slot.append(letter,value);const row=E('div','desk-send-row');
+    const slot=E('select','desk-send-slot');slot.setAttribute('aria-label',t.name+' send '+(i+1)+' destination');slot.dataset.consoleSend=String(i);
+    const letter=E('span','desk-send-letter');letter.textContent=String.fromCharCode(65+i);
+    const level=E('input','desk-inline-send-level');level.type='number';level.min='-60';level.max='0';level.step='.5';level.inputMode='decimal';level.setAttribute('aria-label',t.name+' send '+(i+1)+' level in decibels');
+    const sendControl=E('label','desk-send-select');sendControl.append(letter,slot);
+    slot.onchange=()=>{
+     if(!editOK()){slot.value=t.sends[i]?.target||'';return;}
+     if(!slot.value){
+      t.sends[i].target='';syncRouting();draw();scheduleLocalRecovery();return;
+     }
+     if(!patchArmedConsoleInput(t,slot.value,i))slot.value=t.sends[i]?.target||'';
+    };
+    level.onchange=()=>{
+     const send=t.sends[i];if(!editOK()||!send?.target||!Number.isFinite(level.valueAsNumber)){level.value=send?.db??-18;return;}
+     send.db=limit(Math.round(level.valueAsNumber*2)/2,-60,0);level.value=send.db;
+     syncRouting();renderMixerConsole();scheduleLocalRecovery();
+    };
+    const row=E('div','desk-send-row');
     const sendJack=control('',t.name+' patch Send '+String.fromCharCode(65+i));
     sendJack.type='button';sendJack.className='desk-send-jack';sendJack.title='Drag to an Aux Return input';sendJack.dataset.sendJack=String(i);
-    wireConsolePatch(sendJack,t,i);row.append(slot,sendJack);sendRack.append(row);return {slot,value,sendJack};
+    wireConsolePatch(sendJack,t,i);row.append(sendControl,level,sendJack);sendRack.append(row);return {slot,level,sendJack,row};
    }):[];
    if(!sendButtons.length){sendRack.setAttribute('aria-hidden','true');sendRack.classList.add('desk-sends-spacer');}
    const outputSelect=(isTrack||t.kind==='aux')?selectField('Output',t.output,trackOutputChoices(t),(v,select)=>{
@@ -1948,12 +1961,18 @@ function renderMixerConsole(){
    }
    const out=String(t.output||'main');select.value=choices.some(([id])=>id===out)?out:'main';
   }
-  for(const [i,{slot,value,sendJack}] of sendButtons.entries()){
+  const sendTargets=sendButtons.length?sendChoices(t).filter(([id])=>id!==NEW_AUX):[],sig=JSON.stringify(sendTargets);
+  for(const [i,{slot,level,sendJack,row}] of sendButtons.entries()){
    const item=t.sends[i],target=auxes.find(a=>a.id===item?.target);
-   const title=target?target.name:'Off';
-   if(value.textContent!==title)value.textContent=title;
-   slot.dataset.active=String(!!target);sendJack.dataset.active=slot.dataset.active;
-   slot.title=target?title+' · '+Math.round(item.db*10)/10+' dB':'Assign send '+String.fromCharCode(65+i);
+   if(slot.dataset.choices!==sig){
+    slot.replaceChildren(...sendTargets.map(([id,label])=>{const opt=E('option');opt.value=id;opt.textContent=id?label:'No Send';return opt;}));
+    slot.dataset.choices=sig;
+   }
+   const chosen=target?.id??'';if(slot.value!==chosen)slot.value=chosen;
+   slot.dataset.active=String(!!target);sendJack.dataset.active=slot.dataset.active;row.dataset.active=slot.dataset.active;
+   if(document.activeElement!==level)level.value=item?.db??-18;
+   level.hidden=!target;level.title=(item?.db??-18)+' dB';
+   slot.title=target?target.name:'No Send';
   }
   for(const knob of eqKnobs)knob.refreshLevel();
   fader.refreshLevel?.();pan?.refreshLevel?.();mute?.setAttribute('aria-pressed',String(t.mute));solo?.setAttribute('aria-pressed',String(t.solo));
