@@ -13,7 +13,7 @@ import {listPluginPackages} from './plugin-inventory.js';
 import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=59';
 import {createMasterSpectrogram,spectrogramWindow} from './master-spectrogram.js?v=54';
-import {paintWave} from './waveform.js?v=48';
+import {paintWave,prepareWaveform} from './waveform.js?v=49';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics} from './routing.js?v=30';
 import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=52';
 // Keep browser magnification distinct from the editor's timeline zoom.
@@ -69,8 +69,9 @@ let noticeTimer;
 let statusText='',copyActive=false;
 function renderStatus(){
  const o=$('status'),text=recording?(saving?'Saving recording…':recording.confirmed?'Recording…':'Starting recording…'):
-  importing?'Importing audio…':saving?'Preparing audio…':copyActive?'Making MP3 copy…':statusText||(beatBusy?'Analyzing audio…':running?'Playing…':'Ready');
+  importing?'Importing audio':saving?'Preparing audio…':copyActive?'Making MP3 copy…':statusText||(beatBusy?'Analyzing audio…':running?'Playing…':'Ready');
  if(o.textContent!==text)o.textContent=text;
+ const dots=$('importDots');if(dots.hidden===importing)dots.hidden=!importing;
 }
 function status(s){statusText=s;clearTimeout(noticeTimer);if(s)noticeTimer=setTimeout(()=>{statusText='';renderStatus()},5200);renderStatus();}
 const bpm=()=>Math.min(320,Math.max(30,+$('bpm').value||120));
@@ -170,7 +171,7 @@ function addClipTrimHandles(clip,c,track,wave){
     handle.onpointermove=handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=null;
     if(cancelTouchClipDrag===cancel)cancelTouchClipDrag=null;
     if(handle.hasPointerCapture(id))handle.releasePointerCapture(id);
-    wave.preview=null;resize(c);clip.classList.remove('trimming');queueWaves();
+    wave.preview=null;resize(c);clip.classList.remove('trimming');invalidateFullWaves();
     if(apply&&draft&&editOK()&&(Math.abs(draft.at-c.at)>1e-8||Math.abs(draft.length-clipTime(c))>1e-8)){
      edit(()=>{Object.assign(c,{at:draft.at,from:draft.from,length:draft.length});active=track.id;setSelection([clipId(c)]);},'Clip '+side+' trimmed');
     }
@@ -181,7 +182,7 @@ function addClipTrimHandles(clip,c,track,wave){
     if(!draft&&Math.abs(dx)<3)return;
     const raw=at+dx/scale;
     draft=clipTrimDraft(c,side,v.altKey?raw:quantize(raw));
-    clip.classList.add('trimming');wave.preview=draft;resize(draft);queueWaves();v.preventDefault();
+    clip.classList.add('trimming');wave.preview=draft;resize(draft);invalidateFullWaves();v.preventDefault();
    }
    if(e.pointerType!=='mouse')cancelTouchClipDrag=cancel;
    handle.setPointerCapture(id);
@@ -281,21 +282,38 @@ function trackBeat(t,practiceTime=null,animate=running){
  holder.classList.toggle('downstrike',moving&&active===0);
  return state;
 }
+let fullWaveCursor=0;
 function refreshWaves(){
- const sc=$('scroll');waveFrame=0;
+ const sc=$('scroll');waveFrame=0;const start=performance.now(),scale=px();
+ const maxPixels=waveItems.length>=150?384:waveItems.length>=40?768:2048;
+ for(;fullWaveCursor<waveItems.length;fullWaveCursor++){
+  const {cv,c:original,color,preview}=waveItems[fullWaveCursor],c=preview??original;
+  if(c.midi)continue;
+  const w=Math.max(2,clipTime(c)*scale),key=[w,sourceTime(c),clipTime(c),color,devicePixelRatio||1,maxPixels].join('|');
+  if(cv.dataset.tile!==key){
+   cv.hidden=false;
+   paintWave(cv,c.buffer,sourceTime(c),clipTime(c),w,0,w,color,maxPixels);
+   cv.dataset.tile=key;cv.dataset.fullWave='true';
+  }
+  if(performance.now()-start>7){fullWaveCursor++;queueWaves();return;}
+ }
  const box=sc.getBoundingClientRect(),minimum=box.left+trackWidth(),maximum=minimum+Math.max(0,sc.clientWidth-trackWidth());
  const pinchScale=timelineTouchPair?.zoom!=null?(timelineTouchPair.zoom/bar())/timelineTouchPair.scale:1;
  for(const {el,cv,c:original,color,preview} of waveItems){
+  if(!original.midi)continue;
   const c=preview??original,rect=el.getBoundingClientRect();if(rect.bottom<box.top||rect.top>box.bottom)continue;
-  // Viewport deltas are transformed during a pinch, but canvas tiles use
-  // clip-local coordinates. Using screen pixels twice displaces the wave.
   const width=rect.width/pinchScale,left=Math.max(0,Math.floor((minimum-rect.left)/pinchScale)),right=Math.min(width,Math.ceil((maximum-rect.left)/pinchScale));
   if(right<=left){cv.hidden=true;continue;}
-  cv.hidden=false;
-  const key=width+'|'+left+'|'+right+'|'+color+'|'+(devicePixelRatio||1);
-  if(cv.dataset.tile!==key){if(c.midi)paintMidi(cv,c.midi,sourceTime(c),clipTime(c),width,left,right,color);else paintWave(cv,c.buffer,sourceTime(c),clipTime(c),width,left,right,color);cv.dataset.tile=key;}
+  cv.hidden=false;const key=width+'|'+left+'|'+right+'|'+color+'|'+(devicePixelRatio||1);
+  if(cv.dataset.tile!==key){paintMidi(cv,c.midi,sourceTime(c),clipTime(c),width,left,right,color);cv.dataset.tile=key;}
  }
 }
+function invalidateFullWaves(){fullWaveCursor=0;queueWaves();}
+async function finishImportWaves(){
+ // Keep the import state animated while painting batches for offscreen rows.
+ while(fullWaveCursor<waveItems.length){queueWaves();await new Promise(requestAnimationFrame);}
+}
+
 function queueWaves(){if(!waveFrame)waveFrame=requestAnimationFrame(refreshWaves)}
 
 
@@ -383,6 +401,10 @@ async function init(forMic=false){
  setAudioMode(forMic||micLoading||micActive()?'play-and-record':'playback');
  if(!audio){
   const ctx=new AudioContext({latencyHint:'interactive'});audio=ctx;
+  ctx.addEventListener('statechange',()=>{
+   if(audio!==ctx||ctx.state==='running'||!running||recording)return;
+   stop();status('Audio was interrupted. Tap Play to resume.');
+  });
   // Keep the gesture-driven resume ahead of any asynchronous worklet load.
   void ctx.resume().catch(()=>{});
   audioSetup=(async()=>{
@@ -402,7 +424,7 @@ async function init(forMic=false){
   return audio;
  }finally{clearTimeout(timeout);}
 }
-function newTrack(name,format='auto'){const t={format,...stripData(++id,name||'Track '+(tracks.length+1),'track'),color:palette[tracks.length%palette.length],clips:[],gain:1,pan:0,mute:false,solo:false,arm:false};tracks.push(t);if(router)router.rebuild(routingData());return t}
+function newTrack(name,format='auto'){const t={format,...stripData(++id,name||'Track '+(tracks.length+1),'track'),color:palette[tracks.length%palette.length],clips:[],gain:1,pan:0,mute:false,solo:false,arm:false};tracks.push(t);if(router&&!importing)router.rebuild(routingData());return t}
 function trackNode(t){if(nodes.has(t.id))return nodes.get(t.id);const route=router.node(t),gain=route.output,tap=audio.createGain(),splitter=audio.createChannelSplitter(2);tap.channelCount=2;tap.channelCountMode='explicit';gain.gain.value=validGain(t);route.post.connect(tap);tap.connect(splitter);const meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=8192;splitter.connect(a,i);return a});const n={gain,meters,pan:route.pan,input:route.input};nodes.set(t.id,n);return n}
 let mixOverviewTimer=0;
 function mixSwitch(t,k){
@@ -489,7 +511,7 @@ function trackDropTarget(x,y){
 function choose(t){if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
 let homeViewPending=false,specCue=false,specFollow=false;
 function loc(t,fromSpec=false){viewerEpoch++;homeViewPending=false;specCue=specFollow=fromSpec;offset=limit(t,0,end());if(running){engine(offset);paintTransport();}paint()}
-function stop(){playGeneration++;homeViewPending=false;recWanted++;recStarting=false;if(!recording)micPending?.cancel();if(running)offset=audiblePosition();running=false;metroPractice=null;ringingTail=false;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;worklet.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint()}
+function stop(){playGeneration++;homeViewPending=false;recWanted++;recStarting=false;if(!recording)micPending?.cancel();if(running)offset=audiblePosition();running=false;metroPractice=null;ringingTail=false;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;worklet.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(heavyOverviewDeferred)queueMasterOverview()}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
 }
@@ -624,7 +646,7 @@ function draw(){
   flag.dataset.time=String(gridPinAt);flag.setAttribute('role','img');flag.setAttribute('aria-label','Grid anchor at '+clockTime(gridPinAt,3));ticks.append(flag);
  }
  const h=E('div','head');ticks.append(h);headBars.push(h);appendEditMarker(ticks);
- const wrap=$('tracks');trackHeaderDrag?.cancel();wrap.replaceChildren();waveItems=[];
+ const wrap=$('tracks');trackHeaderDrag?.cancel();wrap.replaceChildren();waveItems=[];fullWaveCursor=0;
  for(const t of tracks){
   const row=E('div','row');row.id='track-'+t.id;if(t.format==='midi')row.dataset.midiTrack='true';const left=E('div','track'+(active===t.id?' sel':'')), mix=E('div','mix'), name=E('input'), nameLabel=E('span','track-name-label');
   const selectTrack=()=>{
@@ -893,7 +915,17 @@ function clipPlayhead(sc=$('scroll')){
  if(sc.hasAttribute('data-edit-cursor-offscreen')!==editHidden)sc.toggleAttribute('data-edit-cursor-offscreen',editHidden);
 }
 function transportFrame(frame){const now=performance.now();paintMetroMotion(now);if(running||metroPractice!==null)paintTransport(frame,now);requestAnimationFrame(transportFrame);}
-function paint(){renderStatus();if(!running)paintTransport();const t=position();const region=document.querySelector('.capture-region');if(region){region.hidden=!recording?.confirmed||saving;if(!region.hidden){const p=px(),span=Math.max(5,(t-recording.at)*p);region.style.width=span+'px';const a=region.getBoundingClientRect(),b=$('scroll').getBoundingClientRect(),first=Math.max(0,b.left+trackWidth()-a.left),last=Math.min(span,b.right-a.left);if(last>first)paintCaptureWave(region.querySelector('canvas'),recording.peaks,audio.sampleRate,p,first,last-first);}}paintOutputMeter($('left'),analyserL);paintOutputMeter($('right'),analyserR);if(!paintViewerLower())for(const [k,e] of outlines)drawTrackDb(k,e);paintSpectrum()}
+function paintTimelineMeters(){
+ if(outlines.length<=24){for(const [key,meter] of outlines)drawTrackDb(key,meter);return;}
+ const box=$('scroll').getBoundingClientRect();
+ const visible=outlines.filter(([key,meter])=>{
+  if(key==='main'||meter.track.arm)return true;
+  const row=meter.u.getBoundingClientRect();
+  return row.height>0&&row.bottom>box.top&&row.top<box.bottom;
+ });
+ for(const [key,meter] of visible)drawTrackDb(key,meter);
+}
+function paint(){renderStatus();if(!running)paintTransport();const t=position();const region=document.querySelector('.capture-region');if(region){region.hidden=!recording?.confirmed||saving;if(!region.hidden){const p=px(),span=Math.max(5,(t-recording.at)*p);region.style.width=span+'px';const a=region.getBoundingClientRect(),b=$('scroll').getBoundingClientRect(),first=Math.max(0,b.left+trackWidth()-a.left),last=Math.min(span,b.right-a.left);if(last>first)paintCaptureWave(region.querySelector('canvas'),recording.peaks,audio.sampleRate,p,first,last-first);}}paintOutputMeter($('left'),analyserL);paintOutputMeter($('right'),analyserR);if(!paintViewerLower())paintTimelineMeters();paintSpectrum()}
 function revealAddedRow(id){
  const sc=$('scroll'),row=$(id);if(!row)return;
  const b=sc.getBoundingClientRect(),r=row.getBoundingClientRect();
@@ -1141,19 +1173,22 @@ function transportStop(){
 }
 async function transportPlay(){
  if(running||recording||saving||recStarting)return;
+ if(importing){status('Finish importing before playback starts.');return;}
  const ticket=++playGeneration;
  $('previewAudio').pause();pauseViewer();
  const clips=arranged();
  if(!clips.length&&!metroEnabled){status('Import audio to play, or press Record to capture a take.');return;}
  try{
+  if(deferHeavyMasterOverview())pauseHeavyMasterOverview();
   await init();if(ticket!==playGeneration||running||recording||saving||recStarting)return;
+  if(deferHeavyMasterOverview())pauseHeavyMasterOverview();
   if(!clips.length){engine(offset);status('Playing metronome · not part of the mix.');return;}
   const head=Math.min(...clips.map(c=>c.at)),tail=Math.max(...clips.map(c=>c.at+clipTime(c)));
   const prior=offset;
   if(specCue&&prior>=tail-1e-6){status('At the end of the audio. Scrub back to play from there.');return;}
   const start=specCue?prior:(prior>=tail||prior<head?head:prior);
   engine(start);status(!playable().length?'Playing silently · raise a fader or check Mute and Solo.':start!==prior?'Playing from the start of the audio.':'Playing session · watch the output meters.');
- }catch(e){if(ticket===playGeneration)status(e.message||'Playback could not start');}
+ }catch(e){if(ticket===playGeneration)status(e.message||'Playback could not start');if(!running&&heavyOverviewDeferred)queueMasterOverview();}
 }
 function prewarmPlayback(){
  if(recording||recStarting||saving||micLoading||micActive()||audio?.state==='running')return;
@@ -1378,7 +1413,7 @@ function queueStemGridAudit(force=false){
 }
 async function runStemGridAudit(){
  if(stemGridBusy||!stemGridPending)return;
- if(importing||recording||saving||dragging){stemGridTimer=setTimeout(runStemGridAudit,650);return;}
+ if(importing||recording||saving||dragging||(running&&!stemGridDialog.open&&deferHeavyMasterOverview())){stemGridTimer=setTimeout(runStemGridAudit,650);return;}
  const {input,run}=stemGridPending;stemGridPending=null;stemGridBusy=true;
  if(stemGridDialog.open)paintStemGrid();
  try{
@@ -1974,7 +2009,7 @@ async function importFiles(list,targetId,dropAt=null){
      assertImportBudget(Math.ceil((notes.duration+.015)*rate)*8,retainedImportBytes());
      const rendered=midiPreview(notes,rate);
      buffer=new AudioBuffer({length:rendered.length,numberOfChannels:1,sampleRate:rate});buffer.copyToChannel(rendered,0);
-    }else buffer=await decodeFile(f,{stem});
+    }else {buffer=await decodeFile(f,{stem});await prepareWaveform(buffer);}
     if(recording||saving)throw Error('stop recording and try again');
     const t=target||newTrack(f.name.replace(/\.[^.]+$/,''),midi?'midi':'auto');
     const at=dropAt??(target&&t.clips.length?Math.max(...t.clips.map(c=>c.at+clipTime(c))):0);
@@ -1986,10 +2021,11 @@ async function importFiles(list,targetId,dropAt=null){
     if(!midi){if(isFirstInstrumental)void beatCheck(c);if(!stem)queueCopy(c,f);}
    }catch(e){const reason=e?.name==='EncodingError'?'unsupported or damaged audio; try a PCM WAV':(e?.message||'could not decode audio');fail.push(name+' ('+reason+')');}
   }
-  if(count){undoStack=[];redoStack=[];}if(count&&running)engine(position());draw();
+  if(count){undoStack=[];redoStack=[];if(router)router.rebuild(routingData());}if(count&&running)engine(position());draw();
+  if(count)await finishImportWaves();
   if(count){const sc=$('scroll');sc.scrollLeft=0;const row=document.getElementById('track-'+active);if(row){const top=sc.getBoundingClientRect(),box=row.getBoundingClientRect();if(box.bottom>top.bottom||box.top<top.top+28)sc.scrollTop+=box.top-top.top-32;}}
   status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.slice(0,2).join('; ')+(fail.length>2?' +' +(fail.length-2)+' more':''):''));
- }finally{importing=false;$('importBtn').textContent='Import';buttons();queueMasterOverview();queueStemGridAudit();setTimeout(nextCopy,0)}
+ }finally{importing=false;$('importBtn').textContent='Import';buttons();renderStatus();queueMasterOverview();queueStemGridAudit();setTimeout(nextCopy,0)}
 }
 $('signalGenBtn').onclick=()=>{
  if(!editOK())return;
@@ -2957,8 +2993,24 @@ function masterSpecColumns(length){
  const pixels=Math.ceil(masterSpecCanvas.clientWidth*Math.min(2,devicePixelRatio||1));
  return Math.min(3072,Math.max(384,Math.ceil(pixels/128)*128,Math.ceil(length*48)));
 }
+let heavyOverviewDeferred=false;
+function deferHeavyMasterOverview(){
+ let n=0,samples=0;
+ for(const tr of tracks)for(const c of tr.clips){
+  if(++n>24||(samples+=c.buffer.length*c.buffer.numberOfChannels)>32000000)return true;
+ }
+ return false;
+}
+function pauseHeavyMasterOverview(){
+ if(heavyOverviewDeferred)return;
+ heavyOverviewDeferred=true;clearTimeout(overviewTimer);overviewToken++;overviewKey='';pendingOverview=null;
+ if(!overviewSpan)masterOverviewNote='Master overview resumes when playback stops';
+}
 function queueMasterOverview(){
  if(importing||recording)return;
+ const heavy=deferHeavyMasterOverview();
+ if(heavy&&running){pauseHeavyMasterOverview();return;}
+ heavyOverviewDeferred=false;
  const length=sessionTail(),data=routingData();
  const skin=data.map(t=>[t.id,t.level,t.output,t.fx,t.sends,t.pan,t.gain,t.orbitDepth,t.orbitWidth,t.mute,t.solo,t.clips?.map(c=>[clipId(c),c.at,sourceTime(c),clipTime(c)])]);
  const columns=masterSpecColumns(length),key=JSON.stringify([columns,skin]);
@@ -2973,10 +3025,10 @@ function queueMasterOverview(){
   plan.width=columns;
   pendingOverview={plan,token,length,weights:plan.entries.map(e=>[e.key,validGain(e.track),e.placement??null]).filter(([,gain])=>gain!==0)};
   const hot=plan.entries.every(e=>specCacheEntries.has(e.key));
-  if(hot)void runCachedOverview();else overviewTimer=setTimeout(()=>void runCachedOverview(),160);
+  if(hot)void runCachedOverview();else overviewTimer=setTimeout(()=>void runCachedOverview(),heavy?1600:160);
  }else{
   pendingOverview=null;if(!cacheBusy)clearSpecCache();
-  overviewTimer=setTimeout(()=>void buildMasterOverview(length,token,columns),200);
+  overviewTimer=setTimeout(()=>void buildMasterOverview(length,token,columns),heavy?1600:200);
  }
  paint();
 }

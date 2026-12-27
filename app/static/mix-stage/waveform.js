@@ -19,9 +19,9 @@ export function indexes(buffer){
  if(!cache.has(buffer))cache.set(buffer,Array.from({length:Math.min(buffer.numberOfChannels,2)},(_,i)=>index(buffer.getChannelData(i))));
  return cache.get(buffer);
 }
-export function paintWave(canvas,buffer,from,duration,totalWidth,left,right,color){
+export function paintWave(canvas,buffer,from,duration,totalWidth,left,right,color,maxPixels=Infinity){
  const cssWidth=Math.ceil(right-left);if(cssWidth<1)return;
- const dpr=Math.min(2,window.devicePixelRatio||1), w=Math.max(1,Math.ceil(cssWidth*dpr)),h=Math.round(42*dpr);
+ const dpr=Math.min(2,window.devicePixelRatio||1), w=Math.max(1,Math.min(maxPixels,Math.ceil(cssWidth*dpr))),h=Math.round(42*dpr);
  canvas.style.left=left+'px';canvas.style.width=cssWidth+'px';canvas.width=w;canvas.height=h;
  const g=canvas.getContext('2d'),planes=indexes(buffer), rate=buffer.sampleRate;g.clearRect(0,0,w,h);g.strokeStyle=color;g.lineWidth=1;
  canvas.dataset.channels=String(planes.length);
@@ -48,4 +48,30 @@ export function paintWave(canvas,buffer,from,duration,totalWidth,left,right,colo
    g.fillStyle='#e6f0ff';g.fillText(label,x,y);
   }
  }
+}
+
+const yieldWavePaint=()=>new Promise(resolve=>setTimeout(resolve,0));
+export async function prepareWaveform(buffer){
+ if(cache.has(buffer))return;
+ const planes=[];
+ let tick=performance.now();
+ async function giveTime(){if(performance.now()-tick>6){await yieldWavePaint();tick=performance.now();}}
+ for(let ch=0;ch<Math.min(buffer.numberOfChannels,2);ch++){
+  const samples=buffer.getChannelData(ch);
+  let block=32;while(Math.ceil(samples.length/block)>131072)block*=2;
+  const n=Math.ceil(samples.length/block), lows=new Float32Array(n),highs=new Float32Array(n);
+  for(let i=0;i<n;i++){
+   let lo=Infinity,hi=-Infinity;
+   for(let j=i*block,e=Math.min(samples.length,j+block);j<e;j++){const v=samples[j];if(v<lo)lo=v;if(v>hi)hi=v;}
+   lows[i]=lo;highs[i]=hi;if((i&511)===511)await giveTime();
+  }
+  const levels=[[lows,highs]];
+  while(levels.at(-1)[0].length>1){
+   const [a,b]=levels.at(-1),l=new Float32Array(Math.ceil(a.length/2)),h=new Float32Array(l.length);
+   for(let i=0;i<l.length;i++){const k=i*2;l[i]=Math.min(a[k],a[k+1]??Infinity);h[i]=Math.max(b[k],b[k+1]??-Infinity);if((i&4095)===4095)await giveTime();}
+   levels.push([l,h]);
+  }
+  planes.push({samples,block,levels});
+ }
+ if(!cache.has(buffer))cache.set(buffer,planes);
 }
