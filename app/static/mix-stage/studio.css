@@ -905,3 +905,5 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 @keyframes dub-import-dot-second{0%,100%{visibility:hidden}33.333%{visibility:visible}}
 @keyframes dub-import-dot-third{0%,100%{visibility:hidden}66.667%{visibility:visible}}
 @media(prefers-reduced-motion:reduce){#importDots b{animation:none}}
+
+.row[data-touch-reorder-ready]>.track,.row[data-touch-reorder-ready]>.lane{box-shadow:inset 0 -1px var(--accent-border)}

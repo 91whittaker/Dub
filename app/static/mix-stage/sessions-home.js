@@ -1,5 +1,5 @@
-import {listLocalSessions,sessionCatalogEntry,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=7';
-import {readTemplates} from './session-templates.js?v=7';
+import {listLocalSessions,sessionCatalogEntry,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=9';
+import {readTemplates} from './session-templates.js?v=9';
 const $=id=>document.getElementById(id),handoff='dub-session-handoff-v1';
 const note=$('note'),all=$('all'),pick=$('templates');
 function go(value){
@@ -19,7 +19,7 @@ $('fileInput').onchange=async e=>{
  const f=e.target.files?.[0];e.target.value='';if(!f)return;
  $('fileBtn').disabled=true;note.textContent='Reading the project file…';
  try{
-  const data=await unpackSession(f),row=await writeLocalSession(null,data.name,f,data.details);go({session:row.id});
+  const data=await unpackSession(f,{metadataOnly:true}),row=await writeLocalSession(null,data.name,f,data.details);go({session:row.id});
  }catch(error){note.textContent=error.message||'Could not open that project file.';}
  finally{$('fileBtn').disabled=false;}
 };

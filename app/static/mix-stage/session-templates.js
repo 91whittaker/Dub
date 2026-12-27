@@ -14,8 +14,8 @@ const slot=(f)=>{
  const params=Object.fromEntries(def.params.map(q=>[q.key,clamp(values[q.key],q.min,q.max,q.init)]));
  return {type,on,value:params[def.params[0].key],params};
 };
-export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalIndex=0}){
- if(!Array.isArray(tracks)||tracks.length<1||tracks.length>128)throw Error('Templates need 1 to 128 audio tracks.');
+export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalIndex=0},{maxTracks=128}={}){
+ if(!Array.isArray(tracks)||tracks.length<1||tracks.length>maxTracks)throw Error('Templates need 1 to 128 audio tracks.');
  if(!Array.isArray(auxes)||!Array.isArray(buses)||auxes.length>SLOT_COUNT||buses.length>SLOT_COUNT)throw Error('Invalid bus or aux layout.');
  const ids=new Map([['main','main'],...tracks.map((t,i)=>[t.id,i+1]),...auxes.map((t,i)=>[t.id,'aux-'+(i+1)]),...buses.map((t,i)=>[t.id,'bus-'+(i+1)])]);
  if(ids.size!==1+tracks.length+auxes.length+buses.length)throw Error('Template channel IDs must be unique.');
@@ -39,9 +39,9 @@ export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalI
   tracks:tracks.map((t,i)=>pack(t,i+1,'track','Track '+(i+1))),auxes:auxes.map((t,i)=>pack(t,'aux-'+(i+1),'aux','Aux '+(i+1))),
   buses:buses.map((t,i)=>pack(t,'bus-'+(i+1),'bus','Bus '+(i+1))),main:pack(main,'main','main','Main Master')};
 }
-export function checkedTemplate(value){
+export function checkedTemplate(value,limits){
  if(value?.version!==1)throw Error('Unsupported template version.');
- return captureTemplate(value);
+ return captureTemplate(value,limits);
 }
 export function readTemplates(storage){
  const value=JSON.parse(storage.getItem(TEMPLATE_KEY)??'[]');

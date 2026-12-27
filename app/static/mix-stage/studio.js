@@ -1,11 +1,12 @@
+import {buildTrackoutReference} from './stem-grid-mix.js?v=1';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession} from './audio-export.js?v=2';
-import {listLocalSessions,markRecent,packSession,readLocalSession,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=8';
+import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=9';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
 import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=6';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=8';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=9';
 import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=7';
 import {mountOrbit} from './dub-orbit.js?v=3';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js';
@@ -58,7 +59,7 @@ let importing=false, decoder, router, analysisWorker, analysisTicket=0, tempoEdi
 const mainStrip=stripData('main','Main Master','main'), auxes=[], buses=[];
 const routingData=()=>[mainStrip,...buses,...auxes,...tracks];
 let timelineTouchPair=null,suppressTimelineTapUntil=0,cancelTouchClipDrag=null;
-const TIMELINE_HOLD_MS=320,TOUCH_CLIP_HOLD_MS=150;
+const TIMELINE_HOLD_MS=320,TOUCH_CLIP_HOLD_MS=420, TOUCH_ROW_HOLD_MS=420, TOUCH_SCROLL_SLOP=3;
 let playGeneration=0,tailUntil=0,ringingTail=false;
 let tracks=[], instrumentalTrackId=1, active=0, audio, master, monoNode, analyserL, analyserR, mic, worklet, running=false, recording=null, saving=false, origin=0, offset=0, scheduled=new Map(), nodes=new Map(), snap=true, id=0, outlines=[], headBars=[];
 let rulerMode='bars';try{if(localStorage.getItem('mix-stage-ruler')==='time')rulerMode='time'}catch{}
@@ -511,7 +512,7 @@ function trackDropTarget(x,y){
 function choose(t){if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
 let homeViewPending=false,specCue=false,specFollow=false;
 function loc(t,fromSpec=false){viewerEpoch++;homeViewPending=false;specCue=specFollow=fromSpec;offset=limit(t,0,end());if(running){engine(offset);paintTransport();}paint()}
-function stop(){playGeneration++;homeViewPending=false;recWanted++;recStarting=false;if(!recording)micPending?.cancel();if(running)offset=audiblePosition();running=false;metroPractice=null;ringingTail=false;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;worklet.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(heavyOverviewDeferred)queueMasterOverview()}
+function stop(){playGeneration++;homeViewPending=false;recWanted++;recStarting=false;if(!recording)micPending?.cancel();if(running)offset=audiblePosition();running=false;metroPractice=null;ringingTail=false;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;worklet.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(heavyOverviewDeferred)queueMasterOverview();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
 }
@@ -552,7 +553,9 @@ function wireTrackReorder(left,row,t){
  const sc=$('scroll');
  function begin(e,fromLane=false){
   if(trackHeaderDrag||!e.isPrimary||e.button!==0||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||!editOK()||pageZoomed()||(!fromLane&&e.target.closest(action))||tracks.length<2)return;
-  let started=false,marked=null,lift=null,targetIndex=-1,x=e.clientX,y=e.clientY,frame=0,lastScroll=0;
+  const touch=e.pointerType==='touch',pan=touch&&!fromLane?beginTouchPan(e):null,startLeft=sc.scrollLeft,startTop=sc.scrollTop;
+  let started=false,marked=null,lift=null,targetIndex=-1,x=e.clientX,y=e.clientY,frame=0,lastScroll=0,armed=!touch,panning=false,holdTimer=0;
+  if(touch)holdTimer=setTimeout(()=>{armed=true;row.setAttribute('data-touch-reorder-ready','');},TOUCH_ROW_HOLD_MS);
   const initial=row.getBoundingClientRect(),grabOffset=e.clientY-initial.top;
   function liftRow(){
    const box=sc.getBoundingClientRect(),header=left.getBoundingClientRect(),lane=row.children[1],laneBox=lane.getBoundingClientRect();
@@ -598,8 +601,14 @@ function wireTrackReorder(left,row,t){
    x=v.clientX;y=v.clientY;
    if(!started){
     const dx=Math.abs(x-e.clientX),dy=Math.abs(y-e.clientY);
+    if(touch&&(panning||(!armed&&Math.hypot(dx,dy)>=TOUCH_SCROLL_SLOP))){
+     if(fromLane){finish(null,false);return;}
+     if(!panning){panning=true;clearTimeout(holdTimer);row.removeAttribute('data-touch-reorder-ready');try{left.setPointerCapture(e.pointerId);}catch{}}
+     sc.scrollLeft=startLeft+e.clientX-x;sc.scrollTop=startTop+e.clientY-y;sampleTouchPan(pan,v);
+     suppressTimelineTapUntil=performance.now()+350;if(v.cancelable)v.preventDefault();return;
+    }
     if(fromLane&&dx>=7&&dx>dy){finish(null,false);return;}
-    if(dy<6||dy<dx)return;
+    if(!armed||dy<6||dy<dx)return;
     if(fromLane&&marquee?.id===e.pointerId){
      marquee.box?.remove();marquee=null;
      if(sc.hasPointerCapture(e.pointerId))sc.releasePointerCapture(e.pointerId);
@@ -615,16 +624,18 @@ function wireTrackReorder(left,row,t){
    const applied=started;
    if(applied&&commit){x=v.clientX;y=v.clientY;mark();}
    const dest=targetIndex;
+   if(panning&&commit&&v)coastTouchPan(pan,v);
+   clearTimeout(holdTimer);row.removeAttribute('data-touch-reorder-ready');
    started=false;lift?.remove();cancelAnimationFrame(frame);row.classList.remove('track-reorder-source');marked?.removeAttribute('data-track-drop');
    window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);
    window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('keydown',escape,true);
    window.removeEventListener('blur',cancel);left.removeEventListener('lostpointercapture',cancel);
    trackHeaderDrag=null;
    if(left.hasPointerCapture(e.pointerId))left.releasePointerCapture(e.pointerId);
-   if(applied){
+   if(applied||panning){
     const block=(click)=>{click.preventDefault();click.stopImmediatePropagation();};
     window.addEventListener('click',block,{capture:true,once:true});setTimeout(()=>window.removeEventListener('click',block,true),0);
-    if(commit&&dest>=0)reorderTrack(t,dest,true);
+    if(applied&&commit&&dest>=0)reorderTrack(t,dest,true);
    }
   }
   const up=v=>finish(v,true),cancel=v=>finish(v,false);
@@ -646,7 +657,7 @@ function draw(){
   flag.dataset.time=String(gridPinAt);flag.setAttribute('role','img');flag.setAttribute('aria-label','Grid anchor at '+clockTime(gridPinAt,3));ticks.append(flag);
  }
  const h=E('div','head');ticks.append(h);headBars.push(h);appendEditMarker(ticks);
- const wrap=$('tracks');trackHeaderDrag?.cancel();wrap.replaceChildren();waveItems=[];fullWaveCursor=0;
+ const wrap=$('tracks'),priorWaves=new Map(waveItems.map(w=>[clipId(w.c),w]));trackHeaderDrag?.cancel();wrap.replaceChildren();waveItems=[];fullWaveCursor=0;
  for(const t of tracks){
   const row=E('div','row');row.id='track-'+t.id;if(t.format==='midi')row.dataset.midiTrack='true';const left=E('div','track'+(active===t.id?' sel':'')), mix=E('div','mix'), name=E('input'), nameLabel=E('span','track-name-label');
   const selectTrack=()=>{
@@ -687,7 +698,7 @@ function draw(){
   strip.append(nameLabel,name,mix);left.append(strip,knobs,inlineSlots(t),vol,db.u);
   const lane=E('div','lane'+(tracing?' mapped':''));lane.dataset.track=t.id;lane.style.cssText='width:'+w+'px;--beat:'+px()*grid.minor+'px;--bar:'+majorWidth+'px;--origin:'+grid.origin*px()+'px';lane.onclick=e=>{if(e.target!==lane||recording||performance.now()<suppressTimelineTapUntil)return;selectLaneTime(t.id,(e.clientX-lane.getBoundingClientRect().left)/px())};
   if(tracing)appendGrid(lane,w,lines);if(previewLines)appendGrid(lane,w,previewLines,true);
-  for(const c of t.clips){const clip=E('div','clip'+(isSelected(clipId(c))?' selected':''));clip.dataset.clipId=clipId(c);clip.tabIndex=0;clip.setAttribute('role','button');clip.setAttribute('aria-pressed',String(isSelected(clipId(c))));clip.setAttribute('aria-label',c.midi?'MIDI clip '+c.name+', '+c.midi.events.length+' notes':'Audio clip '+c.name+' · '+(c.buffer.numberOfChannels===1?'Mono':'Stereo, left and right'));if(c.midi)clip.classList.add('midi-clip');const light=pearl[(t.id-1)%pearl.length];clip.style.cssText='left:'+c.at*px()+'px;width:'+Math.max(2,clipTime(c)*px())+'px;--clip-dark:'+t.color+';--clip-light:'+light;const n=E('span');n.textContent=c.name;const cv=E('canvas','clipwave');const color=document.documentElement.dataset.finish==='pearl'?light:t.color;const wave={el:clip,cv,c,color,preview:null};waveItems.push(wave);clip.append(n,cv);addClipTrimHandles(clip,c,t,wave);
+  for(const c of t.clips){const clip=E('div','clip'+(isSelected(clipId(c))?' selected':''));clip.dataset.clipId=clipId(c);clip.tabIndex=0;clip.setAttribute('role','button');clip.setAttribute('aria-pressed',String(isSelected(clipId(c))));clip.setAttribute('aria-label',c.midi?'MIDI clip '+c.name+', '+c.midi.events.length+' notes':'Audio clip '+c.name+' · '+(c.buffer.numberOfChannels===1?'Mono':'Stereo, left and right'));if(c.midi)clip.classList.add('midi-clip');const light=pearl[(t.id-1)%pearl.length];clip.style.cssText='left:'+c.at*px()+'px;width:'+Math.max(2,clipTime(c)*px())+'px;--clip-dark:'+t.color+';--clip-light:'+light;const n=E('span');n.textContent=c.name;const previousWave=priorWaves.get(clipId(c));const cv=previousWave?.c.buffer===c.buffer?previousWave.cv:E('canvas','clipwave');const color=document.documentElement.dataset.finish==='pearl'?light:t.color;const wave={el:clip,cv,c,color,preview:null};waveItems.push(wave);clip.append(n,cv);addClipTrimHandles(clip,c,t,wave);
    function focusClip(redraw){setSelection([clipId(c)]);active=t.id;stripOverride=null;if(redraw)draw();else{paintSelection();renderViewerStrip();}}
    clip.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(e.shiftKey)toggleClipSelection(clipId(c));else focusClip(false);}};
    clip.onpointerdown=e=>{
@@ -696,7 +707,7 @@ function draw(){
     const multiTouchEligible=e.pointerType!=='mouse';
     let cohort=selectedClips(),inGroup=isSelected(clipId(c))&&cohort.length>1;
     const x=e.clientX,y=e.clientY,start=c.at,p=px(),rect=clip.getBoundingClientRect(),grip=(x-rect.left)/p,sc=$('scroll'),left=sc.scrollLeft;
-    const pressed=performance.now(),top=sc.scrollTop,hold=multiTouchEligible?TOUCH_CLIP_HOLD_MS:TIMELINE_HOLD_MS,travel=multiTouchEligible?4:6;
+    const pressed=performance.now(),top=sc.scrollTop,hold=multiTouchEligible?TOUCH_CLIP_HOLD_MS:TIMELINE_HOLD_MS,travel=multiTouchEligible?TOUCH_SCROLL_SLOP:6;
     let moved=false,navigating=false;const pan=beginTouchPan(e);clip.setPointerCapture(e.pointerId);
     const ready=multiTouchEligible?setTimeout(()=>{
      if(!navigating&&!moved&&clip.hasPointerCapture(e.pointerId)&&clipDragOK())clip.classList.add('drag-ready');
@@ -991,7 +1002,7 @@ const projectHub=$('projectHub'),projectMessage=$('projectMessage');
 let projectDetails=sessionDetails();
 let currentProject=null,projectBusy=false,projectMode='start',projectLeaving=false,projectAction=null,projectNameDone=null,projectSavedStamp=null,projectFreshStamp=null;
 const projectBufferKeys=new WeakMap();let projectBufferSeq=0;
-function projectSetup(){return captureTemplate({tracks,auxes,buses,main:mainStrip,bpm:bpm(),meter:$('meter').value,instrumentalIndex:instrumentalIndex()});}
+function projectSetup(){return captureTemplate({tracks,auxes,buses,main:mainStrip,bpm:bpm(),meter:$('meter').value,instrumentalIndex:instrumentalIndex()},{maxTracks:Infinity});}
 function projectTiming(){
  return {beatMap,beatMapZero,gridOrigin,gridPinned,gridPinAt,barOneEstablished,followBeat,userMeterSet,snap,instrumentalImportUsed,editCursor,offset:audiblePosition(),zoom:+$('zoom').value,fitView};
 }
@@ -1040,19 +1051,21 @@ function askProjectName(then){
  $('projectArtist').value=projectDetails.artist;$('projectSong').value=projectDetails.song;
  $('projectName').focus();$('projectName').select();
 }
+const TAB_SAVED_PROJECT='dub-tab-saved-project';
+function rememberProjectTab(row){try{if(row?.id)sessionStorage.setItem(TAB_SAVED_PROJECT,row.id);else sessionStorage.removeItem(TAB_SAVED_PROJECT);}catch{}}
 async function saveProject(name,id,then){
  if(!quietProjectAction())return;projectBusy=true;
  try{
-  const stamp=projectStamp(),file=packSession(name,projectSetup(),tracks,projectTiming(),projectDetails);
+  const stamp=projectStamp(),file=await packSessionCompact(name,projectSetup(),tracks.map(t=>({...t,clips:t.clips.map(c=>({...c}))})),projectTiming(),projectDetails,()=>{if(projectHub.open)projectMessage.textContent='Compressing stems losslessly…';else status('Compressing stems losslessly…');});
   const row=await writeLocalSession(id,name,file,sessionDetails(projectDetails,tracks.length));
-  currentProject=row;projectSavedStamp=stamp;
+  currentProject=row;projectSavedStamp=stamp;rememberProjectTab(row);
   projectHub.close();status(row.name+' saved in this browser.');if(then)then();
  }catch(e){
   const why=e?.name==='QuotaExceededError'?'Browser storage is full. Download a session file instead.':e?.message||'Save failed.';
   if(projectHub.open)projectMessage.textContent=why;else status(why);
  }finally{projectBusy=false;}
 }
-function installProject(data,row){
+async function installProject(data,row){
  stop();stopTouchCoast();analysisTicket++;clearTimeout(dubTimer);
  analysisWorker?.terminate();analysisWorker=null;pendingBeat=null;beatBusy=false;lastDub=null;
  if(!viewerDock.hidden)hideViewer();for(const key of [...pluginWindows.keys()])closePluginWindow(key);
@@ -1072,18 +1085,20 @@ function installProject(data,row){
  $('bpm').value=setup.bpm;$('meter').value=setup.meter;lastMeterUnit=sig()[1];
  $('zoom').value=limit(timing.zoom,zoomStops[0],zoomStops.at(-1));fitView=timing.fitView;
  offset=limit(offset,0,end());editCursor=editCursor===null?null:limit(editCursor,0,end());
- currentProject=row??{id:null,name:data.name};projectSavedStamp=row?projectStamp():null;
- closeProjectHub();draw();$('scroll').scrollLeft=$('scroll').scrollTop=0;
+ currentProject=row??{id:null,name:data.name};projectSavedStamp=row?projectStamp():null;rememberProjectTab(row);
+ draw();await finishImportWaves();closeProjectHub();$('scroll').scrollLeft=$('scroll').scrollTop=0;
  status(data.name+' opened'+(row?' · saved in this browser.':' · Save to keep a browser copy.'));
  if(arranged().length)prewarmPlayback();
  if(row)void markRecent(row).catch(()=>{});
+ if(stemGridInput().tracks.length>=2){trackoutAnalysisPending=true;setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},1100);}
 }
 async function loadProject(input){
  if(projectBusy)return;projectBusy=true;projectMessage.textContent='Reading the session…';
  try{
   const {row,blob}=input.file?{row:null,blob:input.file}:await readLocalSession(input.id);
-  const parsed=await unpackSession(blob);
-  installProject(parsed,row);
+  const parsed=await unpackSession(blob,{decode:f=>decodeFile(f,{stem:true})});
+  const primed=new Set();for(const list of parsed.clips)for(const c of list){if(!c.midi&&!primed.has(c.buffer)){primed.add(c.buffer);await prepareWaveform(c.buffer);}}
+  await installProject(parsed,row);
  }catch(e){projectMessage.textContent=e?.message||'Session could not be opened.';}
  finally{projectBusy=false;}
 }
@@ -1101,7 +1116,7 @@ function requestProjectOpen(input){
 }
 function newBlankProject(){
  if(projectMode==='start'){closeProjectHub();status('New Session · ready');return;}
- needProjectLeave(()=>{projectLeaving=true;location.reload();},'A new session starts with a blank workspace.');
+ needProjectLeave(()=>{rememberProjectTab(null);projectLeaving=true;location.reload();},'A new session starts with a blank workspace.');
 }
 $('projectNew').onclick=newBlankProject;
 $('projectAllOpen').onclick=()=>{if($('projectAll').value)requestProjectOpen({id:$('projectAll').value});};
@@ -1125,7 +1140,7 @@ $('projectNameForm').onsubmit=e=>{e.preventDefault();const name=$('projectName')
 $('projectNameCancel').onclick=()=>{if(!projectBusy)closeProjectHub();};
 $('projectQuit').onclick=()=>{
  if(!quietProjectAction())return;
- needProjectLeave(()=>{projectLeaving=true;location.href='./sessions.html';},'Quit Session opens the separate Sessions page.');
+ needProjectLeave(()=>{rememberProjectTab(null);projectLeaving=true;location.href='./sessions.html';},'Quit Session opens the separate Sessions page.');
 };
 $('projectCancelLeave').onclick=()=>{if(!projectBusy)closeProjectHub();};
 $('projectDiscardLeave').onclick=()=>{const next=projectAction;if(!projectBusy&&next)next();};
@@ -1330,7 +1345,7 @@ async function beatCheck(c,manual=false){
  clearTimeout(dubTimer);lastDub=null;if(beatBusy&&analysisWorker){analysisWorker.terminate();analysisWorker=null;}pendingBeat=null;
  const fail=message=>{if(ticket!==analysisTicket)return;clearTimeout(dubTimer);beatBusy=false;analysisWorker?.terminate();analysisWorker=null;beatStatus(message+' No estimate substituted.','unclear');if(manual)status('Could not analyze this audio.');buttons();setTimeout(nextCopy,0)};
  try{
-  const file=originalForDub(c),original=!!c.original;if(!file.size||file.size>25*1024**2)throw Error('Dub analyzes audio files up to 25 MB.');
+  const file=c.generatedAnalysisFile??originalForDub(c),original=!!c.original;if(!file.size||file.size>25*1024**2)throw Error('Dub analyzes audio files up to 25 MB.');
   status('');beatBusy=true;beatStatus('Starting Dub on this device…','busy');buttons();
   const identityPromise=original&&feedbackOn?fileCorrectionIdentity(file):Promise.resolve(null);
   const w=dubWorker();
@@ -1350,8 +1365,9 @@ async function beatCheck(c,manual=false){
    if(ticket!==analysisTicket)return;
    const r=data.result, bpmValue=Number.isFinite(r?.bpm)?+r.bpm.toFixed(2):null,meterValue=r?.experimental_preview?.meter??null;
    const grid=r?.grid??null;
-   const current=arranged().find(v=>clipId(v)===clipId(c));
+   const current=c.generatedAnalysisFile?(c.sameGridInputs()?c:null):arranged().find(v=>clipId(v)===clipId(c));
    const shift=current?current.at-(original?sourceTime(current):0):0;
+   if(c.generatedAnalysisFile&&!current){beatBusy=false;beatStatus('Trackouts changed during analysis. Run Analyze Trackout Grid again.','unclear');buttons();return;}
    const compatible=current&&current.buffer===c.buffer&&(original||sourceTime(current)===sourceTime(c));
    const suggested=compatible&&Number.isFinite(grid?.origin)?shift+grid.origin:null;
    const origin=grid?.uncertain?null:suggested;
@@ -1364,7 +1380,7 @@ async function beatCheck(c,manual=false){
    if(meterValue&&/^[2-9]\/([248]|16)$/.test(meterValue)&&!Array.from($('meter').options).some(o=>o.value===meterValue)){const option=E('option');option.value=meterValue;option.textContent=meterValue;$('meter').append(option);}
    $('analysis').title=[file.name,file.size+' bytes',(original?'Original file':'Recorded take'),r?.tempo_model||'Dub',r?.bpm==null?'Raw BPM unclear':'Raw BPM '+r.bpm,Number.isFinite(r?.gridAnalysisSeconds)?'Grid scanned '+clockTime(r.gridAnalysisSeconds):null,r?.modelCoverage?'Tempo/meter windows '+r.modelCoverage.read+'/'+r.modelCoverage.windows:null].filter(Boolean).join(' · ');
    lastDub={bpm:bpmValue,meter:meterValue,model:r?.tempo_model||'dub-original',feedbackId:Math.random().toString(36).slice(2)};
-   beatBusy=false;setTimeout(nextCopy,0);const found={shortPulse:r?.shortPulse===true,compareBeatIndex,identity,feedbackFile:original?file:null,shift,bpmValue,meterValue,origin,bpmWas,meterWas,originWas,map,fullMap,barBeatIndex,gridReason:grid?.uncertain?grid.reason:null,name:original?file.name:name,run,suggested:suggested??current?.at??c.at,suggestionMeasured:suggested!==null,clockFit:grid?.clockFit??null,downbeat:!!grid?.downbeat,source:original?'dub-original':'dub-recorded-take',meterEstimated:r?.experimental_preview?.confidence==='estimated'};
+   beatBusy=false;setTimeout(nextCopy,0);const found={shortPulse:r?.shortPulse===true,compareBeatIndex,identity,feedbackFile:original?file:null,shift,bpmValue,meterValue,origin,bpmWas,meterWas,originWas,map,fullMap,barBeatIndex,gridReason:grid?.uncertain?grid.reason:null,name:original?file.name:name,run,suggested:suggested??current?.at??c.at,suggestionMeasured:suggested!==null,clockFit:grid?.clockFit??null,downbeat:!!grid?.downbeat,source:c.generatedAnalysisFile?'dub-all-trackouts':original?'dub-original':'dub-recorded-take',meterEstimated:r?.experimental_preview?.confidence==='estimated'};
    if(recording){pendingBeat=found;beatStatus(bpmValue?name+' · '+bpmValue+' BPM · applies when stopped':name+' · tempo unclear','done','Analyze Again');buttons();}
    else applyBeatResult(found);
   };
@@ -1424,6 +1440,28 @@ async function runStemGridAudit(){
  }finally{stemGridBusy=false;if(stemGridDialog.open)paintStemGrid();if(stemGridPending)stemGridTimer=setTimeout(runStemGridAudit,650);}
 }
 $('stemGridBtn').onclick=()=>{if(!stemGridDialog.open)stemGridDialog.showModal();queueStemGridAudit();paintStemGrid();};
+let trackoutAnalysisGeneration=0,trackoutAnalysisPending=false,trackoutPreparing=false;
+async function analyzeTrackouts(manual=false){
+ if(importing||recording||saving||trackoutPreparing)return;
+ if(running){trackoutAnalysisPending=true;if(manual)status('Trackout analysis will start when playback stops.');return;}
+ const input=stemGridInput(),ticket=++trackoutAnalysisGeneration;
+ trackoutAnalysisPending=false;trackoutPreparing=true;
+ beatStatus('Combining trackouts for grid analysis…','busy');
+ const sameGridInputs=()=>stemGridInput().key===input.key;
+ try{
+  const r=await buildTrackoutReference(input.tracks,{cancel:()=>ticket!==trackoutAnalysisGeneration||running});
+  if(running){trackoutAnalysisPending=true;return;}
+  if(!sameGridInputs())throw Error('Trackouts changed. Run Analyze Trackout Grid again.');
+  const name='Combined '+r.used+' trackouts'+(r.limited?' · first 4:59':'');
+  const file=new File([pcm16(r.channels,r.rate)],'Trackout analysis.wav',{type:'audio/wav'});
+  void beatCheck({name,at:r.start,buffer:{duration:r.seconds},generatedAnalysisFile:file,sameGridInputs},manual);
+ }catch(e){
+  if(running)trackoutAnalysisPending=true;
+  else beatStatus(e.message||'Trackout analysis failed.','unclear');
+ }finally{trackoutPreparing=false;}
+}
+$('analyzeTrackoutsBtn').onclick=()=>void analyzeTrackouts(true);
+
 function targetClip(){const hit=selectClip(),a=tracks.find(t=>t.id===active);return hit&&hit.t===a?hit.c:a?.clips.length===1?a.clips[0]:undefined}
 $('analyzeBtn').onclick=()=>{
  const c=targetClip();if(!c||c.midi){status('Select an audio clip to analyze its beat.');return;}
@@ -2766,7 +2804,7 @@ boxScroll.addEventListener('pointerdown',e=>{
 boxScroll.addEventListener('pointermove',e=>{
  const v=marquee;if(!v||v.id!==e.pointerId||timelineTouchPair)return;
  const dx=e.clientX-v.x,dy=e.clientY-v.y;
- if(v.panning||(!v.box&&v.holdToSelect&&Math.hypot(dx,dy)>=6&&performance.now()-v.time<TIMELINE_HOLD_MS)){
+ if(v.panning||(!v.box&&v.holdToSelect&&Math.hypot(dx,dy)>=(e.pointerType==='touch'?TOUCH_SCROLL_SLOP:6)&&(e.pointerType==='touch'||performance.now()-v.time<TIMELINE_HOLD_MS))){
   v.panning=true;suppressTimelineTapUntil=performance.now()+350;boxScroll.scrollLeft=v.scrollLeft-dx;boxScroll.scrollTop=v.scrollTop-dy;sampleTouchPan(v.pan,e);return;
  }
  if(!v.box){
@@ -3121,7 +3159,11 @@ try{
  const k='dub-session-handoff-v1',handoff=JSON.parse(sessionStorage.getItem(k)||'null');sessionStorage.removeItem(k);
  if(handoff?.session){showProjectHub('open','Opening Session','Loading the session on this device.');void loadProject({id:handoff.session});}
  else if(handoff?.template)loadNamedTemplate(handoff.template);
- else if(handoff?.newSession){projectDetails=sessionDetails(handoff.details);projectFreshStamp=projectStamp();if(projectDetails.artist||projectDetails.song)status('New Session · details set');}
+ else if(handoff?.newSession){rememberProjectTab(null);projectDetails=sessionDetails(handoff.details);projectFreshStamp=projectStamp();if(projectDetails.artist||projectDetails.song)status('New Session · details set');}
+ else if(performance.getEntriesByType('navigation')[0]?.type==='reload'){
+  const prior=sessionStorage.getItem(TAB_SAVED_PROJECT);
+  if(prior){showProjectHub('open','Reopening saved session','Loading your saved stems.');void loadProject({id:prior});}
+ }
 }catch{status('Could not restore the selected session.');}
 if(new URLSearchParams(location.search).get('view')==='mixer-console'){
  viewerView.value='mixer-console';viewerView.onchange();$('dubViewBtn').click();

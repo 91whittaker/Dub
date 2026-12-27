@@ -1,5 +1,5 @@
-import {checkedTemplate,templateName} from './session-templates.js?v=8';
-const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2,MEDIA_LIMIT=256*1024**2;
+import {checkedTemplate,templateName} from './session-templates.js?v=9';
+const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 let dbPromise;
 function db(){
@@ -46,55 +46,89 @@ export async function markRecent(row){
  });
 }
 const ok=n=>typeof n==='number'&&Number.isFinite(n);
-export function packSession(name,setup,tracks,timing,details=null){
- const parts=[],media=[],ref=new Map();let total=0;
- function mediaIndex(buffer){
+export function packSession(name,setup,tracks,timing,details=null,compressed=null){
+ const parts=[],media=[],ref=new Map();
+ function mediaIndex(c){
+  const buffer=c.buffer;
   if(ref.has(buffer))return ref.get(buffer);
   const i=media.length,{length,numberOfChannels:channels,sampleRate:rate}=buffer;
-  total+=length*channels*4;if(total>MEDIA_LIMIT)throw Error('This project exceeds the 256 MB session save limit.');
-  ref.set(buffer,i);media.push({length,channels,rate});
-  for(let ch=0;ch<channels;ch++)parts.push(buffer.getChannelData(ch));
+  ref.set(buffer,i);
+  const z=compressed?.get(buffer);
+  if(z){
+   media.push({length,channels,rate,encoded:z.encoded,bytes:z.blob.size,rawSize:z.rawSize,compression:'gzip',...(z.encoded?{filename:z.filename,mime:z.mime}:{})});parts.push(z.blob);
+  }else if(!c.midi&&c.original instanceof Blob&&c.original.size){
+   const original=c.original;media.push({length,channels,rate,encoded:true,bytes:original.size,filename:String(original.name||c.name).slice(0,260),mime:String(original.type).slice(0,100)});parts.push(original);
+  }else{media.push({length,channels,rate});for(let ch=0;ch<channels;ch++)parts.push(buffer.getChannelData(ch));}
   return i;
  }
  const clips=tracks.map(t=>t.clips.map(c=>({
   name:String(c.name).slice(0,260),at:c.at,from:c.from??0,length:c.length??c.buffer.duration,
-  media:mediaIndex(c.buffer),midi:c.midi??null
+  media:mediaIndex(c),midi:c.midi??null
  })));
- const meta=encoder.encode(JSON.stringify({version:1,name:templateName(name),setup,media,clips,timing,details:sessionDetails(details,tracks.length)}));
+ const meta=encoder.encode(JSON.stringify({version:2,name:templateName(name),setup,media,clips,timing,details:sessionDetails(details,tracks.length)}));
  if(meta.length>META_LIMIT)throw Error('Project metadata is too large.');
  const head=new Uint8Array(HEAD);head.set(encoder.encode(MAGIC));new DataView(head.buffer).setUint32(8,meta.length,true);
  return new Blob([head,meta,...parts],{type:'application/octet-stream'});
 }
+export async function packSessionCompact(name,setup,tracks,timing,details=null,onProgress=()=>{}){
+ if(typeof CompressionStream!=='function')return packSession(name,setup,tracks,timing,details);
+ const visited=new Set(),packed=new WeakMap();
+ for(const t of tracks)for(const c of t.clips){
+  const buffer=c.buffer;if(visited.has(buffer))continue;visited.add(buffer);
+  const source=!c.midi&&c.original instanceof Blob&&c.original.size?c.original:null;
+  const filename=String(source?.name||c.name).slice(0,260);
+  // Browsers would spend time recompressing MP3/FLAC/AAC with little benefit.
+  if(source&&!/\.(?:wav|wave|aiff?|caf)$/i.test(filename))continue;
+  const raw=source??new Blob(Array.from({length:buffer.numberOfChannels},(_,ch)=>buffer.getChannelData(ch)));
+  if(raw.size<16384)continue;
+  onProgress(filename);
+  try{
+   const blob=await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+   if(blob.size+128<raw.size*.99)packed.set(buffer,{blob,rawSize:raw.size,encoded:!!source,filename,mime:String(source?.type??'').slice(0,100)});
+  }catch{} // If this browser cannot compress it, preserve the unchanged source.
+ }
+ return packSession(name,setup,tracks,timing,details,packed);
+}
+async function inflateSessionEntry(part,size){
+ if(typeof DecompressionStream!=='function')throw Error('This browser cannot decompress the saved session.');
+ const reader=part.stream().pipeThrough(new DecompressionStream('gzip')).getReader(),chunks=[];let bytes=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>size){await reader.cancel();throw Error('Compressed session entry is damaged.');}chunks.push(value);}}
+ finally{reader.releaseLock();}
+ if(bytes!==size)throw Error('Compressed session entry is incomplete.');
+ return new Blob(chunks);
+}
 async function sessionMetadata(file){
  const fail=()=>{throw Error('That file is not a valid Dub session.');};
- if(file.size<HEAD||file.size>HEAD+META_LIMIT+MEDIA_LIMIT)fail();
+ if(file.size<HEAD)fail();
  const head=await file.slice(0,HEAD).arrayBuffer();
  if(decoder.decode(head.slice(0,8))!==MAGIC)fail();
  const size=new DataView(head).getUint32(8,true);
  if(!size||size>META_LIMIT||HEAD+size>file.size)fail();
  const m=JSON.parse(decoder.decode(await file.slice(HEAD,HEAD+size).arrayBuffer()));
- if(m?.version!==1||!Array.isArray(m.media)||m.media.length>4096||!Array.isArray(m.clips))fail();
+ if(![1,2].includes(m?.version)||!Array.isArray(m.media)||!Array.isArray(m.clips))fail();
  return {m,size};
 }
 export async function sessionCatalogEntry(id){
  const {blob}=await readLocalSession(id),{m}=await sessionMetadata(blob);
  return sessionDetails(m.details,m.setup?.tracks?.length);
 }
-export async function unpackSession(file){
+export async function unpackSession(file,{decode=null,metadataOnly=false}={}){
  const fail=()=>{throw Error('That file is not a valid Dub session.');};
  const {m,size}=await sessionMetadata(file);
- const setup=checkedTemplate(m.setup);
+ const setup=checkedTemplate(m.setup,{maxTracks:Infinity});
  if(m.clips.length!==setup.tracks.length)fail();
  let end=HEAD+size;
  for(const d of m.media){
   if(!Number.isInteger(d.length)||d.length<1||!Number.isInteger(d.channels)||d.channels<1||d.channels>8||!ok(d.rate)||d.rate<8000||d.rate>192000)fail();
-  const bytes=d.length*d.channels*4;if(!Number.isSafeInteger(bytes)||end+bytes>file.size)fail();
+  const raw=d.length*d.channels*4,packed=m.version===2&&d.compression==='gzip';
+  if(packed&&(!Number.isSafeInteger(d.rawSize)||d.rawSize<=0||(!d.encoded&&d.rawSize!==raw)))fail();
+  const bytes=m.version===2&&(d.encoded||packed)?d.bytes:raw;if(!Number.isSafeInteger(bytes)||bytes<=0||end+bytes>file.size)fail();
   end+=bytes;
  }
- if(end!==file.size||end-HEAD-size>MEDIA_LIMIT)fail();
- let clipCount=0;
+ if(end!==file.size)fail();
+
  for(const [i,list] of m.clips.entries()){
-  if(!Array.isArray(list)||(clipCount+=list.length)>4096)fail();
+  if(!Array.isArray(list))fail();
   for(const c of list){
    const d=m.media[c.media];
    if(!Number.isInteger(c.media)||!d||typeof c.name!=='string'||![c.from,c.at,c.length].every(ok)||c.at<0||c.at>86400||c.from<0||c.length<=0||c.from+c.length>d.length/d.rate+.00001)fail();
@@ -102,15 +136,30 @@ export async function unpackSession(file){
    if(c.midi&&(!Array.isArray(c.midi.events)||c.midi.events.length>60000||c.midi.events.some((e,j)=>![e.note,e.velocity,e.start,e.end].every(ok)||e.note<0||e.note>127||e.velocity<0||e.velocity>127||e.start<0||e.end<=e.start||(j&&e.start<c.midi.events[j-1].start))))fail();
   }
  }
- const buffers=[];let p=HEAD+size;
- for(const {length,channels,rate} of m.media){
-  const buffer=new AudioBuffer({length,numberOfChannels:channels,sampleRate:rate});
-  for(let c=0;c<channels;c++){const q=p+length*4;buffer.copyToChannel(new Float32Array(await file.slice(p,q).arrayBuffer()),c);p=q;}
-  buffers.push(buffer);
+ if(metadataOnly)return {name:templateName(m.name)||'Imported Session',details:sessionDetails(m.details,setup.tracks.length)};
+ const buffers=[],originals=[];let p=HEAD+size;
+ for(const d of m.media){
+  const {length,channels,rate}=d;
+  let inflated=null;
+  if(m.version===2&&d.compression==='gzip'){inflated=await inflateSessionEntry(file.slice(p,p+d.bytes),d.rawSize);p+=d.bytes;}
+  if(m.version===2&&d.encoded){
+   if(typeof decode!=='function'||typeof d.filename!=='string'||!d.filename)fail();
+   const original=new File([inflated??file.slice(p,p+d.bytes)],d.filename.slice(0,260),{type:String(d.mime??'').slice(0,100)});if(!inflated)p+=d.bytes;
+   const decoded=await decode(original);
+   if(decoded.length!==length||decoded.numberOfChannels!==channels||decoded.sampleRate!==rate)fail();
+   buffers.push(decoded);originals.push(original);
+  }else{
+   const buffer=new AudioBuffer({length,numberOfChannels:channels,sampleRate:rate});
+   for(let c=0;c<channels;c++){
+    const b=inflated?inflated.slice(c*length*4,(c+1)*length*4):file.slice(p,p+length*4);
+    buffer.copyToChannel(new Float32Array(await b.arrayBuffer()),c);if(!inflated)p+=length*4;
+   }
+   buffers.push(buffer);originals.push(null);
+  }
  }
  const t=m.timing??{},beatMap=Array.isArray(t.beatMap)&&t.beatMap.length>=2&&t.beatMap.length<=32000&&t.beatMap.every((n,i)=>ok(n)&&Math.abs(n)<86400&&(!i||n>t.beatMap[i-1]))?t.beatMap:null;
  return {name:templateName(m.name)||'Imported Session',setup,details:sessionDetails(m.details,setup.tracks.length),clips:m.clips.map(list=>list.map(c=>({
-  name:c.name.slice(0,260),at:c.at,from:c.from,length:c.length,buffer:buffers[c.media],...(c.midi?{midi:c.midi}:{})
+  name:c.name.slice(0,260),at:c.at,from:c.from,length:c.length,buffer:buffers[c.media],...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})
  }))),timing:{
   beatMap,beatMapZero:Number.isInteger(t.beatMapZero)&&Math.abs(t.beatMapZero)<32000?t.beatMapZero:0,
   instrumentalImportUsed:typeof t.instrumentalImportUsed==='boolean'?t.instrumentalImportUsed:null,
