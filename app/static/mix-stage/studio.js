@@ -465,8 +465,8 @@ function trackDropTarget(x,y){
  return null;
 }
 function choose(t){if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
-let homeViewPending=false,specCue=false;
-function loc(t,fromSpec=false){viewerEpoch++;homeViewPending=false;specCue=fromSpec;offset=limit(t,0,end());if(running){engine(offset);paintTransport();}paint()}
+let homeViewPending=false,specCue=false,specFollow=false;
+function loc(t,fromSpec=false){viewerEpoch++;homeViewPending=false;specCue=specFollow=fromSpec;offset=limit(t,0,end());if(running){engine(offset);paintTransport();}paint()}
 function stop(){playGeneration++;homeViewPending=false;recWanted++;recStarting=false;if(!recording)micPending?.cancel();if(running)offset=audiblePosition();running=false;metroPractice=null;ringingTail=false;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;worklet.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint()}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
@@ -843,7 +843,7 @@ function paintTransport(frame=performance.now(),now=performance.now()){
  // Interpolate the moving heads for the next frame, but do not forecast
  // discrete beat changes. The counter follows the audio already at output.
  const flags={running,capturing:!!recording};
- const endVisible=ringingTail?sessionTail():Infinity;
+ const endVisible=!recording&&(ringingTail||specCue)?sessionTail():Infinity;
  const heard=specScrub?.time??Math.min(endVisible,displayTime(audio,now,origin,offset,flags));
  const t=specScrub?.time??Math.min(endVisible,presentationTime(audio,target,now,origin,offset,flags));
  const practice=!running&&metroEnabled&&metroPractice!==null&&audio?.state==='running'?outputTime(audio,now)-metroPractice:null;
@@ -852,7 +852,7 @@ function paintTransport(frame=performance.now(),now=performance.now()){
  const txt=rulerMode==='time'?elapsed:pre?'PRE · '+elapsed:barLabel+'.'+(index+1)+' · '+elapsed;
  if($('clock').textContent!==txt)$('clock').textContent=txt;
  transportX=t*transportScale;
- const sc=$('scroll');sc.style.setProperty('--playhead-x',transportX+'px');if(specScrub?.moved||(running&&specCue&&!specPinch))revealScrubTime(t);clipPlayhead(sc);paintMasterSpecPlayhead(t);
+ const sc=$('scroll');sc.style.setProperty('--playhead-x',transportX+'px');if(specScrub?.moved||(running&&specFollow&&!specPinch))revealScrubTime(t);clipPlayhead(sc);paintMasterSpecPlayhead(t);
 }
 function revealScrubTime(time){
  const sc=$('scroll'),width=sc.clientWidth-transportTrackWidth,x=time*transportScale;
@@ -926,7 +926,7 @@ function loadNamedTemplate(name){
   instrumentalTrackId=tracks[data.instrumentalIndex??0]?.id;
   auxes.splice(0,auxes.length,...data.auxes);buses.splice(0,buses.length,...data.buses);
   Object.assign(mainStrip,data.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;
-  offset=0;specCue=false;editCursor=null;instrumentalImportUsed=false;setSelection([]);gridOrigin=0;gridPinned=false;gridPinAt=null;barOneEstablished=false;gridOffer=null;gridPreview=null;beatMap=null;beatMapZero=0;
+  offset=0;specCue=specFollow=false;editCursor=null;instrumentalImportUsed=false;setSelection([]);gridOrigin=0;gridPinned=false;gridPinAt=null;barOneEstablished=false;gridOffer=null;gridPreview=null;beatMap=null;beatMapZero=0;
   $('bpm').value=data.bpm;$('meter').value=data.meter;lastMeterUnit=sig()[1];userMeterSet=true;
   draw();$('scroll').scrollLeft=$('scroll').scrollTop=0;templateDialog.close();status(item.name+' template loaded · no audio copied.');
  }catch(e){templateMessage.textContent=e.message||'Template could not be loaded.';if(!templateDialog.open)status(templateMessage.textContent);}
@@ -1010,7 +1010,7 @@ function installProject(data,row){
  instrumentalTrackId=tracks[setup.instrumentalIndex??0]?.id;
  auxes.splice(0,auxes.length,...setup.auxes);buses.splice(0,buses.length,...setup.buses);
  Object.assign(mainStrip,setup.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;viewerMixerKey='';
- offset=Math.max(0,timing.offset);specCue=false;editCursor=timing.editCursor;setSelection([]);
+ offset=Math.max(0,timing.offset);specCue=specFollow=false;editCursor=timing.editCursor;setSelection([]);
  instrumentalImportUsed=timing.instrumentalImportUsed??!!instrumentalTrack()?.clips.length;
  gridOrigin=timing.gridOrigin;gridPinned=timing.gridPinned;gridPinAt=timing.gridPinAt;
  beatMap=timing.beatMap;beatMapZero=timing.beatMapZero;barOneEstablished=timing.barOneEstablished??(!!beatMap||gridPinned||gridOrigin!==0||instrumentalImportUsed);followBeat=timing.followBeat;userMeterSet=timing.userMeterSet;
@@ -2744,17 +2744,30 @@ document.addEventListener('keydown',e=>{
  if(fn){e.preventDefault();fn();}
 },true);
 if(typeof ResizeObserver!=='undefined'){let width=0;new ResizeObserver(()=>{const w=$('scroll').clientWidth;if(fitView&&w!==width&&!dragging)draw();width=w}).observe($('scroll'));}
-$('scroll').addEventListener('scroll',()=>{clipPlayhead();queueWaves();paint()},{passive:true});
-// The ruler is a transport target, not a snapped edit target. Keep this
-// listener on the stable scroller so rebuilding the ticks cannot detach it.
-function seekTimelineRuler(e){
- const ticks=e.target.closest?.('#ticks');
- if(!ticks||recording||recStarting||timelineTouchPair||e.button!==0||performance.now()<suppressTimelineTapUntil)return;
- const t=limit((e.clientX-ticks.getBoundingClientRect().left)/px(),0,end());
+const timelineScroller=$('scroll');
+timelineScroller.addEventListener('scroll',()=>{clipPlayhead();queueWaves();if(!running||recording)paint()},{passive:true});
+timelineScroller.addEventListener('wheel',()=>{specFollow=false;},{passive:true});
+// The numbered ruler seeks the transport, while the lanes keep their edit
+// cursor. Handle a touch tap directly rather than relying on a synthetic click.
+let rulerTap=null;
+function seekTimelineRuler(x,ticks){
+ if(!ticks||recording||recStarting||timelineTouchPair||performance.now()<suppressTimelineTapUntil)return;
+ const t=limit((x-ticks.getBoundingClientRect().left)/px(),0,end());
  stopTouchCoast();loc(t);
 }
-$('scroll').addEventListener('pointerdown',e=>{if(e.isPrimary&&e.pointerType==='mouse')seekTimelineRuler(e);});
-$('scroll').addEventListener('click',e=>{if(e.pointerType!=='mouse')seekTimelineRuler(e);});
+timelineScroller.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||e.button!==0)return;
+ specFollow=false;
+ const ticks=e.target.closest?.('#ticks');if(!ticks)return;
+ if(e.pointerType==='mouse'){seekTimelineRuler(e.clientX,ticks);return;}
+ rulerTap={id:e.pointerId,x:e.clientX,y:e.clientY};
+},true);
+timelineScroller.addEventListener('pointerup',e=>{
+ if(rulerTap?.id!==e.pointerId)return;
+ const tap=rulerTap;rulerTap=null;
+ if(Math.hypot(tap.x-e.clientX,tap.y-e.clientY)<9)seekTimelineRuler(e.clientX,$('ticks'));
+},true);
+timelineScroller.addEventListener('pointercancel',e=>{if(rulerTap?.id===e.pointerId)rulerTap=null;},true);
 
 setAudioMode('playback');
 addEventListener('pageshow',()=>{if(!micActive()&&!micLoading){try{if(navigator.audioSession)navigator.audioSession.type='auto';}catch{}setAudioMode('playback');}});
@@ -2940,7 +2953,9 @@ setInterval(()=>{tickLiveEdit();
    if(tailUntil>now){ringingTail=true;metronome.clear();status('Playing effects tail…');}
   }
   if(!ringingTail||now>=tailUntil){
-   const clips=arranged();stop();offset=clips.length?Math.min(...clips.map(c=>c.at)):0;specCue=false;status(clips.length?'End of audio. Play returns to the start.':'No audio on the timeline.');
+   const clips=arranged(),endCue=specCue&&clips.length>0;stop();
+   if(endCue){offset=tail;revealScrubTime(tail);paintTransport();status('End of audio. Scrub back to play from there.');}
+   else{offset=clips.length?Math.min(...clips.map(c=>c.at)):0;specCue=specFollow=false;status(clips.length?'End of audio. Play returns to the start.':'No audio on the timeline.');}
   }
  }else if(ringingTail){ringingTail=false;tailUntil=0;}
  }tickMetro();paint()},45);
