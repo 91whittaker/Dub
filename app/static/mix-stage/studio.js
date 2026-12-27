@@ -1613,14 +1613,63 @@ const consolePanel=$('dubMixerConsole'), consoleBank=$('consoleBank'), consoleTr
 const studioTransport=document.querySelector('.glass-transport'),transportHome=document.createComment('transport home');
 studioTransport.before(transportHome);
 const consoleControls=new Map();
-let consoleKey='';
+let consoleKey='',consolePatchSource=null;
+function paintConsolePatch(){
+ for(const {t,patch} of consoleControls.values()){
+  if(!patch)continue;
+  patch.setAttribute('aria-pressed',String(consolePatchSource===t));
+  patch.textContent='OUT · '+(buses.find(b=>b.id===t.output)?.name||mainStrip.name);
+ }
+}
+function patchConsoleOutput(t,dest){
+ if(!editOK()||!t||!routingData().includes(t)||!['track','aux'].includes(t.kind)||
+    !(dest==='main'||buses.some(b=>b.id===dest)))return false;
+ t.output=dest;consolePatchSource=null;syncRouting();draw();
+ status(t.name+' → '+(buses.find(b=>b.id===dest)?.name||mainStrip.name));return true;
+}
+function wireConsolePatch(plug,t){
+ let held=null,swallow=false;
+ plug.addEventListener('pointerdown',e=>{
+  if(e.button!==0||!e.isPrimary)return;
+  swallow=false;held={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false};
+  plug.setPointerCapture(e.pointerId);
+ });
+ plug.addEventListener('pointermove',e=>{
+  if(held?.id!==e.pointerId)return;
+  if(!held.drag&&Math.hypot(e.clientX-held.x,e.clientY-held.y)>=7){
+   held.drag=true;consolePatchSource=t;paintConsolePatch();
+  }
+ });
+ const end=(e,commit)=>{
+  if(held?.id!==e.pointerId)return;
+  if(held.drag){
+   swallow=true;
+   const jack=commit&&document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-console-input]');
+   if(!jack||!patchConsoleOutput(t,jack.dataset.consoleInput)){
+    consolePatchSource=null;paintConsolePatch();
+   }
+  }
+  held=null;
+ };
+ plug.addEventListener('pointerup',e=>end(e,true));
+ plug.addEventListener('pointercancel',e=>end(e,false));
+ plug.addEventListener('lostpointercapture',e=>end(e,false));
+ plug.addEventListener('click',e=>{
+  if(swallow&&e.detail){swallow=false;return;}
+  consolePatchSource=consolePatchSource===t?null:t;paintConsolePatch();
+ });
+}
+consoleBank.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&consolePatchSource){e.preventDefault();consolePatchSource=null;paintConsolePatch();}
+});
+
 function renderMixerConsole(){
  if(viewerDock.hidden||viewMode!=='mixer-console')return;
  const channels=[...tracks,...auxes,...buses,mainStrip];
  const key=JSON.stringify(channels.map(t=>[t.id,t.name,t.color,trackMeterChannels(t)]));
  if(key!==consoleKey||channels.some(t=>consoleControls.get(t.id)?.t!==t)){
   consoleKey=key;consoleControls.clear();
-  const left=consoleBank.scrollLeft;consoleBank.replaceChildren();
+  const left=consoleBank.scrollLeft;consoleBank.replaceChildren();if(!channels.includes(consolePatchSource))consolePatchSource=null;
   const counts={};
   for(const t of channels){
    const isTrack=t.kind==='track',isMaster=t.id==='main',strip=E('section','console-strip');
@@ -1641,6 +1690,24 @@ function renderMixerConsole(){
    if(mute)mix.append(mute,solo);
    else{const tag=E('span');tag.textContent=isMaster?'MAIN OUT':channelTag(t);mix.append(tag);}
    switches.append(mix);
+   const hardware=E('div','console-hardware'),inserts=E('div','console-inserts'),patchBay=E('div','console-patch');
+   inserts.setAttribute('aria-label',t.name+' inserts');inserts.setAttribute('role','group');
+   const slots=t.fx.map((_,i)=>{
+    const row=E('div','console-insert');
+    const slot=control('',t.name+' insert '+(i+1),e=>activateInsert(t,i,slot,e));
+    const bypass=control('⏻',t.name+' insert '+(i+1)+' bypass',()=>toggleInsert(t,i));
+    slot.setAttribute('aria-haspopup','dialog');
+    row.append(slot,bypass);inserts.append(row);return {slot,bypass};
+   });
+   let patch=null;
+   if(isTrack||t.kind==='aux'){
+    patch=control('OUT','Patch '+t.name+' output');
+    wireConsolePatch(patch,t);patchBay.append(patch);
+   }else if(isMaster||t.kind==='bus'){
+    const jack=control('IN · '+(isMaster?'Main':t.name),'Patch into '+t.name,()=>patchConsoleOutput(consolePatchSource,t.id));
+    jack.dataset.consoleInput=t.id;patchBay.append(jack);
+   }
+   hardware.append(inserts,patchBay);
    const deck=E('div','console-deck'),db=trackDisplay(t,true);
    const fader=verticalFader(t,isTrack||isMaster?3.5:12,
     ()=>isTrack?Math.max(-60,20*Math.log10(t.gain)):t.level,
@@ -1652,12 +1719,20 @@ function renderMixerConsole(){
      }else{t.level=v;syncRouting();}
      refreshChannelFaders(t.id);
     },isTrack);
-   deck.append(fader,db.u);strip.append(label,switches,deck);consoleBank.append(strip);
-   consoleControls.set(t.id,{t,db,fader,pan,mute,solo});
+   deck.append(fader,db.u);strip.append(label,hardware,switches,deck);consoleBank.append(strip);
+   consoleControls.set(t.id,{t,db,fader,pan,mute,solo,slots,patch});
   }
   consoleBank.scrollLeft=left;
  }
- for(const {t,fader,pan,mute,solo} of consoleControls.values()){
+ paintConsolePatch();
+ for(const {t,fader,pan,mute,solo,slots} of consoleControls.values()){
+  for(const [i,{slot,bypass}] of slots.entries()){
+   const f=t.fx[i],name=INSERTS[f.type]?.title;
+   slot.textContent=name||('Insert '+(i+1));
+   slot.title=t.name+' · '+slot.textContent;
+   slot.dataset.loaded=String(!!name);
+   bypass.disabled=!name;bypass.setAttribute('aria-pressed',String(!!name&&!f.on));
+  }
   fader.refreshLevel?.();pan?.refreshLevel?.();mute?.setAttribute('aria-pressed',String(t.mute));solo?.setAttribute('aria-pressed',String(t.solo));
  }
 }

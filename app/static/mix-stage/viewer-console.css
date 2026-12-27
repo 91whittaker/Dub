@@ -66,3 +66,20 @@
 .console-deck .db-passive[data-clip=true] .dbvalue{color:#ff946f}
 .console-deck .dbrail{border:1px solid #000;background:#090b0a}
 .console-deck .track-fader-unity{background:#ddd0a4}
+
+/* Real session insert slots and jacks on the brushed console face. */
+#dubMixerConsole{
+ --console-metal:#92999d;--console-top:#c8cdd0;--console-ink:#11181d;--console-dim:#28353c;--console-line:#565e63;
+}
+.console-strip{min-height:392px;grid-template-rows:auto auto auto minmax(135px,1fr)}
+.console-hardware,.console-inserts{display:grid;gap:3px;min-width:0}
+.console-hardware{padding:4px;border:1px solid #657078;border-radius:3px;background:#26323a;box-shadow:inset 0 2px 3px #0007}
+.console-insert{display:grid;grid-template-columns:minmax(0,1fr) 24px;gap:3px}
+.console-hardware button{font:650 10px system-ui;border-radius:2px;min-height:23px;padding:2px 4px;color:#d7e3e8;background:#192630;border:1px solid #4a616e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.console-insert button[data-loaded=true]{color:#82e4ed}
+.console-insert button[aria-pressed=true]{color:#ffcc85;border-color:#b07946}
+.console-insert button:disabled{opacity:.35}
+.console-patch button{width:100%;touch-action:none;color:#c0e4e8;background:#101c24}
+.console-patch button[aria-pressed=true]{border-color:#60e0ea;color:#6ff4ff}
+.console-switches .mix-switch{color:#e3ecf1}
+@media(max-height:475px){.console-strip{min-height:365px}}
