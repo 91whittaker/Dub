@@ -5,25 +5,25 @@
  --console-dim:#a9bbca;--console-line:#4b5864;--console-rail:#506779;
  display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0;overflow:hidden;
  padding:clamp(5px,1.5vw,16px);gap:7px;color:var(--console-ink);
- background:radial-gradient(ellipse at 50% 0,#243043,#0e141d 74%);
+ background:linear-gradient(#262728,#111213 42%,#191a1c);
 }
 :root[data-finish=pearl] #dubMixerConsole{
  --console-metal:#d6dce3;--console-top:#f0f3f6;--console-well:#202c38;--console-ink:#172736;
  --console-dim:#42566b;--console-line:#95a6b6;--console-rail:#60778e;
  background:radial-gradient(ellipse at 50% 0,#f1f5fa,#bac7d6 85%);
 }
-.console-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;border:1px solid var(--console-line);border-radius:6px;background:linear-gradient(var(--console-top),var(--console-metal))}
-.console-head strong{font:750 14px system-ui}
-.console-head span{margin-inline-start:9px;color:var(--console-dim);font:700 9px ui-monospace,monospace;letter-spacing:.13em}
-#consolePlay{min-width:65px;min-height:32px}
+#consoleTransport{grid-template-columns:minmax(0,1fr);margin:0;padding:0;background:none;border:0}
+#consoleTransport .glass-transport{border-radius:3px}
 #consoleBank{display:flex;min-width:0;min-height:0;align-items:stretch;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;padding:3px 4px 8px;gap:5px}
 .console-strip{
  --console-accent:#81aac8;position:relative;box-sizing:border-box;flex:1 0 122px;max-width:168px;min-height:218px;
  display:grid;grid-template-rows:auto auto minmax(120px,1fr);gap:7px;padding:9px 7px 7px;border:1px solid var(--console-line);
- border-radius:6px;border-block-start:3px solid var(--console-accent);
- background:repeating-linear-gradient(90deg,#fff0 0 2px,#ffffff07 2px 3px),linear-gradient(var(--console-top),var(--console-metal) 45%);
+ border-radius:2px;border-block-start:3px solid var(--console-accent);
+ background:repeating-linear-gradient(0deg,#fff0 0 2px,#ffffff09 2px 3px,#0005 3px 4px),linear-gradient(100deg,var(--console-metal),var(--console-top) 37%,var(--console-metal) 87%);
  box-shadow:inset 0 1px #ffffff28,0 3px 4px #0004;
 }
+.console-strip::before,.console-strip::after{content:"";position:absolute;top:5px;width:6px;height:6px;border:1px solid #17191a;border-radius:50%;background:linear-gradient(130deg,#73797d 39%,#212427 41% 57%,#85898d 59%);box-shadow:0 1px 1px #0009;pointer-events:none}
+.console-strip::before{left:5px}.console-strip::after{right:5px}
 .console-strip[data-bank-kind=master]{--console-accent:#dfad69;margin-inline-start:6px}
 .console-label{display:grid;gap:3px;text-align:center;min-width:0}
 .console-label span,.console-mix-switches>span{font:700 9px ui-monospace,monospace;color:var(--console-dim);letter-spacing:.1em}
@@ -42,7 +42,7 @@
 .console-deck .track-fader-control{height:100%;min-height:0;width:100%;touch-action:none}
 .console-deck .track-fader-slot{width:5px;background:#03070a;border-color:#61717e;box-shadow:inset 0 1px 2px #000}
 .console-deck .track-fader-control::before{content:'';position:absolute;inset:6px auto 6px calc(50% + 7px);width:8px;background:repeating-linear-gradient(to bottom,#8293a65a 0 1px,transparent 1px 10%);pointer-events:none}
-.console-deck .track-fader-cap{width:26px;height:14px;background:linear-gradient(#f5f6f8,#aeb9c6 44%,#171c23 45% 52%,#778a9e 55%,#b4c4d3);box-shadow:0 2px 5px #000c}
+.console-deck .track-fader-cap{width:26px;height:14px;background:repeating-linear-gradient(0deg,#0000 0 2px,#0003 2px 3px),linear-gradient(#f0f1f1,#a1a4a7 42%,#171817 44% 55%,#a8aaa9 56%,#d8d9d9);box-shadow:0 2px 5px #000c}
 .console-deck .track-fader-value{color:#cfe2f0}
 .console-deck .trackdb{grid-template-columns:minmax(0,1fr) 18px;padding-right:2px;font-size:8px;color:#bfd0df}
 .console-deck :is(.dbrails,.dbrail,.dbticks){height:100%;min-height:0}
@@ -52,10 +52,17 @@
 .console-deck .dbfooter{font-size:8px}
 .console-deck .dbreset{font-size:8px;padding-inline:2px;min-height:16px}
 .console-deck .track-gr{display:none}
-@media(max-width:620px){.console-strip{flex:0 0 116px;max-width:116px}.console-head span{font-size:8px}}
+@media(max-width:620px){.console-strip{flex:0 0 116px;max-width:116px}}
 @media(max-height:475px){
  #dubMixerConsole{padding:3px 5px;gap:3px}
- .console-head{padding-block:2px}
  .console-strip{min-height:187px;gap:4px;padding-top:5px}
  .console-switches{min-height:33px}
 }
+
+/* Passive meter faces retain their calibrated display with no tap/focus state. */
+.console-deck .db-passive{-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+.console-deck .db-passive :is(.dbrails,.dbticks,.dbfooter){pointer-events:none}
+.console-deck .db-passive .dbfooter{justify-content:center}
+.console-deck .db-passive[data-clip=true] .dbvalue{color:#ff946f}
+.console-deck .dbrail{border:1px solid #000;background:#090b0a}
+.console-deck .track-fader-unity{background:#ddd0a4}

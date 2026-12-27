@@ -320,14 +320,14 @@ function trackMeterChannels(t){
  if(t.format==='stereo')return 2;
  return (t.clips.length?t.clips.every(c=>c.buffer.numberOfChannels===1):t.arm)?1:2;
 }
-function trackDisplay(t){
+function trackDisplay(t,passive=false){
  const count=trackMeterChannels(t),u=E('div','trackdb'), rails=E('div','dbrails'), ticks=E('div','dbticks'), gr=E('output','track-gr'), parts=[];
  u.dataset.channels=String(count);u.setAttribute('role','group');u.setAttribute('aria-label',t.name+(count===1?' mono':' stereo')+' peak meter, dBFS');
  for(let i=0;i<count;i++){const rail=E('div','dbrail'),fill=E('div','dbfill'),hold=E('div','dbhold');rail.append(fill,hold);rails.append(rail);parts.push({fill,hold});}
  for(const x of [0,-12,-30,-60]){const n=E('span');n.textContent=String(x);n.style.top=(100-meterPct(x))+'%';ticks.append(n)}
  const value=E('output','dbvalue');value.textContent='−∞';value.title='Current sample peak in dBFS; ticks hold recent peaks';
  const reset=control('PK','Reset held peak and clip indicator on '+t.name,()=>{trackHolds.delete(t.id);paint()});reset.classList.add('dbreset');reset.setAttribute('aria-pressed','false');
- const footer=E('div','dbfooter');footer.append(value,reset);u.append(rails,ticks,footer,gr);
+ const footer=E('div','dbfooter');footer.append(value);if(!passive)footer.append(reset);else {u.classList.add('db-passive');u.onmousedown=e=>e.preventDefault();}u.append(rails,ticks,footer,gr);
  gr.hidden=true;gr.setAttribute('aria-label',t.name+' compressor gain reduction');
  return {u,parts,value,reset,gr,track:t};
 
@@ -341,9 +341,10 @@ function drawTrackDb(id,e){
  // the panned branches, which would make level and phase appear to change.
  const peaks=e.parts.length===1?[Math.max(...measured)]:measured;
  peaks.forEach((db,i)=>{if(db>=state.hold[i]){state.hold[i]=db;state.until[i]=t+1000;}else if(t>=state.until[i]){state.hold[i]=Math.max(db,state.hold[i]-24*dt);if(state.hold[i]<-80)state.hold[i]=-Infinity;}
- const p=e.parts[i];p.fill.style.height=meterPct(db)+'%';p.hold.style.bottom=meterPct(state.hold[i])+'%';p.hold.hidden=!Number.isFinite(state.hold[i]);
+ const p=e.parts[i];const h=meterPct(db).toFixed(1)+'%',held=meterPct(state.hold[i]).toFixed(1)+'%',hidden=!Number.isFinite(state.hold[i]);
+ if(p.h!==h){p.h=h;p.fill.style.height=h;}if(p.held!==held){p.held=held;p.hold.style.bottom=held;}if(p.hold.hidden!==hidden)p.hold.hidden=hidden;
  if(db>=0)state.clip=true;});
- const instant=Math.max(...peaks);e.value.textContent=Number.isFinite(instant)?instant.toFixed(1):'−∞';
+ const instant=Math.max(...peaks),readout=Number.isFinite(instant)?instant.toFixed(1):'−∞';if(e.value.textContent!==readout)e.value.textContent=readout;
  const enabled=e.track.fx.flatMap((slot,i)=>slot.on&&slot.type==='dubcomp'?[i]:[]);
  if(e.gr.hidden!==!enabled.length)e.gr.hidden=!enabled.length;
  if(enabled.length){
@@ -353,7 +354,7 @@ function drawTrackDb(id,e){
   e.gr.classList.toggle('is-reducing',db>.05);
   e.gr.title=e.track.name+' compressor gain reduction: '+text;
  }
- e.reset.setAttribute('aria-pressed',String(state.clip));state.last=t;trackHolds.set(id,state);
+ const clip=String(state.clip);if(e.reset.isConnected&&e.reset.getAttribute('aria-pressed')!==clip)e.reset.setAttribute('aria-pressed',clip);if(e.u.dataset.clip!==clip)e.u.dataset.clip=clip;state.last=t;trackHolds.set(id,state);
 }
 const auxMeterBank=new Map();
 function auxMeter(id){
@@ -464,8 +465,8 @@ function trackDropTarget(x,y){
  return null;
 }
 function choose(t){if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
-let homeViewPending=false;
-function loc(t){viewerEpoch++;homeViewPending=false;offset=limit(t,0,end());if(running){engine(offset);paintTransport();}paint()}
+let homeViewPending=false,specCue=false;
+function loc(t,fromSpec=false){viewerEpoch++;homeViewPending=false;specCue=fromSpec;offset=limit(t,0,end());if(running){engine(offset);paintTransport();}paint()}
 function stop(){playGeneration++;homeViewPending=false;recWanted++;recStarting=false;if(!recording)micPending?.cancel();if(running)offset=audiblePosition();running=false;metroPractice=null;ringingTail=false;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;worklet.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint()}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
@@ -818,9 +819,14 @@ function finishSpecScrub(e,commit){
   paintTransport();return;
  }
  if(specScrub?.id!==e.pointerId)return;
- const time=commit?specTime(e):null;
+ const time=commit?specScrub.time:null;
  specScrub=null;
- if(time!==null){specPin=null;loc(time);revealScrubTime(time);}else paintTransport();
+ if(time!==null){
+  // Releasing the navigation scrub cues Play instead of leaving a hidden
+  // running transport that interprets the next Play press as Stop/rewind.
+  if(running)stop();
+  specPin=null;loc(time,true);revealScrubTime(time);
+ }else paintTransport();
 }
 masterSpecSeek.onpointerup=e=>finishSpecScrub(e,true);
 masterSpecSeek.onpointercancel=masterSpecSeek.onlostpointercapture=e=>finishSpecScrub(e,false);
@@ -828,7 +834,7 @@ masterSpecSeek.onkeydown=e=>{
  if(recording||recStarting||masterSpecSeek.hidden)return;
  const span=Number(masterSpecCanvas.dataset.span),step=e.shiftKey?5:1,t=audiblePosition();
  const next={Home:0,End:span,ArrowLeft:t-step,ArrowRight:t+step,ArrowDown:t-step,ArrowUp:t+step}[e.key];
- if(next===undefined)return;e.preventDefault();e.stopPropagation();specPin=null;const time=limit(next,0,span);loc(time);revealScrubTime(time);
+ if(next===undefined)return;e.preventDefault();e.stopPropagation();specPin=null;const time=limit(next,0,span);if(running)stop();loc(time,true);revealScrubTime(time);
 };
 masterSpecZoom.onchange=()=>{specPin=null;paintMasterSpecPlayhead(specScrub?.time??audiblePosition());};
 function paintTransport(frame=performance.now(),now=performance.now()){
@@ -845,7 +851,7 @@ function paintTransport(frame=performance.now(),now=performance.now()){
  const txt=rulerMode==='time'?elapsed:pre?'PRE · '+elapsed:barLabel+'.'+(index+1)+' · '+elapsed;
  if($('clock').textContent!==txt)$('clock').textContent=txt;
  transportX=t*transportScale;
- const sc=$('scroll');sc.style.setProperty('--playhead-x',transportX+'px');if(specScrub?.moved)revealScrubTime(t);clipPlayhead(sc);paintMasterSpecPlayhead(t);
+ const sc=$('scroll');sc.style.setProperty('--playhead-x',transportX+'px');if(specScrub?.moved||(running&&specCue&&!specPinch))revealScrubTime(t);clipPlayhead(sc);paintMasterSpecPlayhead(t);
 }
 function revealScrubTime(time){
  const sc=$('scroll'),width=sc.clientWidth-transportTrackWidth,x=time*transportScale;
@@ -919,7 +925,7 @@ function loadNamedTemplate(name){
   instrumentalTrackId=tracks[data.instrumentalIndex??0]?.id;
   auxes.splice(0,auxes.length,...data.auxes);buses.splice(0,buses.length,...data.buses);
   Object.assign(mainStrip,data.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;
-  offset=0;editCursor=null;instrumentalImportUsed=false;setSelection([]);gridOrigin=0;gridPinned=false;gridPinAt=null;barOneEstablished=false;gridOffer=null;gridPreview=null;beatMap=null;beatMapZero=0;
+  offset=0;specCue=false;editCursor=null;instrumentalImportUsed=false;setSelection([]);gridOrigin=0;gridPinned=false;gridPinAt=null;barOneEstablished=false;gridOffer=null;gridPreview=null;beatMap=null;beatMapZero=0;
   $('bpm').value=data.bpm;$('meter').value=data.meter;lastMeterUnit=sig()[1];userMeterSet=true;
   draw();$('scroll').scrollLeft=$('scroll').scrollTop=0;templateDialog.close();status(item.name+' template loaded · no audio copied.');
  }catch(e){templateMessage.textContent=e.message||'Template could not be loaded.';if(!templateDialog.open)status(templateMessage.textContent);}
@@ -1003,7 +1009,7 @@ function installProject(data,row){
  instrumentalTrackId=tracks[setup.instrumentalIndex??0]?.id;
  auxes.splice(0,auxes.length,...setup.auxes);buses.splice(0,buses.length,...setup.buses);
  Object.assign(mainStrip,setup.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;viewerMixerKey='';
- offset=Math.max(0,timing.offset);editCursor=timing.editCursor;setSelection([]);
+ offset=Math.max(0,timing.offset);specCue=false;editCursor=timing.editCursor;setSelection([]);
  instrumentalImportUsed=timing.instrumentalImportUsed??!!instrumentalTrack()?.clips.length;
  gridOrigin=timing.gridOrigin;gridPinned=timing.gridPinned;gridPinAt=timing.gridPinAt;
  beatMap=timing.beatMap;beatMapZero=timing.beatMapZero;barOneEstablished=timing.barOneEstablished??(!!beatMap||gridPinned||gridOrigin!==0||instrumentalImportUsed);followBeat=timing.followBeat;userMeterSet=timing.userMeterSet;
@@ -1120,7 +1126,9 @@ async function transportPlay(){
   await init();if(ticket!==playGeneration||running||recording||saving||recStarting)return;
   if(!clips.length){engine(offset);status('Playing metronome · not part of the mix.');return;}
   const head=Math.min(...clips.map(c=>c.at)),tail=Math.max(...clips.map(c=>c.at+clipTime(c)));
-  const prior=offset,start=prior>=tail||prior<head?head:prior;
+  const prior=offset;
+  if(specCue&&prior>=tail-1e-6){status('At the end of the audio. Scrub back to play from there.');return;}
+  const start=specCue?prior:(prior>=tail||prior<head?head:prior);
   engine(start);status(!playable().length?'Playing silently · raise a fader or check Mute and Solo.':start!==prior?'Playing from the start of the audio.':'Playing session · watch the output meters.');
  }catch(e){if(ticket===playGeneration)status(e.message||'Playback could not start');}
 }
@@ -1320,13 +1328,11 @@ const orbitPanel=$('dubOrbit'),stripPanel=$('dubChannelStrip'),stripSelect=$('vi
 let stripOverride=null,stripKey='';
 const viewerLowerMode=$('viewerLowerMode'),viewerFaderBank=$('viewerFaderBank');
 const viewerFaderMeters=[],viewerFaders=new Map();
-const consolePanel=$('dubMixerConsole'), consoleBank=$('consoleBank'), consolePlay=$('consolePlay');
+const consolePanel=$('dubMixerConsole'), consoleBank=$('consoleBank'), consoleTransport=$('consoleTransport');
+const studioTransport=document.querySelector('.glass-transport'),transportHome=document.createComment('transport home');
+studioTransport.before(transportHome);
 const consoleControls=new Map();
 let consoleKey='';
-consolePlay.onclick=()=>{
- if(recording)return;
- if(running){stop();status('Paused at '+clockTime(offset));}else void transportPlay();
-};
 function renderMixerConsole(){
  if(viewerDock.hidden||viewMode!=='mixer-console')return;
  const channels=[...tracks,...auxes,...buses,mainStrip];
@@ -1354,7 +1360,7 @@ function renderMixerConsole(){
    if(mute)mix.append(mute,solo);
    else{const tag=E('span');tag.textContent=isMaster?'MAIN OUT':channelTag(t);mix.append(tag);}
    switches.append(mix);
-   const deck=E('div','console-deck'),db=trackDisplay(t);
+   const deck=E('div','console-deck'),db=trackDisplay(t,true);
    const fader=verticalFader(t,isTrack||isMaster?3.5:12,
     ()=>isTrack?Math.max(-60,20*Math.log10(t.gain)):t.level,
     v=>{
@@ -1417,8 +1423,6 @@ viewerLowerMode.onchange=()=>{
 function paintViewerLower(){
  if(viewerDock.hidden)return false;
  if(viewMode==='mixer-console'){
-  const text=running?'Pause':'Play';if(consolePlay.textContent!==text)consolePlay.textContent=text;
-  consolePlay.disabled=!!recording;
   for(const [id,e] of consoleControls)drawTrackDb(id,e.db);
   return true;
  }
@@ -1548,7 +1552,11 @@ function registerViewerControls(){
 }
 let viewerInert=[];
 function syncViewerWorkspace(){
- const expanded=!viewerDock.hidden;
+ const expanded=!viewerDock.hidden,useConsole=expanded&&viewMode==='mixer-console';
+ // Move the original transport, not a duplicate: state, handlers and meters
+ // stay attached when the console opens or switches to another view.
+ if(useConsole&&studioTransport.parentNode!==consoleTransport)consoleTransport.append(studioTransport);
+ else if(!useConsole&&studioTransport.parentNode===consoleTransport)transportHome.after(studioTransport);
  viewerDock.toggleAttribute('data-expanded',expanded);
  if(expanded&&!viewerInert.length){
   viewerInert=[...viewerDock.parentElement.children].filter(el=>el!==viewerDock&&!el.inert);
@@ -2919,7 +2927,7 @@ setInterval(()=>{tickLiveEdit();
    if(tailUntil>now){ringingTail=true;metronome.clear();status('Playing effects tail…');}
   }
   if(!ringingTail||now>=tailUntil){
-   const clips=arranged();stop();offset=clips.length?Math.min(...clips.map(c=>c.at)):0;status(clips.length?'End of audio. Play returns to the start.':'No audio on the timeline.');
+   const clips=arranged();stop();offset=clips.length?Math.min(...clips.map(c=>c.at)):0;specCue=false;status(clips.length?'End of audio. Play returns to the start.':'No audio on the timeline.');
   }
  }else if(ringingTail){ringingTail=false;tailUntil=0;}
  }tickMetro();paint()},45);
