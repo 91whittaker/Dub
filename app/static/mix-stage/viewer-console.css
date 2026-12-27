@@ -83,3 +83,101 @@
 .console-patch button[aria-pressed=true]{border-color:#60e0ea;color:#6ff4ff}
 .console-switches .mix-switch{color:#e3ecf1}
 @media(max-height:475px){.console-strip{min-height:365px}}
+
+/* Mix Hub desk: one brushed-aluminium chassis, not a bank of dark cards. */
+#dubMixerConsole,#dubMixerConsole[hidden]{position:relative;isolation:isolate}
+#dubMixerConsole,
+:root[data-finish=pearl] #dubMixerConsole{
+ --console-ink:#22262e;--console-dim:#424b56;--console-line:#818994;
+ background:#191c22;padding:5px clamp(6px,1.4vw,18px) 10px;
+}
+#consoleBank{
+ position:relative;display:flex;align-items:stretch;gap:0;padding:0 clamp(7px,1.5vw,20px) 10px;
+ border:1px solid #6a727f;border-radius:16px;box-shadow:inset 0 1px 0 #fff,inset 0 -3px 5px #40495599,0 7px 18px #0009;
+ background:linear-gradient(112deg,#fff9,transparent 24%,transparent 70%,#fff6 89%,transparent),
+ repeating-linear-gradient(90deg,#fff1 0 1px,#555b6820 1px 2px,transparent 2px 3px),
+ linear-gradient(#edf0f4,#b7bec7 46%,#cbd1d9 73%,#9ea7b2);
+}
+#consoleBank::before,#consoleBank::after{
+ content:'';display:block;flex:none;width:8px;min-height:100%;border-radius:2px;
+ background:linear-gradient(90deg,#606975,#c6cdd6,#edf1f5,#656e78);box-shadow:inset 0 1px #fff,0 0 3px #0006;
+}
+#consoleBank::before{position:sticky;left:0;z-index:4}
+#consoleBank::after{position:sticky;right:0;z-index:4}
+#consoleBank .console-strip{
+ --console-accent:#148974;
+ flex:1 0 120px;max-width:unset;min-height:446px;position:relative;
+ grid-template-rows:73px auto auto 76px minmax(150px,1fr);gap:4px;
+ padding:0 7px 8px;border:0;border-right:1px solid #4a515851;border-radius:0;
+ background:linear-gradient(90deg,#fff2,transparent 35%,transparent 75%,#1723340a);
+ box-shadow:inset 1px 0 #fff7;
+}
+#consoleBank .console-strip::before,#consoleBank .console-strip::after{display:none}
+#consoleBank .console-strip[data-bank-kind=master]{
+ --console-accent:#cb641a;flex-grow:1.38;flex-basis:143px;margin:0;
+ background:linear-gradient(90deg,#7e889749,#ffffff4b 50%,#5e697c25);box-shadow:inset 2px 0 #626a7670,inset 3px 0 #fff8;
+}
+#consoleBank .console-label{
+ margin:0;padding:4px 4px 6px;gap:3px;color:#272a2e;border:1px solid #76766b;border-radius:4px;
+ background:linear-gradient(#faf8ee,#e6e2d5);box-shadow:inset 0 1px 3px #413e3438,0 1px #fff9;
+}
+#consoleBank .console-label span{font:700 9px ui-monospace,monospace;color:#505660;letter-spacing:.15em}
+#consoleBank .console-label strong{font-size:11px;letter-spacing:.035em;text-transform:uppercase}
+.desk-channel-color{height:4px;margin:2px 7px 0;border-radius:2px;background:var(--console-accent);box-shadow:inset 0 1px 1px #0005}
+#consoleBank .console-hardware{background:none;border:none;padding:2px 0;box-shadow:none}
+.desk-inserts-label{text-align:center;font:700 9px ui-monospace,monospace;letter-spacing:.24em;color:#39434f}
+#consoleBank .console-insert{gap:2px}
+#consoleBank .console-insert button{
+ min-height:19px;border-radius:4px;font-size:9px;background:linear-gradient(#282c36,#11151b);
+ border:1px solid #313b48;color:#b6e9d5;box-shadow:inset 0 1px #ffffff26,0 1px #fff9;
+}
+#consoleBank .console-insert button:first-child{text-align:left;padding-left:13px;position:relative}
+#consoleBank .console-insert button:first-child::before{
+ content:'';position:absolute;left:5px;top:50%;width:4px;height:4px;transform:translateY(-50%);border-radius:50%;
+ background:#49dd9d;box-shadow:0 0 6px #49dd9d;
+}
+#consoleBank .console-insert button[data-loaded=false]{color:#3a4653;background:#ffffff30;border:1px dashed #717984;box-shadow:0 1px #fff7}
+#consoleBank .console-insert button[data-loaded=false]::before,#consoleBank .console-insert button[data-bypassed=true]::before{background:#727b86;box-shadow:none}
+#consoleBank .console-insert button[data-bypassed=true]{color:#abb2bd}
+#consoleBank .console-patch{
+ display:flex;align-items:flex-start;justify-content:center;gap:12px;margin:0 -7px;padding:8px 3px 0;
+ background:linear-gradient(#ffffff34,#3b49531c);border-bottom:1px solid #545c6566;box-shadow:0 1px #fff7;
+}
+.desk-jack-wrap{display:grid;justify-items:center;gap:5px;min-width:0;color:#252d38;font:700 8px ui-monospace,monospace;white-space:nowrap}
+#consoleBank .desk-jack{
+ position:relative;z-index:3;width:25px;height:25px;min-width:25px;padding:0;touch-action:none;border-radius:50%;
+ cursor:grab;border:2px solid #6b7581;background:radial-gradient(circle at 34% 29%,#fff,#d1d9e2 44%,#78838e);
+ box-shadow:0 2px 4px #293a4770,inset 0 1px #fff,0 0 0 2px var(--console-accent);
+}
+#consoleBank .desk-jack::before{content:'';position:absolute;inset:4px;border-radius:50%;background:radial-gradient(circle at 41% 36%,#3b424d,#080a0e 73%);box-shadow:inset 0 2px 3px #000,0 1px #fff}
+#consoleBank .desk-jack[aria-pressed=true]{box-shadow:0 0 0 3px #dd801d,0 0 10px #e67a1caa}
+.desk-cords{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:hidden}
+.desk-cords path{fill:none;stroke-linecap:round}
+#consoleBank .console-switches{display:grid;grid-template-rows:42px 29px;gap:1px;align-content:center;justify-content:stretch;min-width:0}
+#consoleBank .console-mix-switches{justify-content:center;grid-row:2}
+#consoleBank .console-mix-switches button{
+ min-height:25px;min-width:35px;color:#242c36;border:1px solid #687380;border-radius:5px;
+ background:linear-gradient(#ecf1f6,#b8c3cf 62%,#86939f);box-shadow:inset 0 1px #fff,0 2px 4px #0004;
+}
+#consoleBank .console-mix-switches button[aria-pressed=true]{color:#fff;background:linear-gradient(#9c362e,#542121)}
+#consoleBank .console-mix-switches button:last-child[aria-pressed=true]{background:linear-gradient(#956119,#564018)}
+.desk-knob-line{display:flex;align-items:center;gap:5px;justify-content:space-around;min-height:42px;
+ background:linear-gradient(154deg,transparent calc(50% - .4px),#5b687955 50%,transparent calc(50% + .4px));}
+.desk-knob-line>span{font:800 9px ui-monospace,monospace;color:#3c4651;letter-spacing:.14em}
+#consoleBank .desk-knob-line .rotary{margin:0;transform:scale(.9);transform-origin:center}
+#consoleBank .desk-knob-line .rotary>span{color:#27323d}
+#consoleBank .console-deck{
+ padding:3px 2px 0;min-height:0;border-radius:0;background:none;color:#27333e;box-shadow:none;
+ border-top:1px solid #5c66705e;box-shadow:inset 0 1px #fff7;
+}
+#consoleBank .track-fader-slot{width:7px;border:1px solid #444e59;background:linear-gradient(90deg,#10161b,#2a343f 60%,#161a22);box-shadow:inset 0 2px 5px #000,0 1px #fff}
+#consoleBank .track-fader-cap{width:34px;height:20px;border-color:#54606c;border-radius:4px;background:linear-gradient(#f8fafc,#cbd3dc 39%,#758391 50%,#e0e6eb 61%,#85909c);box-shadow:inset 0 1px #fff,0 3px 5px #0007}
+#consoleBank .track-fader-cap::after{content:'';position:absolute;left:4px;right:4px;top:50%;height:2px;background:var(--console-accent)}
+#consoleBank :is(.track-fader-value,.dbfooter){background:#101319;color:#9bf0d7;border-radius:3px;font:700 9px ui-monospace,monospace}
+#consoleBank .trackdb{color:#4a5461}
+@media(max-width:700px){
+ #consoleBank .console-strip{flex-basis:94px;padding-inline:5px}
+ #consoleBank .console-strip[data-bank-kind=master]{flex-basis:110px}
+ #consoleBank .console-patch{margin-inline:-5px;gap:6px}
+ #consoleBank .desk-jack{width:22px;height:22px;min-width:22px}
+}
