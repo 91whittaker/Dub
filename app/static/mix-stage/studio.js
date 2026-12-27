@@ -59,7 +59,7 @@ let importing=false, decoder, router, analysisWorker, analysisTicket=0, tempoEdi
 const mainStrip=stripData('main','Main Master','main'), auxes=[], buses=[];
 const routingData=()=>[mainStrip,...buses,...auxes,...tracks];
 let timelineTouchPair=null,suppressTimelineTapUntil=0,cancelTouchClipDrag=null;
-const TIMELINE_HOLD_MS=320,TOUCH_CLIP_HOLD_MS=420, TOUCH_ROW_HOLD_MS=420, TOUCH_SCROLL_SLOP=3;
+const TIMELINE_HOLD_MS=320,TOUCH_CLIP_HOLD_MS=185, TOUCH_ROW_HOLD_MS=205, TOUCH_SCROLL_SLOP=3;
 let playGeneration=0,tailUntil=0,ringingTail=false;
 let tracks=[], instrumentalTrackId=1, active=0, audio, master, monoNode, analyserL, analyserR, mic, worklet, running=false, recording=null, saving=false, origin=0, offset=0, scheduled=new Map(), nodes=new Map(), snap=true, id=0, outlines=[], headBars=[];
 let rulerMode='bars';try{if(localStorage.getItem('mix-stage-ruler')==='time')rulerMode='time'}catch{}
@@ -161,13 +161,15 @@ function addClipTrimHandles(clip,c,track,wave){
   clip.append(handle);
   handle.onpointerdown=e=>{
    if(e.button!==0||!e.isPrimary||!editOK()||timelineTouchPair)return;
+   const touch=e.pointerType==='touch',rect=clip.getBoundingClientRect();
+   if(touch&&(rect.width<32||Math.abs(e.clientX-(side==='start'?rect.left:rect.right))>6))return;
    e.preventDefault();e.stopPropagation();
-   const id=e.pointerId,base=e.clientX,sc=$('scroll'),left=sc.scrollLeft,scale=px(),at=side==='start'?c.at:c.at+clipTime(c);
-   let draft=null,finished=false;
+   const id=e.pointerId,base=e.clientX,y=e.clientY,sc=$('scroll'),left=sc.scrollLeft,top=sc.scrollTop,scale=px(),at=side==='start'?c.at:c.at+clipTime(c),pan=beginTouchPan(e);
+   let draft=null,finished=false,panning=false;
    const cancel=()=>finish(null,false);
    function finish(ev,apply){
     if(finished||ev&&ev.pointerId!==id)return;
-    if(apply&&ev&&editOK())move(ev);
+    if(apply&&ev&&editOK()){move(ev);if(panning)coastTouchPan(pan,ev);}
     finished=true;
     handle.onpointermove=handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=null;
     if(cancelTouchClipDrag===cancel)cancelTouchClipDrag=null;
@@ -179,8 +181,12 @@ function addClipTrimHandles(clip,c,track,wave){
    }
    function move(v){
     if(v.pointerId!==id||!editOK()||timelineTouchPair)return;
-    const dx=v.clientX-base+sc.scrollLeft-left;
-    if(!draft&&Math.abs(dx)<3)return;
+    const moveX=v.clientX-base,dy=v.clientY-y;
+    if(touch&&(panning||(!draft&&Math.abs(dy)>=TOUCH_SCROLL_SLOP&&Math.abs(dy)>Math.abs(moveX)*1.1))){
+     panning=true;sc.scrollTop=top-dy;sc.scrollLeft=left-moveX;sampleTouchPan(pan,v);suppressTimelineTapUntil=performance.now()+300;v.preventDefault();return;
+    }
+    const dx=moveX+sc.scrollLeft-left;
+    if(!draft&&Math.abs(dx)<(touch?5:3))return;
     const raw=at+dx/scale;
     draft=clipTrimDraft(c,side,v.altKey?raw:quantize(raw));
     clip.classList.add('trimming');wave.preview=draft;resize(draft);invalidateFullWaves();v.preventDefault();
@@ -704,7 +710,7 @@ function draw(){
    clip.onpointerdown=e=>{
     if(e.button!==0||!clipDragOK()||timelineTouchPair)return;e.stopPropagation();
     if(e.shiftKey){toggleClipSelection(clipId(c));return}
-    const multiTouchEligible=e.pointerType!=='mouse';
+    const multiTouchEligible=e.pointerType==='touch';
     let cohort=selectedClips(),inGroup=isSelected(clipId(c))&&cohort.length>1;
     const x=e.clientX,y=e.clientY,start=c.at,p=px(),rect=clip.getBoundingClientRect(),grip=(x-rect.left)/p,sc=$('scroll'),left=sc.scrollLeft;
     const pressed=performance.now(),top=sc.scrollTop,hold=multiTouchEligible?TOUCH_CLIP_HOLD_MS:TIMELINE_HOLD_MS,travel=multiTouchEligible?TOUCH_SCROLL_SLOP:6;
@@ -727,9 +733,13 @@ function draw(){
     clip.onpointermove=v=>{
      if(timelineTouchPair)return;
      const dx=v.clientX-x,dy=v.clientY-y;
-     if(!moved&&!navigating&&Math.hypot(dx,dy)>travel){
+     if(!moved&&!navigating&&Math.hypot(dx,dy)>=travel){
+      const quickSideways=multiTouchEligible&&Math.abs(dx)>=5&&Math.abs(dx)>=Math.abs(dy)*1.3;
+      const held=performance.now()-pressed>=hold;
+      const vertical=multiTouchEligible&&Math.abs(dy)>=TOUCH_SCROLL_SLOP&&Math.abs(dy)>=Math.abs(dx)*1.1;
+      if(multiTouchEligible&&!held&&!quickSideways&&!vertical&&Math.hypot(dx,dy)<8)return;
       clearTimeout(ready);clip.classList.remove('drag-ready');
-      if(performance.now()-pressed<hold)navigating=true;
+      if(!held&&!quickSideways)navigating=true;
       else{if(!isSelected(clipId(c)))focusClip(false);cohort=selectedClips();inGroup=cohort.length>1;moved=true;}
      }
      if(navigating){suppressTimelineTapUntil=performance.now()+350;sc.scrollLeft=left-dx;sc.scrollTop=top-dy;sampleTouchPan(pan,v);return;}
