@@ -1,5 +1,5 @@
 const MiB=1024*1024;
-export const IMPORT_RATE=48000, IMPORT_FILE_PCM=128*MiB, IMPORT_SESSION_PCM=256*MiB;
+export const IMPORT_RATE=48000, IMPORT_FILE_PCM=128*MiB, IMPORT_SESSION_PCM=1024*MiB;
 const tag=(d,p)=>String.fromCharCode(d.getUint8(p),d.getUint8(p+1),d.getUint8(p+2),d.getUint8(p+3));
 const read=async(f,p,n)=>new DataView(await f.slice(p,p+n).arrayBuffer());
 const damaged=()=>Error('damaged or incomplete audio header; export a new PCM WAV');
@@ -8,7 +8,7 @@ export function bufferBytes(b){return b.length*b.numberOfChannels*4}
 export function assertImportBudget(incoming,retained){
  if(!Number.isSafeInteger(incoming)||incoming<=0)throw Error('no decoded audio samples');
  if(incoming>IMPORT_FILE_PCM)throw Error('decoded audio exceeds 128 MiB per file; trim the file or import a shorter portion');
- if(retained+incoming>IMPORT_SESSION_PCM)throw Error('this import would exceed the 256 MiB decoded-audio session limit; free space or start a new session');
+ if(retained+incoming>IMPORT_SESSION_PCM)throw Error('this import needs '+Math.ceil(incoming/MiB)+' MiB of decoded audio; '+Math.max(0,Math.floor((IMPORT_SESSION_PCM-retained)/MiB))+' MiB remains in the 1 GiB session budget');
 }
 export function peakImportEstimate(info){
  if(!validShape(info.frames,info.rate,info.channels))throw damaged();
