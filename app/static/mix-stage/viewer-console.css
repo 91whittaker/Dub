@@ -458,3 +458,71 @@
 @media(max-width:680px){
  #dubMixerConsole #consoleTransport{max-width:calc(100vw - 22px)}
 }
+
+/* Board-only view: keep routing, hide only the console's branding and transport. */
+#dubMixerConsole .muse-io,#dubMixerConsole #consoleTransport{display:none}
+#dubMixerConsole .muse-console{padding-top:32px}
+.desk-add-aux{
+ position:sticky;left:0;min-height:24px;z-index:4;align-self:flex-start;
+ margin:-28px 0 4px;padding:2px 8px;border:1px solid #748496;border-radius:4px;
+ background:linear-gradient(#f6fafb,#c1ced9);color:#283849;font:750 10px system-ui,sans-serif;
+}
+.desk-send-row{display:grid;grid-template-columns:minmax(0,1fr) 20px;gap:2px;min-height:0}
+#consoleBank .desk-send-jack{
+ position:relative;place-self:center;width:15px;height:15px;min-height:15px;min-width:15px;padding:0;z-index:4;
+ touch-action:none;cursor:grab;border-radius:50%;border:1px solid #697b8d;
+ background:radial-gradient(circle,#15252a 0 31%,#7e8e9b 34%,#e6edf2 68%,#748392 100%);box-shadow:0 0 0 1px #7c929f;
+}
+#consoleBank .desk-send-jack[data-active=true]{box-shadow:0 0 0 1px #148f96}
+#consoleBank .desk-send-jack[aria-pressed=true],#consoleBank .desk-jack.desk-send-target{outline:2px solid #30a2a1;outline-offset:2px}
+
+/* Same stock Dub knob face and indicator used by the plug-in rack. */
+.muse-console #consoleBank .muse-knob,
+.muse-console #consoleBank .muse-knob:hover,
+.muse-console #consoleBank .muse-knob:active{
+ --fx-knob-hi:#f4f7fb;--fx-knob-mid:#8d97a5;--fx-knob-lo:#232a35;
+ --fx-accent:var(--desk-band-color,#55eaff);
+ position:relative;isolation:isolate;border:1px solid #000a;
+ background:radial-gradient(circle at 32% 26%,var(--fx-knob-hi),var(--fx-knob-mid) 42%,var(--fx-knob-lo) 88%);
+ box-shadow:0 0 0 2px #0005,0 0 0 3px #fff2,0 3px 6px #0009,inset 0 1px 2px #fffc,inset 0 -4px 7px #0007;
+}
+.muse-console #consoleBank .muse-knob::before{
+ inset:-4px;z-index:-1;border-radius:50%;
+ background:conic-gradient(from 225deg,var(--fx-accent) calc(var(--p)*270deg),#ffffff1c 0 270deg,transparent 270deg);
+ mask:radial-gradient(circle,transparent 58%,#000 60%,#000 72%,transparent 74%);filter:drop-shadow(0 0 2px var(--fx-accent));
+}
+.muse-console #consoleBank .desk-knob-line .muse-knob::before{
+ background:conic-gradient(from 225deg,transparent 0 var(--pan-start),var(--fx-accent) var(--pan-start) var(--pan-end),transparent var(--pan-end) 360deg);
+ opacity:var(--pan-lit);
+}
+.muse-console #consoleBank .muse-knob::after{
+ inset:3px;transform:rotate(var(--turn));filter:none;
+ background:repeating-conic-gradient(#00000026 0 3deg,transparent 3deg 9deg);mask:radial-gradient(circle,transparent 62%,#000 64%);
+}
+.muse-console #consoleBank .muse-knob .fx-knob-indicator{
+ display:block;inset:3px;background:linear-gradient(var(--dub-knob-dash-ink,#10202f),var(--dub-knob-dash-ink,#10202f)) center top/2px 6px no-repeat;
+}
+
+/* Console fader cap and boxed dB readout, shared by the editor and viewer. */
+.studio :is(.track,.viewer-channel-fader,.mixsettings) .track-fader-cap{
+ border:1px solid #54606c;border-radius:4px;
+ background:repeating-linear-gradient(0deg,#ffffff29 0 1px,transparent 1px 3px),linear-gradient(#f6f8fa,#c9d0d9 38%,#8b95a2 52%,#d5dbe1 62%,#78828e);
+ box-shadow:inset 0 1px #fff,0 2px 4px #0008;
+}
+.studio :is(.track,.viewer-channel-fader,.mixsettings) .track-fader-cap::after{
+ content:'';position:absolute;top:50%;height:1px;left:3px;right:3px;background:var(--console-accent,#56d9ce);
+}
+.studio :is(.track,.viewer-channel-fader,.mixsettings) .track-fader-value{
+ justify-self:stretch;align-self:center;min-width:0;box-sizing:border-box;padding:0 2px;
+ text-align:center;color:#a8f4dc;background:#101319;border:1px solid #43535f;border-radius:3px;
+ font:700 9px/1.3 ui-monospace,monospace;font-variant-numeric:tabular-nums;
+}
+
+#consoleBank .desk-jack.desk-patch-blocked,
+#consoleBank .desk-jack.desk-patch-blocked::before{filter:grayscale(1);outline:2px solid #798899}
+.desk-patch-toast[hidden]{display:none}
+.desk-patch-toast{
+ position:absolute;z-index:10;bottom:14px;left:50%;transform:translateX(-50%);
+ padding:6px 10px;border:1px solid #506070;border-radius:5px;color:#f0f4f8;background:#313e4c;
+ box-shadow:0 3px 10px #0006;pointer-events:none;font:700 12px system-ui,sans-serif;
+}

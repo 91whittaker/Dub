@@ -279,6 +279,35 @@ export function resolveStripOutputs(strips){
  }
  return out;
 }
+function sendReaches(source,goal,accepted){
+ const seen=new Set(),stack=[source];
+ while(stack.length){
+  const id=stack.pop();if(id===goal)return true;if(seen.has(id))continue;seen.add(id);
+  for(const send of accepted.get(id)??[])if(send)stack.push(send.target);
+ }
+ return false;
+}
+// Keep slot numbers stable. If an imported/corrupted session already has
+// a loop, drop the edge that closes it in strip/slot order (never wire it).
+export function resolveStripSends(strips){
+ const ids=strips instanceof Map?strips:new Map(strips.filter(Boolean).map(d=>[d.id,d])),accepted=new Map();
+ for(const d of ids.values()){
+  if(d.kind!=='track'&&d.kind!=='aux')continue;
+  const sends=[];accepted.set(d.id,sends);
+  for(const [i,s] of (d.sends??[]).slice(0,SLOT_COUNT).entries()){
+   if(ids.get(s?.target)?.kind!=='aux'||(d.kind==='aux'&&sendReaches(s.target,d.id,accepted)))continue;
+   sends[i]={target:s.target,db:Number.isFinite(s.db)?Math.max(-60,Math.min(0,s.db)):-18};
+  }
+ }
+ return accepted;
+}
+export function canRouteAuxSend(source,dest,strips){
+ const ids=strips instanceof Map?strips:new Map(strips.filter(Boolean).map(d=>[d.id,d]));
+ const from=ids.get(stripId(source)),to=ids.get(stripId(dest));
+ if(!from||!to||to.kind!=='aux')return false;
+ if(from.kind==='track')return true;
+ return from.kind==='aux'&&!sendReaches(to.id,from.id,resolveStripSends(ids));
+}
 export function trackSoloPlan(strips,outputs=resolveStripOutputs(strips)){
  const tracks=strips.filter(d=>d.kind==='track'),byId=new Map(tracks.map(d=>[d.id,d]));
  const solo=tracks.filter(d=>d.solo);
@@ -397,8 +426,8 @@ export function createRouter(ctx,destination){
   for(const [path,g] of n.patches){n.post.disconnect(g||path);if(g)g.disconnect();}
   n.patches=[];
  }
- function nextPatches(d,n,ids,outputs){
-  const route=outputs.get(d.id),sends=d.kind==='track'?d.sends.filter(s=>ids.get(s.target)?.kind==='aux'):[];
+ function nextPatches(d,n,outputs,sendPlan){
+  const route=outputs.get(d.id),sends=sendPlan.get(d.id)?.filter(Boolean)??[];
   const key=JSON.stringify([route,sends]);
   return n.patchKey===key?null:{d,n,key,route,sends};
  }
@@ -421,7 +450,7 @@ export function createRouter(ctx,destination){
    n.lastOutGain=out;n.lastClipGain=clip;
   }
  }
- function rebuild(data){if(needsStock(data)&&!ctx[stockKey]?.ready)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d])),outputs=resolveStripOutputs(ids);
+ function rebuild(data){if(needsStock(data)&&!ctx[stockKey]?.ready)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d])),outputs=resolveStripOutputs(ids),sendPlan=resolveStripSends(ids);
   for(const [id,n] of strips)if(!ids.has(id)){
    for(const effect of n.chain)effect.disconnect();for(const [,g] of n.patches)g?.disconnect();
    routeTrackPan(null,n,false);
@@ -430,7 +459,7 @@ export function createRouter(ctx,destination){
   }
   const changed=[];
   for(const d of data)node(d);for(const d of data){const n=node(d);setDeskEq(d,ctx.state!=='running'||typeof ctx.startRendering==='function');updateChain(d,n);
-   const p=nextPatches(d,n,ids,outputs);if(p)changed.push(p);
+   const p=nextPatches(d,n,outputs,sendPlan);if(p)changed.push(p);
    if(d.kind!=='track')n.output.gain.setTargetAtTime(linear(d.level),ctx.currentTime,.012);
   }
   // Remove all stale edges before connecting replacements, so a reroute

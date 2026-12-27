@@ -1,4 +1,4 @@
-import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan} from './routing.js?v=34';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends} from './routing.js?v=35';
 
 export const MAX_MIX_BYTES=128*1024**2;
 const gain=db=>10**(db/20);
@@ -20,12 +20,14 @@ function insertTail(slot){
 const chainTail=strip=>strip?.fx?.reduce((sum,effect)=>sum+insertTail(effect),0)??0;
 const duration=c=>c.length??c.buffer.duration;
 export function sessionMixBounds(strips){
- const tracks=strips.filter(s=>s.kind==='track'),routes=new Map(strips.map(s=>[s.id,s])),outputs=resolveStripOutputs(routes),audible=trackSoloPlan(strips,outputs);
+ const tracks=strips.filter(s=>s.kind==='track'),routes=new Map(strips.map(s=>[s.id,s])),outputs=resolveStripOutputs(routes),sends=resolveStripSends(routes),audible=trackSoloPlan(strips,outputs);
  const main=chainTail(routes.get('main')),memo=new Map([['main',main],['none',-Infinity]]);
  const busOrAuxTail=id=>{
   if(memo.has(id))return memo.get(id);
   const d=routes.get(id);if(!d)return main;
-  const tail=chainTail(d)+(d.kind==='aux'?busOrAuxTail(outputs.get(id)):main);
+  let after=d.kind==='aux'?busOrAuxTail(outputs.get(id)):main;
+  for(const send of sends.get(id)??[])if(send)after=Math.max(after,busOrAuxTail(send.target));
+  const tail=chainTail(d)+after;
   memo.set(id,tail);return tail;
  };
  function trackTail(id){
@@ -35,7 +37,7 @@ export function sessionMixBounds(strips){
   for(let i=path.length-1;i>=0;i--){
    const d=routes.get(path[i]);
    if(!audible.outputs.has(d.id)||d.gain<=0){tail=-Infinity;memo.set(d.id,tail);continue;}
-   for(const send of d.sends??[])if(routes.get(send.target)?.kind==='aux')tail=Math.max(tail,busOrAuxTail(send.target));
+   for(const send of sends.get(d.id)??[])if(send)tail=Math.max(tail,busOrAuxTail(send.target));
    tail+=chainTail(d);memo.set(d.id,tail);
   }
   return tail;

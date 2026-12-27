@@ -1,13 +1,13 @@
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export.js?v=6';
-import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=15';
+import {exportSession} from './audio-export.js?v=7';
+import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=16';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
-import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=10';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=13';
-import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=11';
+import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=11';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=14';
+import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=12';
 import {mountOrbit} from './dub-orbit.js?v=3';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js';
 import {listPluginPackages} from './plugin-inventory.js';
@@ -15,8 +15,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=59';
 import {createMasterSpectrogram,spectrogramWindow} from './master-spectrogram.js?v=54';
 import {paintWave,prepareWaveform} from './waveform.js?v=49';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues,canRouteTrackOutput,trackSoloPlan} from './routing.js?v=34';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=56';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend} from './routing.js?v=35';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=57';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function lockWorkspaceGestures(doc){
@@ -1654,7 +1654,7 @@ const consolePanel=$('dubMixerConsole'), consoleBank=$('consoleBank'), consoleTr
 const studioTransport=document.querySelector('.glass-transport'),transportHome=document.createComment('transport home');
 studioTransport.before(transportHome);
 const consoleControls=new Map();
-let consoleKey='',consolePatchSource=null,consoleDragPoint=null,consoleCordFrame=0;
+let consoleKey='',consolePatchSource=null,consolePatchIndex=null,consoleDragPoint=null,consoleCordFrame=0;
 const deskSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');
 deskSvg.classList.add('desk-cords');deskSvg.setAttribute('aria-hidden','true');
 const deskScroll=E('div','muse-desk-scroll'),deskChassis=E('div','muse-console');
@@ -1667,6 +1667,11 @@ const leds=E('span','muse-io-leds'),power=E('i','muse-led muse-on-green');
 leds.append(power);ioRight.append(leds);deskHeader.append(ioLeft,plate,ioRight);
 for(const corner of ['tl','tr','bl','br']){const screw=E('i','muse-screw muse-'+corner);screw.setAttribute('aria-hidden','true');deskChassis.append(screw);}
 consoleBank.before(deskScroll);deskScroll.append(deskChassis);deskChassis.append(deskHeader,consoleTransport,deskSvg,consoleBank);
+const auxOnDesk=control('+ Aux Return','Add an aux return for patching',()=>nameAuxReturn(aux=>{
+ syncRouting();draw();scheduleLocalRecovery();status(aux.name+' ready for patching');
+}));
+auxOnDesk.type='button';auxOnDesk.className='desk-add-aux';deskChassis.insertBefore(auxOnDesk,deskSvg);
+
 const deskJackCoords=node=>{if(!node)return null;const r=node.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];};
 function drawDeskCords(){
  if(consoleCordFrame)return;
@@ -1685,22 +1690,41 @@ function drawDeskCords(){
    }
   };
   const all=[...consoleControls.values()];let count=0;
-  for(const {t,patch} of all){
+  for(const {t,patch,sendButtons} of all){
    const from=midpoint(patch);if(!from)continue;
    const target=t.output||'main',dest=consoleControls.get(target)?.jack,to=midpoint(dest);
    if(to&&(visibleJack(patch)||visibleJack(dest))&&count++<48)wire(from,to,t.color||'#c2752a');
-   for(const send of t.sends||[]){const dest=consoleControls.get(send.target)?.jack,input=midpoint(dest);if(input&&(visibleJack(patch)||visibleJack(dest))&&count++<48)wire(from,input,t.color||'#168a76');}
+   for(const [i,send] of (t.sends||[]).entries()){
+    const dest=consoleControls.get(send.target)?.jack,origin=sendButtons?.[i]?.sendJack,input=midpoint(dest);
+    if(origin&&input&&(visibleJack(origin)||visibleJack(dest))&&count++<48)wire(midpoint(origin),input,'#30a2a1');
+   }
+
   }
-  if(consolePatchSource&&consoleDragPoint)wire(midpoint(consoleControls.get(consolePatchSource.id)?.patch),[consoleDragPoint.x-box.left,consoleDragPoint.y-box.top],'#24262c');
+  if(consolePatchSource&&consoleDragPoint){
+   const view=consoleControls.get(consolePatchSource.id),source=consolePatchIndex===null?view?.patch:view?.sendButtons[consolePatchIndex]?.sendJack;
+   wire(midpoint(source),[consoleDragPoint.x-box.left,consoleDragPoint.y-box.top],consolePatchIndex===null?'#24262c':'#30a2a1');
+  }
+
   deskSvg.replaceChildren(pending);
  });
 }
 deskScroll.addEventListener('scroll',drawDeskCords,{passive:true});
 new ResizeObserver(drawDeskCords).observe(consoleBank);
+const patchToast=E('div','desk-patch-toast');patchToast.setAttribute('role','status');patchToast.hidden=true;
+consolePanel.append(patchToast);
+let blockedJack=null,patchToastTimer;
+function showPatchFeedback(id){
+ blockedJack?.classList.remove('desk-patch-blocked');
+ blockedJack=consoleControls.get(id)?.jack??null;blockedJack?.classList.add('desk-patch-blocked');
+ patchToast.textContent='Feedback detected';patchToast.hidden=false;clearTimeout(patchToastTimer);
+ patchToastTimer=setTimeout(()=>{blockedJack?.classList.remove('desk-patch-blocked');blockedJack=null;patchToast.hidden=true;},2100);
+}
 function paintConsolePatch(){
- for(const {t,patch} of consoleControls.values()){
+ for(const {t,patch,sendButtons,jack} of consoleControls.values()){
+  if(jack)jack.classList.toggle('desk-send-target',consolePatchIndex!==null&&t.kind==='aux'&&canRouteAuxSend(consolePatchSource,t,routingData()));
+  for(const [i,{sendJack}] of sendButtons.entries())sendJack.setAttribute('aria-pressed',String(consolePatchSource===t&&consolePatchIndex===i));
   if(!patch)continue;
-  patch.setAttribute('aria-pressed',String(consolePatchSource===t));
+  patch.setAttribute('aria-pressed',String(consolePatchSource===t&&consolePatchIndex===null));
   patch.title='OUT · '+(t.output==='none'?'No Output':routingData().find(b=>b.id===t.output)?.name||mainStrip.name);
  }
  drawDeskCords();
@@ -1712,7 +1736,7 @@ function trackOutputChoices(t){
 function setTrackOutput(t,value){
  if(!editOK()||!routingData().includes(t))return false;
  if(value==='none'){
-  t.output='none';consolePatchSource=null;consoleDragPoint=null;
+  t.output='none';consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;
   syncRouting();draw();scheduleLocalRecovery();status(t.name+' · No Output (sends still active)');return true;
  }
  return patchConsoleOutput(t,value);
@@ -1722,16 +1746,16 @@ function patchConsoleOutput(t,dest){
  const target=routingData().find(c=>String(c.id)===String(dest));if(!target)return false;
  dest=target.id;const aux=target.kind==='aux'?target:null;
  if(aux){
-  if(t.kind!=='track')return false;
+  if(!canRouteAuxSend(t.id,aux.id,routingData())){showPatchFeedback(aux.id);return false;}
   const pick=t.sends.find(s=>s.target===dest)||t.sends.find(s=>!s.target);
   if(!pick){status('No free send on '+t.name);return false;}
   pick.target=dest;
  }else{
-  if(target.kind==='track'){if(!canRouteTrackOutput(t.id,dest,routingData())){status('This patch would feed back.');return false;}}
+  if(target.kind==='track'){if(!canRouteTrackOutput(t.id,dest,routingData())){showPatchFeedback(dest);return false;}}
   else if(dest!=='main'&&target.kind!=='bus')return false;
   t.output=dest;
  }
- consolePatchSource=null;consoleDragPoint=null;syncRouting();draw();scheduleLocalRecovery();
+ consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;syncRouting();draw();scheduleLocalRecovery();
  status(t.name+(aux?' send → ':' → ')+(aux?.name||target.name));return true;
 }
 let deskDragScroll=0;
@@ -1746,7 +1770,16 @@ function scrollDeskDuringPatch(){
  }
  deskDragScroll=requestAnimationFrame(tick);
 }
-function wireConsolePatch(plug,t){
+function patchArmedConsoleInput(t,dest,index=consolePatchIndex){
+ if(index===null)return patchConsoleOutput(t,dest);
+ const aux=auxes.find(a=>String(a.id)===String(dest)),slot=t?.sends[index];
+ if(!slot||!routingData().includes(t)||!['track','aux'].includes(t.kind)||!editOK())return false;
+ if(!aux){status('Drop a send on an Aux Return input.');return false;}
+ if(!canRouteAuxSend(t.id,aux.id,routingData())){showPatchFeedback(aux.id);return false;}
+ slot.target=aux.id;consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;
+ syncRouting();draw();scheduleLocalRecovery();status(t.name+' Send '+String.fromCharCode(65+index)+' → '+aux.name);return true;
+}
+function wireConsolePatch(plug,t,index=null){
  let held=null,swallow=false;
  plug.addEventListener('pointerdown',e=>{
   if(e.button!==0||!e.isPrimary)return;
@@ -1756,7 +1789,7 @@ function wireConsolePatch(plug,t){
  plug.addEventListener('pointermove',e=>{
   if(held?.id!==e.pointerId)return;
   if(!held.drag&&Math.hypot(e.clientX-held.x,e.clientY-held.y)>=7){
-   held.drag=true;consolePatchSource=t;paintConsolePatch();
+   held.drag=true;consolePatchSource=t;consolePatchIndex=index;paintConsolePatch();
   }
   if(held.drag){consoleDragPoint={x:e.clientX,y:e.clientY};drawDeskCords();scrollDeskDuringPatch();}
  });
@@ -1765,8 +1798,8 @@ function wireConsolePatch(plug,t){
   if(held.drag){
    swallow=true;consoleDragPoint=null;
    const jack=commit&&document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-console-input]');
-   if(!jack||!patchConsoleOutput(t,jack.dataset.consoleInput)){
-    consolePatchSource=null;paintConsolePatch();
+   if(!jack||!patchArmedConsoleInput(t,jack.dataset.consoleInput,index)){
+    consolePatchSource=null;consolePatchIndex=null;paintConsolePatch();
    }
   }
   held=null;
@@ -1776,11 +1809,11 @@ function wireConsolePatch(plug,t){
  plug.addEventListener('lostpointercapture',e=>end(e,false));
  plug.addEventListener('click',e=>{
   if(swallow&&e.detail){swallow=false;return;}
-  consolePatchSource=consolePatchSource===t?null:t;paintConsolePatch();
+  const clear=consolePatchSource===t&&consolePatchIndex===index;consolePatchSource=clear?null:t;consolePatchIndex=clear?null:index;paintConsolePatch();
  });
 }
 consoleBank.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&consolePatchSource){e.preventDefault();consolePatchSource=null;consoleDragPoint=null;paintConsolePatch();}
+ if(e.key==='Escape'&&consolePatchSource){e.preventDefault();consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;paintConsolePatch();}
 });
 
 function renderMixerConsole(){
@@ -1789,7 +1822,7 @@ function renderMixerConsole(){
  const key=JSON.stringify(channels.map(t=>[t.id,t.name,t.color,trackMeterChannels(t)]));
  if(key!==consoleKey||channels.some(t=>consoleControls.get(t.id)?.t!==t)){
   consoleKey=key;consoleControls.clear();
-  const left=deskScroll.scrollLeft;consoleBank.replaceChildren();if(!channels.includes(consolePatchSource))consolePatchSource=null;
+  const left=deskScroll.scrollLeft;consoleBank.replaceChildren();if(!channels.includes(consolePatchSource)){consolePatchSource=null;consolePatchIndex=null;}
   const counts={};
   for(const t of channels){
    const isTrack=t.kind==='track',isMaster=t.id==='main',strip=E('section','console-strip');
@@ -1840,13 +1873,16 @@ function renderMixerConsole(){
    });
    const sendRack=E('div','desk-sends'),sendLabel=E('div','desk-inserts-label');
    sendLabel.textContent='SENDS';sendRack.setAttribute('role','group');sendRack.setAttribute('aria-label',t.name+' sends');sendRack.append(sendLabel);
-   const sendButtons=isTrack?Array.from({length:SLOT_COUNT},(_,i)=>{
+   const sendButtons=(isTrack||t.kind==='aux')?Array.from({length:SLOT_COUNT},(_,i)=>{
     const slot=control('',t.name+' send '+(i+1),()=>showSlot(t,'send',i));
     slot.type='button';slot.className='desk-send-slot';slot.setAttribute('aria-haspopup','dialog');slot.dataset.consoleSend=String(i);
     const letter=E('span','desk-send-letter'),value=E('span','desk-send-value');
-    letter.textContent=String.fromCharCode(65+i);slot.append(letter,value);sendRack.append(slot);return {slot,value};
+    letter.textContent=String.fromCharCode(65+i);slot.append(letter,value);const row=E('div','desk-send-row');
+    const sendJack=control('',t.name+' patch Send '+String.fromCharCode(65+i));
+    sendJack.type='button';sendJack.className='desk-send-jack';sendJack.title='Drag to an Aux Return input';sendJack.dataset.sendJack=String(i);
+    wireConsolePatch(sendJack,t,i);row.append(slot,sendJack);sendRack.append(row);return {slot,value,sendJack};
    }):[];
-   if(!isTrack){sendRack.setAttribute('aria-hidden','true');sendRack.classList.add('desk-sends-spacer');}
+   if(!sendButtons.length){sendRack.setAttribute('aria-hidden','true');sendRack.classList.add('desk-sends-spacer');}
    const outputSelect=(isTrack||t.kind==='aux')?selectField('Output',t.output,trackOutputChoices(t),(v,select)=>{
     if(!setTrackOutput(t,v))select.value=String(t.output||'main');
    }):null;
@@ -1866,7 +1902,7 @@ function renderMixerConsole(){
     wireConsolePatch(patch,t);patchBay.append(jackWrap(patch,'OUT','out'));
    }
    if(isMaster||t.kind==='bus'||t.kind==='aux'||isTrack){
-    jack=control('','Patch into '+t.name,()=>patchConsoleOutput(consolePatchSource,t.id));
+    jack=control('','Patch into '+t.name,()=>patchArmedConsoleInput(consolePatchSource,t.id));
     jack.dataset.consoleInput=t.id;patchBay.append(jackWrap(jack,isMaster?'MASTER IN':t.kind==='aux'?'SEND IN':t.kind==='bus'?'BUS IN':'IN','in'));
    }
    hardware.append(insLabel,inserts);
@@ -1886,7 +1922,7 @@ function renderMixerConsole(){
   }
   deskScroll.scrollLeft=left;
  }
- paintConsolePatch();
+ auxOnDesk.disabled=auxes.length>=SLOT_COUNT;paintConsolePatch();
  for(const {t,fader,pan,mute,solo,slots,eqKnobs,sendButtons,outputSelect} of consoleControls.values()){
   for(const [i,{slot,bypass}] of slots.entries()){
    const f=t.fx[i],name=INSERTS[f.type]?.title;
@@ -1902,11 +1938,11 @@ function renderMixerConsole(){
    }
    const out=String(t.output||'main');select.value=choices.some(([id])=>id===out)?out:'main';
   }
-  for(const [i,{slot,value}] of sendButtons.entries()){
+  for(const [i,{slot,value,sendJack}] of sendButtons.entries()){
    const item=t.sends[i],target=auxes.find(a=>a.id===item?.target);
    const title=target?target.name:'Off';
    if(value.textContent!==title)value.textContent=title;
-   slot.dataset.active=String(!!target);
+   slot.dataset.active=String(!!target);sendJack.dataset.active=slot.dataset.active;
    slot.title=target?title+' · '+Math.round(item.db*10)/10+' dB':'Assign send '+String.fromCharCode(65+i);
   }
   for(const knob of eqKnobs)knob.refreshLevel();
@@ -2722,13 +2758,14 @@ function nameAuxReturn(confirmed){
  };
  d.onclose=()=>{d.remove();if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});};d.showModal();name.focus();name.select();
 }
-function sendChoices(){return [['','Off'],...auxes.map(a=>[a.id,a.name]),...(auxes.length<SLOT_COUNT?[[NEW_AUX,'+ New Aux Return…']]:[])];}
-function sendDestination(slot,label,updated){
- return selectField(label,slot.target,sendChoices(),(id,select)=>{
+function sendChoices(t){return [['','Off'],...auxes.filter(a=>canRouteAuxSend(t.id,a.id,routingData())).map(a=>[a.id,a.name]),...(auxes.length<SLOT_COUNT?[[NEW_AUX,'+ New Aux Return…']]:[])];}
+function sendDestination(t,slot,label,updated){
+ return selectField(label,slot.target,sendChoices(t),(id,select)=>{
   if(id===NEW_AUX){
    select.value=slot.target;
    nameAuxReturn(aux=>{slot.target=aux.id;updated();status('Send loaded · '+aux.name);});
   }else{
+   if(id&&!canRouteAuxSend(t.id,id,routingData())){select.value=slot.target;showPatchFeedback(id);return;}
    slot.target=id;updated();
    if(id)status('Send loaded · '+(auxes.find(a=>a.id===id)?.name||'Aux return'));
   }
@@ -2757,12 +2794,12 @@ function renderMixer(){
   const def=INSERTS[f.type];if(def){row.append(...fxFields(f,syncRouting));const b=control(f.on?'Bypass':'Enable','Toggle insert '+(i+1)+' bypass',()=>toggleInsert(d,i));b.setAttribute('aria-pressed',!f.on);row.append(b)}
   detail.append(row);
  }
- if(d.kind==='track'){const h=E('h4','mix-sends-head');h.textContent='Sends';
+ if(d.kind==='track'||d.kind==='aux'){const h=E('h4','mix-sends-head');h.textContent='Sends';
  const plus=control('+','Add another send',()=>{
   const next=nextEmptySend(d);if(next>=0)detail.querySelectorAll('select[data-send-destination]')[next]?.focus();
  });
  plus.disabled=nextEmptySend(d)<0;h.append(plus);detail.append(h);
- for(const [i,s] of d.sends.entries()){const row=E('div','mixslot');const destination=sendDestination(s,'Send '+(i+1),()=>{syncRouting();draw();renderMixer();detail.querySelectorAll('select[data-send-destination]')[i]?.focus({preventScroll:true});});destination.querySelector('select').dataset.sendDestination='';row.append(destination);
+ for(const [i,s] of d.sends.entries()){const row=E('div','mixslot');const destination=sendDestination(d,s,'Send '+(i+1),()=>{syncRouting();draw();renderMixer();detail.querySelectorAll('select[data-send-destination]')[i]?.focus({preventScroll:true});});destination.querySelector('select').dataset.sendDestination='';row.append(destination);
   const v=valueField('Send level '+(i+1),s.db,-60,0,.5,'dB',v=>{s.db=v;syncRouting()});v.querySelector('input').disabled=!s.target;row.append(v);detail.append(row);}
  }
  $('addAux').disabled=auxes.length>=SLOT_COUNT;$('addBus').disabled=buses.length>=SLOT_COUNT;
@@ -2771,7 +2808,7 @@ function renderMixer(){
 function shortFx(k){return {trim:'TR',low:'LP',high:'HP',peq:'EQ',graphicEq:'GE',nodeEq:'DEQ',widener:'WD',comp:'CP',dubcomp:'DC',gate:'NG',limiter:'PL',reverb:'RV',delay:'DL',dubdelay:'DD'}[k]||''}
 function inlineSlots(t){
  const bank=E('div','inlineSlots');
- for(const key of (t.kind==='track'?['insert','send']:['insert'])){
+ for(const key of (t.kind==='track'||t.kind==='aux'?['insert','send']:['insert'])){
   const row=E('div','slotRail'),label=E('span');label.textContent=key==='insert'?'INS':'SEND';row.append(label);
   (key==='insert'?t.fx:t.sends).forEach((slot,i)=>{
    const target=key==='insert'?INSERTS[slot.type]?.title:auxes.find(a=>a.id===slot.target)?.name;
@@ -3087,7 +3124,7 @@ function showSlot(t,key,i){
   const b=control(f.on?'Bypass':'Enable','Toggle insert bypass',()=>{if(editInsert(t,i,slot=>{slot.on=!slot.on;}))update()});b.setAttribute('aria-pressed',!f.on);box.append(b)}
  }else{
   const f=t.sends[i],row=E('div','send-destination-actions');
-  row.append(sendDestination(f,'Aux destination',()=>{update();box.querySelector('select')?.focus({preventScroll:true});}));
+  row.append(sendDestination(t,f,'Aux destination',()=>{update();box.querySelector('select')?.focus({preventScroll:true});}));
   const next=nextEmptySend(t,i),plus=control('+','Add another send',()=>{
    if(next>=0){showSlot(t,'send',next);box.querySelector('select')?.focus();}
   });

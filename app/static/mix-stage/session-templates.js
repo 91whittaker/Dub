@@ -1,4 +1,4 @@
-import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs} from './routing.js?v=34';
+import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs,resolveStripSends} from './routing.js?v=35';
 
 export const TEMPLATE_KEY='dub-session-templates-v1';
 export const templateName=value=>String(value??'').trim().replace(/\s+/g,' ').slice(0,56);
@@ -19,7 +19,7 @@ export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalI
  if(!Array.isArray(auxes)||!Array.isArray(buses)||auxes.length>SLOT_COUNT||buses.length>SLOT_COUNT)throw Error('Invalid bus or aux layout.');
  const ids=new Map([['main','main'],...tracks.map((t,i)=>[t.id,i+1]),...auxes.map((t,i)=>[t.id,'aux-'+(i+1)]),...buses.map((t,i)=>[t.id,'bus-'+(i+1)])]);
  if(ids.size!==1+tracks.length+auxes.length+buses.length)throw Error('Template channel IDs must be unique.');
- const routes=resolveStripOutputs([main,...tracks,...auxes,...buses]);
+ const data=[main,...tracks,...auxes,...buses],routes=resolveStripOutputs(data),sends=resolveStripSends(data);
  const pack=(t,id,kind,name)=>{
   const d=stripData(id,named(t?.name,name),kind);
   d.deskEq=deskEqValues(t?.deskEq);
@@ -27,11 +27,13 @@ export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalI
   const route=routes.get(t?.id),output=route==='none'?'none':ids.get(route);
   if(kind==='track'&&typeof output==='number'||(kind==='track'||kind==='aux')&&typeof output==='string'&&(output==='none'||output.startsWith('bus-')))d.output=output;
   d.fx=d.fx.map((unused,i)=>slot(t?.fx?.[i]));
-  if(kind==='track'){
+  if(kind==='track'||kind==='aux'){
    d.sends=d.sends.map((unused,i)=>{
-    const s=t.sends?.[i],target=ids.get(s?.target);
+    const s=sends.get(t.id)?.[i],target=ids.get(s?.target);
     return {target:typeof target==='string'&&target.startsWith('aux-')?target:'',db:clamp(s?.db,-60,0,-18)};
    });
+  }
+  if(kind==='track'){
    Object.assign(d,{format:['mono','stereo','auto','midi'].includes(t.format)?t.format:'auto',pan:clamp(t.pan,-1,1,0),gain:clamp(t.gain,0,10**(3.5/20),1),orbitDepth:clamp(t.orbitDepth,0,1,0),orbitWidth:clamp(t.orbitWidth,0,2,1),mute:t.mute===true,solo:t.solo===true});
   }
   return d;

@@ -1,4 +1,4 @@
-import {prepareStockDynamics,resolveStripOutputs} from './routing.js?v=34';
+import {prepareStockDynamics,resolveStripOutputs} from './routing.js?v=35';
 const RATE=48000;
 // Cache ephemeral unmuted stereo contributions in the worker, limited by
 // actual occupied span (not by the entire timeline for short clips).
@@ -16,7 +16,7 @@ export function cachedPlan(data,length,clipId,sourceTime,clipTime,budget=CACHE_B
  const shared=data.filter(x=>x.kind!=='track');
  if(shared.some(t=>t.fx.some(f=>enabled(f)&&!linearFx.has(f.type))))return null;
  const total=Math.ceil(length*RATE),width=Math.min(1536,Math.max(120,Math.ceil(length*24)));
- const sharedKey=JSON.stringify(shared.map(t=>[t.id,t.kind,t.level,t.output,t.fx,t.deskEq]));
+ const sharedKey=JSON.stringify(shared.map(t=>[t.id,t.kind,t.level,t.output,t.fx,t.deskEq,t.sends]));
  const sharedDelay=shared.reduce((n,t)=>n+delaySeconds(t),0);
  // With no processing state, the waveform contribution is independent of
  // timeline placement. Cache each clip at zero and position it when summing.

@@ -1,11 +1,11 @@
-import {checkedTemplate,templateName} from './session-templates.js?v=13';
+import {checkedTemplate,templateName} from './session-templates.js?v=14';
 const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 let dbPromise,draftId;
 const mediaIdentity=new WeakMap(),recoveredIdentity=new WeakMap();
 function db(){
  return dbPromise??=new Promise((resolve,reject)=>{
-  let req;try{req=indexedDB.open('dub-local-projects-v1',2);}catch(e){reject(e);return;}
+  let req;try{req=indexedDB.open('dub-local-projects-v1');}catch(e){reject(e);return;}
   req.onupgradeneeded=()=>{
    const d=req.result;
    if(!d.objectStoreNames.contains('projects'))d.createObjectStore('projects',{keyPath:'id'});
