@@ -92,11 +92,11 @@
  filter:drop-shadow(0 0 3px var(--fx-accent))}
 .fx-knob::after{content:'';position:absolute;inset:4px;border-radius:50%;
  transform:rotate(var(--turn));
- background:
-  repeating-conic-gradient(#00000026 0 3deg,transparent 3deg 9deg),
-  linear-gradient(var(--fx-mark),var(--fx-mark)) center 1px/3px 11px no-repeat;
+ background:repeating-conic-gradient(#00000026 0 3deg,transparent 3deg 9deg);
  -webkit-mask:radial-gradient(circle,transparent 62%,#000 64%);
  mask:radial-gradient(circle,transparent 62%,#000 64%)}
+.fx-knob-indicator{position:absolute;inset:3px;transform:rotate(var(--turn));pointer-events:none;border-radius:50%;
+ background:linear-gradient(var(--dub-knob-dash-ink,#10202f),var(--dub-knob-dash-ink,#10202f)) center top/var(--dub-knob-dash-width,2px) var(--dub-knob-dash-length,7px) no-repeat}
 .fx-knob:focus-visible{outline:2px solid var(--fx-accent);outline-offset:5px}
 .fx-knob-label{font:700 9.5px ui-monospace,monospace;letter-spacing:.09em;
  text-transform:uppercase;color:var(--fx-engrave);text-align:center}
@@ -633,3 +633,37 @@
 :root[data-finish=pearl] :is(.fx-comp-overlay .fx-curve,.fx-timing .fx-curve){stroke:#315876;filter:none}
 :root[data-finish=pearl] .fx-comp-overlay .fx-knee-band{fill:#7593ad}
 :root[data-finish=pearl] .fx-comp-overlay .fx-threshold-guide{stroke:#865309}
+/* Reserve fixed columns for live FX values so status and sign changes do not reflow. */
+.fx-dynamics .fx-dynamics-legend{
+ display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1.2fr) minmax(0,1fr);
+ gap:3px;font:700 9px/12px ui-monospace,monospace;
+}
+.fx-dynamics-legend>strong,.fx-dynamics-legend>output{
+ min-inline-size:0;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.fx-dynamics-legend>output{text-align:end}
+.fx-knob-wrap{grid-template-columns:minmax(0,1fr)}
+.fx-knob-label,.fx-knob-value{min-inline-size:0}
+.fx-graphic-band output{inline-size:100%;text-align:center}
+.plugin-window [data-fx=dubcomp] .fx-scope-legend{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:11px 9px;gap:2px 4px;
+}
+.plugin-window [data-fx=dubcomp] .fx-scope-legend :is(.in,.out,.fx-scope-readout){
+ min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.plugin-window [data-fx=dubcomp] .fx-scope-legend .out{text-align:end}
+.plugin-window [data-fx=dubcomp] .fx-timing-label{
+ min-inline-size:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;
+}
+.plugin-window [data-fx=dubcomp] .fx-timing-svg{flex:none}
+@media(max-height:475px){
+ .plugin-window .fx-knob-wrap{grid-template-columns:auto minmax(0,1fr)}
+ .plugin-window [data-fx=dubcomp] .fx-scope-legend{grid-template-rows:10px;gap:0 4px}
+ .plugin-window [data-fx=dubcomp] .fx-scope-readout{display:none}
+}
+
+/* Keep the dark metal face intact during pointer interaction. */
+:root:not([data-finish=pearl]) :is(#fxRack,.plugin-window) button.fx-knob:is(:hover,:active){
+ background:radial-gradient(circle at 32% 26%,var(--fx-knob-hi),var(--fx-knob-mid) 42%,var(--fx-knob-lo) 88%);
+ -webkit-tap-highlight-color:transparent;
+}

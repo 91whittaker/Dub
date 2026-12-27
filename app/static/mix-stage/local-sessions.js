@@ -1,4 +1,4 @@
-import {checkedTemplate,templateName} from './session-templates.js?v=7';
+import {checkedTemplate,templateName} from './session-templates.js?v=8';
 const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2,MEDIA_LIMIT=256*1024**2;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 let dbPromise;
@@ -114,6 +114,7 @@ export async function unpackSession(file){
  }))),timing:{
   beatMap,beatMapZero:Number.isInteger(t.beatMapZero)&&Math.abs(t.beatMapZero)<32000?t.beatMapZero:0,
   instrumentalImportUsed:typeof t.instrumentalImportUsed==='boolean'?t.instrumentalImportUsed:null,
+  barOneEstablished:typeof t.barOneEstablished==='boolean'?t.barOneEstablished:null,
   gridOrigin:ok(t.gridOrigin)?t.gridOrigin:0,gridPinned:t.gridPinned===true,gridPinAt:ok(t.gridPinAt)?t.gridPinAt:null,
   followBeat:t.followBeat!==false,userMeterSet:t.userMeterSet===true,snap:t.snap!==false,
   editCursor:ok(t.editCursor)?t.editCursor:null,offset:ok(t.offset)?t.offset:0,

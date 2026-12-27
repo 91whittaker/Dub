@@ -544,8 +544,7 @@ export function renderPremiumFxRack(ctx){
     const unnorm=(t,min,max)=>suffix==='Hz'?min*(max/min)**t:min+(max-min)*t;
     const set=(p,v)=>{const [min,max]=range(p);setParams({[p.key]:Math.min(max,Math.max(min,v))});};
     name.textContent=label;input.type='number';input.setAttribute('aria-label',label);
-    knob.type='button';knob.setAttribute('role','slider');knob.setAttribute('aria-label','Node EQ '+label+' knob');
-    knob.title='Drag to adjust · Arrow keys for fine steps · double-click to reset';
+    knob.type='button';const indicator=E('span','fx-knob-indicator');indicator.setAttribute('aria-hidden','true');knob.append(indicator);knob.setAttribute('role','slider');knob.setAttribute('aria-label','Node EQ '+label+' knob');
     input.onchange=()=>{const p=getParam();if(p&&input.value!==''&&Number.isFinite(input.valueAsNumber))set(p,input.valueAsNumber);paintNodes()};
     knob.onpointerdown=e=>{
      if(e.button!==0||!e.isPrimary)return;
@@ -597,7 +596,7 @@ export function renderPremiumFxRack(ctx){
   }else for(const p of (f.type==='peq'?[params[1],params[2],params[3],params[0],params[4]]:f.type==='reverb'?[params[0],params[1],params[2],params[3],params[5],params[4]]:f.type==='dubdelay'?[params[0],params[2],params[3],params[5],params[1],params[4]]:params)){
    const wrap=E('div','fx-knob-wrap'),lab=E('span','fx-knob-label');wrap.dataset.param=p.key;lab.textContent=p.param;
    const val=E('output','fx-knob-value');val.textContent=fmt(q[p.key]??f.value,p.unit);
-   const knob=E('button','fx-knob');knob.type='button';
+   const knob=E('button','fx-knob');knob.type='button';const indicator=E('span','fx-knob-indicator');indicator.setAttribute('aria-hidden','true');knob.append(indicator);
    const frac=()=>((q[p.key]??f.value)-p.min)/(p.max-p.min);
    const paint=()=>{knob.style.setProperty('--p',frac().toFixed(3));
     knob.style.setProperty('--turn',(-135+270*frac())+'deg');

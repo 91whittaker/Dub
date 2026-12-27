@@ -33,9 +33,23 @@ function wetDry(ctx,dry,wet,mix,initial,trim=0){
  writeParam(ctx,dry.gain,1-x,initial);writeParam(ctx,wet.gain,x*linear(trim),initial);
 }
 function wetShelf(ctx,type,at,db){const n=ctx.createBiquadFilter();n.type=type;n.frequency.value=Math.min(at,ctx.sampleRate*.49);n.gain.value=db??0;return n}
-function impulse(ctx,decay){const rate=ctx.sampleRate,len=Math.max(1,Math.floor(rate*decay)),buf=ctx.createBuffer(2,len,rate);
+const liveImpulseCache=new WeakMap();
+function impulse(ctx,decay){
+ const rate=ctx.sampleRate,len=Math.max(1,Math.floor(rate*decay));
+ const live=typeof ctx.startRendering!=='function'&&typeof ctx.state==='string',bytes=len*8;
+ let cache=live?liveImpulseCache.get(ctx):null;
+ if(live&&!cache){cache=new Map();liveImpulseCache.set(ctx,cache);}
+ if(cache?.has(len)){const old=cache.get(len);cache.delete(len);cache.set(len,old);return old;}
+ const buf=ctx.createBuffer(2,len,rate);
  for(let c=0;c<2;c++){const d=buf.getChannelData(c);let seed=22222+c*9973;
-  for(let i=0;i<len;i++){seed=(seed*1103515245+12345)&0x7fffffff;d[i]=(seed/0x40000000-1)*Math.pow(1-i/len,2.6)}}return buf}
+  for(let i=0;i<len;i++){seed=(seed*1103515245+12345)&0x7fffffff;d[i]=(seed/0x40000000-1)*Math.pow(1-i/len,2.6)}}
+ if(cache&&bytes<=8*1024**2){
+  cache.set(len,buf);
+  let size=[...cache.keys()].reduce((n,k)=>n+k*8,0);
+  while(cache.size>4||size>8*1024**2){const k=cache.keys().next().value;cache.delete(k);size-=k*8;}
+ }
+ return buf;
+}
 // Single definition used by the audible chain and the frequency display.
 export function tuneParametricEq([lo,mid,hi],rate,q){
  lo.type='lowshelf';lo.frequency.value=Math.min(120,rate*.49);lo.gain.value=q.low;

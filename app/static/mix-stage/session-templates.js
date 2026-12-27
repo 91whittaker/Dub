@@ -14,7 +14,7 @@ const slot=(f)=>{
  const params=Object.fromEntries(def.params.map(q=>[q.key,clamp(values[q.key],q.min,q.max,q.init)]));
  return {type,on,value:params[def.params[0].key],params};
 };
-export function captureTemplate({tracks,auxes,buses,main,bpm,meter}){
+export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalIndex=0}){
  if(!Array.isArray(tracks)||tracks.length<1||tracks.length>128)throw Error('Templates need 1 to 128 audio tracks.');
  if(!Array.isArray(auxes)||!Array.isArray(buses)||auxes.length>SLOT_COUNT||buses.length>SLOT_COUNT)throw Error('Invalid bus or aux layout.');
  const ids=new Map([['main','main'],...tracks.map((t,i)=>[t.id,i+1]),...auxes.map((t,i)=>[t.id,'aux-'+(i+1)]),...buses.map((t,i)=>[t.id,'bus-'+(i+1)])]);
@@ -34,7 +34,8 @@ export function captureTemplate({tracks,auxes,buses,main,bpm,meter}){
   }
   return d;
  };
- return {version:1,bpm:clamp(bpm,30,320,120),meter:['4/4','3/4','6/8','5/4','7/8'].includes(meter)?meter:'4/4',
+ const home=Number.isInteger(instrumentalIndex)&&instrumentalIndex>=0&&instrumentalIndex<tracks.length?instrumentalIndex:0;
+ return {version:1,...(home?{instrumentalIndex:home}:{}),bpm:clamp(bpm,30,320,120),meter:['4/4','3/4','6/8','5/4','7/8'].includes(meter)?meter:'4/4',
   tracks:tracks.map((t,i)=>pack(t,i+1,'track','Track '+(i+1))),auxes:auxes.map((t,i)=>pack(t,'aux-'+(i+1),'aux','Aux '+(i+1))),
   buses:buses.map((t,i)=>pack(t,'bus-'+(i+1),'bus','Bus '+(i+1))),main:pack(main,'main','main','Main Master')};
 }

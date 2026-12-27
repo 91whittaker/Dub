@@ -90,7 +90,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.file:focus-within
 .knobs{display:flex;align-items:start;gap:12px;margin-top:5px}.knob{display:grid;place-items:center;gap:2px;min-width:43px;color:var(--muted);font:600 10px ui-monospace,monospace}
 .rotary{width:32px;height:32px;min-height:32px;border-radius:50%;padding:0;position:relative;touch-action:none;background:radial-gradient(circle at 30% 23%,#f1f5fa,#7d8795 40%,#4a5361 65%,#222a37 92%);border:1px solid #9ba6b7;box-shadow:inset 0 0 0 2px #202a3860,0 2px 4px #0007;cursor:ns-resize}
 .rotary:hover:not(:disabled){background:radial-gradient(circle at 30% 23%,#fff,#9aa6b3 45%,#3e4651 80%)}
-.rotary::after{content:'';position:absolute;inset:3px;transform:rotate(var(--turn));background:linear-gradient(#10202f,#10202f) center top/2px 7px no-repeat;border-radius:50%;pointer-events:none}
+.rotary::after{content:'';position:absolute;inset:3px;transform:rotate(var(--turn));background:linear-gradient(var(--dub-knob-dash-ink,#10202f),var(--dub-knob-dash-ink,#10202f)) center top/var(--dub-knob-dash-width,2px) var(--dub-knob-dash-length,7px) no-repeat;border-radius:50%;pointer-events:none}
 .rotaryvalue{inline-size:8ch;text-align:center;white-space:nowrap;color:var(--readout-ink);font-variant-numeric:tabular-nums}
 .dbrails,.dbrail,.dbticks{height:72px}.trackdb{grid-template-rows:72px 18px}.dbfill{background-size:100% 72px}
 @media(max-width:620px){.knobs{gap:6px}.knob{min-width:39px}.rotary{width:30px;height:30px;min-height:30px}#analysis{font-size:12px}}
@@ -598,7 +598,7 @@ html,body,.studio,#scroll,#dubViewDock,#dubChannelStrip,#viewerStripEffects,#plu
 /* Independent overlay: seeking and playhead updates never redraw the spectrum. */
 #masterDock .master-spec-label{grid-area:1 / 1}
 #masterSpecCanvas,#masterSpecSeek{grid-area:2 / 1}
-#masterSpecSeek{min-width:0;min-height:0;position:relative;overflow:hidden;cursor:ew-resize;touch-action:pan-y}
+#masterSpecSeek{min-width:0;min-height:0;position:relative;overflow:hidden;cursor:ew-resize;touch-action:none}
 #masterSpecSeek[hidden],#masterSpecPlayhead[hidden]{display:none}
 #masterSpecSeek:focus-visible{outline:1px solid #8edbff;outline-offset:-1px}
 #masterSpecPlayhead{position:absolute;inset-block:0;left:0;width:2px;transform:translateX(-1px);background:#f5fcff;box-shadow:0 0 0 1px #0c1422a8,0 0 5px #60b9ffbb;pointer-events:none}
@@ -704,7 +704,7 @@ main{padding-bottom:0}
 :root[data-finish=pearl] #tracks .clip{background:rgba(103,111,125,.12)}
 
 /* Clip center moves; the small edge zones trim in place. */
-.clip-trim-edge{position:absolute;top:0;bottom:0;width:min(13px,28%);z-index:3;cursor:ew-resize;touch-action:none}
+.clip-trim-edge{position:absolute;top:0;bottom:0;width:min(13px,28%);z-index:3;cursor:ew-resize;touch-action:pan-y}
 .clip-trim-edge.start{left:0}.clip-trim-edge.end{right:0}
 .clip-trim-edge::after{content:"";position:absolute;inset-block:28%;background:currentColor;width:2px;opacity:0}
 .clip-trim-edge.start::after{left:3px}.clip-trim-edge.end::after{right:3px}
@@ -848,3 +848,20 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 :root[data-finish=pearl] #commands-edit #del:hover:not(:disabled){
  color:#830619;background:linear-gradient(#fff5f6,#f4d6db)
 }
+
+.master-spec-controls{display:flex;align-items:center;gap:6px;flex:none}
+#masterDock .master-spec-label>span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media(max-width:520px){#masterDock .master-spec-controls label>span{display:none}}
+
+/* Reorder a lane from its left track header; controls keep their own gestures. */
+.track[data-track-strip]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.track[data-track-strip] input[type=text]{user-select:text;-webkit-user-select:text}
+.track-reorder-source>:is(.track,.lane){opacity:.24}
+.track-row-lift{position:fixed;top:0;z-index:1800;display:flex;pointer-events:none;
+ filter:drop-shadow(0 8px 10px #000a);outline:1px solid var(--accent-border);border-radius:4px;overflow:hidden;will-change:transform}
+.track-row-lift .track{position:relative;flex:none;background:var(--chosen)}
+.track-lift-window{min-width:0;flex:1;overflow:hidden}
+.row[data-track-drop=before]>:is(.track,.lane){box-shadow:inset 0 3px var(--accent-border,#78a4e2)}
+.row[data-track-drop=after]>:is(.track,.lane){box-shadow:inset 0 -3px var(--accent-border,#78a4e2)}
+
+.export-extra{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
