@@ -1,4 +1,4 @@
-import {buildTrackoutReference} from './stem-grid-mix.js?v=1';
+import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession} from './audio-export.js?v=2';
@@ -1463,7 +1463,9 @@ async function analyzeTrackouts(manual=false){
 $('analyzeTrackoutsBtn').onclick=()=>void analyzeTrackouts(true);
 
 function targetClip(){const hit=selectClip(),a=tracks.find(t=>t.id===active);return hit&&hit.t===a?hit.c:a?.clips.length===1?a.clips[0]:undefined}
+const multitrackAudio=()=>tracks.filter(t=>t.clips.some(c=>!c.midi&&c.buffer)).length>=2;
 $('analyzeBtn').onclick=()=>{
+ if(multitrackAudio()){void analyzeTrackouts(true);return;}
  const c=targetClip();if(!c||c.midi){status('Select an audio clip to analyze its beat.');return;}
  void beatCheck(c,true);
 };
@@ -2013,7 +2015,7 @@ async function decodeFile(f,{stem=false}={}){
 }
 async function importFiles(list,targetId,dropAt=null){
  if(!list.length||recording||saving||importing)return;
- const start=targetId===null?null:tracks.find(t=>t.id===(targetId??active));const fail=[];let count=0,stems=0,ignored=0,shown='';
+ const start=targetId===null?null:tracks.find(t=>t.id===(targetId??active));const fail=[];let count=0,stems=0,ignored=0,shown='',initialInstrumental=null;
  const instrumental=instrumentalTrack();
  importing=true;buttons();$('importBtn').textContent='Importing…';
  try{
@@ -2056,14 +2058,22 @@ async function importFiles(list,targetId,dropAt=null){
     const c={at,buffer,name:f.name,original:f,...(notes?{midi:notes}:{})};t.clips.push(c);t.rowId='track-'+t.id;active=t.id;setSelection([clipId(c)]);shown=t.name;count++;if(stem)stems++;
     // Appending another take must not re-anchor all existing tracks.
     // A deliberate Analyze Beat can still use the newly selected clip.
-    if(!midi){if(isFirstInstrumental)void beatCheck(c);if(!stem)queueCopy(c,f);}
+    if(!midi){if(isFirstInstrumental)initialInstrumental=c;if(!stem)queueCopy(c,f);}
    }catch(e){const reason=e?.name==='EncodingError'?'unsupported or damaged audio; try a PCM WAV':(e?.message||'could not decode audio');fail.push(name+' ('+reason+')');}
   }
   if(count){undoStack=[];redoStack=[];if(router)router.rebuild(routingData());}if(count&&running)engine(position());draw();
   if(count)await finishImportWaves();
   if(count){const sc=$('scroll');sc.scrollLeft=0;const row=document.getElementById('track-'+active);if(row){const top=sc.getBoundingClientRect(),box=row.getBoundingClientRect();if(box.bottom>top.bottom||box.top<top.top+28)sc.scrollTop+=box.top-top.top-32;}}
   status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.slice(0,2).join('; ')+(fail.length>2?' +' +(fail.length-2)+' more':''):''));
- }finally{importing=false;$('importBtn').textContent='Import';buttons();renderStatus();queueMasterOverview();queueStemGridAudit();setTimeout(nextCopy,0)}
+ }finally{
+  importing=false;$('importBtn').textContent='Import';buttons();renderStatus();queueMasterOverview();queueStemGridAudit();
+  if((stems||count>1||initialInstrumental)&&multitrackAudio()){
+   trackoutAnalysisPending=true;
+   if(!running)setTimeout(()=>{if(trackoutAnalysisPending&&!running&&!importing)void analyzeTrackouts();},1100);
+  }else if(initialInstrumental)void beatCheck(initialInstrumental);
+  setTimeout(nextCopy,0);
+ }
+ return {count,fail};
 }
 $('signalGenBtn').onclick=()=>{
  if(!editOK())return;
@@ -2092,7 +2102,18 @@ $('signalGenForm').onsubmit=e=>{
  }catch(err){$('signalGenDialog').close();status(err.message||'Could not create test tone.');}
 };
 $('importBtn').onclick=()=>{$('import').click();prewarmPlayback();};
-$('import').onchange=e=>{const list=[...e.target.files];e.target.value='';void importFiles(list);};
+function importTransportFocus(){
+ if(fly||document.querySelector('dialog[open]'))return;
+ const a=document.activeElement, importControl=a?.matches('#import,#importBtn,[aria-controls="commands-file"]');
+ if(activeCommand?.panel.id==='commands-file')closeCommands();
+ if(!importControl&&a!==document.body&&a?.isConnected)return;
+ const workspace=document.querySelector('.studio');workspace.tabIndex=-1;workspace.focus({preventScroll:true});
+}
+$('import').onchange=async e=>{
+ const list=[...e.target.files];e.target.value='';if(!list.length)return;
+ importTransportFocus();
+ try{await importFiles(list);}finally{importTransportFocus();}
+};
 $('scroll').ondragover=e=>{
  if(!e.dataTransfer?.types.includes('Files')||!trackDropTarget(e.clientX,e.clientY))return;
  e.preventDefault();e.dataTransfer.dropEffect='copy';
@@ -2914,8 +2935,9 @@ function handleTransportKeys(e,viewer=false){
  if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||activeCommand||fly||document.querySelector('dialog[open]'))return false;
  if(e.key!==' '&&e.key!=='Enter')return false;
  const target=e.target,native=target?.closest?.('button,a,summary');
- if(native?.closest('#dubMixerConsole')||target?.closest?.(protectedTransportInput)||target?.ownerDocument?.querySelector('dialog[open]'))return false;
- if(native&&!viewer&&!native.matches('#play,#stop'))return false;
+ const staleImportFocus=(e.code==='Space'||e.code==='Enter')&&!importing&&target?.matches?.('#import,#importBtn');
+ if(native?.closest('#dubMixerConsole')||(!staleImportFocus&&target?.closest?.(protectedTransportInput))||target?.ownerDocument?.querySelector('dialog[open]'))return false;
+ if(native&&!viewer&&!staleImportFocus&&!native.matches('#play,#stop'))return false;
  e.preventDefault();e.stopPropagation();
  if(!e.repeat){
   if(e.key==='Enter')transportStop();

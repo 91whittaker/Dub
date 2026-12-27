@@ -1,5 +1,5 @@
 // Dry analysis only. Keep time placement and stereo; ignore mixer edits and solo.
-const RATE=12000, MAX_SECONDS=299;
+const RATE=12000, MAX_SECONDS=299, GRID_LPF_HZ=1400;
 const wait=()=>new Promise(r=>setTimeout(r,0));
 export async function buildTrackoutReference(tracks,{cancel=()=>false}={}){
  const eligible=tracks.filter(t=>t.clips?.some(c=>c.buffer&&c.duration>0));
@@ -33,6 +33,18 @@ export async function buildTrackoutReference(tracks,{cancel=()=>false}={}){
   await yieldIfNeeded();
  }
  if(cancel())throw Error('The trackouts changed. Run the grid analysis again.');
+ // Apply the same low-pass both directions, to avoid shifting beat edges.
+ const omega=2*Math.PI*GRID_LPF_HZ/RATE,c=Math.cos(omega),alpha=Math.sin(omega)/Math.SQRT2,den=1+alpha;
+ const b0=(1-c)/2/den,b1=2*b0,b2=b0,a1=-2*c/den,a2=(1-alpha)/den;
+ for(const samples of channels)for(const backwards of [false,true]){
+  let z1=0,z2=0;
+  for(let j=0;j<samples.length;j++){
+   const i=backwards?samples.length-1-j:j,x=samples[i],y=b0*x+z1;
+   z1=b1*x-a1*y+z2;z2=b2*x-a2*y;
+   samples[i]=y;
+   if((j&65535)===65535)await yieldIfNeeded();
+  }
+ }
  let peak=0;
  for(let i=0;i<frames;i++){
   peak=Math.max(peak,Math.abs(channels[0][i]),Math.abs(channels[1][i]));
