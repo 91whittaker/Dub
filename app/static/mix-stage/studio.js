@@ -71,7 +71,7 @@ let noticeTimer;
 let statusText='',copyActive=false;
 function renderStatus(){
  const o=$('status'),text=recording?(saving?'Saving recording…':recording.confirmed?'Recording…':'Starting recording…'):
-  importing?'Importing audio':saving?'Preparing audio…':copyActive?'Making MP3 copy…':statusText||(beatBusy?'Analyzing audio…':running?'Playing…':'Ready');
+  importing?'Importing audio':saving?'Preparing audio…':copyActive?'Making MP3 copy…':statusText||(beatBusy?'Analyzing audio…':running?'Playing…':gridOffer?.needsBarOneReview?'Bar 1 needs a tap · current grid kept':'Ready');
  if(o.textContent!==text)o.textContent=text;
  const dots=$('importDots');if(dots.hidden===importing)dots.hidden=!importing;
 }
@@ -1403,7 +1403,8 @@ function makeCandidateLines(clock,endTime){
 }
 function offerGrid(r){
  closeGridReview(false);gridOffer=r?.bpmValue&&Number.isFinite(r?.suggested)?r:null;
- const button=$('reviewGrid');button.hidden=!gridOffer;button.textContent=gridOffer&&gridOffer.downbeat!==true?'Compare Grids · Bar 1 needs a tap':'Compare Grids';
+ if(gridOffer)gridOffer.needsBarOneReview=gridOffer.downbeat!==true;
+ const button=$('reviewGrid');button.hidden=!gridOffer;button.textContent=gridOffer?.needsBarOneReview?'Compare Grids · Bar 1 needs a tap':'Compare Grids';renderStatus();
 }
 function resolveGridChoice(r,option){
  if(!r||typeof option!=='string')return null;
@@ -1500,8 +1501,8 @@ $('cancelGrid').onclick=()=>closeGridReview();
 $('applyGrid').onclick=()=>{
  const p=gridPreview;if(!p||recording)return;
  const proposal=gridOffer;
- if(Math.abs(p.at-beatAt(0))<.001&&Math.abs(p.bpm-bpm())<.001&&p.meter===$('meter').value){closeGridReview();return;}
- const n=countCyanSwitch(proposal,p);commitActiveGrid(p);$('reviewGrid').textContent='Compare Grids';
+ if(Math.abs(p.at-beatAt(0))<.001&&Math.abs(p.bpm-bpm())<.001&&p.meter===$('meter').value){if(proposal)proposal.needsBarOneReview=false;$('reviewGrid').textContent='Compare Grids';closeGridReview();renderStatus();return;}
+ const n=countCyanSwitch(proposal,p);commitActiveGrid(p);if(proposal)proposal.needsBarOneReview=false;$('reviewGrid').textContent='Compare Grids';
  closeGridReview();status('Cyan grid applied · correction '+n+' on this device');
 };
 function originalForDub(c){
