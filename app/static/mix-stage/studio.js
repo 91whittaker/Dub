@@ -1,13 +1,13 @@
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export.js?v=4';
-import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=13';
+import {exportSession} from './audio-export.js?v=5';
+import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=14';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
-import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=8';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=11';
-import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=9';
+import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=9';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=12';
+import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=10';
 import {mountOrbit} from './dub-orbit.js?v=3';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js';
 import {listPluginPackages} from './plugin-inventory.js';
@@ -15,8 +15,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=59';
 import {createMasterSpectrogram,spectrogramWindow} from './master-spectrogram.js?v=54';
 import {paintWave,prepareWaveform} from './waveform.js?v=49';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues} from './routing.js?v=32';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=54';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues,canRouteTrackOutput,trackSoloPlan} from './routing.js?v=33';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=55';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function lockWorkspaceGestures(doc){
@@ -276,7 +276,7 @@ const masterSpectrogram=createMasterSpectrogram(), metronome=makeMetronome();
 let metroEnabled=false,metroPractice=null;
 function tickMetro(){if(!metroEnabled||ringingTail||audio?.state!=='running')return;if(running){const q=activeCueClock(gridPreview,indexAt,beatAt,sig()[0]);metronome.tick(audio,origin,q.indexAt,q.beatAt,q.count);}else if(metroPractice!==null)metronome.tick(audio,metroPractice,t=>t/beat(),i=>i*beat(),sig()[0]);}
 const arranged=()=>tracks.flatMap(t=>t.clips);
-const playable=()=>tracks.filter(t=>validGain(t)>0).flatMap(t=>t.clips);
+const playable=()=>{const {sources}=trackSoloPlan(routingData());return tracks.filter(t=>sources.has(t.id)&&t.gain>0).flatMap(t=>t.clips);};
 function trackBeat(t,practiceTime=null,animate=running){
  const transport=activeCueClock(gridPreview,indexAt,beatAt,sig()[0]),state=beatReadout(t,transport.indexAt,transport.count);
  const q=practiceTime===null?transport:{indexAt:t=>t/beat(),beatAt:i=>i*beat(),count:sig()[0]};
@@ -337,7 +337,7 @@ function linesFor(endTime){const minor=[],major=[],per=sig()[0];for(let i=Math.c
  return {minor,major};}
 function appendGrid(lane,width,lines,preview=false){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class',preview?'trackedGrid candidateGrid':'trackedGrid');svg.setAttribute('aria-hidden','true');svg.setAttribute('width',width);svg.setAttribute('height','100%');for(const k of ['minor','major']){const g=document.createElementNS('http://www.w3.org/2000/svg','path');g.setAttribute('class',k);g.setAttribute('d',lines[k].map(x=>'M'+x+' 0v200').join(' '));svg.append(g);}lane.append(svg);}
 
-const validGain=(t)=>t.mute||(tracks.some(x=>x.solo)&&!t.solo)?0:t.gain;
+const validGain=t=>t.mute?0:!tracks.some(x=>x.solo)||trackSoloPlan(routingData()).outputs.has(t.id)?t.gain:0;
 const trackSamples=new Float32Array(8192), trackHolds=new Map();
 const peakDb=amplitude=>amplitude>0?20*Math.log10(amplitude):-Infinity;
 const meterPct=db=>limit((db+60)/60,0,1)*100;
@@ -433,7 +433,7 @@ async function init(forMic=false){
  }finally{clearTimeout(timeout);}
 }
 function newTrack(name,format='auto'){const t={format,...stripData(++id,name||'Track '+(tracks.length+1),'track'),color:palette[tracks.length%palette.length],clips:[],gain:1,pan:0,mute:false,solo:false,arm:false};tracks.push(t);if(router&&!importing)router.rebuild(routingData());return t}
-function trackNode(t){if(nodes.has(t.id))return nodes.get(t.id);const route=router.node(t),gain=route.output,tap=audio.createGain(),splitter=audio.createChannelSplitter(2);tap.channelCount=2;tap.channelCountMode='explicit';gain.gain.value=validGain(t);route.post.connect(tap);tap.connect(splitter);const meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=8192;splitter.connect(a,i);return a});const n={gain,meters,pan:route.pan,input:route.input};nodes.set(t.id,n);return n}
+function trackNode(t){if(nodes.has(t.id))return nodes.get(t.id);const route=router.node(t),gain=route.output,tap=audio.createGain(),splitter=audio.createChannelSplitter(2);tap.channelCount=2;tap.channelCountMode='explicit';gain.gain.value=validGain(t);route.post.connect(tap);tap.connect(splitter);const meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=8192;splitter.connect(a,i);return a});const n={gain,meters,pan:route.pan,input:route.clipInput};nodes.set(t.id,n);return n}
 let mixOverviewTimer=0;
 function mixSwitch(t,k){
  const button=control(k==='solo'?'S':'M',(k==='solo'?'Solo ':'Mute ')+t.name,()=>toggleMix(t,k));
@@ -441,17 +441,8 @@ function mixSwitch(t,k){
  button.setAttribute('aria-pressed',String(t[k]));return button;
 }
 function toggleMix(t,k){
- const before=t[k],wasSolo=tracks.some(u=>u.solo);
- t[k]=!before;
- const nowSolo=tracks.some(u=>u.solo),time=audio?.currentTime??0;
- for(const u of tracks){
-  const node=nodes.get(u.id); if(!node)continue;
-  const prevMute=u===t&&k==='mute'?before:u.mute,prevSolo=u===t&&k==='solo'?before:u.solo;
-  const previous=prevMute||(wasSolo&&!prevSolo)?0:u.gain;
-  const next=u.mute||(nowSolo&&!u.solo)?0:u.gain;
-  // A brief smooth ramp avoids clicks without waiting for a full UI redraw.
-  if(next!==previous)node.gain.gain.setTargetAtTime(next,time,.0025);
- }
+ t[k]=!t[k];
+ router?.syncTrackGains(routingData());
  for(const button of document.querySelectorAll('[data-mix-track="'+t.id+'"][data-mix-action="'+k+'"]'))button.setAttribute('aria-pressed',String(t[k]));
  clearTimeout(mixOverviewTimer);mixOverviewTimer=setTimeout(queueMasterOverview,85);
 }
@@ -741,7 +732,7 @@ function draw(){
   const a=control('R',(t.arm?'Disarm ':'Arm ')+t.name,()=>{void armTrack(t)});a.classList.add('record');
   for(const [btn,on] of [[m,t.mute],[s,t.solo],[a,t.arm]])btn.setAttribute('aria-pressed',on);
   const pan=rotary(t,'Pan',-100,100,1,()=>Math.round(t.pan*100),v=>v===0?'C':Math.abs(v)+(v<0?' L':' R'),v=>{t.pan=v/100;if(nodes.has(t.id))router.setPan(t.id,t.pan);queueMasterOverview()},0);
-  const vol=verticalFader(t,3.5,()=>Math.max(-60,20*Math.log10(t.gain)),v=>{t.gain=v<=-60?0:10**(v/20);if(nodes.has(t.id))trackNode(t).gain.gain.setTargetAtTime(validGain(t),audio.currentTime,.012);refreshChannelFaders(t.id);queueMasterOverview()},true);
+  const vol=verticalFader(t,3.5,()=>Math.max(-60,20*Math.log10(t.gain)),v=>{t.gain=v<=-60?0:10**(v/20);router?.syncTrackGains(routingData());refreshChannelFaders(t.id);queueMasterOverview()},true);
   const db=trackDisplay(t), strip=E('div','chstrip'), knobs=E('div','knobs');outlines.push([t.id,db]);mix.append(m,s);if(t.format!=='midi')mix.append(a);knobs.append(pan);
   strip.append(nameLabel,name,mix);left.append(strip,knobs,inlineSlots(t),vol,db.u);
   const lane=E('div','lane'+(tracing?' mapped':''));lane.dataset.track=t.id;lane.style.cssText='width:'+w+'px;--beat:'+px()*grid.minor+'px;--bar:'+majorWidth+'px;--origin:'+grid.origin*px()+'px';lane.onclick=e=>{if(e.target!==lane||recording||performance.now()<suppressTimelineTapUntil)return;selectLaneTime(t.id,(e.clientX-lane.getBoundingClientRect().left)/px())};
@@ -1665,16 +1656,26 @@ studioTransport.before(transportHome);
 const consoleControls=new Map();
 let consoleKey='',consolePatchSource=null,consoleDragPoint=null,consoleCordFrame=0;
 const deskSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-deskSvg.classList.add('desk-cords');deskSvg.setAttribute('aria-hidden','true');consoleBank.before(deskSvg);
+deskSvg.classList.add('desk-cords');deskSvg.setAttribute('aria-hidden','true');
+const deskScroll=E('div','muse-desk-scroll'),deskChassis=E('div','muse-console');
+const deskHeader=E('div','muse-io');deskHeader.setAttribute('aria-hidden','true');
+const ioLeft=E('div','muse-io-group'),ioRight=E('div','muse-io-group'),plate=E('div','muse-plate');
+for(let i=0;i<2;i++){const port=E('span','muse-xlr');port.append(E('i'),E('i'),E('i'));ioLeft.append(port);ioRight.append(E('span','muse-trs'));}
+const maker=E('div','muse-maker'),model=E('div','muse-model'),gold=E('span'),subtitle=E('div','muse-sub');
+maker.textContent='WHO GOT BARZ';gold.textContent='MIX STAGE';model.append('DUB ',gold);subtitle.textContent='CHANNEL MIXER';plate.append(maker,model,subtitle);
+const leds=E('span','muse-io-leds'),power=E('i','muse-led muse-on-green');
+leds.append(power);ioRight.append(leds);deskHeader.append(ioLeft,plate,ioRight);
+for(const corner of ['tl','tr','bl','br']){const screw=E('i','muse-screw muse-'+corner);screw.setAttribute('aria-hidden','true');deskChassis.append(screw);}
+consoleBank.before(deskScroll);deskScroll.append(deskChassis);deskChassis.append(deskHeader,deskSvg,consoleBank);
+const deskJackCoords=node=>{if(!node)return null;const r=node.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];};
 function drawDeskCords(){
  if(consoleCordFrame)return;
  consoleCordFrame=requestAnimationFrame(()=>{
   consoleCordFrame=0;
   if(!consoleBank.getClientRects().length)return;
-  const box=deskSvg.getBoundingClientRect(),visible=consoleBank.getBoundingClientRect();
-  const midpoint=node=>{if(!node)return null;const r=node.getBoundingClientRect();
-   if(r.right<visible.left||r.left>visible.right||r.bottom<visible.top||r.top>visible.bottom)return null;
-   return [r.left+r.width/2-box.left,r.top+r.height/2-box.top];};
+  const box=deskSvg.getBoundingClientRect(),visible=deskScroll.getBoundingClientRect();
+  const midpoint=node=>{const p=deskJackCoords(node);return p?[p[0]-box.left,p[1]-box.top]:null;};
+  const visibleJack=node=>{const p=deskJackCoords(node);return p&&p[0]>=visible.left-32&&p[0]<=visible.right+32;};
   const pending=document.createDocumentFragment();
   const wire=(a,b,color)=>{
    if(!a||!b)return;
@@ -1686,38 +1687,52 @@ function drawDeskCords(){
   const all=[...consoleControls.values()];let count=0;
   for(const {t,patch} of all){
    const from=midpoint(patch);if(!from)continue;
-   const target=t.output||'main',to=midpoint(consoleControls.get(target)?.jack);
-   if(to&&count++<18)wire(from,to,t.color||'#c2752a');
-   for(const send of t.sends||[]){const input=midpoint(consoleControls.get(send.target)?.jack);if(input&&count++<18)wire(from,input,'#168a76');}
+   const target=t.output||'main',dest=consoleControls.get(target)?.jack,to=midpoint(dest);
+   if(to&&(visibleJack(patch)||visibleJack(dest))&&count++<48)wire(from,to,t.color||'#c2752a');
+   for(const send of t.sends||[]){const dest=consoleControls.get(send.target)?.jack,input=midpoint(dest);if(input&&(visibleJack(patch)||visibleJack(dest))&&count++<48)wire(from,input,t.color||'#168a76');}
   }
   if(consolePatchSource&&consoleDragPoint)wire(midpoint(consoleControls.get(consolePatchSource.id)?.patch),[consoleDragPoint.x-box.left,consoleDragPoint.y-box.top],'#24262c');
   deskSvg.replaceChildren(pending);
  });
 }
-consoleBank.addEventListener('scroll',drawDeskCords,{passive:true});
+deskScroll.addEventListener('scroll',drawDeskCords,{passive:true});
 new ResizeObserver(drawDeskCords).observe(consoleBank);
 function paintConsolePatch(){
  for(const {t,patch} of consoleControls.values()){
   if(!patch)continue;
   patch.setAttribute('aria-pressed',String(consolePatchSource===t));
-  patch.title='OUT · '+(buses.find(b=>b.id===t.output)?.name||mainStrip.name);
+  patch.title='OUT · '+(routingData().find(b=>b.id===t.output)?.name||mainStrip.name);
  }
  drawDeskCords();
 }
 function patchConsoleOutput(t,dest){
  if(!editOK()||!t||!routingData().includes(t)||!['track','aux'].includes(t.kind))return false;
- const aux=auxes.find(a=>a.id===dest);
+ const target=routingData().find(c=>String(c.id)===String(dest));if(!target)return false;
+ dest=target.id;const aux=target.kind==='aux'?target:null;
  if(aux){
   if(t.kind!=='track')return false;
   const pick=t.sends.find(s=>s.target===dest)||t.sends.find(s=>!s.target);
   if(!pick){status('No free send on '+t.name);return false;}
   pick.target=dest;
  }else{
-  if(dest!=='main'&&!buses.some(b=>b.id===dest))return false;
+  if(target.kind==='track'){if(!canRouteTrackOutput(t.id,dest,routingData())){status('This patch would feed back.');return false;}}
+  else if(dest!=='main'&&target.kind!=='bus')return false;
   t.output=dest;
  }
- consolePatchSource=null;consoleDragPoint=null;syncRouting();draw();
- status(t.name+(aux?' send → ':' → ')+(aux?.name||buses.find(b=>b.id===dest)?.name||mainStrip.name));return true;
+ consolePatchSource=null;consoleDragPoint=null;syncRouting();draw();scheduleLocalRecovery();
+ status(t.name+(aux?' send → ':' → ')+(aux?.name||target.name));return true;
+}
+let deskDragScroll=0;
+function scrollDeskDuringPatch(){
+ if(deskDragScroll)return;
+ function tick(){
+  deskDragScroll=0;if(!consoleDragPoint)return;
+  const b=deskScroll.getBoundingClientRect(),x=consoleDragPoint.x;
+  if(x>b.right-38)deskScroll.scrollLeft+=Math.min(24,Math.max(0,(x-b.right+38)*.55));
+  else if(x<b.left+38)deskScroll.scrollLeft-=Math.min(24,Math.max(0,(b.left+38-x)*.55));
+  drawDeskCords();deskDragScroll=requestAnimationFrame(tick);
+ }
+ deskDragScroll=requestAnimationFrame(tick);
 }
 function wireConsolePatch(plug,t){
  let held=null,swallow=false;
@@ -1731,7 +1746,7 @@ function wireConsolePatch(plug,t){
   if(!held.drag&&Math.hypot(e.clientX-held.x,e.clientY-held.y)>=7){
    held.drag=true;consolePatchSource=t;paintConsolePatch();
   }
-  if(held.drag){consoleDragPoint={x:e.clientX,y:e.clientY};drawDeskCords();}
+  if(held.drag){consoleDragPoint={x:e.clientX,y:e.clientY};drawDeskCords();scrollDeskDuringPatch();}
  });
  const end=(e,commit)=>{
   if(held?.id!==e.pointerId)return;
@@ -1753,7 +1768,7 @@ function wireConsolePatch(plug,t){
  });
 }
 consoleBank.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&consolePatchSource){e.preventDefault();consolePatchSource=null;paintConsolePatch();}
+ if(e.key==='Escape'&&consolePatchSource){e.preventDefault();consolePatchSource=null;consoleDragPoint=null;paintConsolePatch();}
 });
 
 function renderMixerConsole(){
@@ -1762,16 +1777,17 @@ function renderMixerConsole(){
  const key=JSON.stringify(channels.map(t=>[t.id,t.name,t.color,trackMeterChannels(t)]));
  if(key!==consoleKey||channels.some(t=>consoleControls.get(t.id)?.t!==t)){
   consoleKey=key;consoleControls.clear();
-  const left=consoleBank.scrollLeft;consoleBank.replaceChildren();if(!channels.includes(consolePatchSource))consolePatchSource=null;
+  const left=deskScroll.scrollLeft;consoleBank.replaceChildren();if(!channels.includes(consolePatchSource))consolePatchSource=null;
   const counts={};
   for(const t of channels){
    const isTrack=t.kind==='track',isMaster=t.id==='main',strip=E('section','console-strip');
    strip.dataset.channel=String(t.id);strip.dataset.bankKind=isMaster?'master':t.kind;
    if(isTrack&&/^#[0-9a-f]{3,8}$/i.test(t.color))strip.style.setProperty('--console-accent',t.color);
    const label=E('header','console-label'),kind=E('span'),name=E('strong');
-   const group=isTrack?'CH':isMaster?'SUM':t.kind==='aux'?'AUX':'BUS';
-   kind.textContent=isMaster?'SUM':group+' '+String(counts[group]=(counts[group]||0)+1).padStart(2,'0');
+   const group=isTrack?'CH':isMaster?'MAIN':t.kind==='aux'?'AUX':'BUS';
+   kind.textContent=isMaster?'MAIN':group+' '+String(counts[group]=(counts[group]||0)+1).padStart(2,'0');
    name.textContent=t.name;name.title=t.name;label.append(kind,name,E('i','desk-channel-color'));
+   label.classList.add('muse-ch-head');kind.classList.add('muse-ch-num');name.classList.add('muse-ch-name');
    const eqBank=E('div','desk-eq');
    eqBank.setAttribute('role','group');eqBank.setAttribute('aria-label',t.name+' four-band EQ');
    const eqKnobs=DESK_EQ_BANDS.map((band,i)=>{
@@ -1783,7 +1799,7 @@ function renderMixerConsole(){
      const values=deskEqValues(t.deskEq);if(values[i]===v)return;
      values[i]=v;t.deskEq=values;router?.setDeskEq(t);queueMasterOverview();scheduleLocalRecovery();
     },0);
-    row.append(caption,knob);eqBank.append(row);return knob;
+    row.append(caption,knob);knob.classList.add('muse-dial');knob.querySelector('.rotary').classList.add('muse-knob');eqBank.append(row);return knob;
    });
    const switches=E('div','console-switches');
    const pan=isTrack?rotary(t,'Pan',-100,100,1,()=>Math.round(t.pan*100),v=>v===0?'C':Math.abs(v)+(v<0?' L':' R'),v=>{
@@ -1791,16 +1807,17 @@ function renderMixerConsole(){
    },0):null;
    if(pan){
     const knobs=E('div','desk-knobs'),panRow=E('div','desk-knob-line'),panLabel=E('span');panLabel.textContent='PAN';
-    panRow.append(panLabel,pan);knobs.append(panRow);switches.append(knobs);
+    pan.classList.add('muse-dial');pan.querySelector('.rotary').classList.add('muse-knob');panRow.append(panLabel,pan);knobs.append(panRow);switches.append(knobs);
    }
    const mix=E('div','console-mix-switches');
    const mute=isTrack?mixSwitch(t,'mute'):null;
    const solo=isTrack?mixSwitch(t,'solo'):null;
-   if(mute)mix.append(mute,solo);
+   if(mute){mute.classList.add('muse-mute');solo.classList.add('muse-solo');mix.append(mute,solo);}
    else{const tag=E('span');tag.textContent=isMaster?'MAIN OUT':channelTag(t);mix.append(tag);}
    switches.append(mix);
    const hardware=E('div','console-hardware'),inserts=E('div','console-inserts'),patchBay=E('div','console-patch');
    const insLabel=E('div','desk-inserts-label');insLabel.textContent='INSERTS';
+   if(isMaster){const line=E('div','muse-power'),led=E('i','muse-led muse-on-green');line.append(led,'POWER');hardware.append(line);}
    inserts.setAttribute('aria-label',t.name+' inserts');inserts.setAttribute('role','group');
    const slots=t.fx.map((_,i)=>{
     const row=E('div','console-insert');
@@ -1810,17 +1827,17 @@ function renderMixerConsole(){
     row.append(slot,bypass);inserts.append(row);return {slot,bypass};
    });
    let patch=null,jack=null;
-   const jackWrap=(button,label)=>{
-    const wrap=E('div','desk-jack-wrap'),tag=E('span');tag.textContent=label;
-    button.className='desk-jack';wrap.append(button,tag);return wrap;
+   const jackWrap=(button,label,direction)=>{
+    const wrap=E('div','desk-jack-wrap desk-jack-'+direction),tag=E('span');tag.textContent=label;
+    button.classList.add('desk-jack');wrap.append(...(direction==='out'?[tag,button]:[button,tag]));return wrap;
    };
    if(isTrack||t.kind==='aux'){
     patch=control('','Patch '+t.name+' output');patch.setAttribute('data-console-out','');
-    wireConsolePatch(patch,t);patchBay.append(jackWrap(patch,'OUT'));
+    wireConsolePatch(patch,t);patchBay.append(jackWrap(patch,'OUT','out'));
    }
-   if(isMaster||t.kind==='bus'||t.kind==='aux'){
+   if(isMaster||t.kind==='bus'||t.kind==='aux'||isTrack){
     jack=control('','Patch into '+t.name,()=>patchConsoleOutput(consolePatchSource,t.id));
-    jack.dataset.consoleInput=t.id;patchBay.append(jackWrap(jack,isMaster?'MASTER IN':t.kind==='aux'?'SEND IN':'BUS IN'));
+    jack.dataset.consoleInput=t.id;patchBay.append(jackWrap(jack,isMaster?'MASTER IN':t.kind==='aux'?'SEND IN':t.kind==='bus'?'BUS IN':'IN','in'));
    }
    hardware.append(insLabel,inserts);
    const deck=E('div','console-deck'),db=trackDisplay(t,true);
@@ -1829,22 +1846,22 @@ function renderMixerConsole(){
     v=>{
      if(isTrack){
       t.gain=v<=-60?0:Math.pow(10,v/20);
-      if(nodes.has(t.id))trackNode(t).gain.gain.setTargetAtTime(validGain(t),audio.currentTime,.012);
+      router?.syncTrackGains(routingData());
       queueMasterOverview();
      }else{t.level=v;syncRouting();}
      refreshChannelFaders(t.id);
     },isTrack);
-   deck.append(fader,db.u);strip.append(patchBay,label,eqBank,hardware,switches,deck);consoleBank.append(strip);
+   deck.append(fader,db.u);strip.append(patchBay,label,hardware,eqBank,switches,deck);consoleBank.append(strip);
    consoleControls.set(t.id,{t,db,fader,pan,mute,solo,slots,patch,jack,eqKnobs});
   }
-  consoleBank.scrollLeft=left;
+  deskScroll.scrollLeft=left;
  }
  paintConsolePatch();
  for(const {t,fader,pan,mute,solo,slots,eqKnobs} of consoleControls.values()){
   for(const [i,{slot,bypass}] of slots.entries()){
    const f=t.fx[i],name=INSERTS[f.type]?.title;
-   slot.textContent=name||('Insert '+(i+1));
-   slot.title=t.name+' · '+slot.textContent;
+   const short={peq:'EQ',nodeEq:'DUB EQ',graphicEq:'GRAPHIC EQ',dubcomp:'COMP',comp:'COMP',dubdelay:'DLY',delay:'DLY',reverb:'VERB',widener:'WIDE',gate:'GATE',limiter:'LIMIT',high:'HPF',low:'LPF'}[f.type];
+   slot.textContent=name?(short||name):'—';slot.title=t.name+' · '+(name||('Insert '+(i+1)));slot.dataset.slotColor=({peq:'mint',nodeEq:'mint',graphicEq:'mint',dubcomp:'amber',comp:'amber',reverb:'violet',widener:'cyan',dubdelay:'violet'})[f.type]||'mint';
    slot.dataset.loaded=String(!!name);slot.dataset.bypassed=String(!!name&&!f.on);
    bypass.disabled=!name;bypass.setAttribute('aria-pressed',String(!!name&&!f.on));
   }
@@ -1868,7 +1885,7 @@ function renderViewerFaders(channels,selected){
     v=>{
      if(isTrack){
       t.gain=v<=-60?0:Math.pow(10,v/20);
-      if(nodes.has(t.id))trackNode(t).gain.gain.setTargetAtTime(validGain(t),audio.currentTime,.012);
+      router?.syncTrackGains(routingData());
       queueMasterOverview();
      }else{t.level=v;syncRouting();}
      refreshChannelFaders(t.id);
@@ -1895,7 +1912,8 @@ viewerLowerMode.onchange=()=>{
 function paintViewerLower(){
  if(viewerDock.hidden)return false;
  if(viewMode==='mixer-console'){
-  for(const [id,e] of consoleControls)drawTrackDb(id,e.db);
+  const routedInputs=running&&router?new Set(tracks.filter(t=>typeof t.output==='number').map(t=>t.output)):null;
+  for(const [id,e] of consoleControls){if(routedInputs?.has(id)&&!nodes.has(id))trackNode(e.t);drawTrackDb(id,e.db);}
   return true;
  }
  if(viewMode!=='channel-strip')return false;
@@ -1990,7 +2008,7 @@ const orbit=mountOrbit(orbitPanel,{
   if(key==='mute'){if(t.mute!==value)toggleMix(t,'mute');return;}
   if(!Number.isFinite(value))return;
   if(key==='x'){t.pan=limit(value,-100,100)/100;router?.setPan(t.id,t.pan);}
-  if(key==='y'){t.gain=value<=-60?0:10**(limit(value,-60,3.5)/20);n?.gain.gain.setTargetAtTime(validGain(t),audio.currentTime,.012);}
+  if(key==='y'){t.gain=value<=-60?0:10**(limit(value,-60,3.5)/20);router?.syncTrackGains(routingData());}
   if(key==='z'||key==='width'){const prop=key==='z'?'orbitDepth':'orbitWidth';t[prop]=limit(value,0,key==='z'?100:150)/100;router?.setSpace(t);}
   updateOrbit();
   if(!orbitRedraw)orbitRedraw=requestAnimationFrame(()=>{orbitRedraw=0;draw();});
@@ -2595,9 +2613,9 @@ $('renderListen').onclick=async()=>{
  try{
   const ctx=new OfflineAudioContext(2,Math.ceil(seconds*rate),rate);await prepareStockDynamics(ctx,routingData());const r=createRouter(ctx,ctx.destination);r.rebuild(routingData());
   for(const t of tracks){
-   const strip=r.node(t);strip.output.gain.value=validGain(t);
+   const strip=r.node(t);
    for(const c of t.clips){const over=Math.max(0,start-c.at),position=Math.max(0,c.at-start),len=Math.min(clipTime(c)-over,seconds-position);if(len<=0)continue;
-    const src=ctx.createBufferSource();src.buffer=c.buffer;src.connect(strip.input);src.start(position,sourceTime(c)+over,len);}
+    const src=ctx.createBufferSource();src.buffer=c.buffer;src.connect(strip.clipInput);src.start(position,sourceTime(c)+over,len);}
   }
   const mix=await ctx.startRendering();if(epoch!==outputEpoch)return;setNative(pcm16([mix.getChannelData(0),mix.getChannelData(1)],rate));
   message.textContent='Ready. Tap Play below to hear up to 60 seconds from '+clockTime(start)+'. This is a snapshot, not live monitoring.';
@@ -2686,7 +2704,7 @@ function renderMixer(){
  }
  const top=E('div','mixsettings');const name=E('input');name.type='text';name.value=d.name;name.maxLength=56;name.setAttribute('aria-label','Channel name');
  name.onchange=()=>{d.name=name.value.trim()||d.name;draw();renderMixer()};const label=E('label','mixfield'),l=E('span');l.textContent='Channel name';label.append(l,name);top.append(label);
- if(d.kind==='track'||d.kind==='aux')top.append(selectField('Output',d.output,[['main',mainStrip.name],...buses.map(b=>[b.id,b.name])],v=>{d.output=v;syncRouting()}));
+ if(d.kind==='track'||d.kind==='aux')top.append(selectField('Output',d.output,[['main',mainStrip.name],...buses.map(b=>[b.id,b.name]),...tracks.filter(t=>canRouteTrackOutput(d.id,t.id,routingData())).map(t=>[String(t.id),t.name])],v=>{d.output=routingData().find(t=>String(t.id)===v)?.id??'main';syncRouting();scheduleLocalRecovery()}));
  if(d.kind!=='track')top.append(valueField('Fader',d.level,-60,12,.5,'dB',v=>{d.level=v;syncRouting()}));detail.append(top);
  const ihead=E('h4');ihead.textContent='Inserts';detail.append(ihead);
  for(const [i,f] of d.fx.entries()){
@@ -3481,7 +3499,7 @@ async function runCachedOverview(){
 }
 async function buildMasterOverview(length,token,width){
  const rate=48000,total=Math.ceil(length*rate),pxs=new Uint16Array(width*MASTER_SPEC_ROWS),chunk=Math.min(width,Math.max(1,Math.floor(width*24/length)));
- const snapshot=routingData().map(t=>({...t,fx:t.fx.map(f=>({...f})),sends:t.sends.map(f=>({...f})),clips:t.clips?.map(c=>({...c})),overviewGain:t.kind==='track'?validGain(t):undefined}));
+ const snapshot=routingData().map(t=>({...t,fx:t.fx.map(f=>({...f})),sends:t.sends.map(f=>({...f})),clips:t.clips?.map(c=>({...c}))}));
  const maxDelay=fxTailSeconds(snapshot.flatMap(t=>t.fx));
  const preroll=Math.min(25,maxDelay+2);
  let worker;
@@ -3492,10 +3510,8 @@ async function buildMasterOverview(length,token,width){
    const to=Math.min(width,from+chunk),startSample=Math.max(0,Math.floor(from*total/width-rate*preroll)),endSample=Math.min(total,Math.ceil(to*total/width)+2048),o=new OfflineAudioContext(2,endSample-startSample,rate);await prepareStockDynamics(o,snapshot);const r=createRouter(o,o.destination);
    const first=startSample/rate,last=endSample/rate;r.rebuild(snapshot);
    for(const t of snapshot){
-    const n=r.node(t);if(t.kind!=='track'){n.output.gain.value=10**(t.level/20);continue;}
-    n.output.gain.value=t.overviewGain;
-    if(!t.overviewGain)continue;
-    for(const c of t.clips){const left=Math.max(first,c.at),right=Math.min(last,c.at+clipTime(c));if(right<=left)continue;const s=o.createBufferSource();s.buffer=c.buffer;s.connect(n.input);s.start(left-first,sourceTime(c)+left-c.at,right-left);}
+    if(t.kind!=='track')continue;const n=r.node(t);
+    for(const c of t.clips){const left=Math.max(first,c.at),right=Math.min(last,c.at+clipTime(c));if(right<=left)continue;const s=o.createBufferSource();s.buffer=c.buffer;s.connect(n.clipInput);s.start(left-first,sourceTime(c)+left-c.at,right-left);}
    }
    const rendered=await o.startRendering();if(token!==overviewToken)return;
    const channels=[rendered.getChannelData(0).slice(),rendered.getChannelData(1).slice()];

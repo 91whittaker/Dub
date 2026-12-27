@@ -1,4 +1,4 @@
-import {createRouter,fxParams,prepareStockDynamics} from './routing.js?v=32';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan} from './routing.js?v=33';
 
 export const MAX_MIX_BYTES=128*1024**2;
 const gain=db=>10**(db/20);
@@ -18,21 +18,33 @@ function insertTail(slot){
  return 0;
 }
 const chainTail=strip=>strip?.fx?.reduce((sum,effect)=>sum+insertTail(effect),0)??0;
-const audible=(t,tracks)=>!t.mute&&(!tracks.some(x=>x.solo)||t.solo)&&t.gain>0;
 const duration=c=>c.length??c.buffer.duration;
 export function sessionMixBounds(strips){
- const tracks=strips.filter(s=>s.kind==='track'),routes=new Map(strips.map(s=>[s.id,s])),main=chainTail(routes.get('main'));
- const busTail=s=>routes.get(s.output)?.kind==='bus'?chainTail(routes.get(s.output)):0;
+ const tracks=strips.filter(s=>s.kind==='track'),routes=new Map(strips.map(s=>[s.id,s])),outputs=resolveStripOutputs(routes),audible=trackSoloPlan(strips,outputs);
+ const main=chainTail(routes.get('main')),memo=new Map([['main',main]]);
+ const busOrAuxTail=id=>{
+  if(memo.has(id))return memo.get(id);
+  const d=routes.get(id);if(!d)return main;
+  const tail=chainTail(d)+(d.kind==='aux'?busOrAuxTail(outputs.get(id)):main);
+  memo.set(id,tail);return tail;
+ };
+ function trackTail(id){
+  const path=[];
+  while(routes.get(id)?.kind==='track'&&!memo.has(id)){path.push(id);id=outputs.get(id);}
+  let tail=memo.has(id)?memo.get(id):busOrAuxTail(id);
+  for(let i=path.length-1;i>=0;i--){
+   const d=routes.get(path[i]);
+   if(!audible.outputs.has(d.id)||d.gain<=0){tail=-Infinity;memo.set(d.id,tail);continue;}
+   for(const send of d.sends??[])if(routes.get(send.target)?.kind==='aux')tail=Math.max(tail,busOrAuxTail(send.target));
+   tail+=chainTail(d);memo.set(d.id,tail);
+  }
+  return tail;
+ }
  let end=0,tailEnd=0;
  for(const t of tracks){
   const stop=Math.max(0,...(t.clips??[]).map(c=>c.at+duration(c)));end=Math.max(end,stop);
-  if(!stop||!audible(t,tracks))continue;
-  let downstream=busTail(t);
-  for(const s of t.sends??[]){
-   const a=routes.get(s.target);
-   if(a?.kind==='aux')downstream=Math.max(downstream,chainTail(a)+busTail(a));
-  }
-  tailEnd=Math.max(tailEnd,stop+Math.min(90,chainTail(t)+downstream+main));
+  if(!stop||!audible.sources.has(t.id)||t.gain<=0)continue;
+  tailEnd=Math.max(tailEnd,stop+Math.min(90,trackTail(t.id)));
  }
  return {end,tailEnd:Math.max(end,tailEnd)};
 }
@@ -43,18 +55,18 @@ export async function renderSessionMix(strips,rate){
  const frames=Math.ceil(tailEnd*rate);
  if(!Number.isSafeInteger(frames)||frames*8+44>MAX_MIX_BYTES)
   throw Error('This stereo mix would exceed 128 MiB. Use a shorter session or export the raw track-outs.');
- const context=new OfflineAudioContext(2,frames,rate);await prepareStockDynamics(context,strips);const router=createRouter(context,context.destination),tracks=strips.filter(t=>t.kind==='track');
- router.rebuild(strips);
+ const context=new OfflineAudioContext(2,frames,rate);await prepareStockDynamics(context,strips);const router=createRouter(context,context.destination);
+ router.rebuild(strips);const audible=trackSoloPlan(strips);
  for(const strip of strips){
   const n=router.node(strip);
   n.output.gain.cancelScheduledValues(0);
-  n.output.gain.value=strip.kind==='track'?(audible(strip,tracks)?strip.gain:0):gain(strip.level);
-  if(strip.kind!=='track'||!audible(strip,tracks))continue;
+  n.output.gain.value=strip.kind==='track'?(audible.outputs.has(strip.id)?strip.gain:0):gain(strip.level);
+  if(strip.kind!=='track'||!audible.sources.has(strip.id)||strip.gain<=0)continue;
   for(const clip of strip.clips??[]){
    const length=duration(clip);
    if(length<=0)continue;
    const source=context.createBufferSource();
-   source.buffer=clip.buffer;source.connect(n.input);
+   source.buffer=clip.buffer;source.connect(n.clipInput);
    source.start(clip.at,clip.from??0,length);
   }
  }

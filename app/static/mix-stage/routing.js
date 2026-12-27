@@ -244,6 +244,67 @@ export function orbitCoefficients(width=1,depth=0){
  const w=Math.min(1.5,Math.max(0,width)),z=Math.min(1,Math.max(0,depth)),a=linear(-3*z);
  return [a*(1+w)/2,a*(1-w)/2];
 }
+const stripId=d=>d&&typeof d==='object'?d.id:d;
+const trackDestination=(source,dest)=>source?.kind==='track'&&dest?.kind==='track'&&source.id!==dest.id;
+export function canRouteTrackOutput(source,dest,strips){
+ const ids=strips instanceof Map?strips:new Map(strips.filter(Boolean).map(d=>[d.id,d]));
+ const from=ids.get(stripId(source));let next=ids.get(stripId(dest));
+ if(!trackDestination(from,next))return false;
+ const seen=new Set([from.id]);
+ while(next?.kind==='track'){
+  if(seen.has(next.id))return false;
+  seen.add(next.id);
+  next=ids.get(next.output);
+ }
+ return true;
+}
+// Build a safe topology in one pass. Corrupted imported cycles are never
+// wired: every participant falls back to Main, while incoming edges survive.
+export function resolveStripOutputs(strips){
+ const ids=strips instanceof Map?strips:new Map(strips.filter(Boolean).map(d=>[d.id,d])),out=new Map();
+ for(const d of ids.values()){
+  const target=ids.get(d.output);
+  out.set(d.id,d.kind==='main'?null:
+   trackDestination(d,target)||target?.kind==='bus'&&(d.kind==='track'||d.kind==='aux')?target.id:'main');
+ }
+ const visited=new Set();
+ for(const d of ids.values()){
+  if(d.kind!=='track'||visited.has(d.id))continue;
+  const path=[],index=new Map();let current=d.id;
+  while(ids.get(current)?.kind==='track'&&!visited.has(current)){
+   if(index.has(current)){for(const id of path.slice(index.get(current)))out.set(id,'main');break;}
+   index.set(current,path.length);path.push(current);current=out.get(current);
+  }
+  for(const id of path)visited.add(id);
+ }
+ return out;
+}
+export function trackSoloPlan(strips,outputs=resolveStripOutputs(strips)){
+ const tracks=strips.filter(d=>d.kind==='track'),byId=new Map(tracks.map(d=>[d.id,d]));
+ const solo=tracks.filter(d=>d.solo);
+ if(!solo.length){
+  const ids=new Set(tracks.filter(d=>!d.mute).map(d=>d.id));
+  return {sources:ids,outputs:ids};
+ }
+ const reverse=new Map();
+ for(const d of tracks){const to=outputs.get(d.id);if(!byId.has(to))continue;const list=reverse.get(to)??[];list.push(d.id);reverse.set(to,list);}
+ const visited=new Set(),sources=new Set(),stack=solo.map(d=>d.id);
+ while(stack.length){
+  const id=stack.pop();if(visited.has(id))continue;visited.add(id);
+  if(byId.get(id)?.mute)continue;
+  sources.add(id);for(const from of reverse.get(id)??[])stack.push(from);
+ }
+ const active=new Set(sources);
+ for(const d of solo){
+  if(d.mute)continue;
+  let id=outputs.get(d.id);
+  while(byId.has(id)&&!active.has(id)){
+   if(byId.get(id).mute)break;
+   active.add(id);id=outputs.get(id);
+  }
+ }
+ return {sources,outputs:active};
+}
 export function createRouter(ctx,destination){
  const strips=new Map();
  function node(d){
@@ -260,8 +321,9 @@ export function createRouter(ctx,destination){
    const split=ctx.createChannelSplitter(2);post=ctx.createChannelMerger(2);panSum=ctx.createGain();pan.connect(panSum);panSum.connect(split);
    space=Array.from({length:4},(_,i)=>{const n=ctx.createGain();split.connect(n,i%2);n.connect(post,0,i>>1);return n.gain;});
   }
-  const preFx=ctx.createGain();input.connect(preFx);
-  const n={input,preFx,output,pan,panSum,post,space,chain:[],fxKey:null,patches:[],patchKey:null};
+  const preFx=ctx.createGain(),clipInput=d.kind==='track'?ctx.createGain():input;input.connect(preFx);
+  if(clipInput!==input)clipInput.connect(input);
+  const n={input,clipInput,preFx,output,pan,panSum,post,space,chain:[],fxKey:null,patches:[],patchKey:null};
   strips.set(d.id,n);setSpace(d,true);return n;
  }
  function setSpace(d,initial=false){
@@ -331,25 +393,52 @@ export function createRouter(ctx,destination){
   }
   n.fxSignature=sig;n.fxKey=key;n.stockChannels=stockChannels;
  }
- function patches(d,n,ids){
-  const route=d.kind==='main'?'hardware':ids.get(d.output)?.kind==='bus'&&(d.kind==='aux'||d.kind==='track')?d.output:'main';
-  const sends=d.kind==='track'?d.sends.filter(s=>ids.get(s.target)?.kind==='aux'):[];
+ function detachPatches(n){
+  for(const [path,g] of n.patches){n.post.disconnect(g||path);if(g)g.disconnect();}
+  n.patches=[];
+ }
+ function nextPatches(d,n,ids,outputs){
+  const route=outputs.get(d.id),sends=d.kind==='track'?d.sends.filter(s=>ids.get(s.target)?.kind==='aux'):[];
   const key=JSON.stringify([route,sends]);
-  if(n.patchKey===key)return;
-  for(const [path,g] of n.patches){n.post.disconnect(g||path);if(g)g.disconnect()}n.patches=[];
-  const out=route==='hardware'?destination:node(ids.get(route)).input;n.post.connect(out);n.patches.push([out,null]);
+  return n.patchKey===key?null:{d,n,key,route,sends};
+ }
+ function connectPatches({n,key,route,sends},ids){
+  const out=route===null?destination:node(ids.get(route)).input;n.post.connect(out);n.patches.push([out,null]);
   for(const s of sends){const g=ctx.createGain(),aux=node(ids.get(s.target)).input;g.gain.value=linear(s.db);n.post.connect(g);g.connect(aux);n.patches.push([aux,g]);}
   n.patchKey=key;
  }
- function rebuild(data){if(needsStock(data)&&!ctx[stockKey]?.ready)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d]));
+ function syncTrackGains(data,outputs=resolveStripOutputs(data)){
+  const solo=trackSoloPlan(data,outputs);
+  for(const d of data){
+   if(d.kind!=='track')continue;
+   const n=strips.get(d.id);if(!n)continue;
+   const out=solo.outputs.has(d.id)?(Number.isFinite(d.gain)?d.gain:1):0,clip=solo.sources.has(d.id)?1:0;
+   const set=(param,prior,value)=>{
+    if(prior===undefined||ctx.state!=='running'||typeof ctx.startRendering==='function'){param.value=value;return;}
+    if(prior!==value)param.setTargetAtTime(value,ctx.currentTime,.0025);
+   };
+   set(n.output.gain,n.lastOutGain,out);set(n.clipInput.gain,n.lastClipGain,clip);
+   n.lastOutGain=out;n.lastClipGain=clip;
+  }
+ }
+ function rebuild(data){if(needsStock(data)&&!ctx[stockKey]?.ready)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d])),outputs=resolveStripOutputs(ids);
   for(const [id,n] of strips)if(!ids.has(id)){
    for(const effect of n.chain)effect.disconnect();for(const [,g] of n.patches)g?.disconnect();
-   routeTrackPan(d,n,false);
+   routeTrackPan(null,n,false);
    for(const band of n.eq||[])band.disconnect();
-   for(const a of new Set([n.input,n.preFx,n.output,n.pan,n.panSum,n.post]))a?.disconnect();strips.delete(id);
+   for(const a of new Set([n.input,n.clipInput,n.preFx,n.output,n.pan,n.panSum,n.post]))a?.disconnect();strips.delete(id);
   }
-  for(const d of data)node(d);for(const d of data){const n=node(d);setDeskEq(d,ctx.state!=='running'||typeof ctx.startRendering==='function');updateChain(d,n);patches(d,n,ids);
-   if(d.kind!=='track')n.output.gain.setTargetAtTime(linear(d.level),ctx.currentTime,.012);}}
+  const changed=[];
+  for(const d of data)node(d);for(const d of data){const n=node(d);setDeskEq(d,ctx.state!=='running'||typeof ctx.startRendering==='function');updateChain(d,n);
+   const p=nextPatches(d,n,ids,outputs);if(p)changed.push(p);
+   if(d.kind!=='track')n.output.gain.setTargetAtTime(linear(d.level),ctx.currentTime,.012);
+  }
+  // Remove all stale edges before connecting replacements, so a reroute
+  // cannot briefly create a feedback loop on the live audio thread.
+  for(const {n} of changed)detachPatches(n);
+  for(const p of changed)connectPatches(p,ids);
+  syncTrackGains(data,outputs);
+ }
  function insertEffect(id,slot,type='dubcomp'){
   const n=strips.get(id),i=n?.fxSignature?.findIndex(([key])=>key===slot+':'+type)??-1;
   return i<0?null:n.chain[i];
@@ -359,5 +448,5 @@ export function createRouter(ctx,destination){
    n.fxKey=null;n.fxSignature=null;updateChain(d,n);
   }
  }
- return {node,rebuild,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects};
+ return {node,rebuild,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects,syncTrackGains};
 }

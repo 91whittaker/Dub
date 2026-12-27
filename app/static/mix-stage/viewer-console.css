@@ -202,3 +202,167 @@
 }
 #consoleBank .desk-eq-row .rotary .fx-knob-indicator{background:#243140}
 #consoleBank .desk-eq-row .rotaryvalue{font:650 7px ui-monospace,monospace;color:#303d4c}
+
+/* Muse Mix Hub original chassis and I/O finish. Demo transport and demo audio are not used. */
+  /* ---------- console chassis: brushed silver anodised aluminium ---------- */
+  .muse-console{position:relative;border:1px solid #565d68;border-radius:20px;padding:0 26px 16px;color:var(--ink);
+    background:
+      linear-gradient(112deg,rgba(255,255,255,.55),transparent 26%,transparent 68%,rgba(255,255,255,.34) 88%,transparent),
+      radial-gradient(900px 430px at 50% -8%,rgba(255,255,255,.5),transparent 60%),
+      repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,rgba(70,78,90,.035) 1px 2px,transparent 2px 3px),
+      repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 4px),
+      linear-gradient(180deg,#e9edf1 0%,#cfd5dc 12%,#b9c0c9 42%,#c9cfd7 68%,#a8b0ba 100%);
+    box-shadow:0 34px 76px rgba(0,0,0,.72),inset 0 1px 0 #fff,inset 0 -2px 3px rgba(40,46,56,.45),
+      inset 1px 0 0 rgba(255,255,255,.55),inset -1px 0 0 rgba(40,46,56,.25)}
+  .muse-console::before,.muse-console::after{content:"";position:absolute;top:0;bottom:0;width:26px;z-index:1;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 1px,transparent 1px 3px),
+      linear-gradient(90deg,#6d757f,#aeb6c0 38%,#d5dbe1 55%,#878f99 82%,#5d646f);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
+  .muse-console::before{left:0;border-radius:20px 0 0 20px;clip-path:polygon(0 0,100% 3.5%,100% 96.5%,0 100%)}
+  .muse-console::after{right:0;border-radius:0 20px 20px 0;clip-path:polygon(0 3.5%,100% 0,100% 100%,0 96.5%)}
+  .muse-screw{position:absolute;width:15px;height:15px;border-radius:50%;z-index:2;
+    background:radial-gradient(circle at 36% 30%,#ffffff,#c3cad2 42%,#7d8692 78%,#4c545f);
+    border:1px solid #454c57;box-shadow:0 2px 4px rgba(30,36,46,.55),inset 0 -2px 3px rgba(30,36,46,.45),inset 0 1px 1px #fff}
+  .muse-screw::after{content:"";position:absolute;left:2px;right:2px;top:50%;height:2px;margin-top:-1px;
+    background:#333a44;border-radius:1px;box-shadow:0 1px 0 rgba(255,255,255,.75)}
+  .muse-screw.muse-tl{left:6px;top:10px}.muse-screw.muse-tl::after{transform:rotate(38deg)}
+  .muse-screw.muse-tr{right:6px;top:10px}.muse-screw.muse-tr::after{transform:rotate(-24deg)}
+  .muse-screw.muse-bl{left:6px;bottom:10px}.muse-screw.muse-bl::after{transform:rotate(-52deg)}
+  .muse-screw.muse-br{right:6px;bottom:10px}.muse-screw.muse-br::after{transform:rotate(17deg)}
+
+  /* ---------- top I/O strip ---------- */
+  .muse-io{display:flex;align-items:center;gap:8px;padding:15px 4px 13px;border-bottom:1px solid rgba(38,42,50,.4);
+    box-shadow:0 1px 0 rgba(255,255,255,.65);flex-wrap:wrap;position:relative;z-index:2}
+  .muse-io-group{display:flex;gap:10px;align-items:center}
+  .muse-xlr{width:44px;height:44px;border-radius:50%;flex:none;position:relative;
+    background:radial-gradient(circle at 38% 32%,#4a5058,#171a1f 62%,#262b32);
+    border:3px solid #9aa3ae;
+    box-shadow:inset 0 0 0 2px #d7dde4,inset 0 3px 7px rgba(0,0,0,.85),0 2px 5px rgba(30,36,46,.5),0 1px 0 rgba(255,255,255,.8)}
+  .muse-xlr i{position:absolute;width:6px;height:6px;border-radius:50%;background:#030405;
+    box-shadow:inset 0 1px 2px #000,0 1px 0 rgba(255,255,255,.28)}
+  .muse-xlr i:nth-child(1){left:11px;top:12px}.muse-xlr i:nth-child(2){right:11px;top:12px}.muse-xlr i:nth-child(3){left:18px;bottom:9px}
+  .muse-trs{width:26px;height:26px;border-radius:50%;flex:none;border:2px solid #7d8692;
+    background:radial-gradient(circle at 40% 34%,#565e69,#14171c 70%);
+    box-shadow:inset 0 0 0 3px #c9d0d9,inset 0 0 0 6px #0a0c0f,0 2px 4px rgba(30,36,46,.45),0 1px 0 rgba(255,255,255,.8)}
+  .muse-plate{margin:0 auto;text-align:center;padding:2px 10px}
+  .muse-plate .muse-maker{font-family:"Barlow Condensed",sans-serif;font-size:13px;letter-spacing:.36em;color:var(--engrave);
+    line-height:1;text-shadow:0 1px 0 rgba(255,255,255,.75)}
+  .muse-plate .muse-model{font-weight:800;font-size:34px;letter-spacing:.07em;line-height:1.04;color:#22262e;
+    text-shadow:0 1px 0 rgba(255,255,255,.8),0 -1px 1px rgba(30,36,46,.35)}
+  .muse-plate .muse-model span{color:#c85f08;text-shadow:0 1px 0 rgba(255,255,255,.8)}
+  .muse-plate .muse-sub{font-family:"Barlow Condensed",sans-serif;font-size:11.5px;letter-spacing:.32em;color:var(--dim);
+    text-shadow:0 1px 0 rgba(255,255,255,.7)}
+  .muse-io .muse-io-leds{display:flex;gap:5px;align-items:center}
+  .muse-led{width:7px;height:7px;border-radius:50%;background:#6d757f;flex:none;box-shadow:inset 0 1px 2px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.7)}
+  .muse-led.muse-on-amber{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+  .muse-led.muse-on-green{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .muse-led.muse-on-red{background:var(--red);box-shadow:0 0 8px var(--red)}
+
+.muse-desk-scroll{min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;padding:1px 2px 8px}
+.muse-console{
+ --ink:#262a32;--engrave:#3f454f;--dim:#59626c;--amber:#e07b12;--green:#199e4b;--red:#d1372f;
+ isolation:isolate;min-width:100%;width:max-content;box-sizing:border-box;
+}
+.muse-console .muse-io{min-height:90px;box-sizing:border-box;display:grid;grid-template-columns:110px minmax(0,1fr) 110px;justify-items:center;}
+.muse-console .muse-model{font-family:system-ui,sans-serif;font-size:clamp(20px,3.1vw,36px);white-space:nowrap}
+.muse-console .muse-maker,.muse-console .muse-sub{font-family:ui-monospace,monospace}
+.muse-console #consoleBank{position:relative;display:flex;min-height:0;overflow:visible;touch-action:auto;padding:0;gap:0;background:none;box-shadow:none;border:0;border-radius:0;}
+.muse-console #consoleBank::before,.muse-console #consoleBank::after{display:none}
+.muse-console #consoleBank .console-strip{
+ flex:1 0 clamp(99px,9.4vw,138px);min-width:0;min-height:0;padding:0 6px 10px;gap:5px;
+ grid-template-rows:108px 59px 127px 168px 73px minmax(222px,1fr);
+ background:linear-gradient(#fff4,transparent 33%);box-shadow:inset -1px 0 #ffffff8c;
+}
+.muse-console #consoleBank .console-strip[data-bank-kind=master]{flex:1.4 0 clamp(123px,12.2vw,195px);padding-inline:8px;box-shadow:inset 2px 0 #575c6462,inset -1px 0 #fff9}
+.muse-console #consoleBank .console-strip:nth-last-child(-n+3){max-width:360px}
+.muse-console .desk-cords{z-index:2;pointer-events:none}
+.muse-console #consoleBank .console-patch{
+ display:grid;grid-template-rows:1fr 1fr;align-items:center;justify-items:center;
+ padding:4px 0;gap:4px;margin:0 -6px;min-height:0;
+ background:linear-gradient(#ffffff57,#ffffff0d 55%,#262a320f);border-bottom:1px solid #262a3240;box-shadow:0 1px #fff8;
+}
+.muse-console .desk-jack-wrap{display:flex;flex-direction:column;gap:3px;font:800 9px/1 ui-monospace,monospace;letter-spacing:.13em;text-shadow:0 1px #fffd;z-index:3}
+.muse-console .desk-jack-out{grid-row:1}
+.muse-console .desk-jack-in{grid-row:2}
+.muse-console #consoleBank .desk-jack{
+ width:30px;height:30px;min-width:30px;min-height:30px;border:2px solid #6d757f;
+ background:radial-gradient(circle at 38% 30%,#fff,#c9d0d9 45%,#8b95a2 78%,#5d646f);
+ box-shadow:0 3px 6px #1e242e80,inset 0 1px 1px #fff,inset 0 -3px 5px #1e242e73;
+}
+.muse-console #consoleBank .desk-jack::before{inset:6px}
+.muse-console #consoleBank .desk-jack::after{content:'';position:absolute;inset:-5px;border-radius:50%;border:2px solid var(--console-accent);opacity:.85;pointer-events:none}
+.muse-console #consoleBank .desk-jack-in .desk-jack::before{background:radial-gradient(circle,var(--console-accent) 0 25%,#16191f 30%,#0a0c0f 75%)}
+.muse-console #consoleBank .desk-jack[aria-pressed=true]{outline:3px solid #df7b12;outline-offset:3px}
+.muse-console #consoleBank .muse-ch-head{
+ text-align:center;align-content:center;padding:5px 2px 6px;margin:2px 1px 0;
+ background:linear-gradient(#f7f5ee,#e9e6da);border:1px solid #262a3273;box-shadow:inset 0 1px 3px #262a3240,0 1px #fffb;
+}
+.muse-console #consoleBank .muse-ch-num{font-size:9px;letter-spacing:.23em;color:#656b73}
+.muse-console #consoleBank .muse-ch-name{padding:2px 4px;font:800 12px system-ui;letter-spacing:.05em;}
+.muse-console .muse-power{display:flex;justify-content:center;align-items:center;gap:5px;font:700 8px ui-monospace,monospace;letter-spacing:.16em;color:#454b55}
+.muse-console #consoleBank .console-hardware{gap:2px;display:flex;flex-direction:column;padding:0;margin:0 1px}
+.muse-console #consoleBank .console-inserts{gap:2px}
+.muse-console #consoleBank .desk-inserts-label{font:700 9px/1.2 ui-monospace,monospace;letter-spacing:.24em;margin:1px 0 3px;color:#515963}
+.muse-console #consoleBank .console-insert{grid-template-columns:minmax(0,1fr) 19px;gap:2px}
+.muse-console #consoleBank .console-insert button{
+ min-height:19px;height:19px;padding-block:0;background:linear-gradient(#262c36,#14181f 70%);
+ border:1px solid #05070a;box-shadow:inset 0 1px #ffffff24,0 1px #fffa;color:#d7e8dd;font:750 9px system-ui;
+}
+.muse-console #consoleBank .console-insert button:first-child{padding-inline:13px 2px;--slot-led:#6ee0ad;font:800 9px ui-monospace,monospace;letter-spacing:.09em}
+.muse-console #consoleBank .console-insert button[data-slot-color=amber]{--slot-led:#ffbc61}
+.muse-console #consoleBank .console-insert button[data-slot-color=violet]{--slot-led:#c9a4ff}
+.muse-console #consoleBank .console-insert button[data-slot-color=cyan]{--slot-led:#68d9ff}
+.muse-console #consoleBank .console-insert button[data-loaded=true][data-bypassed=false]::before{background:var(--slot-led);box-shadow:0 0 7px var(--slot-led);width:5px;height:5px}
+.muse-console #consoleBank .console-insert button[data-loaded=false]{background:#ffffff28;border:1px dashed #262a327d;color:#4c5560;box-shadow:inset 0 1px 3px #262a3229,0 1px #fff9}
+.muse-console #consoleBank .console-insert button[data-loaded=false]::before{background:none;box-shadow:none;border:1px solid #262a3266}
+.muse-console #consoleBank .desk-eq{border:0;border-radius:0;box-shadow:none}
+.muse-console #consoleBank .desk-eq-row{justify-content:space-between;padding-inline:3px;gap:4px}
+.muse-console #consoleBank .desk-eq-label{flex:1 1 auto;text-align:right;color:#353c44;border:0;padding:0;letter-spacing:.12em}
+.muse-console #consoleBank .desk-eq-row:nth-child(even) .desk-eq-label{text-align:left}
+.muse-console #consoleBank .desk-eq-label small{letter-spacing:0;font-size:7px;color:#555d67}
+.muse-console #consoleBank .muse-dial{display:grid;grid-template-columns:1fr;justify-items:center;margin:0;transform:none}
+.muse-console #consoleBank .muse-dial > span:first-child{display:none}
+.muse-console #consoleBank .muse-knob,
+.muse-console #consoleBank .muse-knob:hover,.muse-console #consoleBank .muse-knob:active{
+ width:35px;height:35px;min-width:35px;min-height:35px;box-sizing:border-box;border:1px solid #4c545f;
+ --muse-accent:var(--desk-band-color,#0e7c66);
+ background:radial-gradient(circle at 34% 27%,#fffffff2,transparent 46%),radial-gradient(circle at 50% 50%,var(--muse-accent) 0 17%,#262a328c 18.5%,transparent 26%),repeating-conic-gradient(#ffffff24 0deg 1deg,#262a3219 1deg 2deg),radial-gradient(circle at 50% 40%,#f2f5f8,#c6cdd6 48%,#8b95a2 78%,#626b77);
+ box-shadow:0 3px 6px #1e242e80,inset 0 1px 1px #fff,inset 0 -5px 8px #1e242e68;
+}
+.muse-console #consoleBank .muse-knob::before{content:'';position:absolute;inset:-3px;border-radius:50%;
+ background:conic-gradient(from 225deg,var(--muse-accent) calc(var(--p,.5)*270deg),#262a3252 0 270deg,transparent 270deg);
+ mask:radial-gradient(circle,transparent 57%,#000 60% 65%,transparent 69%);pointer-events:none}
+.muse-console #consoleBank .muse-knob::after{content:'';position:absolute;inset:1px;border-radius:50%;transform:rotate(var(--turn));
+ background:linear-gradient(#1d2129,#1d2129) center 6%/2px 30% no-repeat;filter:drop-shadow(0 1px #fffb);pointer-events:none;}
+.muse-console #consoleBank .muse-knob .fx-knob-indicator{display:none}
+.muse-console #consoleBank .muse-knob:focus-visible{outline:2px solid #166e94;outline-offset:3px;}
+.muse-console #consoleBank .muse-dial .rotaryvalue{color:#343b44;font:700 8px/1 ui-monospace,monospace;min-height:8px}
+.muse-console #consoleBank .desk-knob-line{background:none;justify-content:space-between;padding-inline:5px}
+.muse-console #consoleBank .console-mix-switches button{
+ min-width:32px;min-height:30px;padding-top:8px;
+ background:radial-gradient(circle 2.5px at 50% 6px,#7d8692 98%,transparent),linear-gradient(#eef1f5,#c3cad2 55%,#9aa3ae);
+ box-shadow:0 3px 5px #1e242e60,inset 0 1px #fff,inset 0 -2px 4px #1e242e54;
+}
+.muse-console #consoleBank .muse-mute[aria-pressed=true]{background:radial-gradient(circle 2.5px at 50% 6px,#ff6a5e 98%,transparent),linear-gradient(#5a2320,#381512,#2a0f0d)}
+.muse-console #consoleBank .muse-solo[aria-pressed=true]{background:radial-gradient(circle 2.5px at 50% 6px,#ffc44d 98%,transparent),linear-gradient(#5c4517,#3d2d0e,#2e210a)}
+.muse-console #consoleBank .console-deck{border:0;box-shadow:none;padding-top:10px}
+.muse-console #consoleBank .track-fader-cap{width:37px;height:22px;background:repeating-linear-gradient(0deg,#ffffff29 0 1px,transparent 1px 3px),linear-gradient(#f6f8fa,#c9d0d9 38%,#8b95a2 52%,#d5dbe1 62%,#78828e);}
+.muse-console #consoleBank .dbrails{background:#101319;padding:2px;border-radius:4px;gap:2px;}
+@media(max-width:680px){
+ .muse-console{padding-inline:10px;border-radius:14px}
+ .muse-console::before,.muse-console::after{width:10px}
+ .muse-console .muse-screw{width:9px;height:9px}
+ .muse-console .muse-screw.muse-tl,.muse-console .muse-screw.muse-bl{left:1px}
+ .muse-console .muse-screw.muse-tr,.muse-console .muse-screw.muse-br{right:1px}
+ .muse-console .muse-io{min-height:76px;grid-template-columns:68px 1fr 65px}
+ .muse-console .muse-xlr{width:26px;height:26px}
+ .muse-console .muse-xlr i{width:3px;height:3px}
+ .muse-console .muse-xlr i:nth-child(1){left:5px;top:7px}
+ .muse-console .muse-xlr i:nth-child(2){right:5px;top:7px}
+ .muse-console .muse-xlr i:nth-child(3){left:9px;bottom:5px}
+ .muse-console .muse-trs{width:18px;height:18px}
+ .muse-console .muse-maker,.muse-console .muse-sub{font-size:9px}
+ .muse-console #consoleBank .console-strip{grid-template-rows:99px 54px 126px 156px 67px minmax(200px,1fr)}
+ .muse-console #consoleBank .muse-knob,.muse-console #consoleBank .muse-knob:hover,.muse-console #consoleBank .muse-knob:active{width:31px;height:31px;min-width:31px;min-height:31px}
+ .muse-console #consoleBank .desk-jack{width:26px;height:26px;min-width:26px;min-height:26px}
+}

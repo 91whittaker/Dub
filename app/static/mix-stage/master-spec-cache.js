@@ -1,4 +1,4 @@
-import {prepareStockDynamics} from './routing.js?v=32';
+import {prepareStockDynamics,resolveStripOutputs} from './routing.js?v=33';
 const RATE=48000;
 // Cache ephemeral unmuted stereo contributions in the worker, limited by
 // actual occupied span (not by the entire timeline for short clips).
@@ -9,6 +9,10 @@ function delaySeconds(strip){return strip.fx.reduce((n,f)=>n+(enabled(f)&&f.type
 export function cachedPlan(data,length,clipId,sourceTime,clipTime,budget=CACHE_BYTES){
  // Shared nonlinear effects must see the actual summed input to preserve
  // dynamics. Unknown/third-party effects default to the full-render path.
+ const outputs=resolveStripOutputs(data),trackIds=new Set(data.filter(t=>t.kind==='track').map(t=>t.id));
+ // A downstream channel now mixes multiple tracks before its insert and
+ // fader. An isolated cache entry cannot represent that shared stage.
+ if(data.some(t=>t.kind==='track'&&trackIds.has(outputs.get(t.id))))return null;
  const shared=data.filter(x=>x.kind!=='track');
  if(shared.some(t=>t.fx.some(f=>enabled(f)&&!linearFx.has(f.type))))return null;
  const total=Math.ceil(length*RATE),width=Math.min(1536,Math.max(120,Math.ceil(length*24)));
