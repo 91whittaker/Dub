@@ -366,3 +366,32 @@
  .muse-console #consoleBank .muse-knob,.muse-console #consoleBank .muse-knob:hover,.muse-console #consoleBank .muse-knob:active{width:31px;height:31px;min-width:31px;min-height:31px}
  .muse-console #consoleBank .desk-jack{width:26px;height:26px;min-width:26px;min-height:26px}
 }
+
+/* Fixed-width hardware modules. The entire chassis scrolls as one assembly. */
+.muse-desk-scroll{--muse-channel-width:106px;--muse-master-width:144px}
+.muse-console{min-width:min(100%,420px);max-width:none;width:max-content;margin-inline:auto}
+.muse-console .muse-io{grid-template-columns:minmax(52px,1fr) auto minmax(52px,1fr)}
+.muse-console .muse-model{font-size:clamp(20px,2.3vw,30px)}
+.muse-console .muse-io-group{gap:7px}
+.muse-console .muse-xlr{width:33px;height:33px;box-sizing:border-box}
+.muse-console .muse-xlr i{width:4px;height:4px}
+.muse-console .muse-xlr i:nth-child(1){left:6px;top:8px}
+.muse-console .muse-xlr i:nth-child(2){right:6px;top:8px}
+.muse-console .muse-xlr i:nth-child(3){left:11px;bottom:6px}
+.muse-console .muse-trs{width:22px;height:22px;box-sizing:border-box}
+.muse-console #consoleBank .console-strip,
+.muse-console #consoleBank .console-strip:nth-last-child(-n+3){
+ flex:0 0 var(--muse-channel-width);width:var(--muse-channel-width);min-width:var(--muse-channel-width);max-width:var(--muse-channel-width)
+}
+.muse-console #consoleBank .console-strip[data-bank-kind=master]{
+ flex:0 0 var(--muse-master-width);width:var(--muse-master-width);min-width:var(--muse-master-width);max-width:var(--muse-master-width)
+}
+@media(max-width:680px){
+ .muse-console .muse-model{font-size:22px}
+ .muse-console .muse-xlr{width:26px;height:26px}
+ .muse-console .muse-xlr i{width:3px;height:3px}
+ .muse-console .muse-xlr i:nth-child(1){left:4px;top:6px}
+ .muse-console .muse-xlr i:nth-child(2){right:4px;top:6px}
+ .muse-console .muse-xlr i:nth-child(3){left:8px;bottom:4px}
+ .muse-console .muse-trs{width:18px;height:18px}
+}
