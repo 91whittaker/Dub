@@ -712,3 +712,11 @@ button.rotary.fx-knob:hover:not(:disabled),button.rotary.fx-knob:active{
 button.rotary.fx-knob::before{width:auto;height:auto;inset:-4px;transform:none;pointer-events:none}
 button.rotary.fx-knob::after{inset:3px}
 @media(max-width:620px){button.rotary.fx-knob{--home-rotary-size:28px}}
+
+/* The timeline pan has no color at center; boost only the turn direction. */
+button.rotary.fx-knob::before{
+ opacity:var(--pan-lit,0);
+ background:conic-gradient(from -135deg,transparent 0deg var(--pan-start,135deg),var(--pan-cyan,#27deed) var(--pan-start,135deg) var(--pan-end,135deg),transparent var(--pan-end,135deg) 360deg);
+}
+
+:root[data-finish=pearl] button.rotary.fx-knob{--pan-cyan:#008b9f}

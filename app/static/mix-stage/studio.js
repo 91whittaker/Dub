@@ -1924,7 +1924,7 @@ const dialPosition=(value,min,max,center)=>value<=center?(value-center)/(center-
 const dialValue=(position,min,max,center)=>center+position*(position<=0?center-min:max-center);
 function rotary(track,label,min,max,step,read,format,update,reset){
  const wrap=E('div','knob'), caption=E('span'), face=E('button','rotary fx-knob'), value=E('output','rotaryvalue');caption.textContent=label;face.type='button';face.setAttribute('role','slider');face.setAttribute('aria-label',track.name+' '+label);face.setAttribute('aria-valuemin',min);face.setAttribute('aria-valuemax',max);face.title='Drag up/down or sideways · arrow keys · double-tap, Ctrl-click or Command-click to reset';const marker=E('i','fx-knob-indicator');marker.setAttribute('aria-hidden','true');face.append(marker);wrap.append(caption,face,value);
- const paint=()=>{const v=limit(read(),min,max),a=dialPosition(v,min,max,reset)*135;face.style.setProperty('--turn',a+'deg');face.style.setProperty('--p',String((a/135+1)/2));value.textContent=format(v);face.setAttribute('aria-valuenow',String(+v.toFixed(2)));face.setAttribute('aria-valuetext',value.textContent)};
+ const paint=()=>{const v=limit(read(),min,max),a=dialPosition(v,min,max,reset)*135;face.style.setProperty('--turn',a+'deg');face.style.setProperty('--p',String((a/135+1)/2));face.style.setProperty('--pan-start',(Math.min(a,0)+135)+'deg');face.style.setProperty('--pan-end',(Math.max(a,0)+135)+'deg');face.style.setProperty('--pan-lit',a===0?'0':'1');value.textContent=format(v);face.setAttribute('aria-valuenow',String(+v.toFixed(2)));face.setAttribute('aria-valuetext',value.textContent)};
  const set=v=>{update(limit(Math.round(v/step)*step,min,max));paint()};
  let lastTouch=0;
  face.onpointerdown=e=>{
