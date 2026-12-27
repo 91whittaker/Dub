@@ -672,3 +672,25 @@
 body #pluginWindows[data-lane-safe]{inset:var(--plugin-dock-top) var(--plugin-right,6px) auto auto;width:var(--plugin-dock-width);max-height:var(--plugin-dock-height);justify-content:flex-end}
 #pluginWindows[data-lane-safe]>.plugin-window:not(.plugin-window-floated){flex-shrink:1;min-width:0;max-width:100%;max-height:var(--plugin-dock-height)}
 body>.fx-fly:not([hidden]){z-index:95}
+
+/* Floating hardware can use the full top of the workspace, above menus. */
+body #pluginWindows:has(>.plugin-window-floated){z-index:68}
+body:has(.menu-trigger[aria-expanded=true]) .command-bar{z-index:75}
+/* Gate: the shared EQ/Compressor screen footprint with calibrated gate meters. */
+.plugin-window [data-fx=gate] > .fx-dynamics{
+ block-size:var(--matching-screen,var(--face-screen));min-block-size:0;min-inline-size:0;
+ display:grid;grid-template-rows:minmax(0,1fr) auto auto;gap:4px;flex:none;
+ margin:4px 0;padding:6px;border:1px solid var(--fx-display-edge);
+ box-shadow:inset 0 1px 4px #0006;
+}
+.plugin-window [data-fx=gate] .fx-dynamics-canvas{height:100%;min-height:0}
+.plugin-window [data-fx=gate] .fx-dynamics-legend{
+ padding:3px 2px;border-top:1px solid var(--fx-display-edge);
+}
+.plugin-window [data-fx=gate] .fx-dynamics-key{line-height:1.2}
+.plugin-window [data-fx=gate] .fx-knob-wrap[data-param=release]{grid-area:2 / 2 / 3 / 4}
+.plugin-window [data-fx=gate] .fx-knob-wrap[data-param=range]{grid-area:2 / 4 / 3 / 6}
+@media(max-height:475px){
+ .plugin-window [data-fx=gate] > .fx-dynamics{margin:0;gap:2px;padding:4px}
+ .plugin-window [data-fx=gate] .fx-dynamics-legend{padding:1px}
+}

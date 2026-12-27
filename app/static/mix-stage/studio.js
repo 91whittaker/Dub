@@ -2264,11 +2264,12 @@ $('fxRack').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault
 const pluginWindows=new Map();
 let pluginWindowDepth=0;
 function pluginWorkspace(){
- const shell=document.querySelector('.studio').getBoundingClientRect(),menu=document.querySelector('.command-bar').getBoundingClientRect(),gap=6;
- const top=Math.max(0,shell.top,menu.bottom)+gap,bottom=Math.max(top+32,Math.min(innerHeight,shell.bottom)-gap);
+ const shell=document.querySelector('.studio').getBoundingClientRect(),gap=6;
+ const top=Math.max(0,shell.top)+gap,bottom=Math.max(top+32,Math.min(innerHeight,shell.bottom)-gap);
+ const dockTopLimit=Math.max(top,document.querySelector('.command-bar').getBoundingClientRect().bottom+gap);
  const left=Math.max(0,shell.left)+gap,right=Math.max(left+32,Math.min(document.documentElement.clientWidth,shell.right)-gap);
  const dock=$('pluginWindows');
- dock.style.setProperty('--plugin-top',top+'px');dock.style.setProperty('--plugin-bottom',Math.max(0,innerHeight-bottom)+'px');
+ dock.style.setProperty('--plugin-top',dockTopLimit+'px');dock.style.setProperty('--plugin-bottom',Math.max(0,innerHeight-bottom)+'px');
  dock.style.setProperty('--plugin-right',Math.max(0,document.documentElement.clientWidth-right)+'px');
  dock.style.setProperty('--plugin-left',left+'px');dock.style.setProperty('--plugin-height',(bottom-top)+'px');
  // Dock beside the strip when there is room, otherwise above or below
@@ -2278,10 +2279,10 @@ function pluginWorkspace(){
   const rects=rows.map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.bottom>top&&r.top<bottom);
   if(rects.length){
    const gap=7,railRight=Math.max(...rects.map(r=>r.right)),railTop=Math.min(...rects.map(r=>r.top)),railBottom=Math.max(...rects.map(r=>r.bottom));
-   const side=right-Math.max(left,railRight+gap),above=Math.max(0,railTop-gap-top),below=Math.max(0,bottom-railBottom-gap);
+   const side=right-Math.max(left,railRight+gap),above=Math.max(0,railTop-gap-dockTopLimit),below=Math.max(0,bottom-railBottom-gap);
    const dockLeft=side>=280?Math.max(left,railRight+gap):left;
-   const dockTop=side>=280||above>below?top:Math.max(top,railBottom+gap);
-   const dockHeight=side>=280?bottom-top:Math.max(64,above>below?above:below);
+   const dockTop=side>=280||above>below?dockTopLimit:Math.max(dockTopLimit,railBottom+gap);
+   const dockHeight=side>=280?bottom-dockTopLimit:Math.max(64,above>below?above:below);
    dock.dataset.laneSafe='true';
    dock.style.setProperty('--plugin-dock-top',dockTop+'px');
    dock.style.setProperty('--plugin-dock-width',Math.min(660,right-dockLeft)+'px');
