@@ -436,20 +436,15 @@
  color:#172733;background:#edf2f5;font:650 9px/1 system-ui,sans-serif;text-transform:none;
 }
 
-/* The original faceplate is the page chrome in Mixer Console, including behind the view header. */
+/* Keep Dub Viewer's ordinary header above the independently scrolling mixer. */
 #dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden])){
- grid-template-rows:minmax(0,1fr);
- background:#c8d0d8;
+ grid-template-rows:auto minmax(0,1fr);
 }
-#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden]))>.dub-dock-head{
- position:absolute;z-index:9;top:max(4px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));
- height:31px;min-height:0;padding:0 8px;pointer-events:none;background:none;border:0;box-shadow:none;
+#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden])) > .dub-dock-head{
+ grid-row:1;position:relative;z-index:9;
 }
-#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden]))>.dub-dock-head h2{visibility:hidden}
-#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden]))>.dub-dock-head .dub-dock-tools{pointer-events:auto}
-#dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden]))>.dub-dock-head .dub-dock-tools>label{color:#283846}
 #dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden])) #dubMixerConsole{
- grid-row:1;grid-template-rows:minmax(0,1fr);padding:0;background:#c8d0d8;
+ grid-row:2;grid-template-rows:minmax(0,1fr);padding:0;background:#c8d0d8;
 }
 #dubMixerConsole .muse-desk-scroll{padding:0}
 #dubMixerConsole .muse-console{border-radius:0}
