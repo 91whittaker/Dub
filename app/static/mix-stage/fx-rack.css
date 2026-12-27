@@ -667,3 +667,8 @@
  background:radial-gradient(circle at 32% 26%,var(--fx-knob-hi),var(--fx-knob-mid) 42%,var(--fx-knob-lo) 88%);
  -webkit-tap-highlight-color:transparent;
 }
+
+/* Keep docked plug-ins out of the hit area for track insert numbers. */
+body #pluginWindows[data-lane-safe]{inset:var(--plugin-dock-top) var(--plugin-right,6px) auto auto;width:var(--plugin-dock-width);max-height:var(--plugin-dock-height);justify-content:flex-end}
+#pluginWindows[data-lane-safe]>.plugin-window:not(.plugin-window-floated){flex-shrink:1;min-width:0;max-width:100%;max-height:var(--plugin-dock-height)}
+body>.fx-fly:not([hidden]){z-index:95}

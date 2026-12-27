@@ -2259,6 +2259,25 @@ function pluginWorkspace(){
  dock.style.setProperty('--plugin-top',top+'px');dock.style.setProperty('--plugin-bottom',Math.max(0,innerHeight-bottom)+'px');
  dock.style.setProperty('--plugin-right',Math.max(0,document.documentElement.clientWidth-right)+'px');
  dock.style.setProperty('--plugin-left',left+'px');dock.style.setProperty('--plugin-height',(bottom-top)+'px');
+ // Dock beside the strip when there is room, otherwise above or below
+ // its insert buttons. Floating windows keep their manual placement.
+ if(viewerDock.hidden&&pluginWindows.size){
+  const rows=[...pluginWindows.values()].map(w=>pluginSlot(w.t,w.i)?.closest('.slotRail')).filter(Boolean);
+  const rects=rows.map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.bottom>top&&r.top<bottom);
+  if(rects.length){
+   const gap=7,railRight=Math.max(...rects.map(r=>r.right)),railTop=Math.min(...rects.map(r=>r.top)),railBottom=Math.max(...rects.map(r=>r.bottom));
+   const side=right-Math.max(left,railRight+gap),above=Math.max(0,railTop-gap-top),below=Math.max(0,bottom-railBottom-gap);
+   const dockLeft=side>=280?Math.max(left,railRight+gap):left;
+   const dockTop=side>=280||above>below?top:Math.max(top,railBottom+gap);
+   const dockHeight=side>=280?bottom-top:Math.max(64,above>below?above:below);
+   dock.dataset.laneSafe='true';
+   dock.style.setProperty('--plugin-dock-top',dockTop+'px');
+   dock.style.setProperty('--plugin-dock-width',Math.min(660,right-dockLeft)+'px');
+   dock.style.setProperty('--plugin-dock-height',dockHeight+'px');
+   return {top,bottom,left,right};
+  }
+ }
+ delete dock.dataset.laneSafe;
  return {top,bottom,left,right};
 }
 function placePluginWindow(root,x,y,width,area=pluginWorkspace()){
@@ -2304,6 +2323,10 @@ function enablePluginDrag(root,head){
   e.preventDefault();
  });
 }
+let previousPluginScrollTop=0;
+$('scroll').addEventListener('scroll',e=>{
+ const y=e.currentTarget.scrollTop;if(y!==previousPluginScrollTop){previousPluginScrollTop=y;fitPluginWindows();}
+},{passive:true});
 window.addEventListener('resize',fitPluginWindows);
 window.visualViewport?.addEventListener('resize',fitPluginWindows);
 if(typeof ResizeObserver!=='undefined'){
@@ -2414,9 +2437,12 @@ function applyFlyout(type,action){
 }
 function positionInsertMenu(){
  if(!fly)return;const root=$('insertFlyout'),anchor=fly.anchor;if(!anchor.isConnected){closeInsertMenu(false);return}
- const r=anchor.getBoundingClientRect(),w=root.offsetWidth,h=root.offsetHeight,viewW=document.documentElement.clientWidth,viewH=document.documentElement.clientHeight;
+ const r=anchor.getBoundingClientRect(),viewW=document.documentElement.clientWidth,viewH=document.documentElement.clientHeight;
+ const panelTop=anchor.closest('dialog[open],#dubViewDock')?7:Math.max(7,document.querySelector('.command-bar').getBoundingClientRect().bottom+5);
+ root.style.maxHeight=Math.max(70,viewH-panelTop-7)+'px';
+ const w=root.offsetWidth,h=root.offsetHeight;
  const x=Math.max(7,Math.min(r.left,viewW-w-7));
- const y=r.bottom+5+h<=viewH-7?r.bottom+5:Math.max(7,Math.min(r.top-h-5,viewH-h-7));
+ const y=r.bottom+5+h<=viewH-7?r.bottom+5:Math.max(panelTop,Math.min(r.top-h-5,viewH-h-7));
  root.style.left=x+'px';root.style.top=y+'px';
 }
 function renderInsertMenu(){
