@@ -538,3 +538,6 @@
 .muse-console #consoleBank .console-strip[data-bank-kind=master]{padding-inline:6px}
 .muse-console #consoleBank .muse-ch-head{min-width:0;grid-template-columns:minmax(0,1fr)}
 .muse-console #consoleBank .muse-ch-name{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Master power is decorative; the strip needs only working controls. */
+#dubMixerConsole .muse-power{display:none}
