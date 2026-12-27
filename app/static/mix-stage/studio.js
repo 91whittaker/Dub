@@ -2558,6 +2558,7 @@ document.addEventListener('keydown',ev=>{if(fly&&ev.key==='Escape'){ev.stopImmed
 document.addEventListener('scroll',ev=>{if(fly&&!$('insertFlyout').contains(ev.target))positionInsertMenu()},true);
 window.addEventListener('resize',positionInsertMenu);
 $('mixerDialog').addEventListener('close',()=>{if(fly?.anchor.closest('#mixerDialog'))closeInsertMenu(false)});
+$('sendStemsBtn').onclick=e=>{window.open(e.currentTarget.dataset.href,'_blank','noopener');};
 let activeCommand=null;
 function closeCommands(restore=false){
  if(!activeCommand)return;const {panel,button}=activeCommand;activeCommand=null;
