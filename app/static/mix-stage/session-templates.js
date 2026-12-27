@@ -23,6 +23,7 @@ export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalI
  const pack=(t,id,kind,name)=>{
   const d=stripData(id,named(t?.name,name),kind);
   d.deskEq=deskEqValues(t?.deskEq);
+  if(typeof t?.color==='string'&&/^#[0-9a-f]{6}$/i.test(t.color))d.color=t.color.toLowerCase();
   d.level=clamp(t?.level,-60,kind==='main'?3.5:12,0);
   const route=routes.get(t?.id),output=route==='none'?'none':ids.get(route);
   if(kind==='track'&&typeof output==='number'||(kind==='track'||kind==='aux')&&typeof output==='string'&&(output==='none'||output.startsWith('bus-')))d.output=output;

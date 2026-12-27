@@ -541,3 +541,30 @@
 
 /* Master power is decorative; the strip needs only working controls. */
 #dubMixerConsole .muse-power{display:none}
+
+/* The painted channel tag is also a native color picker on desktop and touch. */
+.muse-console #consoleBank .muse-ch-head{padding-block-end:3px}
+.muse-console #consoleBank .desk-color-hit{
+ position:relative;display:grid;align-items:center;height:13px;margin:-1px 2px 0;cursor:pointer;min-width:0;
+}
+.muse-console #consoleBank .desk-color-hit .desk-channel-color{display:block;margin:0 5px;height:4px;pointer-events:none}
+.muse-console #consoleBank .desk-color-hit input[type=color]{
+ position:absolute;inset:0;opacity:0;width:100%;height:100%;min-height:0;padding:0;border:0;cursor:pointer;
+}
+.muse-console #consoleBank .desk-color-hit:focus-within{outline:2px solid #205f88;outline-offset:0;border-radius:3px}
+.muse-console #consoleBank .muse-ch-head{
+ justify-items:stretch;text-align:center;align-content:center;padding-inline:4px;
+}
+.muse-console #consoleBank .muse-ch-num,
+.muse-console #consoleBank .muse-ch-name{display:block;width:100%;padding-inline:0;text-align:center}
+.muse-console #consoleBank .desk-color-hit{width:74%;margin-inline:auto}
+.muse-console #consoleBank .desk-color-hit .desk-channel-color{width:100%;margin:0 auto}
+.muse-console #consoleBank .desk-jack-wrap,
+.muse-console #consoleBank .muse-dial{align-items:center;justify-items:center}
+/* Keep the IN label clear of the channel-name card on narrow strips. */
+.muse-console #consoleBank .console-patch{gap:1px;padding-block:3px}
+.muse-console #consoleBank .desk-jack-wrap{gap:2px;font-size:8px;line-height:1;max-width:100%}
+.muse-console #consoleBank .desk-jack{width:24px;height:24px;min-width:24px;min-height:24px}
+.muse-console #consoleBank .desk-jack::after{inset:-3px}
+.muse-console #consoleBank .desk-jack::before{inset:5px}
+.muse-console #consoleBank .desk-eq-label{white-space:nowrap;letter-spacing:.035em}

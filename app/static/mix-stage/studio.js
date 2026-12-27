@@ -2,11 +2,11 @@ import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession} from './audio-export.js?v=7';
-import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=16';
+import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=17';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
 import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=11';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=14';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=15';
 import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=12';
 import {mountOrbit} from './dub-orbit.js?v=3';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js';
@@ -1030,7 +1030,7 @@ function loadNamedTemplate(name){
   const item=readTemplates(localStorage).find(row=>row.name===name);
   if(!item)throw Error('Choose a saved template.');
   const data=checkedTemplate(item.setup);
-  tracks=data.tracks.map((t,i)=>({...t,color:palette[i%palette.length],clips:[],arm:false}));
+  tracks=data.tracks.map((t,i)=>({...t,color:t.color||palette[i%palette.length],clips:[],arm:false}));
   instrumentalTrackId=tracks[data.instrumentalIndex??0]?.id;
   auxes.splice(0,auxes.length,...data.auxes);buses.splice(0,buses.length,...data.buses);
   Object.assign(mainStrip,data.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;
@@ -1152,7 +1152,7 @@ async function installProject(data,row){
  audio=master=monoNode=analyserL=analyserR=router=audioSetup=null;nodes.clear();auxMeterBank.clear();trackHolds.clear();
  undoStack=[];redoStack=[];clipboard=null;copyJobs.splice(0);
  const {setup,timing}=data;projectDetails=sessionDetails(data.details);
- tracks=setup.tracks.map((t,i)=>({...t,color:palette[i%palette.length],clips:data.clips[i],arm:false}));
+ tracks=setup.tracks.map((t,i)=>({...t,color:t.color||palette[i%palette.length],clips:data.clips[i],arm:false}));
  instrumentalTrackId=tracks[setup.instrumentalIndex??0]?.id;
  auxes.splice(0,auxes.length,...setup.auxes);buses.splice(0,buses.length,...setup.buses);
  Object.assign(mainStrip,setup.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;viewerMixerKey='';
@@ -1827,11 +1827,21 @@ function renderMixerConsole(){
   for(const t of channels){
    const isTrack=t.kind==='track',isMaster=t.id==='main',strip=E('section','console-strip');
    strip.dataset.channel=String(t.id);strip.dataset.bankKind=isMaster?'master':t.kind;
-   if(isTrack&&/^#[0-9a-f]{3,8}$/i.test(t.color))strip.style.setProperty('--console-accent',t.color);
+   const stripColor=/^#[0-9a-f]{6}$/i.test(t.color??'')?t.color:isMaster?'#cb641a':'#148974';
+   strip.style.setProperty('--console-accent',stripColor);
+
    const label=E('header','console-label'),kind=E('span'),name=E('strong');
    const group=isTrack?'CH':isMaster?'MAIN':t.kind==='aux'?'AUX':'BUS';
    kind.textContent=isMaster?'MAIN':group+' '+String(counts[group]=(counts[group]||0)+1).padStart(2,'0');
-   name.textContent=t.name;name.title=t.name;label.append(kind,name,E('i','desk-channel-color'));
+   name.textContent=t.name;name.title=t.name;
+   const color=E('label','desk-color-hit'),bar=E('i','desk-channel-color'),picker=E('input');
+   picker.type='color';picker.value=stripColor;picker.setAttribute('aria-label','Change '+t.name+' color');
+   picker.onchange=()=>{
+    if(!editOK()||!/^#[0-9a-f]{6}$/i.test(picker.value))return;
+    t.color=picker.value;strip.style.setProperty('--console-accent',t.color);draw();scheduleLocalRecovery();status(t.name+' color changed');
+   };
+   color.title='Change '+t.name+' color';bar.setAttribute('aria-hidden','true');color.append(bar,picker);label.append(kind,name,color);
+
    label.classList.add('muse-ch-head');kind.classList.add('muse-ch-num');name.classList.add('muse-ch-name');
    const eqBank=E('div','desk-eq');
    eqBank.setAttribute('role','group');eqBank.setAttribute('aria-label',t.name+' four-band EQ');
