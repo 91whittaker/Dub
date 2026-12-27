@@ -720,3 +720,41 @@ button.rotary.fx-knob::before{
 }
 
 :root[data-finish=pearl] button.rotary.fx-knob{--pan-cyan:#008b9f}
+
+/* Dub EQ: etched spectrum glass, color-coded band keys and stock metal knobs. */
+.plugin-window:has([data-fx=nodeEq]){
+ --plugin-face-width:min(680px,calc(100vw - 24px));
+ --face-screen:clamp(192px,33dvh,292px);
+}
+[data-fx=nodeEq] .fx-effect-history.eq-live-spectrum{
+ background:#08111b;color:#d6e5f5;border-color:#354b60;
+}
+[data-fx=nodeEq] .fx-display:has(.dub-eq-plot){padding:0;overflow:hidden;}
+[data-fx=nodeEq] .fx-history-overlap .fx-readout{color:#c1d5e6;background:transparent;}
+[data-fx=nodeEq] .dub-eq-plot{width:100%;min-height:100px;touch-action:none;}
+.dub-eq-grid line{stroke:#31495c;stroke-opacity:.64;vector-effect:non-scaling-stroke;}
+.dub-eq-grid .dub-eq-zero{stroke:#63839a;stroke-opacity:.94;}
+.dub-eq-grid text{fill:#a4bdd1;font:600 12px ui-monospace,monospace;}
+.dub-eq-fill{opacity:.13;pointer-events:none;}
+.dub-eq-band-curve{stroke-width:1.1;opacity:.78;vector-effect:non-scaling-stroke;pointer-events:none;}
+.dub-eq-response{stroke:#edfaff;stroke-width:1.75;vector-effect:non-scaling-stroke;pointer-events:none;}
+.dub-eq-dot{stroke:#08111b;stroke-width:1.5;vector-effect:non-scaling-stroke;}
+.fx-eq-node.selected .dub-eq-dot{stroke:#fff;stroke-width:2.2;}
+.dub-eq-plot .fx-eq-node text{font:bold 11px system-ui;}
+.dub-eq-controls{display:grid;gap:8px;margin:6px 0;}
+.dub-eq-bank{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;}
+.dub-eq-band{
+ min-width:0;min-height:40px;padding:4px 2px;display:grid;align-content:center;gap:2px;
+ border:1px solid #62788b;border-top:2px solid var(--band);border-radius:4px;
+ color:#d6e5ef;background:linear-gradient(#293744,#18232e);font:700 10px system-ui;
+}
+.dub-eq-band[aria-pressed=true]{border-color:var(--band);color:#fff;background:linear-gradient(#3a4a57,#1d2b36);}
+.dub-eq-band output{min-width:0;font:600 9px ui-monospace,monospace;color:#bcd2e4;white-space:nowrap;}
+.dub-eq-controls .fx-node-fields{justify-content:center;column-gap:clamp(8px,4vw,38px);}
+.dub-eq-controls .fx-node-value{color:inherit;}
+[data-fx=nodeEq]>.fx-knobs:empty{display:none;}
+@media(max-width:520px){
+ .dub-eq-band{font-size:8px;min-height:38px;}
+ .dub-eq-band output{font-size:7px;}
+ [data-fx=nodeEq] .dub-eq-plot{min-height:80px;}
+}

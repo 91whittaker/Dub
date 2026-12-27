@@ -1,5 +1,5 @@
-import {effectHistory} from './fx-history.js?v=9';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS} from './routing.js?v=31';
+import {effectHistory} from './fx-history.js?v=10';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS} from './routing.js?v=32';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a
@@ -20,6 +20,48 @@ const fmt=(v,u)=> (Math.abs(v)>=1000?(v/1000).toFixed(2).replace(/0+$/,'').repla
 function svgEl(tag,attrs={}){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(attrs))n.setAttribute(k,v);return n}
 function pathFrom(pts){return pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ')}
 const eqCache=new Map();
+const EQ_W=600, EQ_H=196, EQ_L=42, EQ_R=584, EQ_TOP=8, EQ_BOT=170, EQ_RANGE=24;
+const EQ_BAND_NAMES=['Low Shelf','Low Mid','Mid','High Mid','High Shelf'];
+const EQ_BAND_COLORS=['#ffae65','#f1d36d','#68e3bc','#52ddff','#c5a7ff'];
+function eqAxes(rate){
+ const hi=Math.min(20000,rate*.49),span=Math.log(hi/20);
+ return {hi,span,px:f=>EQ_L+(EQ_R-EQ_L)*Math.log(Math.max(20,Math.min(hi,f))/20)/span,
+  py:db=>(EQ_TOP+EQ_BOT)/2-Math.max(-EQ_RANGE,Math.min(EQ_RANGE,db))*(EQ_BOT-EQ_TOP)/(2*EQ_RANGE)};
+}
+function dubEqPlot(q,rate){
+ const {hi,span,px,py}=eqAxes(rate), n=193, zero=py(0);
+ const svg=svgEl('svg',{viewBox:`0 0 ${EQ_W} ${EQ_H}`,preserveAspectRatio:'none',class:'fx-display-svg dub-eq-plot',role:'group','aria-label':'Dub EQ response and draggable bands'});
+ const grid=svgEl('g',{class:'dub-eq-grid','aria-hidden':'true'});
+ const line=(x1,y1,x2,y2,cls='')=>grid.append(svgEl('line',{x1,y1,x2,y2,class:cls}));
+ const label=(x,y,value,anchor)=>{const el=svgEl('text',{x,y,'text-anchor':anchor});el.textContent=value;grid.append(el)};
+ for(const db of [24,12,0,-12,-24]){const y=py(db);line(EQ_L,y,EQ_R,y,db===0?'dub-eq-zero':'');label(EQ_L-6,y+4,(db>0?'+':'')+db,'end');}
+ for(const hz of [20,50,100,200,500,1000,2000,5000,10000,20000].filter(h=>h<=hi)){
+  const x=px(hz);line(x,EQ_TOP,x,EQ_BOT);label(x,189,hz>=1000?hz/1000+'k':String(hz),hz===20000?'end':hz===20?'start':'middle');
+ }
+ svg.append(grid);
+ const key='dubEQ:'+rate;let model=eqCache.get(key);
+ if(!model){const ctx=new OfflineAudioContext(1,1,rate);model=eqBandNodes(ctx,'nodeEq',q);eqCache.set(key,model);}
+ const xs=Float32Array.from({length:n},(_,i)=>20*Math.exp(span*i/(n-1)));
+ const total=new Float32Array(n);
+ const pts=db=>Array.from(db,(v,i)=>[EQ_L+(EQ_R-EQ_L)*i/(n-1),py(v)]);
+ for(const [i,b] of NODE_BANDS.entries()){
+  const node=model[i];node.frequency.value=Math.min(hi,q[b.key+'Hz']);node.gain.value=q[b.key];
+  if(b.type==='peaking')node.Q.value=q[b.key+'Q'];
+  const db=measureEqResponse([node],xs);db.forEach((v,j)=>{total[j]+=v;});
+  if(!q[b.key])continue;
+  const d=pathFrom(pts(db)),color=EQ_BAND_COLORS[i];
+  svg.append(svgEl('path',{d:`${d} L${EQ_R} ${zero} L${EQ_L} ${zero} Z`,fill:color,class:'dub-eq-fill'}),
+   svgEl('path',{d,stroke:color,fill:'none',class:'dub-eq-band-curve'}));
+ }
+ svg.append(svgEl('path',{d:pathFrom(pts(total)),class:'dub-eq-response',fill:'none'}));
+ for(const [i,b] of NODE_BANDS.entries()){
+  const x=px(q[b.key+'Hz']),y=py(q[b.key]),color=EQ_BAND_COLORS[i];
+  const hit=svgEl('g',{'data-eq-node':b.key,class:'fx-eq-node','aria-hidden':'true'});
+  hit.append(svgEl('circle',{cx:x,cy:y,r:17,class:'fx-eq-hit'}),svgEl('circle',{cx:x,cy:y,r:9,fill:color,class:'dub-eq-dot'}));
+  const num=svgEl('text',{x,y:y+4,'text-anchor':'middle'});num.textContent=i+1;hit.append(num);svg.append(hit);
+ }
+ return svg;
+}
 function mountedEq(rate,q){
  let v=eqCache.get(rate);
  if(!v){const ctx=new OfflineAudioContext(1,1,rate);v=parametricEqNodes(ctx,q);eqCache.set(rate,v)}
@@ -29,6 +71,7 @@ function mountedEq(rate,q){
 // EQ measures the actual filters. Other plots describe settings, not live signal.
 const compressorCurvePoints=new WeakMap();
 function centerpiece(type,q,bpm,rate){
+ if(type==='nodeEq')return dubEqPlot(q,rate);
  const W=260,H=86,svg=svgEl('svg',{viewBox:`0 0 ${W} ${H}`,class:'fx-display-svg',role:'img','aria-label':type+' display'});
  const grid=svgEl('g',{class:'fx-grid'});
  for(let i=1;i<6;i++)grid.append(svgEl('line',{x1:W*i/6,y1:6,x2:W*i/6,y2:H-6}));
@@ -47,23 +90,14 @@ function centerpiece(type,q,bpm,rate){
   const shown=[120,q.midFreq,8000].map(x=>Math.min(high,Math.max(low,x)));
   const at=measureEqResponse(mountedEq(rate,q),Float32Array.from(shown));
   shown.forEach((f,i)=>dot(px(f),py(at[i])));
- }else if(type==='nodeEq'||type==='graphicEq'){
-  const min=20,max=Math.min(20000,rate*.49),oct=Math.log(max/min),px=f=>8+244*Math.log(Math.min(f,max)/min)/oct,py=g=>43-g*35/30;
+ }else if(type==='graphicEq'){
+  const min=20,max=Math.min(20000,rate*.49),oct=Math.log(max/min),py=g=>43-g*35/30;
   const key=type+':'+rate;let model=eqCache.get(key);
   if(!model){model={ctx:new OfflineAudioContext(1,1,rate),nodes:null};model.nodes=eqBandNodes(model.ctx,type,q);eqCache.set(key,model)}
-  model.nodes.forEach((n,i)=>{const b=NODE_BANDS[i];n.gain.value=q[type==='graphicEq'?'band'+i:b.key];
-   if(type==='nodeEq'){n.frequency.value=Math.min(max,q[b.key+'Hz']);if(b.type==='peaking')n.Q.value=q[b.key+'Q'];}
-  });
+  model.nodes.forEach((n,i)=>{n.gain.value=q['band'+i];});
   const freqs=Float32Array.from({length:129},(_,i)=>min*Math.exp(oct*i/128));
   const db=measureEqResponse(model.nodes,freqs);
   line([[8,43],[252,43]],'fx-zero');line(Array.from(db,(g,i)=>[8+244*i/128,py(Math.max(-30,Math.min(30,g)))]));
-  if(type==='nodeEq')NODE_BANDS.forEach((b,i)=>{
-   const group=svgEl('g',{'data-eq-node':b.key,class:'fx-eq-node'});
-   const x=px(q[b.key+'Hz']),y=py(q[b.key]);
-   group.append(svgEl('circle',{cx:x,cy:y,r:9,class:'fx-eq-hit'}),svgEl('circle',{cx:x,cy:y,r:6,class:'fx-node'}));
-   const num=svgEl('text',{x,y:y+2.6,'text-anchor':'middle'});num.textContent=String(i+1);group.append(num);
-   svg.append(group);
-  });
  }else if(type==='high'||type==='low'){
   const low=20,high=Math.min(20000,rate*.49),oct=Math.log(high/low),key=type+':'+rate;
   let n=eqCache.get(key);
@@ -105,7 +139,7 @@ function readout(type,q,bpm){
  if(type==='high'||type==='low')return 'CUTOFF '+fmt(q.value,'Hz')+' · 12 dB/oct';
  if(type==='peq')return `LOW ${fmt(q.low,'dB')} · MID ${fmt(q.mid,'dB')} @ ${fmt(q.midFreq,'Hz')} Q${q.midQ} · HIGH ${fmt(q.high,'dB')}`;
  if(type==='graphicEq')return '9 FIXED BANDS · ±15 dB';
- if(type==='nodeEq')return 'DRAG NODES · FREQUENCY ↔  GAIN ↕';
+ if(type==='nodeEq')return 'DRAG TO SHAPE · FREQUENCY ↔  GAIN ↕';
  if(type==='widener')return `WIDTH ${q.width}% · ${q.width===0?'MONO':q.width===100?'UNITY':'STEREO'}`;
  if(type==='dubcomp')return `TRANSFER GUIDE · THR ${q.threshold} dBFS · KNEE ${q.knee??18} dB · ${q.ratio}:1`;
  if(type==='reverb')return `MIX ${q.mix}% · TAIL ${q.decay}s · PRE ${q.predelay} ms`;
@@ -530,11 +564,15 @@ export function renderPremiumFxRack(ctx){
    card.append(bank);
   }else if(f.type==='nodeEq'){
    let selected=NODE_BANDS[2].key;
-   const editor=E('div','fx-node-editor'),band=E('select'),fields=E('div','fx-node-fields'),selector=E('label','fx-band-selector');
-   const bandNames=['Low Shelf','Low Mid','Mid','High Mid','High Shelf'];
-   band.setAttribute('aria-label','EQ band');selector.append('Band ',band);
-   for(const [i,b] of NODE_BANDS.entries()){const option=E('option');option.value=b.key;option.textContent=(i+1)+' · '+bandNames[i];band.append(option)}
-   band.value=selected;editor.append(selector,fields);card.append(editor);
+   const editor=E('div','fx-node-editor dub-eq-controls'),bank=E('div','dub-eq-bank'),fields=E('div','fx-node-fields');
+   const buttons=new Map();bank.setAttribute('role','group');bank.setAttribute('aria-label','EQ bands');
+   for(const [i,b] of NODE_BANDS.entries()){
+    const btn=control('',EQ_BAND_NAMES[i]+' band',()=>{selected=b.key;paintNodes();});
+    btn.type='button';btn.className='dub-eq-band';btn.style.setProperty('--band',EQ_BAND_COLORS[i]);
+    const title=E('span'),value=E('output');title.textContent=(i+1)+'  '+EQ_BAND_NAMES[i];
+    btn.append(title,value);buttons.set(b.key,[btn,value]);bank.append(btn);
+   }
+   editor.append(bank,fields);card.append(editor);
    const inputs=new Map();
    for(const [suffix,label,unit] of [['Hz','Frequency','Hz'],['','Gain','dB'],['Q','Bandwidth Q','']]){
     const wrap=E('div','fx-node-control'),name=E('span','fx-knob-label'),input=E('input'),knob=E('button','fx-knob');
@@ -544,7 +582,7 @@ export function renderPremiumFxRack(ctx){
     const unnorm=(t,min,max)=>suffix==='Hz'?min*(max/min)**t:min+(max-min)*t;
     const set=(p,v)=>{const [min,max]=range(p);setParams({[p.key]:Math.min(max,Math.max(min,v))});};
     name.textContent=label;input.type='number';input.setAttribute('aria-label',label);
-    knob.type='button';const indicator=E('span','fx-knob-indicator');indicator.setAttribute('aria-hidden','true');knob.append(indicator);knob.setAttribute('role','slider');knob.setAttribute('aria-label','Node EQ '+label+' knob');
+    knob.type='button';const indicator=E('span','fx-knob-indicator');indicator.setAttribute('aria-hidden','true');knob.append(indicator);knob.setAttribute('role','slider');knob.setAttribute('aria-label','Dub EQ '+label+' knob');
     input.onchange=()=>{const p=getParam();if(p&&input.value!==''&&Number.isFinite(input.valueAsNumber))set(p,input.valueAsNumber);paintNodes()};
     knob.onpointerdown=e=>{
      if(e.button!==0||!e.isPrimary)return;
@@ -566,6 +604,11 @@ export function renderPremiumFxRack(ctx){
     wrap.append(name,knob,value);fields.append(wrap);inputs.set(suffix,[wrap,input,knob,range,norm,unit]);
    }
    paintNodes=()=>{
+    const color=EQ_BAND_COLORS[NODE_BANDS.findIndex(b=>b.key===selected)];
+    editor.style.setProperty('--fx-accent',color);
+    for(const [key,[btn,val]] of buttons){
+     btn.setAttribute('aria-pressed',String(key===selected));val.textContent=fmt(q[key+'Hz'],'Hz')+' · '+fmt(q[key],'dB');
+    }
     for(const [suffix,[wrap,input,knob,range,norm,unit]] of inputs){const p=params.find(p=>p.key===selected+suffix);wrap.hidden=!p;
      if(!p)continue;
      const [min,max]=range(p),value=Math.max(min,Math.min(max,q[p.key])),t=norm(value,min,max);
@@ -576,22 +619,22 @@ export function renderPremiumFxRack(ctx){
     }
     for(const node of disp.querySelectorAll('[data-eq-node]'))node.classList.toggle('selected',node.dataset.eqNode===selected);
    };
-   band.onchange=()=>{selected=band.value;paintNodes()};
    disp.addEventListener('pointerdown',e=>{
     const node=e.target.closest('[data-eq-node]');if(!node||e.button!==0)return;
     const inverse=disp.querySelector('svg')?.getScreenCTM()?.inverse();if(!inverse)return;
-    selected=node.dataset.eqNode;band.value=selected;paintNodes();
+    selected=node.dataset.eqNode;paintNodes();
     const xy=event=>new DOMPoint(event.clientX,event.clientY).matrixTransform(inverse);
-    const start=xy(e),f0=q[selected+'Hz'],g0=q[selected],id=e.pointerId;
+    const start=xy(e),bandKey=selected,f0=q[bandKey+'Hz'],g0=q[bandKey],id=e.pointerId;
     e.preventDefault();disp.setPointerCapture(id);
     const move=event=>{
      if(event.pointerId!==id)return;
-     const p=xy(event),max=Math.min(20000,sampleRate*.49);
-     setParams({[selected+'Hz']:Math.min(max,f0*Math.exp((p.x-start.x)/244*Math.log(max/20))),[selected]:g0-(p.y-start.y)*30/35});
+     const p=xy(event),{hi,span}=eqAxes(sampleRate);
+     setParams({[bandKey+'Hz']:Math.min(hi,f0*Math.exp((p.x-start.x)/(EQ_R-EQ_L)*span)),[bandKey]:g0-(p.y-start.y)*2*EQ_RANGE/(EQ_BOT-EQ_TOP)});
     };
-    const done=()=>{disp.removeEventListener('pointermove',move);disp.removeEventListener('lostpointercapture',done);};
+    const done=event=>{if(event.pointerId!==id)return;disp.removeEventListener('pointermove',move);disp.removeEventListener('lostpointercapture',done);};
     disp.addEventListener('pointermove',move);disp.addEventListener('lostpointercapture',done);
    });
+   disp.addEventListener('dblclick',e=>{const key=e.target.closest('[data-eq-node]')?.dataset.eqNode;if(key)setParams({[key]:0});});
    paintNodes();
   }else for(const p of (f.type==='peq'?[params[1],params[2],params[3],params[0],params[4]]:f.type==='reverb'?[params[0],params[1],params[2],params[3],params[5],params[4]]:f.type==='dubdelay'?[params[0],params[2],params[3],params[5],params[1],params[4]]:params)){
    const wrap=E('div','fx-knob-wrap'),lab=E('span','fx-knob-label');wrap.dataset.param=p.key;lab.textContent=p.param;

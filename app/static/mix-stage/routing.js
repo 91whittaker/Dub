@@ -150,7 +150,7 @@ export const INSERTS={
   make:(ctx,v,q,channels=2)=>stockEffect(ctx,'limiter',q,channels)},
  graphicEq:{title:'Graphic EQ',param:'63 Hz',min:-15,max:15,step:.5,init:0,unit:'dB',
   params:GRAPHIC_BANDS.map((f,i)=>bandGain('band'+i,f>=1000?f/1000+'k':String(f))),make:makeBandEq('graphicEq')},
- nodeEq:{title:'Node EQ',param:'Low shelf gain',min:-15,max:15,step:.5,init:0,unit:'dB',
+ nodeEq:{title:'Dub EQ',param:'Low shelf gain',min:-15,max:15,step:.5,init:0,unit:'dB',
   params:NODE_BANDS.flatMap(b=>[
    bandGain(b.key,b.key),P(b.key+'Hz','Frequency',20,20000,1,b.freq,'Hz'),
    ...(b.type==='peaking'?[P(b.key+'Q','Q',.3,12,.1,1.4,'')]:[])

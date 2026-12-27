@@ -43,8 +43,9 @@ function bandPower(t,sr,spectrum){
  }
  return out;
 }
-function drawEqSpectrum(g,db,rate,w,h,d,color,fill){
- const lo=20,hi=Math.min(20000,rate*.49),width=w-16*d;let n=0,active=false;
+function drawEqSpectrum(g,db,rate,w,h,d,color,fill,aligned=false){
+ const left=aligned?w*42/600:8*d,right=aligned?w*584/600:w-8*d;
+ const lo=20,hi=Math.min(20000,rate*.49),width=right-left;let n=0,active=false;
  if(!db||width<2)return n;
  g.strokeStyle=color;if(fill)g.fillStyle=fill;g.lineWidth=1.5*d;
  let previousX=0;
@@ -53,7 +54,7 @@ function drawEqSpectrum(g,db,rate,w,h,d,color,fill){
  for(let i=1;i<db.length;i++){
   const hz=i*rate/SIZE;if(hz<lo)continue;if(hz>hi)break;
   if(!Number.isFinite(db[i])||db[i]<-85){finish();continue;}
-  const x=8*d+width*Math.log(hz/lo)/Math.log(hi/lo),y=toY(db[i]);
+  const x=left+width*Math.log(hz/lo)/Math.log(hi/lo),y=toY(db[i]);
   if(!active){g.beginPath();if(fill){g.moveTo(x,h);g.lineTo(x,y);}else g.moveTo(x,y);active=true;}
   else g.lineTo(x,y);
   previousX=x;n++;
@@ -71,9 +72,10 @@ function render(view,now,values,subtitle){
  const y=v=>bot-(Math.max(cfg.min,Math.min(cfg.max,v))-cfg.min)/(cfg.max-cfg.min)*(bot-top);
  g.clearRect(0,0,w,h);g.lineWidth=d;g.font=8*d+'px system-ui';g.fillStyle=ink;
  if(cfg.spectrum){
-  const peakHeight=top-3*d;
-  const n=view.effect?drawEqSpectrum(g,view.spectra[0],view.rate,w,peakHeight,d,pearl?'#145983':'#70ceff',pearl?'#2886b733':'#266d996e'):0;
-  if(view.effect)drawEqSpectrum(g,view.spectra[1],view.rate,w,peakHeight,d,pearl?'#865309':'#ffd291',null);
+  const aligned=canvas.dataset.effectHistory==='nodeEq';
+  const peakHeight=aligned?Math.max(1,h*170/196):top-3*d;
+  const n=view.effect?drawEqSpectrum(g,view.spectra[0],view.rate,w,peakHeight,d,pearl?'#145983':'#70ceff',pearl?'#2886b733':'#266d996e',aligned):0;
+  if(view.effect)drawEqSpectrum(g,view.spectra[1],view.rate,w,peakHeight,d,pearl?'#865309':'#ffd291',null,aligned);
   canvas.dataset.spectrumBins=String(n);
  }
 
@@ -82,7 +84,7 @@ function render(view,now,values,subtitle){
   g.beginPath();g.moveTo(l,py);g.lineTo(r,py);g.stroke();
  }
  g.save();g.beginPath();g.rect(l,top,r-l,bot-top+1);g.clip();
- for(let i=0;i<cfg.series.length;i++){
+ for(let i=0;i<(canvas.dataset.effectHistory==='nodeEq'?0:cfg.series.length);i++){
   g.strokeStyle=color(cfg.series[i][1]);g.lineWidth=1.25*d;g.beginPath();let down=false;
   for(const row of rows){
    const val=row[i+1];if(val===null){down=false;continue;}
@@ -141,7 +143,7 @@ export function effectHistory(E,type,getSource,foreground){
  const layered=!!foreground;
  if(layered){
   const plot=E('div','fx-history-overlap');plot.append(canvas,foreground);
-  head.textContent=cfg.heading+(cfg.spectrum||type==='widener'?'':' · last 4 s');wrap.classList.add('layered');if(cfg.spectrum)wrap.classList.add('eq-live-spectrum');wrap.append(head,plot,legend,notes);if(cfg.spectrum){const label=E('p','fx-history-note');label.textContent='Blue: input · Gold: output · Bottom: last 4 s of band change';wrap.append(label);}
+  head.textContent=cfg.heading+(cfg.spectrum||type==='widener'?'':' · last 4 s');wrap.classList.add('layered');if(cfg.spectrum)wrap.classList.add('eq-live-spectrum');wrap.append(head,plot,legend,notes);if(cfg.spectrum){const label=E('p','fx-history-note');label.textContent=type==='nodeEq'?'Blue: input · Gold: output · White: EQ response':'Blue: input · Gold: output · Bottom: last 4 s of band change';wrap.append(label);}
  }else wrap.append(head,canvas,legend,notes);
  views.add({canvas,cfg,getSource,read,dots,notes,layered,valuesText:[],rows:[],effect:null,taps:null,spectra:cfg.spectrum?[new Float32Array(SIZE/2),new Float32Array(SIZE/2)]:null,rate:0});
  if(!frame)frame=requestAnimationFrame(tick);return wrap;

@@ -1,13 +1,13 @@
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export.js?v=3';
-import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=12';
+import {exportSession} from './audio-export.js?v=4';
+import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=13';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
-import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=7';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=10';
-import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=8';
+import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=8';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=11';
+import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=9';
 import {mountOrbit} from './dub-orbit.js?v=3';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js';
 import {listPluginPackages} from './plugin-inventory.js';
@@ -15,8 +15,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=59';
 import {createMasterSpectrogram,spectrogramWindow} from './master-spectrogram.js?v=54';
 import {paintWave,prepareWaveform} from './waveform.js?v=49';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues} from './routing.js?v=31';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=53';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues} from './routing.js?v=32';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=54';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function lockWorkspaceGestures(doc){
@@ -2706,7 +2706,7 @@ function renderMixer(){
  $('addAux').disabled=auxes.length>=SLOT_COUNT;$('addBus').disabled=buses.length>=SLOT_COUNT;
  $('mixNote').textContent=auxes.length+'/5 aux · '+buses.length+'/5 buses';
 }
-function shortFx(k){return {trim:'TR',low:'LP',high:'HP',peq:'EQ',graphicEq:'GE',nodeEq:'NE',widener:'WD',comp:'CP',dubcomp:'DC',gate:'NG',limiter:'PL',reverb:'RV',delay:'DL',dubdelay:'DD'}[k]||''}
+function shortFx(k){return {trim:'TR',low:'LP',high:'HP',peq:'EQ',graphicEq:'GE',nodeEq:'DEQ',widener:'WD',comp:'CP',dubcomp:'DC',gate:'NG',limiter:'PL',reverb:'RV',delay:'DL',dubdelay:'DD'}[k]||''}
 function inlineSlots(t){
  const bank=E('div','inlineSlots');
  for(const key of (t.kind==='track'?['insert','send']:['insert'])){

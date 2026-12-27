@@ -1,4 +1,4 @@
-import {createRouter,fxParams,prepareStockDynamics} from './routing.js?v=31';
+import {createRouter,fxParams,prepareStockDynamics} from './routing.js?v=32';
 
 export const MAX_MIX_BYTES=128*1024**2;
 const gain=db=>10**(db/20);

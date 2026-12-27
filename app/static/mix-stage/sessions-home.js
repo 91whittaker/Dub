@@ -1,4 +1,4 @@
-import {listLocalSessions,sessionCatalogEntry,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=12';
+import {listLocalSessions,sessionCatalogEntry,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=13';
 import {readTemplates} from './session-templates.js?v=10';
 const $=id=>document.getElementById(id),handoff='dub-session-handoff-v1';
 const note=$('note'),all=$('all'),pick=$('templates');
