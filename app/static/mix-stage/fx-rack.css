@@ -694,3 +694,21 @@ body:has(.menu-trigger[aria-expanded=true]) .command-bar{z-index:75}
  .plugin-window [data-fx=gate] > .fx-dynamics{margin:0;gap:2px;padding:4px}
  .plugin-window [data-fx=gate] .fx-dynamics-legend{padding:1px}
 }
+
+/* Pearl White stock panels use the same readable secondary ink as the header. */
+:root[data-finish=pearl] .fx-hardware :is(.fx-brand,.fx-card-where,.fx-knob-label,.fx-display>.fx-readout,.fx-comp-overlay .fx-readout,.fx-history-overlap .fx-readout,.fx-scope-readout,.fx-timing-label,.fx-dynamics-key){color:var(--muted,#48596d)}
+
+/* Reuse the stock face and pointer in the timeline at the existing compact size. */
+button.rotary.fx-knob{
+ --fx-accent:var(--accent);--fx-knob-hi:#f4f7fb;--fx-knob-mid:#8d97a6;--fx-knob-lo:#232a35;
+ --home-rotary-size:32px;width:var(--home-rotary-size);height:var(--home-rotary-size);min-height:var(--home-rotary-size);
+ isolation:isolate;
+}
+:root[data-finish=pearl] button.rotary.fx-knob{--fx-knob-hi:#fff;--fx-knob-mid:#b9c6d6;--fx-knob-lo:#5d6f84}
+button.rotary.fx-knob:hover:not(:disabled),button.rotary.fx-knob:active{
+ background:radial-gradient(circle at 32% 26%,var(--fx-knob-hi),var(--fx-knob-mid) 42%,var(--fx-knob-lo) 88%);
+ -webkit-tap-highlight-color:transparent;
+}
+button.rotary.fx-knob::before{width:auto;height:auto;inset:-4px;transform:none;pointer-events:none}
+button.rotary.fx-knob::after{inset:3px}
+@media(max-width:620px){button.rotary.fx-knob{--home-rotary-size:28px}}

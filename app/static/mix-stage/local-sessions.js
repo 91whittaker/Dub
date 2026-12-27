@@ -1,12 +1,17 @@
 import {checkedTemplate,templateName} from './session-templates.js?v=9';
 const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
-let dbPromise;
+let dbPromise,draftId;
+const mediaIdentity=new WeakMap(),recoveredIdentity=new WeakMap();
 function db(){
  return dbPromise??=new Promise((resolve,reject)=>{
-  let req;try{req=indexedDB.open('dub-local-projects-v1',1);}catch(e){reject(e);return;}
-  req.onupgradeneeded=()=>{req.result.createObjectStore('projects',{keyPath:'id'});req.result.createObjectStore('media');};
-  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Close the other Dub tab and try again.'));
+  let req;try{req=indexedDB.open('dub-local-projects-v1',2);}catch(e){reject(e);return;}
+  req.onupgradeneeded=()=>{
+   const d=req.result;
+   if(!d.objectStoreNames.contains('projects'))d.createObjectStore('projects',{keyPath:'id'});
+   if(!d.objectStoreNames.contains('media'))d.createObjectStore('media');
+  };
+  req.onsuccess=()=>{const d=req.result;d.onversionchange=()=>{d.close();dbPromise=null;};resolve(d);};req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Close the other Dub tab and try again.'));
  }).catch(e=>{dbPromise=null;throw e;});
 }
 export async function listLocalSessions(){
@@ -33,8 +38,23 @@ export async function writeLocalSession(id,name,blob,details=null){
 }
 export async function readLocalSession(id){
  const conn=await db();return new Promise((resolve,reject)=>{
-  const tx=conn.transaction(['projects','media'],'readonly'),meta=tx.objectStore('projects').get(id),file=tx.objectStore('media').get(id);
-  tx.oncomplete=()=>{if(!meta.result||!(file.result instanceof Blob))reject(Error('That session is missing from this browser.'));else resolve({row:meta.result,blob:file.result});};
+  const tx=conn.transaction(['projects','media'],'readonly'),store=tx.objectStore('media'),meta=tx.objectStore('projects').get(id);
+  let file,parts;
+  meta.onsuccess=()=>{
+   const row=meta.result;
+   if(row?.draft&&row.draftHeader instanceof Blob&&Array.isArray(row.draftMedia))
+    parts=row.draftMedia.map(key=>store.get(key));
+   else if(row)file=store.get(id);
+  };
+  tx.oncomplete=()=>{
+   const row=meta.result;
+   if(row?.draft&&parts?.every(r=>r.result instanceof Blob)){
+    const blob=new Blob([row.draftHeader,...parts.map(r=>r.result)],{type:'application/octet-stream'});
+    recoveredIdentity.set(blob,row.draftMedia);
+    resolve({row,blob});
+   }else if(!row||!(file?.result instanceof Blob))reject(Error('That session is missing from this browser.'));
+   else resolve({row,blob:file.result});
+  };
   tx.onabort=()=>reject(tx.error??Error('Could not open the saved session.'));
  });
 }
@@ -47,7 +67,10 @@ export async function markRecent(row){
 }
 const ok=n=>typeof n==='number'&&Number.isFinite(n);
 export function packSession(name,setup,tracks,timing,details=null,compressed=null){
- const parts=[],media=[],ref=new Map();
+ return sessionParts(name,setup,tracks,timing,details,compressed).blob();
+}
+function sessionParts(name,setup,tracks,timing,details,compressed){
+ const media=[],ref=new Map(),deferred=[];
  function mediaIndex(c){
   const buffer=c.buffer;
   if(ref.has(buffer))return ref.get(buffer);
@@ -55,10 +78,10 @@ export function packSession(name,setup,tracks,timing,details=null,compressed=nul
   ref.set(buffer,i);
   const z=compressed?.get(buffer);
   if(z){
-   media.push({length,channels,rate,encoded:z.encoded,bytes:z.blob.size,rawSize:z.rawSize,compression:'gzip',...(z.encoded?{filename:z.filename,mime:z.mime}:{})});parts.push(z.blob);
+   media.push({length,channels,rate,encoded:z.encoded,bytes:z.blob.size,rawSize:z.rawSize,compression:'gzip',...(z.encoded?{filename:z.filename,mime:z.mime}:{})});deferred.push(()=>z.blob);
   }else if(!c.midi&&c.original instanceof Blob&&c.original.size){
-   const original=c.original;media.push({length,channels,rate,encoded:true,bytes:original.size,filename:String(original.name||c.name).slice(0,260),mime:String(original.type).slice(0,100)});parts.push(original);
-  }else{media.push({length,channels,rate});for(let ch=0;ch<channels;ch++)parts.push(buffer.getChannelData(ch));}
+   const original=c.original;media.push({length,channels,rate,encoded:true,bytes:original.size,filename:String(original.name||c.name).slice(0,260),mime:String(original.type).slice(0,100)});deferred.push(()=>original);
+  }else{media.push({length,channels,rate});deferred.push(()=>new Blob(Array.from({length:channels},(_,ch)=>buffer.getChannelData(ch))));}
   return i;
  }
  const clips=tracks.map(t=>t.clips.map(c=>({
@@ -68,7 +91,57 @@ export function packSession(name,setup,tracks,timing,details=null,compressed=nul
  const meta=encoder.encode(JSON.stringify({version:2,name:templateName(name),setup,media,clips,timing,details:sessionDetails(details,tracks.length)}));
  if(meta.length>META_LIMIT)throw Error('Project metadata is too large.');
  const head=new Uint8Array(HEAD);head.set(encoder.encode(MAGIC));new DataView(head.buffer).setUint32(8,meta.length,true);
- return new Blob([head,meta,...parts],{type:'application/octet-stream'});
+ const header=new Blob([head,meta]);return {header,media,deferred,buffers:[...ref.keys()],blob:()=>new Blob([header,...deferred.map(read=>read())],{type:'application/octet-stream'})};
+}
+// This persists across reloads in the same browser tab, and is local-only.
+export function localDraftId(){
+ if(draftId)return draftId;
+ try{
+  const stored=sessionStorage.getItem('dub-local-draft-id');
+  if(stored&&/^draft:[0-9a-f-]{36}$/.test(stored))return draftId=stored;
+  draftId='draft:'+crypto.randomUUID();sessionStorage.setItem('dub-local-draft-id',draftId);
+ }catch{draftId??='draft:'+crypto.randomUUID();}
+ return draftId;
+}
+export function resetLocalDraftId(){
+ draftId=null;try{sessionStorage.removeItem('dub-local-draft-id');}catch{}
+ return localDraftId();
+}
+export async function writeLocalDraft(id,name,setup,tracks,timing,details=null){
+ if(typeof id!=='string'||!id.startsWith('draft:'))throw Error('Invalid recovery draft ID.');
+ const title=templateName(name)||'Untitled session',snapshot=sessionParts(title,setup,tracks,timing,details,null);
+ const now=Date.now(), prefix=id+'/',draftMedia=snapshot.buffers.map(buffer=>{
+  let byDraft=mediaIdentity.get(buffer);
+  if(!byDraft)mediaIdentity.set(buffer,byDraft=new Map());
+  if(!byDraft.has(id))byDraft.set(id,prefix+crypto.randomUUID());
+  return byDraft.get(id);
+ });
+ const conn=await db(),keep=new Set(draftMedia);
+ const row={id,name:title,saved:now,recent:now,bytes:snapshot.header.size+snapshot.media.reduce((n,d)=>n+(d.encoded?d.bytes:d.channels*d.length*4),0),
+  ...sessionDetails(details,tracks.length),draft:true,draftHeader:snapshot.header,draftMedia};
+ return new Promise((resolve,reject)=>{
+  const tx=conn.transaction(['projects','media'],'readwrite'),projects=tx.objectStore('projects'),media=tx.objectStore('media');
+  tx.oncomplete=()=>resolve(row);tx.onabort=()=>reject(tx.error??Error('Draft save did not complete.'));
+  const previous=projects.get(id);
+  previous.onsuccess=()=>{
+   if(previous.result&&!previous.result.draft){tx.abort();return;}
+   for(const key of previous.result?.draftMedia??[])if(typeof key==='string'&&key.startsWith(prefix)&&!keep.has(key))media.delete(key);
+   draftMedia.forEach((key,i)=>{
+    const existing=media.getKey(key);
+    existing.onsuccess=()=>{if(existing.result===undefined)try{media.put(snapshot.deferred[i](),key);}catch{tx.abort();}};
+   });
+   projects.put(row);
+  };
+ });
+}
+export async function clearLocalDraft(id){
+ if(typeof id!=='string'||!id.startsWith('draft:'))return;
+ const conn=await db();return new Promise((resolve,reject)=>{
+  const tx=conn.transaction(['projects','media'],'readwrite'),projects=tx.objectStore('projects'),media=tx.objectStore('media');
+  tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error??Error('Draft was not removed.'));
+  const old=projects.get(id);
+  old.onsuccess=()=>{if(old.result?.draft===true){for(const key of old.result.draftMedia??[])if(typeof key==='string'&&key.startsWith(id+'/'))media.delete(key);projects.delete(id);}};
+ });
 }
 export async function packSessionCompact(name,setup,tracks,timing,details=null,onProgress=()=>{}){
  if(typeof CompressionStream!=='function')return packSession(name,setup,tracks,timing,details);
@@ -157,6 +230,8 @@ export async function unpackSession(file,{decode=null,metadataOnly=false}={}){
    buffers.push(buffer);originals.push(null);
   }
  }
+ const stored=recoveredIdentity.get(file);
+ if(stored)buffers.forEach((buffer,i)=>{const key=stored[i];mediaIdentity.set(buffer,new Map([[key.slice(0,key.lastIndexOf('/')),key]]));});
  const t=m.timing??{},beatMap=Array.isArray(t.beatMap)&&t.beatMap.length>=2&&t.beatMap.length<=32000&&t.beatMap.every((n,i)=>ok(n)&&Math.abs(n)<86400&&(!i||n>t.beatMap[i-1]))?t.beatMap:null;
  return {name:templateName(m.name)||'Imported Session',setup,details:sessionDetails(m.details,setup.tracks.length),clips:m.clips.map(list=>list.map(c=>({
   name:c.name.slice(0,260),at:c.at,from:c.from,length:c.length,buffer:buffers[c.media],...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})

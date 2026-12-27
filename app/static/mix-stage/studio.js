@@ -2,7 +2,7 @@ import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession} from './audio-export.js?v=2';
-import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=9';
+import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft} from './local-sessions.js?v=10';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
 import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=6';
@@ -503,16 +503,29 @@ function engine(t){
  master.gain.cancelScheduledValues(now);master.gain.setValueAtTime(0,now);master.gain.setValueAtTime(1,when);
  for(const start of voices)start(when);
  playedAudioContexts.add(audio);running=true;tickMetro();buttons();paintTransport();}
+// Rows stay sorted vertically. Resolve the current pointer in the actual
+// scrolled layout without measuring every track on every touch frame.
+function timelineRowAt(y){
+ const rows=$('tracks').children;
+ let lo=0,hi=rows.length;
+ while(lo<hi){
+  const mid=(lo+hi)>>>1;
+  if(rows[mid].getBoundingClientRect().bottom<=y)lo=mid+1;else hi=mid;
+ }
+ return {rows,row:rows[lo]??null,index:lo};
+}
 function trackDropTarget(x,y){
  const sc=$('scroll'), b=sc.getBoundingClientRect(), ruler=sc.querySelector('.ruler').getBoundingClientRect();
- if(x<b.left||x>=b.right||y<ruler.bottom||y>=b.bottom)return null;
- for(const el of sc.querySelectorAll('.aux-track-row,.master-track-row')){
-  const r=el.getBoundingClientRect();if(y>=r.top&&y<r.bottom)return null;
+ if(x<b.left||x>=b.right||y<Math.max(b.top,ruler.bottom)||y>=b.bottom)return null;
+ const {rows,row}=timelineRowAt(y);
+ if(row){
+  const lane=row.children[1];
+  if(row.classList.contains('aux-track-row')||row.classList.contains('master-track-row'))return null;
+  if(lane?.matches('.lane[data-track]')&&y>=row.getBoundingClientRect().top)
+   return {track:tracks.find(t=>t.id===Number(lane.dataset.track)),left:lane.getBoundingClientRect().left,header:x<b.left+trackWidth()};
  }
- const lanes=[...sc.querySelectorAll('.lane[data-track]')];
- for(const el of lanes){const r=el.getBoundingClientRect();if(y>=r.top&&y<r.bottom)return {track:tracks.find(t=>t.id===Number(el.dataset.track)),left:r.left,header:x<b.left+trackWidth()};}
- const last=lanes.at(-1)?.getBoundingClientRect();
- if(last&&y>=last.bottom)return {track:null,left:last.left,header:x<b.left+trackWidth()};
+ const last=rows[tracks.length-1]?.children[1];
+ if(last&&y>=last.getBoundingClientRect().bottom)return {track:null,left:last.getBoundingClientRect().left,header:x<b.left+trackWidth()};
  return null;
 }
 function choose(t){if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
@@ -585,12 +598,12 @@ function wireTrackReorder(left,row,t){
    marked?.removeAttribute('data-track-drop');marked=null;targetIndex=-1;
    const bounds=sc.getBoundingClientRect(),top=Math.max(bounds.top,sc.querySelector('.ruler').getBoundingClientRect().bottom);
    if(x<bounds.left||x>bounds.right||y<top-4||y>bounds.bottom+8)return;
-   const rows=[...$('tracks').querySelectorAll(':scope > .row')].filter(n=>n.firstElementChild?.hasAttribute('data-track-strip'));
-   const before=rows.findIndex(n=>{const r=n.getBoundingClientRect();return y<(r.top+r.bottom)/2;});
-   const slot=before<0?rows.length:before;
+   const {rows,row,index}=timelineRowAt(y),n=tracks.length;
+   const r=row?.getBoundingClientRect();
+   const slot=Math.min(n,index+(r&&y>=(r.top+r.bottom)/2?1:0));
    targetIndex=slot>from?slot-1:slot;
-   if(targetIndex===from||!rows.length)return;
-   marked=rows[Math.min(slot,rows.length-1)];marked?.setAttribute('data-track-drop',slot===rows.length?'after':'before');
+   if(targetIndex===from||!n)return;
+   marked=rows[Math.min(slot,n-1)];marked?.setAttribute('data-track-drop',slot===n?'after':'before');
   }
   function scrollTrack(now){
    if(!started)return;
@@ -739,7 +752,7 @@ function draw(){
       const vertical=multiTouchEligible&&Math.abs(dy)>=TOUCH_SCROLL_SLOP&&Math.abs(dy)>=Math.abs(dx)*1.1;
       if(multiTouchEligible&&!held&&!quickSideways&&!vertical&&Math.hypot(dx,dy)<8)return;
       clearTimeout(ready);clip.classList.remove('drag-ready');
-      if(!held&&!quickSideways)navigating=true;
+      if(multiTouchEligible&&!held&&!quickSideways)navigating=true;
       else{if(!isSelected(clipId(c)))focusClip(false);cohort=selectedClips();inGroup=cohort.length>1;moved=true;}
      }
      if(navigating){suppressTimelineTapUntil=performance.now()+350;sc.scrollLeft=left-dx;sc.scrollTop=top-dy;sampleTouchPan(pan,v);return;}
@@ -790,7 +803,7 @@ function draw(){
  const gain=verticalFader(mainStrip,3.5,()=>mainStrip.level,v=>{mainStrip.level=v;syncRouting();refreshChannelFaders(mainStrip.id)});
  mast.append(group,controls,inlineSlots(mainStrip),gain,db.u);outlines.push(['main',db]);
  area.style.width=w+'px';area.setAttribute('aria-hidden','true');mainRow.append(mast,area);wrap.append(mainRow);
- renderViewerStrip();renderFxRack();for(const w of pluginWindows.values())renderPluginWindow(w);buttons();paintEditCursor();paint();queueWaves();queueMasterOverview();queueStemGridAudit();
+ renderViewerStrip();renderFxRack();for(const w of pluginWindows.values())renderPluginWindow(w);buttons();paintEditCursor();paint();queueWaves();queueMasterOverview();queueStemGridAudit();scheduleLocalRecovery();
 }
 function paintMasterSpecPlayhead(t){
  const span=overviewSpan||sessionTail();
@@ -1057,18 +1070,54 @@ async function openProjectHub(start=false){
 function closeProjectHub(){projectHub.close();projectAction=null;projectNameDone=null;}
 function askProjectName(then){
  showProjectHub('name','Save As','Create a named local copy of this session.');
- projectNameDone=then;$('projectName').value=currentProject?.name?currentProject.name+' Copy':projectDetails.song||'Untitled Session';
+ projectNameDone=then;$('projectName').value=currentProject?.name&&!currentProject.draft?currentProject.name+' Copy':projectDetails.song||'Untitled Session';
  $('projectArtist').value=projectDetails.artist;$('projectSong').value=projectDetails.song;
  $('projectName').focus();$('projectName').select();
 }
 const TAB_SAVED_PROJECT='dub-tab-saved-project';
 function rememberProjectTab(row){try{if(row?.id)sessionStorage.setItem(TAB_SAVED_PROJECT,row.id);else sessionStorage.removeItem(TAB_SAVED_PROJECT);}catch{}}
+let recoveryDraftId=localDraftId(),recoveryStamp=null,recoveryTimer=0,recoveryWrite=null,recoveryEpoch=0,recoveryWarned=false;
+function recoveryUi(text){const node=$('recoveryState');node.hidden=!text;node.textContent=text??'';}
+function resetRecoveryWorkspace(row=null){
+ recoveryEpoch++;clearTimeout(recoveryTimer);recoveryWarned=false;
+ recoveryDraftId=row?.draft?row.id:resetLocalDraftId();recoveryStamp=row?.draft?projectStamp():null;
+ recoveryUi(row?.draft?'Draft saved':null);
+}
+function scheduleLocalRecovery(ms=700){
+ clearTimeout(recoveryTimer);recoveryTimer=setTimeout(()=>{recoveryTimer=0;void saveLocalRecovery();},ms);
+}
+async function saveLocalRecovery(){
+ if(recoveryWrite||projectBusy||recording||recStarting||importing||saving||dragging||!tracks.some(t=>t.clips.length))return;
+ const stamp=projectStamp();
+ if(!stamp||stamp===projectSavedStamp||stamp===recoveryStamp)return;
+ const draftId=recoveryDraftId,epoch=recoveryEpoch;
+ const snapshot=tracks.map(t=>({...t,clips:t.clips.map(c=>({...c}))}));
+ recoveryUi('Saving draft…');
+ try{
+  const first=!recoveryStamp;
+  recoveryWrite=writeLocalDraft(draftId,'Unsaved Session',projectSetup(),snapshot,projectTiming(),sessionDetails(projectDetails,snapshot.length));
+  const row=await recoveryWrite;
+  if(epoch!==recoveryEpoch)return;
+  recoveryStamp=stamp;rememberProjectTab(row);recoveryWarned=false;recoveryUi('Draft saved');
+  if(first&&!running&&!beatBusy)status('Unsaved Session saved in this browser.');
+ }catch(e){
+  if(epoch!==recoveryEpoch)return;
+  recoveryUi('Draft not saved');
+  if(!recoveryWarned){recoveryWarned=true;status(e?.name==='QuotaExceededError'?'Draft not saved: browser storage is full.':'Draft not saved. Keep this tab open and try File → Save.');}
+ }finally{recoveryWrite=null;}
+}
+setInterval(()=>{if(!document.hidden&&!recoveryTimer)void saveLocalRecovery();},1800);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)void saveLocalRecovery();});
+
 async function saveProject(name,id,then){
  if(!quietProjectAction())return;projectBusy=true;
  try{
   const stamp=projectStamp(),file=await packSessionCompact(name,projectSetup(),tracks.map(t=>({...t,clips:t.clips.map(c=>({...c}))})),projectTiming(),projectDetails,()=>{if(projectHub.open)projectMessage.textContent='Compressing stems losslessly…';else status('Compressing stems losslessly…');});
   const row=await writeLocalSession(id,name,file,sessionDetails(projectDetails,tracks.length));
   currentProject=row;projectSavedStamp=stamp;rememberProjectTab(row);
+  const oldDraft=recoveryDraftId,oldWrite=recoveryWrite;resetRecoveryWorkspace();recoveryStamp=stamp;
+  // A verified named save supersedes the recovery copy, never the reverse.
+  void Promise.resolve(oldWrite).catch(()=>{}).then(()=>clearLocalDraft(oldDraft)).catch(()=>{});
   projectHub.close();status(row.name+' saved in this browser.');if(then)then();
  }catch(e){
   const why=e?.name==='QuotaExceededError'?'Browser storage is full. Download a session file instead.':e?.message||'Save failed.';
@@ -1095,7 +1144,7 @@ async function installProject(data,row){
  $('bpm').value=setup.bpm;$('meter').value=setup.meter;lastMeterUnit=sig()[1];
  $('zoom').value=limit(timing.zoom,zoomStops[0],zoomStops.at(-1));fitView=timing.fitView;
  offset=limit(offset,0,end());editCursor=editCursor===null?null:limit(editCursor,0,end());
- currentProject=row??{id:null,name:data.name};projectSavedStamp=row?projectStamp():null;rememberProjectTab(row);
+ currentProject=row??{id:null,name:data.name};projectSavedStamp=row&&!row.draft?projectStamp():null;resetRecoveryWorkspace(row);rememberProjectTab(row);
  draw();await finishImportWaves();closeProjectHub();$('scroll').scrollLeft=$('scroll').scrollTop=0;
  status(data.name+' opened'+(row?' · saved in this browser.':' · Save to keep a browser copy.'));
  if(arranged().length)prewarmPlayback();
@@ -1126,7 +1175,7 @@ function requestProjectOpen(input){
 }
 function newBlankProject(){
  if(projectMode==='start'){closeProjectHub();status('New Session · ready');return;}
- needProjectLeave(()=>{rememberProjectTab(null);projectLeaving=true;location.reload();},'A new session starts with a blank workspace.');
+ needProjectLeave(()=>{rememberProjectTab(null);resetRecoveryWorkspace();projectLeaving=true;location.reload();},'A new session starts with a blank workspace.');
 }
 $('projectNew').onclick=newBlankProject;
 $('projectAllOpen').onclick=()=>{if($('projectAll').value)requestProjectOpen({id:$('projectAll').value});};
@@ -1142,7 +1191,7 @@ $('projectTemplates').onclick=()=>{
 $('projectOpen').onclick=()=>{if(quietProjectAction())void openProjectHub();};
 $('projectSave').onclick=()=>{
  if(!quietProjectAction())return;
- if(currentProject?.id)void saveProject(currentProject.name,currentProject.id);
+ if(currentProject?.id&&!currentProject.draft)void saveProject(currentProject.name,currentProject.id);
  else askProjectName((name)=>void saveProject(name,null));
 };
 $('projectSaveAs').onclick=()=>{if(quietProjectAction())askProjectName((name)=>void saveProject(name,null));};
@@ -1156,13 +1205,13 @@ $('projectCancelLeave').onclick=()=>{if(!projectBusy)closeProjectHub();};
 $('projectDiscardLeave').onclick=()=>{const next=projectAction;if(!projectBusy&&next)next();};
 $('projectSaveLeave').onclick=()=>{
  if(!quietProjectAction())return;const next=projectAction;
- if(currentProject?.id)void saveProject(currentProject.name,currentProject.id,next);
+ if(currentProject?.id&&!currentProject.draft)void saveProject(currentProject.name,currentProject.id,next);
  else askProjectName((name)=>void saveProject(name,null,next));
 };
 $('projectBackup').onclick=()=>{
  if(!quietProjectAction())return;
  try{
-  const name=currentProject?.name||projectDetails.song||'Untitled Session',blob=packSession(name,projectSetup(),tracks,projectTiming(),projectDetails),url=URL.createObjectURL(blob),a=E('a');
+  const name=(currentProject?.draft?null:currentProject?.name)||projectDetails.song||'Untitled Session',blob=packSession(name,projectSetup(),tracks,projectTiming(),projectDetails),url=URL.createObjectURL(blob),a=E('a');
   a.href=url;a.download=name.replace(/[^\p{L}\p{N} _-]/gu,'_')+'.dub';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
   const message='Session file prepared · includes takes and MIDI. Browser Save is separate.';status(message);if($('exportDialog').open)$('exportProgress').textContent=message;
  }catch(e){const message=e?.message||'Could not prepare a session file.';status(message);if($('exportDialog').open)$('exportProgress').textContent=message;}
@@ -1173,7 +1222,7 @@ document.addEventListener('keydown',e=>{
  if(!e.repeat)$(e.shiftKey?'projectSaveAs':'projectSave').click();
 },true);
 addEventListener('beforeunload',e=>{
- if(!projectLeaving&&(tracks.some(t=>t.clips.length)||recording)&&projectIsDirty()){e.preventDefault();e.returnValue='';}
+ if(!projectLeaving&&(tracks.some(t=>t.clips.length)||recording)&&projectIsDirty()&&(!recoveryStamp||recoveryStamp!==projectStamp())){e.preventDefault();e.returnValue='';}
 });
 
 const homeButton=$('home');
@@ -1874,8 +1923,8 @@ $('beatFollow').onclick=()=>{
 const dialPosition=(value,min,max,center)=>value<=center?(value-center)/(center-min):(value-center)/(max-center);
 const dialValue=(position,min,max,center)=>center+position*(position<=0?center-min:max-center);
 function rotary(track,label,min,max,step,read,format,update,reset){
- const wrap=E('div','knob'), caption=E('span'), face=E('button','rotary'), value=E('output','rotaryvalue');caption.textContent=label;face.type='button';face.setAttribute('role','slider');face.setAttribute('aria-label',track.name+' '+label);face.setAttribute('aria-valuemin',min);face.setAttribute('aria-valuemax',max);face.title='Drag up/down or sideways · arrow keys · double-tap, Ctrl-click or Command-click to reset';wrap.append(caption,face,value);
- const paint=()=>{const v=limit(read(),min,max),a=dialPosition(v,min,max,reset)*135;face.style.setProperty('--turn',a+'deg');value.textContent=format(v);face.setAttribute('aria-valuenow',String(+v.toFixed(2)));face.setAttribute('aria-valuetext',value.textContent)};
+ const wrap=E('div','knob'), caption=E('span'), face=E('button','rotary fx-knob'), value=E('output','rotaryvalue');caption.textContent=label;face.type='button';face.setAttribute('role','slider');face.setAttribute('aria-label',track.name+' '+label);face.setAttribute('aria-valuemin',min);face.setAttribute('aria-valuemax',max);face.title='Drag up/down or sideways · arrow keys · double-tap, Ctrl-click or Command-click to reset';const marker=E('i','fx-knob-indicator');marker.setAttribute('aria-hidden','true');face.append(marker);wrap.append(caption,face,value);
+ const paint=()=>{const v=limit(read(),min,max),a=dialPosition(v,min,max,reset)*135;face.style.setProperty('--turn',a+'deg');face.style.setProperty('--p',String((a/135+1)/2));value.textContent=format(v);face.setAttribute('aria-valuenow',String(+v.toFixed(2)));face.setAttribute('aria-valuetext',value.textContent)};
  const set=v=>{update(limit(Math.round(v/step)*step,min,max));paint()};
  let lastTouch=0;
  face.onpointerdown=e=>{
@@ -2076,7 +2125,7 @@ async function importFiles(list,targetId,dropAt=null){
   if(count){const sc=$('scroll');sc.scrollLeft=0;const row=document.getElementById('track-'+active);if(row){const top=sc.getBoundingClientRect(),box=row.getBoundingClientRect();if(box.bottom>top.bottom||box.top<top.top+28)sc.scrollTop+=box.top-top.top-32;}}
   status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.slice(0,2).join('; ')+(fail.length>2?' +' +(fail.length-2)+' more':''):''));
  }finally{
-  importing=false;$('importBtn').textContent='Import';buttons();renderStatus();queueMasterOverview();queueStemGridAudit();
+  importing=false;$('importBtn').textContent='Import';buttons();renderStatus();queueMasterOverview();queueStemGridAudit();if(count)scheduleLocalRecovery(250);
   if((stems||count>1||initialInstrumental)&&multitrackAudio()){
    trackoutAnalysisPending=true;
    if(!running)setTimeout(()=>{if(trackoutAnalysisPending&&!running&&!importing)void analyzeTrackouts();},1100);
@@ -2413,7 +2462,7 @@ let fxRackKey=null,fxRackFocus=null,fxRackFrame=0;
 function setFxRack(open,restore=false){
  const rack=$('fxRack'),toggle=$('fxRackToggle');
  if(open){fxRackFocus=document.activeElement;if(!viewerDock.hidden)hideViewer()}
- rack.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
+ rack.hidden=!open;toggle?.setAttribute('aria-expanded',String(open));
  if(open){renderFxRack();if(restore)$('fxRackClose').focus()}
  else if(restore){const view=document.querySelector('[aria-controls="commands-view"]');
    const target=fxRackFocus?.isConnected&&!fxRackFocus.closest('[hidden]')?fxRackFocus:view;
@@ -2436,7 +2485,6 @@ function renderFxRack(){
  if(key===fxRackKey)return;fxRackKey=key;
  renderPremiumFxRack({rack:$('fxRackContent'),loaded,INSERTS,fxParams,sync:syncRackRouting,draw,toggleInsert,showSlot,channelTag,bpm,sampleRate,fxMeterSource,E,control});
 }
-$('fxRackToggle').onclick=()=>setFxRack($('fxRack').hidden,true);
 $('fxRackClose').onclick=()=>setFxRack(false,true);
 $('fxRack').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();setFxRack(false,true)}});
 const pluginWindows=new Map();
@@ -2821,7 +2869,16 @@ for(const event of ['pointerup','pointercancel','lostpointercapture'])boxScroll.
 });
 boxScroll.addEventListener('pointerdown',e=>{
  const hit=document.elementFromPoint(e.clientX,e.clientY),lane=hit?.closest('.lane[data-track]');
- if(!editOK()||e.button!==0||!e.isPrimary||timelineTouchPair||!lane||hit.closest('.clip'))return;
+ if(!editOK()||e.button!==0||!e.isPrimary||timelineTouchPair||!lane)return;
+ const actualClip=hit.closest('.clip');
+ if(actualClip){
+  if(e.pointerType==='touch'&&e.target.closest('.clip')!==actualClip){
+   // iPad hit slop can hand a fresh touch to a neighboring control after
+   // momentum stops. Use the clip at the actual finger coordinates.
+   e.stopPropagation();actualClip.onpointerdown?.(e);
+  }
+  return;
+ }
  const pane=boxScroll.getBoundingClientRect(),bounds={left:pane.left+trackWidth(),right:pane.left+boxScroll.clientWidth,top:Math.max(pane.top,boxScroll.querySelector('.ruler').getBoundingClientRect().bottom),bottom:pane.top+boxScroll.clientHeight};
  if(e.clientX<bounds.left||e.clientY<bounds.top)return;
  const redirected=!!e.target.closest('.clip');
@@ -2985,7 +3042,11 @@ document.addEventListener('keydown',e=>{
 },true);
 if(typeof ResizeObserver!=='undefined'){let width=0;new ResizeObserver(()=>{const w=$('scroll').clientWidth;if(fitView&&w!==width&&!dragging)draw();width=w}).observe($('scroll'));}
 const timelineScroller=$('scroll');
-timelineScroller.addEventListener('scroll',()=>{clipPlayhead();queueWaves();if(!running||recording)paint()},{passive:true});
+let timelineScrollPaint=0;
+timelineScroller.addEventListener('scroll',()=>{
+ if(timelineScrollPaint)return;
+ timelineScrollPaint=requestAnimationFrame(()=>{timelineScrollPaint=0;clipPlayhead();queueWaves();if(!running||recording)paint();});
+},{passive:true});
 timelineScroller.addEventListener('wheel',()=>{specFollow=false;},{passive:true});
 // The numbered ruler seeks the transport, while the lanes keep their edit
 // cursor. Handle a touch tap directly rather than relying on a synthetic click.
