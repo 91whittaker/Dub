@@ -3799,6 +3799,11 @@ function renderMixerConsole(){
     router?.setStripGain(t);queueMasterOverview();
     refreshChannelFaders(t.id);scheduleLocalRecovery();
    };
+   const nudgeChannelLevel=delta=>{
+    if(!editOK())return;
+    const before=readChannelLevel(),next=limit(Math.round((before+delta)*10)/10,-60,channelMax);
+    if(next!==before)applyMixerGesture(t,isTrack?'gain':'level',()=>writeChannelLevel(next));
+   };
    const outputSelect=(isTrack||t.kind==='aux')?selectField('Output',t.output,trackOutputChoices(t),(v,select)=>{
     if(!setTrackOutput(t,v))select.value=String(t.output||'main');
    }):null;
@@ -3835,7 +3840,7 @@ function renderMixerConsole(){
    if(isTrack){channelNo.textContent=String(tracks.indexOf(t)+1);channelNo.title='Channel '+channelNo.textContent;}
    else channelNo.setAttribute('aria-hidden','true');
    wireMeterFaderReset(db.u,fader);deck.append(deckTitle,fader,db.u,channelNo);strip.append(patchBay,label,hardware,sendSection,switches);if(!flip)strip.append(flipRow);strip.append(deck);consoleBank.append(strip);deskMeterObserver?.observe(db.u);
-   consoleControls.set(t.id,{t,db,fader,pan,mute,solo,slots,patch,jack,sendButtons,outputSelect,largeLabel,flip});
+   consoleControls.set(t.id,{t,db,fader,nudgeChannelLevel,pan,mute,solo,slots,patch,jack,sendButtons,outputSelect,largeLabel,flip});
   }
   refreshDeskScrollBounds();deskScroll.scrollLeft=limit(left,0,deskScrollLimit);invalidateDeskCordLayout();
  }
@@ -6624,14 +6629,20 @@ function selectDeskStrip(next){
  else if(rect.right>inset.right)deskScroll.scrollLeft+=rect.right-inset.right;
 }
 function handleDeskArrow(e){
- const direction=deskArrowDirection(e.key),down=['ArrowDown','Down','UIKeyInputDownArrow'].includes(e.key);
+ const direction=deskArrowDirection(e.key);
+ const levelDelta=['ArrowUp','Up','UIKeyInputUpArrow'].includes(e.key)?.5:['ArrowDown','Down','UIKeyInputDownArrow'].includes(e.key)?-.5:0;
  const number=/^[1-9]$/.test(e.key)?Number(e.key):0,target=e.composedPath?.()[0]??e.target;
- if((!direction&&!down&&!number)||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!deskArrowAvailable()||
+ if((!direction&&!levelDelta&&!number)||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!deskArrowAvailable()||
     target?.closest?.('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role=slider],[role=combobox],.plugin-window,[data-desk-color-popover]'))return false;
  e.preventDefault();e.stopPropagation();
+ if(levelDelta){
+  stopDeskArrow();
+  const selected=[...consoleControls.values()].filter(({t})=>stripIsSelected(t.id));
+  if(selected.length===1)selected[0].nudgeChannelLevel(levelDelta);
+  return true;
+ }
  if(e.repeat)return true;
  stopDeskArrow();
- if(down){clearDeskSelection();return true;}
  if(number){
   const track=tracks[number-1];
   if(track)selectDeskStrip([...consoleBank.querySelectorAll('.console-strip[data-channel]')].find(strip=>strip.dataset.channel===String(track.id)));
@@ -6799,9 +6810,20 @@ document.addEventListener('keydown',e=>{
  if(!mod&&!e.altKey&&!e.shiftKey){
   if((key==='ArrowUp'||key==='ArrowDown')&&viewerDock.hidden&&!target?.closest('#masterSpecSeek,button')){
    e.preventDefault();e.stopPropagation();
-   const sc=$('scroll');
-   const rowHeight=sc.querySelector('#tracks > .row')?.getBoundingClientRect().height??88;
-   sc.scrollTop+=rowHeight*(key==='ArrowUp'?-1:1);return;
+   const delta=key==='ArrowUp'?-1:1;
+   const current=timelineTrackSelection?.size===0?-1:tracks.findIndex(t=>!stripOverride&&t.id===active);
+   const picked=tracks[current<0?(delta>0?0:tracks.length-1):limit(current+delta,0,tracks.length-1)];
+   if(picked){
+    chooseRoutingStrip(picked);
+    const row=$('track-'+picked.id),sc=$('scroll');
+    row?.firstElementChild?.focus({preventScroll:true});
+    if(row){
+     const bounds=sc.getBoundingClientRect(),rect=row.getBoundingClientRect();
+     if(rect.top<bounds.top)sc.scrollTop+=rect.top-bounds.top;
+     else if(rect.bottom>bounds.bottom)sc.scrollTop+=rect.bottom-bounds.bottom;
+    }
+   }
+   return;
   }
   if((key==='ArrowLeft'||key==='ArrowRight')&&editOK()){
    e.preventDefault();e.stopPropagation();
