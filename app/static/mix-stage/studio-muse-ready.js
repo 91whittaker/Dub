@@ -1472,7 +1472,7 @@ function buttons(){
  syncLoopControls();wakeSessionClock();
  const captureOn=!!recording?.confirmed&&!saving;
  $('rec').disabled=saving||recStarting;$('rec').setAttribute('aria-pressed',String(captureOn));$('rec').setAttribute('aria-label',recording?'Stop recording':'Record');
- $('play').disabled=saving||recStarting||!!recording;$('play').dataset.running=String(running||captureOn);$('play').setAttribute('aria-label',running||captureOn?'Pause':'Play');$('play').title=captureOn?'Tap Record to finish, or Stop to run the take back':running?(quickPass?'Pause (Space) · armed inputs buffered for Quick Punch':'Pause (Space)'):'Play (Space)';
+ $('play').disabled=saving||recStarting;$('play').dataset.running=String(running||captureOn);$('play').setAttribute('aria-label',running||captureOn?'Pause':'Play');$('play').title=captureOn?'Pause here and finish recording (Space)':running?(quickPass?'Pause (Space) · armed inputs buffered for Quick Punch':'Pause (Space)'):'Play (Space)';
  $('recordState').hidden=!captureOn;document.querySelector('.glass-transport').classList.toggle('has-recording',captureOn);
  for(const strip of document.querySelectorAll('[data-track-strip]'))strip.classList.toggle('is-recording',captureOn&&Boolean(recordLane(Number(strip.dataset.trackStrip))));
  $('home').disabled=!!recording;$('import').disabled=$('importBtn').disabled=!!recording||saving||importing;$('export').disabled=!editOK();
@@ -2720,7 +2720,7 @@ homeButton.onclick=()=>{
 homeButton.addEventListener('keydown',e=>{
  if(e.repeat&&(e.key==='Enter'||e.key===' '))e.preventDefault();
 });
-function transportPause(){if(!running||recording)return;stopTouchCoast();stop();status('Paused at '+clockTime(offset));}
+function transportPause(){if((!running&&!recording)||saving||recStarting)return;stopTouchCoast();stop();if(!saving)status('Paused at '+clockTime(offset));}
 function transportStop(){
  releaseShiftEdit();
  const take=recording,takeStart=take?.at;
@@ -2762,7 +2762,7 @@ function releaseTransportTap(event){
  const focused=document.activeElement;
  if(focused===$('play')||focused===$('stop'))focused.blur();
 }
-$('play').onclick=e=>{releaseTransportTap(e);return running?transportPause():void transportPlay();};
+$('play').onclick=e=>{releaseTransportTap(e);return running||recording?transportPause():void transportPlay();};
 $('stop').onclick=e=>{releaseTransportTap(e);transportStop();};
 $('loopStartHere').onclick=()=>{setLoopBoundary('start');closeCommands();};
 $('loopEndHere').onclick=()=>{setLoopBoundary('end');closeCommands();};
@@ -7596,7 +7596,7 @@ function handleTransportKeys(e){
  if(activeCommand)closeCommands(false);
  if(fly)closeInsertMenu(false);
  if(enter)transportStop();
- else if(running&&!recording)transportPause();
+ else if(running||recording)transportPause();
  else if(!running&&importing){playAfterImport=!playAfterImport;if(playAfterImport)prewarmPlayback();status(playAfterImport?'Play queued for when import finishes.':'Queued playback canceled.');}
  else if(!running){if(target?.id==='import')importTransportFocus();void transportPlay();}
  return true;
