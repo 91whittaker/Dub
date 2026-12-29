@@ -2354,7 +2354,7 @@ $('add').onclick=()=>{
  dialog.querySelector('[data-track-kind="aux"]').disabled=auxes.length>=SLOT_COUNT;
  if(!dialog.open)dialog.showModal();
 };
-$('add').setAttribute('aria-haspopup','dialog');$('add').setAttribute('aria-expanded','false');
+$('add').setAttribute('aria-haspopup','dialog');$('add').setAttribute('aria-keyshortcuts','T');$('add').setAttribute('aria-expanded','false');
 $('addTrackDialog').addEventListener('close',()=>{$('add').setAttribute('aria-expanded','false')});
 for(const button of $('addTrackDialog').querySelectorAll('[data-track-kind]'))button.onclick=()=>{
  const format=button.dataset.trackKind;const dialog=$('addTrackDialog');dialog.close();
@@ -4701,7 +4701,7 @@ viewerView.onchange=()=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -7256,6 +7256,12 @@ function labelCommandShortcuts(){
 }
 labelCommandShortcuts();
 const protectedTransportInput='input:not([type=range],#import),select,textarea,[contenteditable]:not([contenteditable="false"]),[role=combobox],#metroSound,[data-desk-color-popover]';
+// Leave typing and text-edit keys to the focused field (including iframe fields).
+const shortcutTextField='textarea,input:not([type=range],[type=button],[type=checkbox],[type=radio],[type=submit],[type=reset],#import),[role=textbox],[role=searchbox],[role=spinbutton]';
+function typingInShortcutField(e){
+ const target=e.composedPath?.()[0]??e.target;
+ return target?.isContentEditable||!!target?.closest?.(shortcutTextField);
+}
 // A bare Shift tap finds offscreen playback or toggles a visible playhead lock. Any other key or
 // pointer action while Shift is held makes this a regular modifier chord.
 let revealShift=null;
@@ -7381,11 +7387,19 @@ function applyBeatTap(align){
 $('beatTapTempo').onclick=()=>applyBeatTap(false);
 $('beatTapAlign').onclick=()=>applyBeatTap(true);
 document.addEventListener('keydown',e=>{
- if(beatTapPanel.hidden||e.isComposing||document.querySelector('dialog[open]'))return;
+ if(beatTapPanel.hidden||e.isComposing||typingInShortcutField(e)||document.querySelector('dialog[open]'))return;
  if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();hideBeatTap();return;}
  if(e.key!==' '||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
  e.preventDefault();e.stopImmediatePropagation();tapDubBeat(e);
 },true);
+function handleAddTrackShortcut(e){
+ if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented||e.isComposing||e.key?.toLowerCase()!=='t')return false;
+ const target=e.composedPath?.()[0]??e.target;
+ if(!viewerDock.hidden||!editOK()||document.querySelector('dialog[open]')||target?.closest?.(protectedTransportInput+', .plugin-window'))return false;
+ e.preventDefault();e.stopPropagation();
+ if(!e.repeat){if(fly)closeInsertMenu(false);if(activeCommand)closeCommands(false);$('add').click();}
+ return true;
+}
 function handleImportShortcut(e){
  if(!e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented||e.isComposing||(e.code!=='KeyI'&&e.key?.toLowerCase()!=='i'))return false;
  const target=e.composedPath?.()[0]??e.target;
@@ -7653,8 +7667,7 @@ function handleTransportKeys(e){
  const target=e.composedPath?.()[0]??e.target;
  // Editing and true modal dialogs keep their native keys. Closed mixer selects,
  // focused buttons, and non-modal routing/insert popovers do not own transport.
- const textEditor='textarea,[contenteditable]:not([contenteditable="false"]),input:not([type=range],[type=button],[type=checkbox],[type=radio],[type=submit],[type=reset],#import)';
- if(target?.closest?.(textEditor)||document.querySelector('dialog[open]')||target?.ownerDocument?.querySelector('dialog[open]'))return false;
+ if(typingInShortcutField(e)||document.querySelector('dialog[open]')||target?.ownerDocument?.querySelector('dialog[open]'))return false;
  try{if(target?.matches?.('select:open'))return false;}catch{}
  e.preventDefault();e.stopImmediatePropagation();
  if(e.repeat)return true;
@@ -7755,18 +7768,20 @@ window.addEventListener('blur',()=>finishArrowScrub(false));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)finishArrowScrub(false);});
 document.addEventListener('pointerdown',()=>finishArrowScrub(false),true);
 function viewerTransportKeys(e){
+ if(typingInShortcutField(e))return;
  if(!viewerDock.hidden&&!viewerFrame.hidden&&!handleTransportKeys(e)&&!handleImportShortcut(e)&&!handleProjectSaveShortcut(e)&&!handleClipboardShortcuts(e)&&!handleDeskFlipShortcut(e))handleMixShortcuts(e);
 }
 // Transport takes priority over every non-modal workspace control. Register
 // once on Window so focus changes and individual view handlers cannot steal it.
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&stripReorder){e.preventDefault();e.stopPropagation();clearStripReorder();return;}
- if(handleDeskSendDeleteKey(e)||handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTimelineReorderKeys(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
+ if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&typingInShortcutField(e))return;
+ if(handleDeskSendDeleteKey(e)||handleDeskCableKey(e)||handleTransportKeys(e)||handleAddTrackShortcut(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTimelineReorderKeys(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
  if(!viewerDock.hidden&&viewMode==='mixer-console')handleMixShortcuts(e);
 },true);
 
 document.addEventListener('keydown',e=>{
- if(e.defaultPrevented||e.isComposing||activeCommand||fly||document.querySelector('dialog[open]'))return;
+ if(e.defaultPrevented||e.isComposing||typingInShortcutField(e)||activeCommand||fly||document.querySelector('dialog[open]'))return;
  const target=e.target instanceof Element?e.target:null;
  if(arrowScrub&&e.key!==arrowScrub.key&&!['ArrowLeft','ArrowRight'].includes(e.key))finishArrowScrub(false);
  if(handleMixShortcuts(e))return;

@@ -1,3 +1,6 @@
 #dubOrbit svg{cursor:grab}
 #dubOrbit svg.camera-grabbing{cursor:grabbing}
 #dubOrbit svg:focus-visible{outline:2px solid #a6dfef;outline-offset:-2px}
+
+/* Orbit is monochrome in both themes, without changing assigned track colors. */
+#dubOrbit{filter:grayscale(1)}

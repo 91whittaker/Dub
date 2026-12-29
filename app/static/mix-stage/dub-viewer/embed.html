@@ -505,8 +505,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
 #dubFrontCyanToggle[aria-pressed="true"]{border-color:#78fff0;color:#b8fff6;box-shadow:inset 0 0 0 1px #78fff066}
 </style>
 <style>
-#dubSurfaceOrder{font-size:.85rem;color:#b2c4db}
-#dubSurfaceOrder[hidden],#dubSurfaceSplit[hidden],#dubSurfaceFlip[hidden]{display:none}
+#dubSurfaceSplit[hidden],#dubSurfaceFlip[hidden]{display:none}
 #dubStereoPanel{margin:12px 0;padding:14px;border:1px solid #314761;border-radius:12px;background:#101b2a;color:#edf5ff}
 #dubStereoPanel header{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
 #dubStereoPanel header button{min-height:40px}
@@ -722,9 +721,6 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
       <button id="dubRegionClear" type="button" hidden>Clear box</button>
       <output id="dubRegionInfo" aria-live="polite" hidden></output>
     </div>
-    <div id="dubDepthTools" class="dv-explore-tools" hidden>
-      <small id="dubDepthHint">Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.</small>
-    </div>
     <section id="dubEditPopup" class="dv-preview" aria-labelledby="dubEditTitle" hidden>
       <div class="dv-preview-title"><strong id="dubEditTitle">Private gain preview</strong><span id="dubEditMode">One edit · no export</span></div>
       <label for="dubEditGain">Gain <input id="dubEditGain" type="range" min="-12" max="12" value="0" step=".5"><output id="dubEditGainRead">0 dB</output></label>
@@ -743,7 +739,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
   <article class="dl-panel"><header><b>Vectorscope</b><output id="dlCorrelation" aria-label="Stereo correlation">—</output></header><canvas id="dlPhase" role="img" aria-label="Mid and side stereo phase scope"></canvas></article>
   <p class="dl-spec-key"><span>Peak FFT bin (dBFS)</span><span id="dlSpecKeyScale">≤−83 · −60 · −40 · −20 · 0</span></p>
   <article class="dl-panel dl-whole"><header><b>The whole song</b><small id="dlWholeStatus" role="status">Choose an audio file to see its full spectrum history.</small></header><canvas id="dlWhole" role="slider" tabindex="0" aria-label="Seek on whole-song spectrogram" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas><div class="dl-scale"><span>0:00</span><span id="dlDuration">—</span></div></article>
-  <article class="dl-panel dl-stereo-mesh"><header><div><b>Whole-song 3D spectrum</b><small id="dlStereoMeshStatus" role="status">Choose an audio file to see the whole track in 3D.</small></div><button id="dlStereoMeshReset" class="quiet" type="button" disabled>Reset angle</button></header><canvas id="dlStereoMesh" role="img" tabindex="-1" aria-label="Full-track 3D stereo spectrum. Drag or use arrow keys to rotate both channels; Home resets the angle." aria-describedby="dlStereoMeshGuide"></canvas><p id="dlStereoMeshGuide">Bass to treble across · time in depth · height and color show level. Drag to rotate.</p></article>
+  <article class="dl-panel dl-stereo-mesh"><header><div><b>Whole-song 3D spectrum</b><small id="dlStereoMeshStatus" role="status">Choose an audio file to see the whole track in 3D.</small></div><button id="dlStereoMeshReset" class="quiet" type="button" disabled>Reset angle</button></header><canvas id="dlStereoMesh" role="img" tabindex="-1" aria-label="Full-track 3D stereo spectrum. Drag or use arrow keys to rotate both channels; Home resets the angle." aria-describedby="dlStereoMeshGuide"></canvas><p id="dlStereoMeshGuide">Bass to treble across · time in depth · height and color show level.</p></article>
 </section>
 <style>
 #dubListen:not([hidden]){display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;margin:10px 0 14px;color:#ecf5ff}.dub-viewer:has(#dubListen:not([hidden])) .dv-stage-meter,.dub-viewer:has(#dubListen:not([hidden])) .dv-peaks,.dub-viewer:has(#dubListen:not([hidden])) #dubFullMono{display:none!important}.dl-spectrum,.dl-whole{grid-column:1/-1}.dl-panel{min-width:0;border:1px solid #33435e;border-radius:14px;padding:10px;background:#111a2d}.dl-panel header{display:flex;justify-content:space-between;align-items:center;gap:5px 12px;flex-wrap:wrap;min-height:28px}.dl-panel small,.dl-panel label,.dl-scale{font:600 10px/1.4 system-ui;color:#a9bcd4;letter-spacing:.035em}.dl-panel select{padding:4px}.dl-panel canvas{display:block;width:100%;height:112px;border-radius:7px;background:#0a1120}.dl-panel #dlSpectrum{height:clamp(168px,25vw,250px)}.dl-panel #dlWhole{height:93px;cursor:crosshair}.dl-scale{display:flex;justify-content:space-between;margin-top:4px}.dl-panel #dlCorrelation{font:600 12px ui-monospace;color:#aef4ff}@media(max-width:530px){#dubListen:not([hidden]){gap:6px;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}.dl-panel{padding:7px}.dl-panel small{font-size:9px}.dl-panel canvas{height:100px}}
@@ -764,14 +760,12 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
 #dubSurfaceTop:not([hidden]){position:sticky;top:0;z-index:12;background:#101828;padding-block:4px;border-bottom:1px solid #25384f}
 #dubSurfaceTop #dubSurfaceActions{margin-top:0}
 #dubSurfaceTop #dubSurfaceActions [hidden]{display:none!important}
-#audioViewer:has(#dubListen:not([hidden])) #dubDepthTools{display:none!important}
 #audioViewer .dub-child-dock-controls,
 #audioViewer #dubScopeTools,#audioViewer .dv-region-tools,#audioViewer #dubSurfaceActions{
  margin-block:3px;gap:4px;
 }
 #audioViewer #dubSurfaceActions:not([hidden]){display:flex;flex-wrap:wrap;align-items:center}
 #audioViewer #dubSurfaceActions :is(button,select){width:auto;min-height:36px;margin:0;padding:4px 6px;font-size:.73rem}
-#audioViewer #dubDepthTools{margin-block:3px}
 #audioViewer .dv-region-tools:not(:has(> :not([hidden]))){display:none}
 
 #audioViewer #dubListen:not([hidden]){
@@ -981,7 +975,6 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
       <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip channels</button>
       <select id="dubPeakGuide" class="dv-view" aria-label="Peak guide" hidden><option value="0">Peak guide off</option><option value="1">Guide: strongest peak</option><option value="2">Guide: second peak</option><option value="3">Guide: third peak</option></select>
       <output id="dubPeakGuideReadout" hidden aria-live="off" style="font-size:.85rem;color:#c4efff"></output>
-      <output id="dubSurfaceOrder" aria-live="polite" hidden>Left: 3D history · Right: live front only</output>
     </div>
     <section id="dubFullMonoPanel" aria-label="Full detail spectrum" hidden>
       <header><strong id="dubDetailTitle">Full Detail · Mono sum</strong><button id="dubMonoHold" type="button" class="quiet" aria-pressed="false" disabled>Freeze frame</button><button id="dubMonoClose" class="quiet" type="button">Close</button><output id="dubMonoInfo">No frame yet</output></header>
@@ -2414,7 +2407,6 @@ function classifyScopeClip(e){
   const palette3D=byId('dub3DColors'),paletteGroup3D=byId('dub3DColorGroup'),paletteMeaning3D=byId('dub3DColorMeaning');
   let useSideways3D=false,useWireframe=false,useHybrid=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false,rainbow3D=false;
   const colorRampSelected=()=>heat3D||rainbow3D;
-  const depthTools=byId('dubDepthTools'),depthHint=byId('dubDepthHint');
   const depthPoints=new Map();
   const depthTapSlop=8,depthTapTime=420;
   let depthTap=null,depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
@@ -2674,13 +2666,6 @@ function classifyScopeClip(e){
     const angled=!flatMode&&useSideways3D;
     const canRotate=canOrbitDepth();
     if(!canRotate&&depthExplore)resetDepth();
-    depthTools.hidden=scopeMode||!canRotate&&!useColorSurface;
-    const gestureHint=scopeMode?(scopeTraceOnly?'Tap to return to 3D history.':'Tap at the centered angle for a single waveform. Drag to rotate; tap again to reset the camera.'):useColorSurface
-      ?'Swipe right to open the 2D scroller. Tap here to return to raised.'
-      :useSurface
-      ?'Swipe to rotate. Two fingers to pan or zoom. Tap to reset, or switch raised/flat at the default angle.'
-      :'Swipe to rotate. Drag with two fingers to pan; pinch to zoom. Tap to reset.';
-    if(depthHint.textContent!==gestureHint)depthHint.textContent=gestureHint;
     canvas.classList.toggle('dv-explore',canRotate);
     canvas.classList.toggle('dv-flat-swipe',useColorSurface);
     canvas.classList.toggle('dv-2d-return',flatMode&&!frozen);
@@ -2704,7 +2689,6 @@ function classifyScopeClip(e){
     canvas.classList.toggle('dv-region-on',frozen);
     if(flatMode||angled)canvas.setAttribute('aria-describedby',flatMode?'dubRegionLegend':'dub3DAngleKey');
     else canvas.removeAttribute('aria-describedby');
-    if(!scopeMode&&(canRotate||useColorSurface))canvas.setAttribute('aria-describedby',angled?'dub3DAngleKey dubDepthHint':'dubDepthHint');
     if(frozen||flatMode||canRotate||useColorSurface)canvas.tabIndex=0;else canvas.removeAttribute('tabindex');
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
     canvas.setAttribute('aria-label',scopeMode?(scopeTraceOnly?'Oscilloscope waveform: time and amplitude.':'3D oscilloscope waveform history.'):frozen
@@ -6497,12 +6481,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         c.fillText(label,Math.max(3,x-5-c.measureText(label).width),y-3);
       }
     }else{
-      c.textAlign='center';
-      for(const [f,label] of ticks){
-        const [x,y]=project(f,0,0);
-        const half=c.measureText(label).width/2;
-        if(x>=0&&x<=w)c.fillText(label,Math.max(half+2,Math.min(w-half-2,x)),y+15);
-      }
+      drawFrontFrequencyLabels(w,ticks,f=>project(f,0,0));
     }
     c.textAlign='left';
     if(!frames.length){
@@ -6795,7 +6774,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   });
   if(typeof ResizeObserver==='function')new ResizeObserver(paintMonoDetail).observe(monoPanel);
 
-  const splitButton=byId('dubSurfaceSplit'),splitFlip=byId('dubSurfaceFlip'),splitStatus=byId('dubSurfaceOrder');
+  const splitButton=byId('dubSurfaceSplit'),splitFlip=byId('dubSurfaceFlip');
   const splitOverride=new URLSearchParams(location.search).get('surface-channels');
   let splitEnabled=splitOverride!=='mono',splitReversed=false,splitInput=null,splitFront=null,splitRows=[],splitLastPaint=-Infinity;
   const splitSampling=()=>splitEnabled&&useSurface&&!flatMode&&!scopeMode;
@@ -6888,10 +6867,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     peakGuideControl.hidden=!active;
     if(!active){peakGuideLayer.hidden=true;peakGuideLayer.style.display='none';peakGuideReadout.hidden=true;}
     splitRoom.hidden=splitOverlay.hidden=!active;
-    splitButton.hidden=!raised;splitFlip.hidden=!active;splitStatus.hidden=!active;
+    splitButton.hidden=!raised;splitFlip.hidden=!active;
     splitButton.textContent=active?'Switch to mono sum':'Show stereo front';
     splitButton.setAttribute('aria-pressed',String(active));
-    splitStatus.textContent=splitReversed?'Right: 3D history · Left: live front only':'Left: 3D history · Right: live front only';
     if(!splitSampling()){detachSplit();clearSplit();}
     syncDetailChannel();
     if(!monoPanel.hidden)paintMonoDetail();
@@ -6973,13 +6951,20 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const mids=w<290?[20,200,2000]:[20,100,500,2000,10000];
     return [[axis.lo,'≥'+label(axis.lo)+' Hz'],...mids.filter(f=>f>axis.lo*1.35&&f<axis.hi*.79).map(f=>[f,label(f)]),[axis.hi,label(axis.hi)]];
   }
-  function drawSplitTicks(w,base,axis){
+  function drawFrontFrequencyLabels(w,ticks,point){
+    c.save();
     c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();
-    const splitTicks=exactSplitTicks(axis,w);
-    for(const [hz,label] of splitTicks){
-      const [x,y]=base(frequencyPosition(hz,axis),0),tx=Math.max(2,Math.min(w-c.measureText(label).width-3,x-(hz===axis.lo?c.measureText(label).width+2:8)));
-      c.strokeStyle='#101d2f';c.lineWidth=2.5;c.strokeText(label,tx,y+12);c.fillText(label,tx,y+12);
+    c.textAlign='center';c.textBaseline='alphabetic';
+    for(const [hz,label] of ticks){
+      const [x,y]=point(hz);
+      if(x<0||x>w)continue;
+      const half=c.measureText(label).width/2;
+      c.fillText(label,Math.max(half+2,Math.min(w-half-2,x)),y+15);
     }
+    c.restore();
+  }
+  function drawSplitTicks(w,base,axis){
+    drawFrontFrequencyLabels(w,exactSplitTicks(axis,w),hz=>base(frequencyPosition(hz,axis),0));
   }
   function paintCloudSurfaceFloor(project,runs=[[0,1]]){
     c.save();c.fillStyle=surfaceFloorColor();c.globalAlpha=.58;
@@ -7143,7 +7128,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       }
     }
     drawSplitTicks(w,base,axis);
-    if(!front){c.font=wireframeLabelFont;c.textAlign='center';c.fillText('Play audio to build both sides',w/2,baseH*.80);c.textAlign='left';}
+    if(!front){c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();c.textAlign='center';c.fillText('Play audio to build both sides',w/2,baseH*.80);c.textAlign='left';}
     paintLevel(t,frames);
   }
 
@@ -8047,7 +8032,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   listenBox.before(surfaceTop);
   surfaceTop.append(views.closest('.dv-files'),byId('dubSurfaceActions'),byId('dubScopeTools'),
     document.querySelector('.dv-region-tools'),listenTop,document.querySelector('.dv-transport'),
-    byId('dubDepthTools'),peaks.parentElement);
+    peaks.parentElement);
   function arrangeSurfaceControls(){
     listenTop.hidden=!listenMode;
     surfaceTop.hidden=false;
