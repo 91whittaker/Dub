@@ -3326,9 +3326,12 @@ deskScroll.addEventListener('click',e=>{
  if(viewMode!=='mixer-console'||!e.detail||e.defaultPrevented||!t||
     t.closest('.console-strip,button,input,select,textarea,a,svg,[role=slider],[data-desk-color-popover],#consoleTransport'))return;
  if(t!==deskScroll&&t!==consoleBank&&!deskChassis.contains(t))return;
+ clearDeskSelection();
+});
+function clearDeskSelection(){
  timelineTrackSelection=new Set();setSelection([]);paintSelection();
  deskScroll.focus({preventScroll:true});status('Channel selection cleared');
-});
+}
 deskScroll.addEventListener('pointerup',e=>{
  if(deskCableGrab?.id===e.pointerId&&deskCableGrab.type===e.pointerType)deskCableClickUntil=performance.now()+240;
 },{capture:true,passive:true});
@@ -6608,6 +6611,10 @@ function stepDeskArrow(direction){
  if(!strips.length)return;
  const index=timelineTrackSelection?.size===0?-1:strips.findIndex(strip=>strip.dataset.channel===String(stripOverride?.id??active));
  const next=strips[index<0?(direction>0?0:strips.length-1):(index+direction+strips.length)%strips.length];
+ selectDeskStrip(next);
+}
+function selectDeskStrip(next){
+ if(!next)return;
  const {t}=consoleControls.get(next.dataset.channel)??[...consoleControls.values()].find(c=>String(c.t.id)===next.dataset.channel)??{};
  if(!t)return;
  chooseRoutingStrip(t);
@@ -6617,12 +6624,20 @@ function stepDeskArrow(direction){
  else if(rect.right>inset.right)deskScroll.scrollLeft+=rect.right-inset.right;
 }
 function handleDeskArrow(e){
- const direction=deskArrowDirection(e.key),target=e.composedPath?.()[0]??e.target;
- if(!direction||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!deskArrowAvailable()||
+ const direction=deskArrowDirection(e.key),down=['ArrowDown','Down','UIKeyInputDownArrow'].includes(e.key);
+ const number=/^[1-9]$/.test(e.key)?Number(e.key):0,target=e.composedPath?.()[0]??e.target;
+ if((!direction&&!down&&!number)||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!deskArrowAvailable()||
     target?.closest?.('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role=slider],[role=combobox],.plugin-window,[data-desk-color-popover]'))return false;
  e.preventDefault();e.stopPropagation();
  if(e.repeat)return true;
- stopDeskArrow();stepDeskArrow(direction);
+ stopDeskArrow();
+ if(down){clearDeskSelection();return true;}
+ if(number){
+  const track=tracks[number-1];
+  if(track)selectDeskStrip([...consoleBank.querySelectorAll('.console-strip[data-channel]')].find(strip=>strip.dataset.channel===String(track.id)));
+  return true;
+ }
+ stepDeskArrow(direction);
  const hold={direction,timer:0};deskArrowHold=hold;
  const repeat=()=>{
   if(deskArrowHold!==hold||!deskArrowAvailable()){if(deskArrowHold===hold)stopDeskArrow();return;}
