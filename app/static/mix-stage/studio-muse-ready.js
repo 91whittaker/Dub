@@ -1335,21 +1335,32 @@ function stop(){endQuickPass();endSweep();stopCompareAudition();timelineEnded=fa
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
 }
-function setEditCursor(at,announce=true){
+function setEditCursor(at,announce=true,snapToGrid=true){
  releaseShiftEdit();
- editCursor=limit(quantize(at),0,end());paintEditCursor();
+ editCursor=limit(snapToGrid?quantize(at):at,0,end());paintEditCursor();
  if(announce)status('Edit cursor at '+clockTime(editCursor,3));
  return editCursor;
 }
 function appendEditMarker(container){
  const marker=E('div','edit-cursor');marker.setAttribute('aria-hidden','true');container.append(marker);
 }
+function revealEditCursorIfNeeded(at){
+ const sc=$('scroll'),x=at*transportScale;
+ if(x<sc.scrollLeft||x>=sc.scrollLeft+sc.clientWidth-transportTrackWidth)revealScrubTime(at);
+}
 function stepEditCursor(direction){
  const current=indexAt(editCursor??audiblePosition());
  const next=direction>0?Math.floor(current+1e-7)+1:Math.ceil(current-1e-7)-1;
- const at=setEditCursor(beatAt(next));
- const sc=$('scroll'),x=at*transportScale;
- if(x<sc.scrollLeft||x>=sc.scrollLeft+sc.clientWidth-transportTrackWidth)revealScrubTime(at);
+ revealEditCursorIfNeeded(setEditCursor(beatAt(next)));
+}
+function jumpEditCursorToNextClip(){
+ const selected=tracks.filter(t=>stripIsSelected(t.id));
+ if(selected.length!==1){status('Select one track to find its next clip.');return;}
+ const from=editCursor??audiblePosition();
+ const next=selected[0].clips.reduce((at,c)=>c.at>from+1e-7?Math.min(at,c.at):at,Infinity);
+ if(!Number.isFinite(next)){status('No later clip on '+selected[0].name+'.');return;}
+ revealEditCursorIfNeeded(setEditCursor(next,false,false));
+ status('Next clip · edit cursor at '+clockTime(next,3));
 }
 function alignEditAndPlay(at){
  const here=setEditCursor(at,false);stopTouchCoast();loc(here);scheduleLocalRecovery();
@@ -2587,12 +2598,15 @@ async function transportPlay(){
   await init(micReady);
   if(ticket!==playGeneration||running||recording||saving||recStarting)return;
   if(!clips.length){engine(offset);status(micReady?'Armed playback · mic buffering starts on Play.':'Playing metronome · not part of the mix.');return;}
-  const head=Math.min(...clips.map(c=>c.at)),tail=Math.max(...clips.map(c=>c.at+clipTime(c)));
+  const tail=Math.max(...clips.map(c=>c.at+clipTime(c)));
   const prior=offset;
   if(loopEnabled&&validLoop()){engine(prior);status('Playing loop · '+clockTime(loopStart,3)+' – '+clockTime(loopEnd,3));return;}
-  if(specCue&&prior>=tail-1e-6){status('At the end of the audio. Scrub back to play from there.');return;}
-  const start=specCue?prior:(prior>=tail||prior<head?head:prior);
-  engine(start);status(!playable().length?'Playing silently · raise a fader or check Mute and Solo.':start!==prior?'Playing from the start of the audio.':'Playing session · watch the output meters.');
+  if(prior>=tail-1e-6){status('No audio after the playhead. Move it back or press Stop to return to the start.');return;}
+  // Clip edits change what is scheduled, never where Play starts.
+  const audible=playable(),next=audible.reduce((at,c)=>c.at+clipTime(c)>prior?Math.min(at,Math.max(prior,c.at)):at,Infinity);
+  engine(prior);
+  status(!audible.length?'Playing silently · raise a fader or check Mute and Solo.':
+   Number.isFinite(next)&&next>prior+1e-6?'Playing from the playhead · audio starts at '+clockTime(next)+'.':'Playing session · watch the output meters.');
  }catch(e){if(ticket===playGeneration)status(e.message||'Playback could not start');}
 }
 function prewarmPlayback(){
@@ -2701,39 +2715,16 @@ function commitActiveGrid(p){
  if([...$('meter').options].some(o=>o.value===p.meter)){$('meter').value=p.meter;lastMeterUnit=sig()[1];}
  metronome.clear();
 }
-function autoGridClock(p){
- if(!p||!Number.isFinite(p.at)||!Number.isFinite(p.bpm)||p.bpm<30||p.bpm>320)return false;
- const meter=p.meter?.match(/^([2-9])\/(2|4|8|16)$/);
- if(!meter)return false;
- const map=p.map,zero=p.zero??0;
- if(!Array.isArray(map)||map.length<8||!Number.isInteger(zero)||zero<0||zero>=map.length||
-    !Number.isFinite(map[zero])||Math.abs(map[zero]-p.at)>.001)return false;
- const step=60/p.bpm*4/Number(meter[2]);let plausible=0;
- for(let i=0;i<map.length;i++){
-  if(!Number.isFinite(map[i])||(i&&map[i]<=map[i-1]))return false;
-  if(i&&Math.abs(map[i]-map[i-1]-step)<=step*.26)plausible++;
- }
- return plausible>=Math.ceil((map.length-1)*.80);
-}
 function applyBeatResult(result){
  pendingBeat=null;
  result=recallGridCorrection(result);
  const {bpmValue,meterValue,source,name,run,meterEstimated}=result;
- const untouched=result.bpmWas===tempoEdit&&result.meterWas===meterEdit&&result.originWas===originEdit;
- const heldAnchor=!!(result.instrumentalAuto&&gridPinned);
- const chosen=!heldAnchor&&untouched&&result.downbeat===true&&!result.gridReason
-  ?localLearnedGrid(result)??{at:result.origin,map:result.fullMap??result.map,zero:result.fullMap?(result.barBeatIndex??0):0,bpm:bpmValue,meter:meterValue}
-  :null;
- const verified=autoGridClock(chosen);
- if(verified){
-  commitActiveGrid(chosen);result.autoApplied=true;status('Grid detected and applied · Bar 1 at '+clockTime(chosen.at,3));
- }else if(heldAnchor&&bpmValue)status('Instrumental detected · pinned Bar 1 kept.');
- else if(result.gridReason)status(result.gridReason+' · current grid kept.');
- else if(chosen)status('Dub found a timing conflict · current grid kept. Open Compare Grids to review.');
- else if(bpmValue&&result.downbeat!==true)status('Current grid kept · Bar 1 needs a tap. Open Compare Grids to review.');
+ // Detection is advisory. Even a confident downbeat, or a remembered
+ // choice for the same audio, cannot move the active grid or its Bar 1.
  offerGrid(result);
- const timing=verified?' · Bar 1 applied at '+clockTime(beatAt(0),3)+' · Compare grids':heldAnchor?' · pinned Bar 1 kept · Compare grids':result.downbeat!==true?' · Bar 1 needs a tap · current grid kept · Compare grids':' · Bar 1 kept at '+clockTime(beatAt(0),3)+' · Compare grids';
- beatStatus(bpmValue?name+' · '+bpmValue+' BPM'+(source==='windows'||result.shortPulse?' estimated':'')+(source==='dub-original'?' · original file':source==='dub-clip-excerpt'?' · clip excerpt':'')+' · '+(meterValue?(meterValue+(meterEstimated?' estimated':'')):'meter unclear')+(result.recalled?' · your saved start recalled':'')+timing:name+' · tempo unclear; try a steady section of at least 6 seconds',bpmValue?'done':'unclear',run?'Analyze Again':'Analyze Beat');
+ const timing=' · Active grid unchanged · Bar 1 at '+clockTime(beatAt(0),3)+(gridOffer?' · Compare Grids':'');
+ beatStatus(bpmValue?name+' · '+bpmValue+' BPM'+(source==='windows'||result.shortPulse?' estimated':'')+(source==='dub-original'?' · original file':source==='dub-clip-excerpt'?' · clip excerpt':'')+' · '+(meterValue?(meterValue+(meterEstimated?' estimated':'')):'meter unclear')+(result.recalled?' · your saved start is available to review':'')+timing:name+' · tempo unclear; try a steady section of at least 6 seconds',bpmValue?'done':'unclear',run?'Analyze Again':'Analyze Beat');
+ if(result.gridReason)status(result.gridReason+' · current grid kept.');
  tickMetro();draw();
 }
 function candidateClock(at,values,step,count,zero=0){
@@ -2829,7 +2820,8 @@ $('reviewGrid').onclick=()=>{
  else if(gridOffer.suggestionMeasured&&!gridOffer.downbeat)items[0][1]='Grid phase (bar 1 unconfirmed)';
  for(const meter of ['3/4','4/4','6/8']){const option='meter-'+meter;if(resolveGridChoice(gridOffer,option))items.push([option,meter+(meter==='6/8'?' · compound pulse':' · keep beat spacing')]);}
  const s=$('gridChoice');s.replaceChildren(...items.map(([v,name])=>{const o=E('option');o.value=v;o.textContent=name;return o;}));
- s.value='0';gridCompareAnchor=null;
+ const remembered=localLearnedGrid(gridOffer)?.option;
+ s.value=items.some(([v])=>String(v)===remembered)?remembered:'0';gridCompareAnchor=null;
  $('gridReview').hidden=false;$('reviewGrid').setAttribute('aria-expanded','true');selectGridPreview();
 };
 $('gridChoice').onchange=selectGridPreview;
@@ -2917,7 +2909,7 @@ async function beatCheck(c,manual=false,instrumentalInput=null){
    $('analysis').title=[file.name,file.size+' bytes',(original?'Original file':excerpt?'Clip excerpt':'Recorded take'),r?.tempo_model||'Dub',r?.bpm==null?'Raw BPM unclear':'Raw BPM '+r.bpm,Number.isFinite(r?.gridAnalysisSeconds)?'Grid scanned '+clockTime(r.gridAnalysisSeconds):null,r?.modelCoverage?'Tempo/meter windows '+r.modelCoverage.read+'/'+r.modelCoverage.windows:null].filter(Boolean).join(' · ');
    lastDub={bpm:bpmValue,meter:meterValue,model:r?.tempo_model||'dub-original',feedbackId:Math.random().toString(36).slice(2)};
    beatBusy=false;setTimeout(nextCopy,0);const found={instrumentalAuto:!!instrumentalInput,shortPulse:r?.shortPulse===true,compareBeatIndex,identity,feedbackFile:original?file:null,shift,bpmValue,meterValue,origin,bpmWas,meterWas,originWas,map,fullMap,barBeatIndex,gridReason:grid?.uncertain?grid.reason:partial?'Only part of this clip was analyzed':null,name:original?file.name:name,run,suggested:suggested??current?.at??c.at,suggestionMeasured:suggested!==null,clockFit:grid?.clockFit??null,downbeat:!!grid?.downbeat,source:c.generatedAnalysisFile?'dub-all-trackouts':original?'dub-original':excerpt?'dub-clip-excerpt':'dub-recorded-take',meterEstimated:r?.experimental_preview?.confidence==='estimated'};
-   if(recording){pendingBeat=found;beatStatus(bpmValue?name+' · '+bpmValue+' BPM · applies when stopped':name+' · tempo unclear','done','Analyze Again');buttons();}
+   if(recording){pendingBeat=found;beatStatus(bpmValue?name+' · '+bpmValue+' BPM · ready to review after recording':name+' · tempo unclear','done','Analyze Again');buttons();}
    else applyBeatResult(found);
   };
   w.postMessage({ticket,file,sessionMeter:$('meter').value});
@@ -7436,6 +7428,9 @@ document.addEventListener('keydown',e=>{
   return;
  }
  if(!mod&&!e.altKey&&!e.shiftKey){
+  if(key.toLowerCase()==='p'&&viewerDock.hidden&&editOK()){
+   e.preventDefault();e.stopPropagation();if(!e.repeat)jumpEditCursorToNextClip();return;
+  }
   if(key.toLowerCase()==='w'&&viewerDock.hidden&&editOK()){
    e.preventDefault();e.stopPropagation();
    if(!e.repeat){
