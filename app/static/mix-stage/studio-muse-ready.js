@@ -659,13 +659,13 @@ function trimTrackAtCursor(side){
   (clips.size===1?'Clip':clips.size+' clips')+' trimmed to the edit cursor');
 }
 
-function splitClip(){
+function splitClip(hits=selectedClips(),cursor=liveEditPoint()){
  if(!editOK())return;
  // The renderer gives even sub-pixel audio a two-pixel clip target.
  // Near an edge, leave the take intact rather than manufacture that sliver.
- const time=liveEditPoint(),edgeTolerance=Math.min(.05,2/Math.max(1,px()));
+ const time=cursor,edgeTolerance=Math.min(.05,2/Math.max(1,px()));
  let nearEdge=false;
- const jobs=selectedClips().flatMap(({t,c})=>{
+ const jobs=hits.flatMap(({t,c})=>{
   const point=time-c.at,at=Math.round(point*c.buffer.sampleRate)/c.buffer.sampleRate,length=clipTime(c);
   if(at<=0||at>=length)return [];
   if(Math.min(at,length-at)<=edgeTolerance){nearEdge=true;return [];}
@@ -675,7 +675,7 @@ function splitClip(){
  edit(()=>{const ids=[];for(const {t,c,at,length} of jobs){
   const first={...c,length:at},second={...c,cid:++clipSequence,at:c.at+at,from:sourceTime(c)+at,length:length-at};
   t.clips.splice(t.clips.indexOf(c),1,first,second);ids.push(second.cid);
- }timelineTrackSelection=null;setSelection(ids);},jobs.length===1?'Clip split at the edit cursor':jobs.length+' clips split at the playhead');
+ }timelineTrackSelection=null;setSelection(ids);},jobs.length===1?'Clip split at the edit cursor':jobs.length+' clips split');
 }
 function copyClip(cut){
  const hits=selectedClips();if(!hits.length||!editOK())return;
@@ -6735,7 +6735,7 @@ function applyDubFinish(value){
 }
 $('finish').value=document.documentElement.dataset.finish==='pearl'?'pearl':'glass';
 $('finish').onchange=()=>applyDubFinish($('finish').value);
-$('addMarker').onclick=addSessionMarker;$('split').onclick=splitClip;$('copy').onclick=()=>copyClip(false);$('cut').onclick=()=>copyClip(true);$('paste').onclick=pasteClip;$('del').onclick=deleteClip;$('undo').onclick=()=>stepHistory(true);$('redo').onclick=()=>stepHistory(false);
+$('addMarker').onclick=addSessionMarker;$('split').onclick=()=>splitClip();$('copy').onclick=()=>copyClip(false);$('cut').onclick=()=>copyClip(true);$('paste').onclick=pasteClip;$('del').onclick=deleteClip;$('undo').onclick=()=>stepHistory(true);$('redo').onclick=()=>stepHistory(false);
 $('zoomOut').onclick=()=>zoomBy(-1);$('zoomIn').onclick=()=>zoomBy(1);$('zoomFit').onclick=()=>{
  stopTouchCoast();fitView=true;draw();
  const scroll=$('scroll');scroll.scrollLeft=0;
@@ -7225,7 +7225,7 @@ function selectDeskStrip(next){
  else if(rect.right>inset.right)deskScroll.scrollLeft+=rect.right-inset.right;
 }
 function handleTrackMixArrow(e){
- if(!viewerDock.hidden||e.metaKey===e.shiftKey||e.ctrlKey||e.altKey||e.defaultPrevented||
+ if(!viewerDock.hidden||!e.metaKey||e.shiftKey||e.ctrlKey||e.altKey||e.defaultPrevented||
     e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
  const pan=deskArrowDirection(e.key),level=['ArrowUp','Up','UIKeyInputUpArrow'].includes(e.key)?.5:
   ['ArrowDown','Down','UIKeyInputDownArrow'].includes(e.key)?-.5:0;
@@ -7439,6 +7439,16 @@ document.addEventListener('keydown',e=>{
   return;
  }
  if(!mod&&!e.altKey&&!e.shiftKey){
+  if(key.toLowerCase()==='w'&&viewerDock.hidden&&editOK()){
+   e.preventDefault();e.stopPropagation();
+   if(!e.repeat){
+    const selected=tracks.filter(t=>stripIsSelected(t.id));
+    if(selected.length===1&&editCursor!==null){
+     const track=selected[0];splitClip(track.clips.map(c=>({t:track,c})),editCursor);
+    }else status('Select one track and put the edit cursor inside a clip.');
+   }
+   return;
+  }
   const trimKey=key.toLowerCase()==='a'?'start':key.toLowerCase()==='d'?'end':'';
   if(trimKey&&viewerDock.hidden&&editOK()){
    e.preventDefault();e.stopPropagation();if(!e.repeat)trimTrackAtCursor(trimKey);return;
