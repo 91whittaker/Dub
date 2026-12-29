@@ -804,6 +804,14 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
  height:100%;min-height:0;display:flex;flex-direction:column;
 }
 #audioViewer[data-fit-hosted] .dv-stage > :not(canvas){flex:0 0 auto}
+/* Flat Surface reveals the palette key without shifting the common 3D plot. */
+#audioViewer[data-fit-hosted="depth-surface"] .dv-stage-meter{--dub-spectrum-legend-space:0px}
+#audioViewer[data-fit-hosted="depth-surface"] .dv-stage{position:relative}
+#audioViewer[data-fit-hosted="depth-surface"] #dubRegionLegend:not([hidden]){
+ position:absolute;inset:0 0 auto;z-index:5;box-sizing:border-box;
+ pointer-events:none;margin:0;
+}
+
 #audioViewer[data-fit-hosted] .dv-stage #dubViewerCanvas{
  flex:1 1 0;min-height:0;height:0;
 }
