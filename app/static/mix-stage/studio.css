@@ -493,6 +493,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,.file:focus-within
 .track-format-tag{align-self:center;font:9px ui-monospace,monospace;color:var(--muted);letter-spacing:.025em}
 .track[data-track-strip]:is(.aux-track-header,.masterrow){cursor:default;touch-action:pan-y}
 
+#tracks{position:relative}
+#tracks::after{content:'';position:absolute;top:0;bottom:0;left:var(--marker-guide-gutter,var(--col));width:var(--marker-guide-width,0px);background-image:var(--marker-guides,none);z-index:6;pointer-events:none}
+.master-track-row>.masterLane{position:relative}
 #scroll[data-playhead-offscreen] .head{visibility:hidden}
 
 #scroll .lane[data-track]{touch-action:none}
