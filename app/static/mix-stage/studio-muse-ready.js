@@ -2457,11 +2457,7 @@ function transportPause(){if(!running||recording)return;stopTouchCoast();stop();
 function transportStop(){
  releaseShiftEdit();shiftEditHoldView=false;
  const take=recording,takeStart=take?.at;
- if(take&&saving){
-  if(take.retryRequested){take.retryRequested=false;status('Finishing the take without restarting…');}
-  return;
- }
- if(take)take.retryRequested=true;
+ if(take&&saving)return;
  stopTouchCoast();stop();
  if(Number.isFinite(takeStart)){loc(takeStart);revealScrubTime(takeStart);}
  else{loc(0);$('scroll').scrollLeft=0;status('Stopped · returned to start.');}
