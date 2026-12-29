@@ -741,6 +741,19 @@ function stepHistory(back){
  const src=back?undoStack:redoStack,dest=back?redoStack:undoStack;
  if(!editOK()||!src.length)return;
  const prior=src.at(-1);
+ if(prior.patchRoute){
+  const {source,index,value}=prior.patchRoute,rows=routingData(),target=rows.find(t=>String(t.id)===String(value));
+  if(!rows.includes(source)||(index!==null&&!source.sends?.[index])){status('That patch point is no longer available.');return;}
+  if(index===null?value!=='none'&&(!target||!deskCableCanMove({source,index},target,rows)):
+      value!==''&&(!target||!deskCableCanMove({source,index},target,rows))){
+   status('That route is unavailable or would cause feedback.');return;
+  }
+  src.pop();dest.push({patchRoute:{source,index,value:deskRouteValue(source,index)}});
+  setDeskRouteValue(source,index,value);clearDeskPatchGesture();selectDeskCable(null);
+  syncRouting();draw();scheduleLocalRecovery();if($('mixerDialog').open)renderMixer();
+  status((back?'Undid ':'Redid ')+source.name+(index===null?' output patch.':' Send '+String.fromCharCode(65+index)+' patch.'));
+  return;
+ }
  if(prior.markers){
   src.pop();dest.push(markerSnapshot());timelineMarkers=normalizeSessionMarkers(prior.markers);
   refreshSessionMarkers();status(back?'Marker edit undone.':'Marker edit redone.');return;
@@ -3459,14 +3472,40 @@ function deskSelectedConnection(){
  }
  return null;
 }
+function chooseOutgoingDeskCable(source,connections,focus){
+ const d=E('dialog','aux-name-dialog desk-unplug-dialog'),title=E('h2'),choices=E('div','desk-unplug-choices');
+ title.textContent='Disconnect from '+source.name;title.id='outgoing-cable-title';d.setAttribute('aria-labelledby',title.id);
+ for(const c of connections){
+  const label=(c.index===null?'Output':'Send '+String.fromCharCode(65+c.index))+' → '+outputChannelName(c.destination);
+  choices.append(control(label,'Disconnect '+label,()=>{d.close();unplugDeskEnd(c,c.destination);}));
+ }
+ const cancel=control('Cancel','Keep cables connected',()=>d.close());
+ choices.append(cancel);d.append(title,choices);
+ d.addEventListener('close',()=>{d.remove();if(focus?.isConnected)focus.focus({preventScroll:true});else if(deskScroll.isConnected)deskScroll.focus({preventScroll:true});},{once:true});
+ document.body.append(d);d.showModal();cancel.focus({preventScroll:true});
+}
 function handleDeskCableKey(e){
- if(!deskSelectedCableId||!['Delete','Backspace','Escape'].includes(e.key)||e.defaultPrevented||e.isComposing||
+ if(!['Delete','Backspace','Escape'].includes(e.key)||e.defaultPrevented||e.isComposing||
     e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!deskArrowAvailable()||
     e.target?.closest?.('input,textarea,select,[contenteditable],[role=slider],.plugin-window'))return false;
+ if(e.key==='Escape'&&!deskSelectedCableId)return false;
+ const cable=deskSelectedConnection();
+ let source,connections=[];
+ if(!cable&&e.key!=='Escape'&&e.key==='Delete'){
+  const selected=routingData().filter(t=>['track','aux'].includes(t.kind)&&stripIsSelected(t.id));
+  if(selected.length!==1)return false;
+  source=selected[0];
+  connections=[deskOutletConnection(source,null),...source.sends.map((_,i)=>deskOutletConnection(source,i))].filter(Boolean);
+  if(!connections.length)return false;
+ }else if(!deskSelectedCableId)return false;
  e.preventDefault();e.stopPropagation();
- const selected=deskSelectedConnection();
- selectDeskCable(null);
- if(e.key!=='Escape'&&selected)unplugDeskEnd(selected,selected.destination);
+ if(e.repeat)return true;
+ if(deskSelectedCableId)selectDeskCable(null);
+ if(e.key!=='Escape'){
+  const only=cable??(connections.length===1?connections[0]:null);
+  if(only)unplugDeskEnd(only,only.destination);
+  else if(source&&connections.length>1)chooseOutgoingDeskCable(source,connections,document.activeElement);
+ }
  return true;
 }
 deskScroll.addEventListener('pointerdown',e=>{
@@ -3612,10 +3651,26 @@ function trackOutputChoices(t){
  const strips=routingData();
  return [['main',outputChannelName(mainStrip)],...buses.map(b=>[String(b.id),b.name]),...tracks.filter(d=>canRouteTrackOutput(t.id,d.id,strips)).map(d=>[String(d.id),d.name]),['none','No Output']];
 }
+function deskRouteValue(source,index){
+ return index===null?(source.output||'main'):(source.sends[index]?.target||'');
+}
+function setDeskRouteValue(source,index,value){
+ if(index===null)source.output=value;
+ else source.sends[index].target=value;
+}
+function rememberDeskRoute(source,index,value){
+ const before=deskRouteValue(source,index);
+ if(String(before)===String(value))return;
+ pushEditHistory({patchRoute:{source,index,value:before}});
+ setDeskRouteValue(source,index,value);
+}
+function clearDeskPatchGesture(){
+ consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;
+}
 function setTrackOutput(t,value){
  if(!editOK()||!routingData().includes(t))return false;
  if(value==='none'){
-  t.output='none';consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;
+  rememberDeskRoute(t,null,'none');clearDeskPatchGesture();
   syncRouting();draw();scheduleLocalRecovery();status(t.name+' · No Output (sends still active)');return true;
  }
  return patchConsoleOutput(t,value);
@@ -3627,7 +3682,7 @@ function patchConsoleOutput(t,dest){
  if(target.kind==='aux'){status('Use a Send jack to patch into an Aux Return.');return false;}
  if(target.kind==='track'){if(!canRouteTrackOutput(t.id,dest,routingData())){showPatchFeedback(dest);return false;}}
  else if(dest!=='main'&&target.kind!=='bus')return false;
- t.output=dest;consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;syncRouting();draw();scheduleLocalRecovery();
+ rememberDeskRoute(t,null,dest);clearDeskPatchGesture();syncRouting();draw();scheduleLocalRecovery();
  status(t.name+' OUT → '+outputChannelName(target));return true;
 }
 let deskDragScroll=0;
@@ -3648,7 +3703,7 @@ function patchArmedConsoleInput(t,dest,index=consolePatchIndex){
  if(!slot||!routingData().includes(t)||!['track','aux'].includes(t.kind)||!editOK())return false;
  if(!aux){status('Drop a send on an Aux Return input.');return false;}
  if(!canRouteAuxSend(t.id,aux.id,routingData())){showPatchFeedback(aux.id);return false;}
- slot.target=aux.id;selectedDeskSend.set(t.id,index);consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;
+ rememberDeskRoute(t,index,aux.id);selectedDeskSend.set(t.id,index);clearDeskPatchGesture();
  syncRouting();draw();scheduleLocalRecovery();status(t.name+' Send '+String.fromCharCode(65+index)+' → '+aux.name);return true;
 }
 function locateConsoleDrop(x,y,pointerType){
@@ -3730,7 +3785,7 @@ function unplugDeskEnd(connection,destination){
  if(index===null)return String(source.output||'main')===String(destination.id)&&setTrackOutput(source,'none');
  const send=source.sends?.[index];
  if(!send||send.target===''||String(send.target)!==String(destination.id))return false;
- send.target='';consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;
+ rememberDeskRoute(source,index,'');clearDeskPatchGesture();
  syncRouting();draw();scheduleLocalRecovery();status(source.name+' Send '+String.fromCharCode(65+index)+' unplugged');return true;
 }
 function chooseDeskCable(connections,destination,focus,target=null){
@@ -3974,7 +4029,7 @@ function renderMixerConsole(){
     slot.onchange=()=>{
      if(!editOK()){slot.value=t.sends[i]?.target||'';return;}
      if(!slot.value){
-      t.sends[i].target='';syncRouting();draw();scheduleLocalRecovery();return;
+      rememberDeskRoute(t,i,'');syncRouting();draw();scheduleLocalRecovery();return;
      }
      if(slot.value===NEW_AUX){
       slot.value=t.sends[i]?.target||'';
@@ -5960,12 +6015,13 @@ function nameAuxReturn(confirmed,titleText='New Aux Return'){
 function sendChoices(t){return [['','Off'],...auxes.filter(a=>canRouteAuxSend(t.id,a.id,routingData())).map(a=>[a.id,a.name]),...(auxes.length<SLOT_COUNT?[[NEW_AUX,'+ New Aux Return…']]:[])];}
 function sendDestination(t,slot,label,updated){
  return routingSelectField(label,slot.target,sendChoices(t),(id,select)=>{
+  const index=t.sends.indexOf(slot);if(index<0||!editOK()){select.value=slot.target;return;}
   if(id===NEW_AUX){
    select.value=slot.target;
-   nameAuxReturn(aux=>{slot.target=aux.id;updated();status('Send loaded · '+aux.name);});
+   nameAuxReturn(aux=>{rememberDeskRoute(t,index,aux.id);updated();status('Send loaded · '+aux.name);});
   }else{
    if(id&&!canRouteAuxSend(t.id,id,routingData())){select.value=slot.target;showPatchFeedback(id);return;}
-   slot.target=id;updated();
+   rememberDeskRoute(t,index,id);updated();
    if(id)status('Send loaded · '+(auxes.find(a=>a.id===id)?.name||'Aux return'));
   }
  });
