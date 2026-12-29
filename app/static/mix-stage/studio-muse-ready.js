@@ -111,7 +111,7 @@ function timelineClipIntent(kind,dx,dy,elapsed){
 }
 let playGeneration=0,tailUntil=0,ringingTail=false;
 let activePrecisionDismiss=null,activePrecisionStrip=null,precisionOverviewPending=false,precisionRecoveryPending=false,precisionSpecFramePending=null,precisionSpecPaintPending=false;
-let tracks=[], instrumentalTrackId=1, active=0, audio, master, monoNode, analyserL, analyserR, mic, worklet, running=false, recording=null, saving=false, origin=0, offset=0, scheduled=new Map(), nodes=new Map(), snap=true, id=0, outlines=[], headBars=[];
+let tracks=[], instrumentalTrackId=1, active=0, audio, master, monoNode, analyserL, analyserR, mic, worklet, running=false, recording=null, saving=false, origin=0, offset=0, scheduled=new Map(), nodes=new Map(), snap=true, id=0, outlines=[];
 let rulerMode='bars';try{if(localStorage.getItem('mix-stage-ruler')==='time')rulerMode='time'}catch{}
 let timelineClockFormat=DEFAULT_CLOCK_FORMAT;
 try{timelineClockFormat=validClockFormat(localStorage.getItem('mix-stage-time-format'));}catch{}
@@ -891,7 +891,7 @@ function zoomBy(dir){stopTouchCoast();const sc=$('scroll'),width=trackWidth(),ol
  const current=oldPx*bar(),next=dir>0?zoomStops.find(v=>v>current+.001):zoomStops.findLast(v=>v<current-.001);
  fitView=false;$('zoom').value=next??(dir>0?zoomStops.at(-1):zoomStops[0]);draw();sc.scrollLeft=Math.max(0,pivot*px()-screen)}
 const timeX=(p,z)=>p*z;
-let waveItems=[],waveFrame=0,transportScale=0,transportTrackWidth=0,transportX=0,beatCells=[],lastBeat=-1;
+let waveItems=[],waveFrame=0,transportScale=0,transportTrackWidth=0,transportX=0,transportTime=0,beatCells=[],lastBeat=-1;
 const masterSpecCanvas=$('masterSpecCanvas'),masterSpecSeek=$('masterSpecSeek'),masterSpecZoom=$('masterSpecZoom');
 const masterSpectrogram=createMasterSpectrogram(),liveMasterSpectrogram=createMasterSpectrogram(),metronome=makeMetronome();
 const liveSpecWidth=92,liveSpecRows=128,liveSpecPixels=new Uint16Array(liveSpecWidth*liveSpecRows);
@@ -1440,7 +1440,7 @@ function setEditCursor(at,announce=true,snapToGrid=true){
  return editCursor;
 }
 function appendTimelineHeads(container){
- const h=E('div','head');h.setAttribute('aria-hidden','true');container.append(h);headBars.push(h);appendEditMarker(container);
+ const h=E('div','head');h.setAttribute('aria-hidden','true');container.append(h);appendEditMarker(container);
 }
 function appendEditMarker(container){
  const marker=E('div','edit-cursor');marker.setAttribute('aria-hidden','true');container.append(marker);
@@ -1770,11 +1770,11 @@ $('markerColor').addEventListener('input',e=>$('markerEditor').style.setProperty
 $('markerClose').onclick=()=>$('markerEditor').close();
 $('markerEditor').addEventListener('close',()=>{editingMarker=null;});
 function paintZoomRuler(w,grid,tracing){
- const ticks=$('ticks');ticks.style.cssText='width:'+w+'px;position:relative';ticks.replaceChildren();headBars=[];
+ const ticks=$('ticks');ticks.style.cssText='width:'+w+'px;position:relative';ticks.replaceChildren();
  ticks.dataset.barOneSeconds=String(beatAt(0));ticks.setAttribute('aria-label',rulerMode==='time'?(CLOCK_FORMATS[timelineClockFormat]?'Timeline ruler in timecode at '+CLOCK_FORMATS[timelineClockFormat]+' frames per second':timelineClockFormat==='seconds'?'Timeline ruler in decimal seconds':'Timeline ruler in minutes and seconds'):'Timeline ruler in bars and beats');ticks.style.borderTop='1px solid var(--border)';
  const marks=E('div');marks.dataset.timelineMarks='';marks.style.cssText='position:absolute;inset:0;pointer-events:none';ticks.append(marks);
  paintVisibleRulerMarks(w,grid,tracing,marks);
- const h=E('div','head');ticks.append(h);headBars.push(h);appendEditMarker(ticks);paintSessionMarkerFlags();paintBeatTapPreview();paintLoopRange();
+ appendTimelineHeads(ticks);paintSessionMarkerFlags();paintBeatTapPreview();paintLoopRange();
 }
 let rulerMarksWindow=null;
 function paintVisibleRulerMarks(w,grid,tracing,marks=$('ticks').querySelector('[data-timeline-marks]')){
@@ -1794,6 +1794,7 @@ function paintVisibleRulerMarks(w,grid,tracing,marks=$('ticks').querySelector('[
 }
 function relayoutTimelineZoom(transient=false){
  transportScale=px();transportTrackWidth=trackWidth();
+ setPlayheadX(transportTime);
  const grid=gridSpec(),w=timelineWidth(transportScale),[lo,hi]=timelineGridRange(w),tracing=mapped()||gridPinned;
  const lines=tracing?linesFor(hi,lo):null,preview=gridPreview?makeCandidateLines(gridPreview.clock,hi,lo):null;
  const step=transportScale,barW=grid.major*step;
@@ -2242,7 +2243,7 @@ function paintTransport(frame=performance.now(),now=performance.now()){
  const barLabel=String(barNumber).padStart(3,'0');
  const txt=rulerMode==='time'?elapsed:pre?'PRE · '+elapsed:barLabel+'.'+(index+1)+' · '+elapsed;
  if($('clock').textContent!==txt)$('clock').textContent=txt;
- transportX=t*transportScale;
+ setPlayheadX(t);
  if(!viewerDock.hidden){return;}
  const sc=$('scroll');
  if(shiftEditAnchor!==null&&scrubPreview!==undefined)releaseShiftEdit();
@@ -2259,9 +2260,13 @@ function paintTransport(frame=performance.now(),now=performance.now()){
   }
  }else if(specScrub?.moved||arrowScrub?.position!==undefined)revealScrubTime(t);
  clipPlayhead(sc);
- const transform='translate3d('+transportX.toFixed(3)+'px,0,0)';
- for(const line of headBars)if(line.style.transform!==transform)line.style.transform=transform;
  paintMasterSpecPlayhead(t);
+}
+function setPlayheadX(time){
+ transportTime=time;transportX=time*transportScale;
+ // The ruler is rebuilt during zoom and horizontal virtualisation. It and
+ // every lane inherit the same coordinate rather than tracking separate nodes.
+ $('scroll').style.setProperty('--playhead-x',transportX.toFixed(3)+'px');
 }
 function revealScrubTime(time){
  const sc=$('scroll'),width=sc.clientWidth-transportTrackWidth,x=time*transportScale;
