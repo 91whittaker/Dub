@@ -359,6 +359,34 @@ function applyGroupedClipMove(plan,converted=new Map()){
  for(const {t,c} of plan){const i=t.clips.indexOf(c);if(i>=0)t.clips.splice(i,1);}
  for(const item of plan){const {target,c,at}=item;target.clips.push({...c,buffer:converted.get(item)??c.buffer,at:Math.max(0,at)});}
 }
+function nudgeSelectedClips(dx,dy){
+ // Row selection alone must not accidentally move every clip on a track.
+ if(timelineTrackSelection||!clipDragOK())return false;
+ const leader=selectClip(),hits=selectedClips();
+ if(!leader||!hits.length)return false;
+ const rows=orderedTimelineRows().filter(t=>t.kind==='track');
+ const grid=indexAt(leader.c.at);
+ const delta=dx?(snap?beatAt(grid+dx)-leader.c.at:dx*beat()):0;
+ const jobs=hits.map(({t,c})=>({t,c,source:t,from:t.midiInstrument,
+  target:dy?rows[rows.indexOf(t)+dy]:t,at:c.at+delta}));
+ if(jobs.some(j=>!j.target||(j.target.format==='midi')!==!!j.c.midi||j.at< -1e-7||j.at+clipTime(j.c)>86400)){
+  status(dy?'No compatible track in that direction for this selection.':'The selection cannot move farther in that direction.');
+  return true;
+ }
+ const head=jobs.find(j=>j.c===leader.c),ids=[clipId(leader.c),...hits.filter(h=>h.c!==leader.c).map(h=>clipId(h.c))];
+ midiMoveBuffers(jobs,converted=>{
+  edit(()=>{
+   applyGroupedClipMove(jobs,converted);active=head.target.id;stripOverride=null;timelineTrackSelection=null;
+   setSelection(ids);
+  },jobs.length===1?'Moved '+head.c.name:jobs.length+' clips moved together');
+  const row=$('track-'+head.target.id);
+  if(row){
+   revealTimelineRow(row,false);revealEditCursorIfNeeded(head.at);
+   row.querySelector('[data-clip-id="'+ids[0]+'"]')?.focus({preventScroll:true});
+  }
+ });
+ return true;
+}
 function removeSelectedClips(hits){
  const byTrack=new Map();
  for(const {t,c} of hits){if(!byTrack.has(t))byTrack.set(t,new Set());byTrack.get(t).add(c);}
@@ -7837,6 +7865,10 @@ document.addEventListener('keydown',e=>{
   return;
  }
  if(!mod&&!e.altKey&&!e.shiftKey){
+  const clipMove=({'p':[0,-1],';':[0,1],'l':[-1,0],"'":[1,0]})[key.toLowerCase()];
+  if(clipMove&&viewerDock.hidden&&editOK()&&!e.repeat&&nudgeSelectedClips(...clipMove)){
+   e.preventDefault();e.stopPropagation();return;
+  }
   if(key.toLowerCase()==='w'&&viewerDock.hidden&&editOK()){
    e.preventDefault();e.stopPropagation();
    if(!e.repeat){
