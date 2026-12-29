@@ -3416,12 +3416,12 @@ function paintConsolePatch(){
  for(const {t,patch,sendButtons,jack} of consoleControls.values()){
   if(jack){
    if(t.kind==='track'){
-    const input=printInput(t);
+    const input=printInput(t),sourceNames=input.kind==='route'?input.sources.map(s=>s.name).join(' + '):'';
     const tag=jack.parentElement?.querySelector('span');
-    const info='Input: '+(t.format==='midi'?'MIDI clip':input.kind==='route'?input.sources.map(s=>s.name).join(' + '):'Mic');
-    const caption=t.format==='midi'?'MIDI IN':input.kind==='route'?'IN · '+input.label:'IN';
+    const info='Input: '+(t.format==='midi'?'MIDI clip':sourceNames||'Mic');
+    const caption=t.format==='midi'?'MIDI IN':sourceNames||'IN';
     if(tag&&input.kind==='route')tag.style.cssText='max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';else if(tag)tag.style.cssText='';
-    if(tag&&tag.textContent!==caption)tag.textContent=caption;
+    if(tag&&tag.textContent!==caption){tag.textContent=caption;tag.title=caption;}
     if(jack.title!==info)jack.title=info;
    }
    jack.classList.toggle('desk-send-target',consolePatchIndex!==null&&t.kind==='aux'&&canRouteAuxSend(consolePatchSource,t,strips));
@@ -3552,17 +3552,29 @@ function unplugDeskEnd(connection,destination){
  send.target='';consolePatchSource=null;consolePatchIndex=null;consoleDragPoint=null;
  syncRouting();draw();scheduleLocalRecovery();status(source.name+' Send '+String.fromCharCode(65+index)+' unplugged');return true;
 }
-function chooseDeskUnplug(connections,destination,focus){
+function chooseDeskCable(connections,destination,focus,target=null){
  const d=E('dialog','aux-name-dialog desk-unplug-dialog'),title=E('h2'),p=E('p'),choices=E('div','desk-unplug-choices');
- title.textContent='Unplug from '+destination.name;title.id='desk-unplug-title';d.setAttribute('aria-labelledby',title.id);
- p.textContent='Choose the cable to disconnect.';
+ title.textContent=target?'Move cable to '+target.name:'Unplug from '+destination.name;
+ title.id='desk-unplug-title';d.setAttribute('aria-labelledby',title.id);
+ p.textContent=target?'Choose the cable to move.':'Choose the cable to disconnect.';
  for(const c of connections){
   const label=c.source.name+(c.index===null?' · Output':' · Send '+String.fromCharCode(65+c.index));
-  choices.append(control(label,'Unplug '+label,()=>{d.close();unplugDeskEnd(c,destination);}));
+  choices.append(control(label,(target?'Move ':'Unplug ')+label,()=>{d.close();if(target)repatchDeskEnd(c,destination,target);else unplugDeskEnd(c,destination);}));
  }
  const cancel=control('Cancel','Keep cables connected',()=>d.close());choices.append(cancel);d.append(title,p,choices);
  d.addEventListener('close',()=>{d.remove();if(focus.isConnected)focus.focus({preventScroll:true});},{once:true});
  document.body.append(d);d.showModal();cancel.focus({preventScroll:true});
+}
+function deskCableCanMove(connection,target,strips=routingData()){
+ const {source,index}=connection;
+ if(!strips.includes(source)||!strips.includes(target))return false;
+ if(index!==null)return target.kind==='aux'&&canRouteAuxSend(source.id,target.id,strips);
+ return target.id==='main'||target.kind==='bus'||target.kind==='track'&&canRouteTrackOutput(source.id,target.id,strips);
+}
+function repatchDeskEnd(connection,destination,target){
+ const current=deskInputConnections(destination).some(c=>c.source===connection.source&&c.index===connection.index);
+ if(!current||!editOK()||!deskCableCanMove(connection,target))return false;
+ return patchArmedConsoleInput(connection.source,target.id,connection.index);
 }
 function wireDeskInputUnplug(plug,destination){
  let held=null,swallow=false;
@@ -3594,10 +3606,19 @@ function wireDeskInputUnplug(plug,destination){
   swallow=true;if(p.svg)p.svg.style.visibility='';
   consoleDragPoint=null;consolePatchSource=null;consolePatchIndex=null;paintConsolePatch();
   if(!commit||Math.hypot(e.clientX-p.x,e.clientY-p.y)<18)return;
-  // Dropping back on any input leaves routing alone; only pulling clear unplugs.
-  if(locateConsoleDrop(e.clientX,e.clientY,e.pointerType)!=null)return;
+  const targetId=locateConsoleDrop(e.clientX,e.clientY,e.pointerType);
+  if(targetId!=null){
+   if(String(destination.id)===String(targetId))return;
+   const strips=routingData(),target=strips.find(t=>String(t.id)===String(targetId));
+   if(!target)return;
+   const compatible=p.connections.filter(c=>deskCableCanMove(c,target,strips));
+   if(!compatible.length){status('Incompatible jack · cable stayed connected');return;}
+   if(compatible.length===1)repatchDeskEnd(compatible[0],destination,target);
+   else chooseDeskCable(compatible,destination,plug,target);
+   return;
+  }
   if(p.connections.length===1)unplugDeskEnd(p.connections[0],destination);
-  else chooseDeskUnplug(p.connections,destination,plug);
+  else chooseDeskCable(p.connections,destination,plug);
  };
  plug.addEventListener('pointerup',e=>end(e,true));
  plug.addEventListener('pointercancel',e=>end(e,false));
