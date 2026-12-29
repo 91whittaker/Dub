@@ -34,7 +34,7 @@ import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationT
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,DELAY_DEFAULT_DIVISION} from './routing-build407.js?v=room-size-model';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=live-limiter-ceiling';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-pro-oneside1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -6005,11 +6005,23 @@ function positionInsertMenu(){
  if(!fly)return;const root=$('insertFlyout'),anchor=fly.anchor;if(!anchor.isConnected){closeInsertMenu(false);return}
  const r=anchor.getBoundingClientRect(),viewW=document.documentElement.clientWidth,viewH=document.documentElement.clientHeight;
  const panelTop=anchor.closest('dialog[open],#dubViewDock')?7:Math.max(7,document.querySelector('.command-bar').getBoundingClientRect().bottom+5);
- root.style.maxHeight=Math.max(70,viewH-panelTop-7)+'px';
- const w=root.offsetWidth,h=root.offsetHeight;
- const x=Math.max(7,Math.min(r.left,viewW-w-7));
- const y=r.bottom+5+h<=viewH-7?r.bottom+5:Math.max(panelTop,Math.min(r.top-h-5,viewH-h-7));
- root.style.left=x+'px';root.style.top=y+'px';
+ const edge=7,available=Math.max(1,viewH-panelTop-edge);
+ // Anchor an insert picker once per opening, not per category. The larger
+ // pane can grow or scroll inside that anchor without moving the menu.
+ if(!fly.menuOrigin||fly.menuOrigin.viewW!==viewW||fly.menuOrigin.viewH!==viewH){
+  root.style.maxHeight=available+'px';
+  const w=root.offsetWidth,h=root.offsetHeight;
+  const paneSplit=fly.kind!=='route'&&!matchMedia('(max-width:530px)').matches;
+  const reserve=paneSplit?Math.min(viewW-2*edge,Math.max(w,305)):w;
+  const left=Math.max(edge,Math.min(r.left,viewW-reserve-edge));
+  const top=r.bottom+5+h<=viewH-edge?r.bottom+5:Math.max(panelTop,Math.min(r.top-h-5,viewH-h-edge));
+  fly.menuOrigin={left,top,anchorX:r.left,anchorY:r.top,viewW,viewH,reserve};
+ }
+ const o=fly.menuOrigin;
+ const left=Math.max(edge,Math.min(o.left+r.left-o.anchorX,viewW-o.reserve-edge));
+ const top=Math.max(panelTop,Math.min(o.top+r.top-o.anchorY,viewH-edge-44));
+ root.style.left=left+'px';root.style.top=top+'px';
+ root.style.maxHeight=Math.max(1,viewH-top-edge)+'px';
 }
 function renderInsertMenu(){
  const {track,i,category}=fly,root=$('insertFlyout'),f=track.fx[i],cat=effectCatalog[category];

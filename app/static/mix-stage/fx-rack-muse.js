@@ -746,7 +746,7 @@ function drawLimiterViews(now){
    const pad=Math.ceil(Math.max(12,stride*150));
    if(layer.width!==w+pad*2||layer.height!==h){layer.width=w+pad*2;layer.height=h;}
    const bc=layer.getContext('2d');bc.clearRect(0,0,layer.width,h);
-   paintLimiterTrace(bc,v.waveHistory,ink,left+pad,right+pad,top,bottom,d);
+   paintLimiterTrace(bc,v.waveHistory,ink,left+pad,right+pad,top,bottom,d,frame.oneSided);
    v.limiterCache={viewKey,layer,pad,last,builtAt:now};
    canvas.dataset.traceBins=String(v.waveHistory.length);
    canvas.dataset.limitedBins=String(v.waveHistory.reduce((n,p)=>n+(p[1]-p[3]>.0001||p[2]-p[4]>.0001?1:0),0));
@@ -758,10 +758,11 @@ function drawLimiterViews(now){
  }
  if(active)queueLimiterDraw();
 }
-function dynamicsDisplay(E,source,f,q,suppressIdle=false){
+function dynamicsDisplay(E,source,f,q,suppressIdle=false,pro=false){
  const box=E('section','fx-display fx-dynamics'),canvas=E('canvas','fx-dynamics-canvas'),legend=E('div','fx-dynamics-legend');
- const status=E('strong'),level=E('output'),reduction=E('output'),gate=f.type==='gate';
- canvas.setAttribute('role','img');canvas.setAttribute('aria-label',gate?'Live gate input and output with threshold guide':'Live limiter waveform before and after limiting');
+ const status=E('strong'),level=E('output'),reduction=E('output'),gate=f.type==='gate',oneSided=pro&&!gate;
+ canvas.setAttribute('role','img');canvas.setAttribute('aria-label',gate?'Live gate input and output with threshold guide':oneSided?'One-sided limiter waveform before and after limiting, with output ceiling line':'Live limiter waveform before and after limiting');
+ if(oneSided)canvas.dataset.waveformMode='one-sided';
  level.setAttribute('aria-label',gate?'Gate output peak':'Limiter output peak');reduction.setAttribute('aria-label','Measured attenuation');
  const key=E('small','fx-dynamics-key');
  if(gate)key.textContent='Blue: input · Gold: output · Dashed: threshold';
@@ -790,7 +791,7 @@ function dynamicsDisplay(E,source,f,q,suppressIdle=false){
   legend.append(status,level,reduction);box.append(canvas,legend);
  }
  box.append(key);if(reductionMeter)box.append(reductionMeter);
- dynamicsViews.add({box,canvas,status,level,reduction,reductionMeter,peakTick,suppressIdle,heldGR:0,grHoldUntil:0,source,f,q,gate,history:[],waveHistory:[],waveTime:null});
+ dynamicsViews.add({box,canvas,status,level,reduction,reductionMeter,peakTick,suppressIdle,oneSided,heldGR:0,grHoldUntil:0,source,f,q,gate,history:[],waveHistory:[],waveTime:null});
  if(!dynamicsFrame)dynamicsFrame=setTimeout(tickDynamics,gate?50:0);
  return box;
 }
@@ -818,7 +819,7 @@ function tickDynamics(){
   const input=effect?.readStockSignal?db(measured?.input):v.input?peakDb(v.input.meters,-96):null;
   const output=effect?.readStockSignal?db(measured?.output):v.output?peakDb(v.output.meters,-96):null;
   const n=effect?.readReduction?.(),gr=Number.isFinite(n)?Math.max(0,n):null,open=effect?.readGateOpen?.();
-  const pearl=document.documentElement.dataset.finish==='pearl',cutoff=gate?null:cutoffChartStyle(true);
+  const pearl=document.documentElement.dataset.finish==='pearl',cutoff=gate?null:cutoffChartStyle(v.oneSided?pearl:true);
   const ink=cutoff?{...cutoff,reducedFill:pearl?'#66666648':'#b8b8b84d'}:null;
   if(!gate&&v.palettePearl!==pearl){
    v.palettePearl=pearl;
@@ -854,7 +855,7 @@ function tickDynamics(){
   const d=Math.min(2,devicePixelRatio||1),w=Math.round(canvas.clientWidth*d),h=Math.round(canvas.clientHeight*d);
   if(!w||!h)continue;
   if(!gate){
-   v.limiterFrame={w,h,ink,pearl,left:10*d,right:w-7*d,top:11*d,bottom:h-9*d,d,ceiling:threshold,live:!!curr,gr:gr??0};
+   v.limiterFrame={w,h,ink,pearl,left:10*d,right:w-7*d,top:11*d,bottom:h-9*d,d,ceiling:threshold,oneSided:v.oneSided,live:!!curr,gr:gr??0};
    queueLimiterDraw();
    continue;
   }
@@ -885,18 +886,21 @@ function paintLimiterGrid(c,ink,left,right,top,bottom,d){
  c.textAlign='left';
 }
 function limiterHeight(a,half){return half*Math.max(0,Math.min(1,(20*Math.log10(Math.max(.001,a))+60)/84));}
-function paintLimiterCeiling(c,{ink,pearl,left,right,top,bottom,d,ceiling},live){
+function paintLimiterCeiling(c,{ink,pearl,left,right,top,bottom,d,ceiling,oneSided},live){
  if(!Number.isFinite(ceiling)||right<=left||bottom<=top)return;
- const half=(bottom-top)/2,y=top+half-limiterHeight(10**(ceiling/20),half);
+ const span=oneSided?bottom-top:(bottom-top)/2,y=top+span-limiterHeight(10**(ceiling/20),span);
  const activeInk='#006c63';
- c.save();c.strokeStyle=live?activeInk:ink.guide;c.lineWidth=(live?1.7:1)*d;
- c.globalAlpha=live?1:.62;c.setLineDash(live?[]:[4*d,3*d]);
+ c.save();c.strokeStyle=oneSided?ink.guide:live?activeInk:ink.guide;c.lineWidth=(oneSided?1.25:live?1.7:1)*d;
+ c.globalAlpha=oneSided||live?1:.62;c.setLineDash(oneSided||live?[]:[4*d,3*d]);
  c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.setLineDash([]);
- c.font=(9*d)+'px system-ui';c.textAlign='right';c.fillStyle=live?activeInk:ink.guideLabel;
- c.fillText('Ceiling '+String(ceiling)+' dBFS',right-3*d,Math.max(top+9*d,y-4*d));c.restore();
+ if(!oneSided){
+  c.font=(9*d)+'px system-ui';c.textAlign='right';c.fillStyle=live?activeInk:ink.guideLabel;
+  c.fillText('Ceiling '+String(ceiling)+' dBFS',right-3*d,Math.max(top+9*d,y-4*d));
+ }
+ c.restore();
 }
-function paintLimiterTrace(c,history,ink,left,right,top,bottom,d){
- const span=LIMITER_VIEW_MS,center=(top+bottom)/2,half=(bottom-top)/2;
+function paintLimiterTrace(c,history,ink,left,right,top,bottom,d,oneSided=false){
+ const span=LIMITER_VIEW_MS,center=oneSided?bottom:(top+bottom)/2,half=center-top;
  const last=history.at(-1)?.[0]??0,height=a=>limiterHeight(a,half);
  const xAt=age=>right-age*(right-left)/span;
  const before=new Path2D(),remaining=new Path2D(),afterTop=new Path2D(),afterBottom=new Path2D(),hits=new Path2D();
@@ -925,11 +929,12 @@ function paintLimiterTrace(c,history,ink,left,right,top,bottom,d){
  for(const [t,up,down,postUp,postDown] of history){
   if(last-t>span+160)continue;
   if(t-lastT>18){area(remaining,body);body=[];prior=null;}
-  const x=xAt(last-t),y1=center-height(up),y2=center+height(down);
-  const after1=center-height(postUp),after2=center+height(postDown);body.push([x,after1,after2]);
+  const beforePeak=oneSided?Math.max(up,down):up,afterPeak=oneSided?Math.max(postUp,postDown):postUp;
+  const x=xAt(last-t),y1=center-height(beforePeak),y2=oneSided?bottom:center+height(down);
+  const after1=center-height(afterPeak),after2=oneSided?bottom:center+height(postDown);body.push([x,after1,after2]);
   // Paired worklet samples mark exactly where the limiter changed a peak.
-  if(up-postUp>.0001&&after1-y1>.35*d){hits.moveTo(x,y1);hits.lineTo(x,after1);}
-  if(down-postDown>.0001&&y2-after2>.35*d){hits.moveTo(x,after2);hits.lineTo(x,y2);}
+  if(beforePeak-afterPeak>.0001&&after1-y1>.35*d){hits.moveTo(x,y1);hits.lineTo(x,after1);}
+  if(!oneSided&&down-postDown>.0001&&y2-after2>.35*d){hits.moveTo(x,after2);hits.lineTo(x,y2);}
   add(before,x,y1,prior?.[0],prior?.[1]);add(beforeBottom,x,y2,prior?.[0],prior?.[2]);
   add(afterTop,x,after1,prior?.[0],prior?.[3]);add(afterBottom,x,after2,prior?.[0],prior?.[4]);
   prior=[x,y1,y2,after1,after2];lastT=t;
@@ -937,8 +942,8 @@ function paintLimiterTrace(c,history,ink,left,right,top,bottom,d){
  area(remaining,body);
  c.save();
  c.fillStyle=ink.fill;c.fill(remaining);
- c.strokeStyle=ink.after;c.lineWidth=ink.afterWidth*d;c.stroke(afterTop);c.stroke(afterBottom);
- c.strokeStyle=ink.before;c.lineWidth=ink.beforeWidth*d;c.setLineDash([4*d,3*d]);c.stroke(before);c.stroke(beforeBottom);
+ c.strokeStyle=ink.after;c.lineWidth=ink.afterWidth*d;c.stroke(afterTop);if(!oneSided)c.stroke(afterBottom);
+ c.strokeStyle=ink.before;c.lineWidth=ink.beforeWidth*d;c.setLineDash([4*d,3*d]);c.stroke(before);if(!oneSided)c.stroke(beforeBottom);
  c.setLineDash([]);c.strokeStyle=ink.after;c.globalAlpha=.48;c.lineWidth=d;c.stroke(hits);
  c.restore();
 }
@@ -1080,7 +1085,7 @@ export function renderPremiumFxRack(ctx){
   if(edition){
    top.classList.add('muse-v5-main-head');brand.textContent=edition[1];
    const meta=E('span','muse-v5-meta');meta.textContent=edition[2];
-   if(f.type!=='peq')(stripTitle??brand).after(meta);
+   if(f.type!=='peq'&&f.type!=='limiter')(stripTitle??brand).after(meta);
   }
   card.append(top);
   const name=E('strong','fx-card-name');name.textContent=displayTitle;card.append(name);
@@ -1098,7 +1103,7 @@ export function renderPremiumFxRack(ctx){
   const source=()=>fxMeterSource(c,i);
   if(f.type==='dubpitch')tune=dubPitchDisplay(E,source,q,set=>setParams(set),()=>f.on,!!edition);
   else if(f.type==='dubcomp')card.append(compressorHistory(E,source,f,q,disp,!edition));
-  else if(f.type==='gate'||f.type==='limiter')card.append(dynamicsDisplay(E,source,f,q,!edition));
+  else if(f.type==='gate'||f.type==='limiter')card.append(dynamicsDisplay(E,source,f,q,!edition,!!edition));
   else{
    const front=f.type==='widener'?widenerImage(E,source,edition?disp:null):disp;
    const cutoffFilter=f.type==='high'||f.type==='low';

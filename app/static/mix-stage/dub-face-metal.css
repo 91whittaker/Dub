@@ -555,3 +555,18 @@
 :root:is([data-finish=pearl],[data-finish=glass]) #viewerStripEffects .viewer-plugin>:is(.plugin-window-body,.plugin-window-tools){
  box-shadow:none;
 }
+
+/* Limiter Pro uses the same instrument-panel surface as Graphic EQ. */
+:root:is([data-finish=pearl],[data-finish=glass])
+ .fx-card.fx-hardware[data-fx=limiter][data-pro-edition=limiter]>.fx-limiter-display{
+ background:var(--fx-display);
+ border:1px solid #344d65;
+ border-radius:6px;
+ box-shadow:none;
+}
+:root[data-finish=glass] .fx-card.fx-hardware[data-fx=limiter][data-pro-edition=limiter]>.fx-limiter-display{
+ background:radial-gradient(ellipse at 48% 21%,#17263a 0,#0d1928 58%,#080e17 100%);
+}
+:root[data-finish=glass] .fx-card.fx-hardware[data-fx=limiter][data-pro-edition=limiter]>.fx-limiter-display>:is(.fx-limiter-plot-title,.fx-dynamics-key){
+ color:var(--lim-ink);
+}
