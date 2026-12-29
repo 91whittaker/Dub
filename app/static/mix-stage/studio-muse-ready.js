@@ -21,7 +21,7 @@ import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession,floatWav} from './audio-export-build352.js?v=graphic-unified1';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=graphic-unified1';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=record-repair1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
@@ -2593,6 +2593,7 @@ function requestLatestRecovery(){
  needProjectLeave(next,'Recovering the last saved session replaces the one on screen.');
 }
 let recoveryDraftId=localDraftId(),recoveryStamp=null,recoveryTimer=0,recoveryWrite=null,recoveryEpoch=0,recoveryWarned=false,recoveryRepairNotice='';
+let recoveryRepairReview=null;
 let durableRecoveryMedia=new WeakSet(),durableRecoveryHadClips=false;
 const pendingQuickCuts=new Set();
 const recoveryMediaOf=snapshot=>new WeakSet(snapshot.flatMap(t=>t.clips.filter(c=>!c.buffer.midiNotesOnly).map(c=>c.buffer)));
@@ -2679,7 +2680,7 @@ function recoveryUi(text){const node=$('recoveryState'),message=text??recoveryRe
 function resetRecoveryWorkspace(row=null,{durable=!!row}={}){
  durableRecoveryMedia=durable?recoveryMediaOf(tracks):new WeakSet();
  durableRecoveryHadClips=durable&&tracks.some(t=>t.clips.length);
- recoveryEpoch++;clearTimeout(recoveryTimer);recoveryWarned=false;recoveryRepairNotice='';
+ recoveryEpoch++;clearTimeout(recoveryTimer);recoveryWarned=false;recoveryRepairNotice='';recoveryRepairReview=null;
  recoveryDraftId=row?.draft?row.id:resetLocalDraftId();recoveryStamp=row?.draft?projectStamp():null;
  initializeSessionJournal(row??currentProject);
  recoveryUi(null);
@@ -2692,7 +2693,7 @@ function scheduleLocalRecovery(ms=450){
 async function saveLocalRecovery({duringOpen=false,duringImport=false,duringTake=false}={}){
  if(activePrecisionDismiss){precisionRecoveryPending=true;return;}
  if(duringOpen||duringImport||duringTake)while(recoveryWrite)await recoveryWrite.catch(()=>{});
- if(projectLeaving||recoveryWrite||projectBusy&&!duringOpen&&!duringImport||(recording||recStarting)&&!duringTake||importing&&!duringImport||saving||dragging||timelineTouchPair)return;
+ if(projectLeaving||recoveryRepairReview||recoveryWrite||projectBusy&&!duringOpen&&!duringImport||(recording||recStarting)&&!duringTake||importing&&!duringImport||saving||dragging||timelineTouchPair)return;
  const stamp=projectStamp();
  if(!stamp||stamp===projectSavedStamp||stamp===recoveryStamp||!currentProject&&!tracks.some(t=>t.clips.length)&&stamp===projectFreshStamp)return;
  const draftId=recoveryDraftId,epoch=recoveryEpoch;
@@ -2770,6 +2771,7 @@ async function installProject(data,row,preview=null,{keepRecoveryPointer=false,c
  timelineOpenEnd=Math.min(86400,Math.max(offset,editCursor??0));
  offset=limit(offset,0,end());editCursor=editCursor===null?null:limit(editCursor,0,end());
  selectedDeskSend.clear();deskFadersFlipped.clear();currentProject=row??{id:null,name:data.name};projectSavedStamp=row&&!row.draft?projectStamp():null;resetRecoveryWorkspace(row);
+ if(keepRecoveryPointer)recoveryRepairReview={stamp:projectStamp()};
  if(row||checkpoint)sessionJournal.note(row?.draft?'Recovered':'Opened',row?.draft?'Opened the browser recovery copy':'Opened a session',currentLogSnapshot());
  if(checkpoint)rememberDraftIntent(recoveryDraftId);
  else if(!keepRecoveryPointer)rememberProjectTab(row);
@@ -2779,14 +2781,14 @@ async function installProject(data,row,preview=null,{keepRecoveryPointer=false,c
  status(data.name+' opened'+(row||saved?' · saved in this browser.':' · Draft not saved; use File → Save.'));
  if(arranged().length)prewarmPlayback();
  if(row)void markRecent(row).catch(()=>{});
- if(stemGridInput().tracks.length>=2){trackoutAnalysisPending=true;setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},1100);}
+ if(!keepRecoveryPointer&&stemGridInput().tracks.length>=2){trackoutAnalysisPending=true;setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},1100);}
 }
 function blankDraftProject(){
  const tracks=[{...stripData(1,'Instrumental','track'),format:'auto',gain:1},{...stripData(2,'Track 2','track'),format:'mono',gain:1}];
  return {name:'Unsaved Session',setup:captureTemplate({tracks,auxes:[],buses:[],main:stripData('main','Master','main'),bpm:120,meter:'4/4'}),clips:[[],[]],details:{},timing:{gridOrigin:0,gridPinned:false,gridPinAt:null,beatMap:null,beatMapZero:0,followBeat:true,snap:true,offset:0,editCursor:null,zoom:92,fitView:false}};
 }
 function prepareZipRecovery(list){
- if(list.length!==1||!isStemZip(list[0])||tracks.some(t=>t.clips.length))return;
+ if(recoveryRepairReview||list.length!==1||!isStemZip(list[0])||tracks.some(t=>t.clips.length))return;
  const epoch=recoveryEpoch,id=recoveryDraftId;
  recoveryUi(null);
  void stageLocalZipRecovery(id,list[0],projectDetails).then(row=>{
@@ -2812,13 +2814,13 @@ async function loadProject(input){
   // into the incomplete row. Its original parts remain available to recover.
   await installProject(parsed,parsed.recovery?null:row,preview,{keepRecoveryPointer:!!parsed.recovery,checkpoint:!!input.file});
   if(parsed.recovery){
-   const {skipped,adjusted,decoderChanges}=parsed.recovery;
+   const {skipped,adjusted,decoderChanges,missingClips}=parsed.recovery;
    const warnings=[];
    if(skipped)warnings.push(skipped+' '+(skipped===1?'clip could':'clips could')+' not be recovered');
    if(adjusted)warnings.push(adjusted+' '+(adjusted===1?'clip was':'clips were')+' shortened to the available audio');
    if(!warnings.length&&decoderChanges)warnings.push('stored audio was decoded again');
-   const text='Recovered as a new copy'+(warnings.length?' · '+warnings.join(' · '):'')+'. The original was left untouched.';
-   recoveryRepairNotice=text;recoveryUi(text);status(text);sessionJournal.note('Recovered',text,currentLogSnapshot());
+   const text='Partial recovery'+(warnings.length?' · '+warnings.join(' · '):'')+'. Original untouched. Use File → Save As or download a session backup to keep this copy.';
+   recoveryRepairNotice=text;recoveryUi(text);status(text);sessionJournal.note('Recovered',text+(missingClips?.length?' Missing: '+missingClips.join('; ')+'.':''),currentLogSnapshot());
   }
   return {opened:true,name:parsed.name,repaired:!!parsed.recovery};
  }catch(e){
@@ -2907,7 +2909,12 @@ $('projectBackup').onclick=()=>{
 };
 addEventListener('beforeunload',e=>{
  if(projectLeaving)return;
- const stamp=projectStamp(),hasClipEdits=(durableRecoveryHadClips||tracks.some(t=>t.clips.length))&&(!stamp||stamp!==recoveryStamp&&stamp!==projectSavedStamp);
+ const stamp=projectStamp();
+ if(recoveryRepairReview){
+  if(recording||pendingQuickCuts.size||stamp!==recoveryRepairReview.stamp){e.preventDefault();e.returnValue=true;}
+  return;
+ }
+ const hasClipEdits=(durableRecoveryHadClips||tracks.some(t=>t.clips.length))&&(!stamp||stamp!==recoveryStamp&&stamp!==projectSavedStamp);
  if(recording||pendingQuickCuts.size||hasPendingRecoveryMedia()||hasClipEdits){
   void saveLocalRecovery();e.preventDefault();e.returnValue=true;
  }
@@ -5524,7 +5531,7 @@ async function importFiles(list,targetId,dropAt=null){
    }catch(e){const reason=e?.name==='EncodingError'?'unsupported or damaged audio; try a PCM WAV':(e?.message||'could not decode audio');fail.push(name+' ('+reason+')');}
   }
   if(count){undoStack=[];redoStack=[];if(router)router.rebuild(routingData());}if(count&&running)engine(position());draw();
-  if(count&&!currentProject?.id&&!recoveryStamp)rememberDraftIntent(recoveryDraftId);
+  if(count&&!recoveryRepairReview&&!currentProject?.id&&!recoveryStamp)rememberDraftIntent(recoveryDraftId);
   if(count){
    await finishImportWaves();
    await saveLocalRecovery({duringImport:true});

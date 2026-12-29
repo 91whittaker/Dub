@@ -327,14 +327,15 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
   // compressed originals must get a fresh PCM key when saved again.
   if(buffer&&!m.media[i].encoded&&typeof key==='string'&&key.slice(key.lastIndexOf('/')+1).startsWith('pcm-'))mediaIdentity.set(buffer,new Map([[key.slice(0,key.lastIndexOf('/')),key]]));
  });
- let skipped=0,adjusted=0;
- const clips=m.clips.map(list=>list.flatMap(c=>{
+ let skipped=0,adjusted=0;const missingClips=[];
+ const clips=m.clips.map((list,index)=>list.flatMap(c=>{
+  const skip=()=>{skipped++;if(missingClips.length<8)missingClips.push(setup.tracks[index].name+': '+c.name.slice(0,100));return [];};
   const buffer=c.media===null?midiNotesBuffer(c.midi):buffers[c.media];
-  if(!buffer){skipped++;return [];}
+  if(!buffer)return skip();
   let length=c.length;
   if(frameDrift.has(c.media)){
    const available=buffer.duration-c.from;
-   if(available<=0){skipped++;return [];}
+   if(available<=0)return skip();
    if(length>available){length=available;adjusted++;}
   }
   return [{name:c.name.slice(0,260),at:c.at,from:c.from,length,buffer,gainDb:clipGainDb(c),...(clipFade(c)?{fade:clipFade(c)}:{}),...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})}];
@@ -342,7 +343,7 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
  if(storedParts&&skipped&&!clips.some(list=>list.length))throw Error('This recovery copy has no readable clips. The saved data was left untouched.');
  const t=m.timing??{},beatMap=Array.isArray(t.beatMap)&&t.beatMap.length>=2&&t.beatMap.length<=32000&&t.beatMap.every((n,i)=>ok(n)&&Math.abs(n)<86400&&(!i||n>t.beatMap[i-1]))?t.beatMap:null;
  return {name:templateName(m.name)||'Imported Session',setup,details:sessionDetails(m.details,setup.tracks.length),clips,
-  recovery:storedParts&&(issues.length||frameDrift.size||skipped)?{issues,skipped,adjusted,decoderChanges:frameDrift.size}:null,timing:{
+  recovery:storedParts&&(issues.length||frameDrift.size||skipped)?{issues,skipped,adjusted,decoderChanges:frameDrift.size,missingClips}:null,timing:{
   timelineLayout:Array.isArray(t.timelineLayout)?t.timelineLayout.slice(0,134).filter(id=>typeof id==='string'&&/^(?:main|aux-[1-5]|[1-9]\d{0,3})$/.test(id)):[],
   markers:normalizeSessionMarkers(t.markers),markerColorSerial:Number.isSafeInteger(t.markerColorSerial)&&t.markerColorSerial>=0&&t.markerColorSerial<1e7?t.markerColorSerial:0,
   beatMap,beatMapZero:Number.isInteger(t.beatMapZero)&&Math.abs(t.beatMapZero)<32000?t.beatMapZero:0,
