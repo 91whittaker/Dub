@@ -2633,7 +2633,7 @@ async function installProject(data,row,preview=null,{keepRecoveryPointer=false,c
  if(!viewerDock.hidden)hideViewer();for(const key of [...pluginWindows.keys()])closePluginWindow(key);
  releaseMic();if(audio)void audio.close().catch(()=>{});
  stopCompareAudition();compareMonitor=null;audio=master=monoNode=analyserL=analyserR=router=audioSetup=null;nodes.clear();auxMeterBank.clear();trackHolds.clear();
- undoStack=[];redoStack=[];clipboard=null;copyJobs.splice(0);
+ undoStack=[];redoStack=[];clipboard=null;clearConverterCopies();
  const {setup,timing}=data;timelineLayout=timing.timelineLayout??[];resetSessionLoop();timelineOpenEnd=0;projectDetails=sessionDetails(data.details);
  tracks=setup.tracks.map((t,i)=>({...t,color:t.color||palette[i%palette.length],clips:data.clips[i],arm:false}));
  instrumentalTrackId=tracks[setup.instrumentalIndex??0]?.id;
@@ -5145,41 +5145,115 @@ function verticalFader(track,max,read,update,hardMute=false,reset=()=>0,precisio
  wrap.refreshLevel=paint;wrap.resetLevel=()=>{endGesture();lastTap=null;set(reset());};wrap.adjustLevel=delta=>{endGesture();set(read()+delta);};wrap.control=ctl;paint();return wrap;
 }
 const copyJobs=[];
+let converterEpoch=0,converterCancel=null,converterAdding=false;
+const converterDialog=$('copiesDialog'),converterStatus=$('audioConverterStatus'),converterTrack=$('audioConverterTrack');
+function refreshConverterTracks(){
+ const wanted=converterTrack.value;
+ const first=E('option');first.value='new';first.textContent='New audio track';
+ converterTrack.replaceChildren(first);
+ for(const t of orderedTimelineRows().filter(t=>t.kind==='track'&&t.format!=='midi')){
+  const option=E('option');option.value=String(t.id);option.textContent=t.name;converterTrack.append(option);
+ }
+ converterTrack.value=[...converterTrack.options].some(o=>o.value===wanted)?wanted:([...converterTrack.options].some(o=>o.value===String(active))?String(active):'new');
+}
+function clearConverterCopies(){
+ converterEpoch++;copyJobs.splice(0);converterCancel?.();
+ $('audioConverterInput').disabled=false;converterStatus.textContent='';
+ if(converterDialog.open)drawCopies();
+}
+function downloadConverted(job){
+ const url=URL.createObjectURL(job.blob),link=E('a');
+ link.href=url;link.download=job.outputName;document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function addConverted(job){
+ if(converterAdding||!quietProjectAction()||!job.blob)return;
+ const id=converterTrack.value==='new'?null:Number(converterTrack.value);
+ if(id!==null&&!tracks.some(t=>t.id===id&&t.format!=='midi')){refreshConverterTracks();converterStatus.textContent='Choose an available track.';return;}
+ const file=new File([job.blob],job.outputName,{type:'audio/mpeg'}),epoch=converterEpoch;
+ converterAdding=true;drawCopies();
+ try{
+  const result=await importFiles([file],id);
+  if(epoch!==converterEpoch)return;
+  if(result?.count){const i=copyJobs.indexOf(job);if(i>=0)copyJobs.splice(i,1);
+   converterStatus.textContent=file.name+' added to the session.';refreshConverterTracks();
+  }else converterStatus.textContent=result?.fail?.[0]||'Could not add the converted file. The download is still available.';
+ }catch{if(epoch===converterEpoch)converterStatus.textContent='Could not add the converted file.';}
+ finally{converterAdding=false;drawCopies();}
+}
 function drawCopies(){
- const count=copyJobs.filter(j=>j.url).length;$('copiesBtn').textContent=count?'MP3 copies ('+count+')':'MP3 copies';
- if(!$('copiesDialog').open)return;
+ if(!converterDialog.open)return;
  const list=$('copiesList');list.replaceChildren();
- if(!copyJobs.length){const e=E('p');e.textContent='Import an audio file to start.';list.append(e);return}
- for(const j of copyJobs){const row=E('div','copyrow'), title=E('strong');title.textContent=j.name;row.append(title);
- if(j.url){const link=E('a');link.href=j.url;link.download=j.name.replace(/\.[^.]+$/,'')+'.mp3';link.textContent='Download MP3';row.append(link);}
- else{const e=E('span');e.textContent=j.state;row.append(e);}list.append(row);}
+ if(!copyJobs.length){const e=E('p');e.textContent='Choose an audio file to start.';list.append(e);return}
+ for(const j of copyJobs){
+  const row=E('div','copyrow'),title=E('strong');title.textContent=j.name;row.append(title);
+  if(j.blob){
+   const actions=E('span','converter-actions'), add=control('Add to Track','Add converted '+j.outputName+' to the destination track',()=>void addConverted(j));
+   const download=control('Download MP3','Download MP3',()=>downloadConverted(j));
+   add.disabled=converterAdding;actions.append(add,download);row.append(actions);
+  }else{const e=E('span');e.textContent=j.state;row.append(e);}
+  list.append(row);
+ }
 }
 function queueCopy(clip,file){
- const j={name:file.name,clip,state:'Queued'};copyJobs.push(j);
- if(/\.mp3$/i.test(file.name)||file.type==='audio/mpeg'){j.url=URL.createObjectURL(file);j.clip=null;}
- else if(clip.buffer.duration>900){j.state='Over the 15-minute copy limit';j.clip=null;}
+ const j={name:file.name,outputName:file.name.replace(/\.[^.]+$/,'')+'.mp3',clip,state:'Queued'};copyJobs.push(j);
+ if(/\.mp3$/i.test(file.name)||file.type==='audio/mpeg'){j.blob=file;j.clip=null;}
+ else if(clip.buffer.duration>900){j.state='Over the 15-minute conversion limit';j.clip=null;}
  drawCopies();nextCopy();
 }
 function nextCopy(){
- if(copyActive||((importing||beatBusy)&&!$('copiesDialog').open))return;const j=copyJobs.find(x=>x.clip);
- if(!j)return;copyActive=true;j.state='Converting…';drawCopies();
+ if(!converterDialog.open||copyActive)return;
+ const j=copyJobs.find(x=>x.clip);if(!j)return;
+ copyActive=true;j.state='Converting…';drawCopies();
  const b=j.clip.buffer,channelCount=Math.min(2,b.numberOfChannels),block=1152*32;
- let w=null,timer;
- function finish(out){clearTimeout(timer);w?.terminate();if(out?.blob)j.url=URL.createObjectURL(out.blob);else j.state=out?.error||'MP3 copy unavailable';j.clip=null;copyActive=false;drawCopies();setTimeout(nextCopy,10)}
- try{w=new Worker('./mp3-worker.js?v=bounded-input');w.onmessage=({data})=>{
-  if(data.pct!==undefined){j.state='Converting '+data.pct+'%';if($('copiesDialog').open)drawCopies();return;}
-  if(Number.isSafeInteger(data.next)&&data.next>=0&&data.next<b.length){
-   try{const offset=data.next,length=Math.min(block,b.length-offset),channels=Array.from({length:channelCount},(_,i)=>{const page=new Float32Array(length);b.copyFromChannel(page,i,offset);return page;});
-    w.postMessage({type:'chunk',offset,channels},channels.map(page=>page.buffer));}
-   catch{finish({error:'MP3 copy failed; original still in session'});}
-   return;
-  }
-  finish(data);
- };
- w.onerror=()=>finish({error:'MP3 copy failed; original still in session'});timer=setTimeout(()=>finish({error:'MP3 copy timed out; original still in session'}),180000);w.postMessage({type:'begin',channelCount,rate:b.sampleRate,length:b.length});}
- catch{finish({error:'MP3 copy unavailable; original still in session'});}
+ let w=null,timer,done=false;
+ function finish(out){
+  if(done)return;done=true;clearTimeout(timer);w?.terminate();converterCancel=null;copyActive=false;
+  if(copyJobs.includes(j)){if(out?.blob)j.blob=out.blob;else j.state=out?.error||'MP3 conversion unavailable';j.clip=null;drawCopies();}
+  setTimeout(nextCopy,10);
+ }
+ converterCancel=()=>finish(null);
+ try{
+  w=new Worker('./mp3-worker.js?v=bounded-input');w.onmessage=({data})=>{
+   if(data.pct!==undefined){j.state='Converting '+data.pct+'%';drawCopies();return;}
+   if(Number.isSafeInteger(data.next)&&data.next>=0&&data.next<b.length){
+    try{const offset=data.next,length=Math.min(block,b.length-offset),channels=Array.from({length:channelCount},(_,i)=>{const page=new Float32Array(length);b.copyFromChannel(page,i,offset);return page;});
+     w.postMessage({type:'chunk',offset,channels},channels.map(page=>page.buffer));}
+    catch{finish({error:'MP3 conversion failed; source file unchanged'});}
+    return;
+   }
+   finish(data);
+  };
+  w.onerror=()=>finish({error:'MP3 conversion failed; source file unchanged'});
+  timer=setTimeout(()=>finish({error:'MP3 conversion timed out; source file unchanged'}),180000);
+  w.postMessage({type:'begin',channelCount,rate:b.sampleRate,length:b.length});
+ }catch{finish({error:'MP3 conversion unavailable; source file unchanged'});}
 }
-$('copiesBtn').onclick=()=>{$('copiesDialog').showModal();drawCopies();nextCopy()};
+converterDialog.addEventListener('close',clearConverterCopies);
+$('audioConverterOpen').onclick=()=>{closeCommands(false);refreshConverterTracks();converterDialog.showModal();drawCopies();};
+$('audioConverterInput').onchange=async event=>{
+ const input=event.currentTarget,files=[...input.files],epoch=converterEpoch;
+ input.value='';if(!files.length)return;
+ input.disabled=true;const problems=[];
+ try{
+  for(const file of files){
+   if(epoch!==converterEpoch)return;
+   converterStatus.textContent='Reading '+file.name+'…';
+   try{
+    if(/\.mp3$/i.test(file.name)||file.type==='audio/mpeg')queueCopy(null,file);
+    else{
+     const buffer=await decodeFile(file,{stem:true});if(epoch!==converterEpoch)return;
+     queueCopy({buffer},file);
+    }
+   }catch{problems.push(file.name);}
+  }
+ }finally{
+  if(epoch===converterEpoch){
+   input.disabled=false;
+   converterStatus.textContent=problems.length?'Could not read '+problems.join(', ')+'.':'Converted files appear below when ready.';
+  }
+ }
+};
 $('pluginLibraryBtn').onclick=()=>$('pluginLibrary').showModal();
 const pluginFolder=$('pluginFolder'),pluginFiles=$('pluginFiles');
 if(!('webkitdirectory' in pluginFolder)){$('pickPluginFolder').disabled=true;$('pluginLibraryStatus').textContent='This browser can choose individual files, but not folders.';}
@@ -5313,7 +5387,7 @@ async function importFiles(list,targetId,dropAt=null){
     const c={at,buffer,name:f.name,original:f,...(notes?{midi:notes}:{})};t.clips.push(c);t.rowId='track-'+t.id;active=t.id;stripOverride=null;timelineTrackSelection=null;setSelection([clipId(c)]);shown=t.name;count++;if(stem)stems++;
     // Appending another take must not re-anchor all existing tracks.
     // A deliberate Analyze Beat can still use the newly selected clip.
-    if(!midi){if(isFirstInstrumental)initialInstrumental=c;if(t===instrumental)incomingInstrumental=c;if(!stem)queueCopy(c,f);}
+    if(!midi){if(isFirstInstrumental)initialInstrumental=c;if(t===instrumental)incomingInstrumental=c;}
    }catch(e){const reason=e?.name==='EncodingError'?'unsupported or damaged audio; try a PCM WAV':(e?.message||'could not decode audio');fail.push(name+' ('+reason+')');}
   }
   if(count){undoStack=[];redoStack=[];if(router)router.rebuild(routingData());}if(count&&running)engine(position());draw();
@@ -6112,7 +6186,7 @@ exportForm.onsubmit=async event=>{
  const mode=$('exportMode').value,format=$('exportFormat').value,speed=$('exportSpeed').valueAsNumber;
  const snapshot=audioRenderRouting().map(t=>({...t,fx:t.fx.map(e=>({...e,params:e.params?{...e.params}:undefined})),sends:t.sends.map(s=>({...s})),clips:t.clips?.map(c=>({...c}))}));
  const rate=audio?.sampleRate||decoder?.sampleRate||48000;
- saving=true;buttons();$('exportFields').disabled=$('exportClose').disabled=$('projectBackup').disabled=$('copiesBtn').disabled=true;
+ saving=true;buttons();$('exportFields').disabled=$('exportClose').disabled=$('projectBackup').disabled=true;
  try{
   const result=await exportSession(snapshot,{mode,format,speed,rate},message=>{exportProgress.textContent=message;status(message);});
   const link=E('a');link.href=URL.createObjectURL(result.blob);link.download=result.name;document.body.append(link);link.click();link.remove();
@@ -6120,7 +6194,7 @@ exportForm.onsubmit=async event=>{
   exportDialog.close();
   status((mode==='mix'?'Stereo mix exported':result.count+' aligned stems exported')+' · '+format.toUpperCase()+' · '+speed+'×.');
  }catch(e){exportProgress.textContent='Export failed: '+e.message;status(exportProgress.textContent);}
- finally{saving=false;$('exportClose').disabled=$('projectBackup').disabled=$('copiesBtn').disabled=false;describeExport();buttons();}
+ finally{saving=false;$('exportClose').disabled=$('projectBackup').disabled=false;describeExport();buttons();}
 };
 
 let previewUrl=null, renderBusy=false, outputEpoch=0;
@@ -8100,7 +8174,7 @@ try{
  }
 }catch{status('Could not restore the selected session.');}
 if(/^[0-9a-f-]{36}$/i.test(cloudId??'')){
- status('This delivery needs its original sign-in. Open File → Private stem delivery, download the stems, then use File → Import.');
+ status('Open the original signed delivery link to download the stems, then use File → Import.');
 }
 if(new URLSearchParams(location.search).get('view')==='mixer-console'){
  viewerView.value='mixer-console';viewerView.onchange();$('dubViewBtn').click();
@@ -8145,10 +8219,3 @@ function prepareArtistTrack(){
  return track.arm?track.name:'';
 }
 void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,announce:announceRoom})).catch(()=>{});
-
-// The existing authenticated intake stays on its own origin. No identity or file data is passed in this link.
-$('privateStemIntake').onclick=()=>{
- const url=new URL('https://mix-stage-session-lab.limberbrine16.chatgpt.site/cloud-intake.html');
- if(/^[0-9a-f-]{36}$/i.test(cloudId??''))url.searchParams.set('session',cloudId);
- window.open(url.href,'_blank','noopener,noreferrer');
-};
