@@ -288,6 +288,7 @@ function stripIsSelected(id){
  return timelineTrackSelection?timelineTrackSelection.has(String(id)):String(stripOverride?.id??active)===String(id);
 }
 function chooseRoutingStrip(channel){
+ if(viewMode==='mixer-console'&&deskSelectedCableId)selectDeskCable(null);
  if(!timelineTrackSelection&&String(stripOverride?.id??active)===String(channel.id)&&selection===null)return;
  timelineTrackSelection=null;setSelection([]);
  if(channel.kind==='track'){active=channel.id;stripOverride=null;}
@@ -3589,7 +3590,8 @@ function handleDeskCableKey(e){
  if(e.key==='Escape'&&!deskSelectedCableId)return false;
  const cable=deskSelectedConnection();
  let source,connections=[];
- if(!cable&&e.key!=='Escape'&&e.key==='Delete'){
+ // Mac keyboards label the Backspace event as Delete; both keys use the same route target.
+ if(!cable&&e.key!=='Escape'){
   const selected=routingData().filter(t=>['track','aux'].includes(t.kind)&&stripIsSelected(t.id));
   if(selected.length!==1)return false;
   source=selected[0];
