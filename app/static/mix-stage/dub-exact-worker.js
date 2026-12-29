@@ -1,5 +1,5 @@
 /* Original Dub analysis in a private, local worker. Runtime assets are GET only. */
-import {traceGrid,shortPulseTempo,shortBarSupport,MAX_GRID_SECONDS} from './beat-worker.js?v=58';
+import {traceGrid,shortPulseTempo,shortBarSupport,MAX_GRID_SECONDS} from './beat-worker.js?v=59';
 import {coverageWindows,coverageConflict} from './tempo-meter-coverage.js?v=1';
 const engineRoot=new URL('./dub-runtime/',self.location.href).href;
 const modules=['tempo','frequency','meter_preview','beat_bars','golden_tempo_preview'];

@@ -2595,18 +2595,35 @@ function commitActiveGrid(p){
  if([...$('meter').options].some(o=>o.value===p.meter)){$('meter').value=p.meter;lastMeterUnit=sig()[1];}
  metronome.clear();
 }
+function autoGridClock(p){
+ if(!p||!Number.isFinite(p.at)||!Number.isFinite(p.bpm)||p.bpm<30||p.bpm>320)return false;
+ const meter=p.meter?.match(/^([2-9])\/(2|4|8|16)$/);
+ if(!meter)return false;
+ const map=p.map,zero=p.zero??0;
+ if(!Array.isArray(map)||map.length<8||!Number.isInteger(zero)||zero<0||zero>=map.length||
+    !Number.isFinite(map[zero])||Math.abs(map[zero]-p.at)>.001)return false;
+ const step=60/p.bpm*4/Number(meter[2]);let plausible=0;
+ for(let i=0;i<map.length;i++){
+  if(!Number.isFinite(map[i])||(i&&map[i]<=map[i-1]))return false;
+  if(i&&Math.abs(map[i]-map[i-1]-step)<=step*.26)plausible++;
+ }
+ return plausible>=Math.ceil((map.length-1)*.80);
+}
 function applyBeatResult(result){
  pendingBeat=null;
  result=recallGridCorrection(result);
  const {bpmValue,meterValue,source,name,run,meterEstimated}=result;
  const untouched=result.bpmWas===tempoEdit&&result.meterWas===meterEdit&&result.originWas===originEdit;
  const heldAnchor=!!(result.instrumentalAuto&&gridPinned);
- const verified=!heldAnchor&&untouched&&bpmValue&&meterValue&&result.downbeat===true&&!result.gridReason&&Number.isFinite(result.origin)&&(result.map?.length>=8||result.fullMap?.length>=8);
+ const chosen=!heldAnchor&&untouched&&result.downbeat===true&&!result.gridReason
+  ?localLearnedGrid(result)??{at:result.origin,map:result.fullMap??result.map,zero:result.fullMap?(result.barBeatIndex??0):0,bpm:bpmValue,meter:meterValue}
+  :null;
+ const verified=autoGridClock(chosen);
  if(verified){
-  const chosen=localLearnedGrid(result)??{at:result.origin,map:result.fullMap??result.map,zero:result.fullMap?(result.barBeatIndex??0):0,bpm:bpmValue,meter:meterValue};
   commitActiveGrid(chosen);result.autoApplied=true;status('Grid detected and applied · Bar 1 at '+clockTime(chosen.at,3));
  }else if(heldAnchor&&bpmValue)status('Instrumental detected · pinned Bar 1 kept.');
  else if(result.gridReason)status(result.gridReason+' · current grid kept.');
+ else if(chosen)status('Dub found a timing conflict · current grid kept. Open Compare Grids to review.');
  else if(bpmValue&&result.downbeat!==true)status('Current grid kept · Bar 1 needs a tap. Open Compare Grids to review.');
  offerGrid(result);
  const timing=verified?' · Bar 1 applied at '+clockTime(beatAt(0),3)+' · Compare grids':heldAnchor?' · pinned Bar 1 kept · Compare grids':result.downbeat!==true?' · Bar 1 needs a tap · current grid kept · Compare grids':' · Bar 1 kept at '+clockTime(beatAt(0),3)+' · Compare grids';
@@ -2739,7 +2756,7 @@ function originalForDub(c){
  return new File([pcm16(Array.from({length:k},(_,i)=>b.getChannelData(i).subarray(start,start+n)),b.sampleRate)],base+' — '+(n<available||c.original?'analysis excerpt':'analysis clip')+'.wav',{type:'audio/wav'});
 }
 let dubTimer;
-function dubWorker(){return analysisWorker??=new Worker('./dub-exact-worker.js?v=61',{type:'module'});}
+function dubWorker(){return analysisWorker??=new Worker('./dub-exact-worker.js?v=62',{type:'module'});}
 function warmDub(){
  if(analysisWorker||beatBusy)return;
  try{

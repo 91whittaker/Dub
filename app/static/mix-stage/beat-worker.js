@@ -1,5 +1,5 @@
 import {normalize8k,predictGolden,pulseSupported} from './golden-tempo.js';
-import {validateGrouping,followOnsets,alignKnownTempo} from './dub-grid.js?v=55';
+import {validateGrouping,followOnsets,alignKnownTempo} from './dub-grid.js?v=56';
 import {kickAttacks} from './kick-phase.js?v=48';
 export const MAX_GRID_SECONDS=300;
 const STEP=.01, UNKNOWN={bpm:null,meter:null,origin:null};

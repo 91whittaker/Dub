@@ -229,12 +229,34 @@ export function markedOpeningBar(map,flux,group,period){
  return null;
 }
 
+// A simple triple grid can also fit six evenly spaced events. If every
+// other proposed 3/4 downbeat has no clear local accent, there is not
+// enough grouping evidence to auto-commit that time signature. Do not
+// promote 6/8 from this pattern alone: real waltzes can have two-bar phrases.
+function ambiguousTripleGrouping(strengths, first, phase){
+ const block=first+((phase-first)%3+3)%3, boundary=[];
+ for(let i=block;i+2<strengths.length;i+=3){
+  const [a,b,c]=[strengths[i],strengths[i+1],strengths[i+2]];
+  if(Math.min(a,b,c)<=0){if(boundary.length>=8)break;return false;}
+  boundary.push({a,other:Math.max(b,c)});
+ }
+ if(boundary.length<8)return false;
+ let normal=0,inverted=0,pairs=0;
+ for(let i=0;i+1<boundary.length;i+=2){
+  const x=boundary[i],y=boundary[i+1];pairs++;
+  const split=(strong,weak)=>strong.a>=Math.max(1.30*strong.other,1.40*weak.a)&&weak.a<=1.20*weak.other;
+  if(split(x,y))normal++;
+  if(split(y,x))inverted++;
+ }
+ return Math.max(normal,inverted)>=Math.ceil(.8*pairs);
+}
+
 export function alignKnownTempo(flux,accent,bpm,meter,tick,kick=null,offer=false){
  const period=60/bpm/tick, n=flux.length;
  if(!Number.isFinite(period)||period<10||period>250||n<period*8)return null;
  const count=Math.min(n,Math.round(16/tick)),stride=Math.round(6/tick);
  const radius=Math.max(2,Math.round(period*.11)),bins=Math.max(1,Math.round(period));
- let windowStart=0,phase=0,hist=null,quality=0,threshold=0;
+ let windowStart=0,phase=0,hist=null,quality=0,threshold=0,windowHits=0;
  for(const a of new Set([0,...Array.from({length:Math.floor((n-count)/stride)+1},(_,i)=>i*stride),n-count])){
   const scope=flux.subarray(a,a+count),peak=Math.max(...scope),avg=mean(scope);
   if(peak<.00012||avg<.000025)continue;
@@ -248,7 +270,8 @@ export function alignKnownTempo(flux,accent,bpm,meter,tick,kick=null,offer=false
   for(let i=0;i<bins;i++){
    let value=0;for(let k=-radius;k<=radius;k++)value+=h[(i+k+bins)%bins]*(1-.6*Math.abs(k)/(radius+1));
    const q=value/mass;
-   if(q>quality){quality=q;windowStart=a;threshold=gate;hist=h;phase=i;}
+   // On a phase-fit tie prefer a window with more observed pulses.
+   if(q>quality+1e-12||(Math.abs(q-quality)<=1e-12&&hits>windowHits)){quality=q;windowHits=hits;windowStart=a;threshold=gate;hist=h;phase=i;}
   }
  }
  if(!hist||quality<.29)return null;
@@ -330,6 +353,8 @@ export function alignKnownTempo(flux,accent,bpm,meter,tick,kick=null,offer=false
   return offer?{origin:map[start]*tick,map:null,downbeat:false,uncertain:true,reason:'Sections disagree on bar accents'}:null;
  // Keep observed pulses separate from the extrapolated clock and bar origin.
  const firstObservedBeatIndex=found.findIndex((hit,i)=>hit&&found.slice(i,i+4).filter(Boolean).length>=3);
+ if(downbeat&&meter==='3/4'&&firstObservedBeatIndex>=0&&ambiguousTripleGrouping(strengths,firstObservedBeatIndex,start))
+  return offer?{firstObservedBeatIndex,origin:map[start]*tick,map:null,downbeat:false,uncertain:true,reason:'3/4 or 6/8: confirm the grouping'}:null;
  // With a clear repeating phase but no accent we can align beats, not identify a downbeat.
  return {firstObservedBeatIndex:firstObservedBeatIndex>=0?firstObservedBeatIndex:null,origin:map[start]*tick,map:map.slice(start).map(i=>i*tick),fullMap:map.map(i=>i*tick),barBeatIndex:start,downbeat,clockFit:timing?{bpm:60/(pulsePeriod*tick),points:timing.points,residual:timing.residual}:null,halfBeatCorrected:!!supported?.halfBeat};
 }
