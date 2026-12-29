@@ -1,0 +1,14 @@
+/* The marker color is a section tint, not a solid block of ink. */
+#scroll #ticks .session-marker.timeline-section {
+  background: #36475e;
+  background: color-mix(in srgb,var(--marker-accent,#7286a5) 26%,#29384c);
+  color: #f6f8fb;
+}
+#scroll #ticks .session-marker.timeline-section:focus-visible {outline-color:#f6f8fb;}
+:root[data-finish=pearl] #scroll #ticks .session-marker.timeline-section {
+  background: #dce4ee;
+  background: color-mix(in srgb,var(--marker-accent,#7286a5) 23%,#e5ebf3);
+  border-inline-start-color:#45566a42;
+  color: #1b2a3b;
+}
+:root[data-finish=pearl] #scroll #ticks .session-marker.timeline-section:focus-visible {outline-color:#1b2a3b;}

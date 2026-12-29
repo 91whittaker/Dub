@@ -1,0 +1,71 @@
+/* Menu triggers and rows are text, not the DAW's raised hardware switches.
+   Native controls stay keyboard/touch accessible. */
+.command-bar .menu-root>.menu-trigger,
+.command-bar .menu-root .command-menu :is(button,select){
+ background:transparent;
+ border-color:transparent;
+ border-radius:0;
+ box-shadow:none;
+ color:inherit;
+ text-shadow:none;
+ transform:none;
+}
+.command-bar .menu-root>.menu-trigger[aria-expanded=true],
+.command-bar .menu-root>.menu-trigger:hover:not(:disabled),
+.command-bar .menu-root .command-menu button:is([aria-pressed=true],:hover:not(:disabled)){
+ background:var(--accent-bg);
+ color:var(--ink);
+ border-color:transparent;
+ box-shadow:none;
+}
+.command-bar .menu-root .command-menu{gap:1px;border-radius:4px;padding:4px}
+.command-bar .menu-root .command-menu>button{padding-inline:8px;text-align:left;min-height:30px}
+.command-bar .menu-root .command-menu select{appearance:auto;text-align:left}
+.command-bar .menu-root :is(button,select):focus-visible{
+ outline:2px solid var(--accent);
+ outline-offset:-2px;
+}
+
+/* Timeline toggles share one active blue in each finish, independent of hover. */
+#editRail :is([data-tool="snap"],[data-tool="beatFollow"])[aria-pressed="true"]{
+ color:#d5f1ff;
+ border-color:#779ebf;
+ background:linear-gradient(#334e65,#172d43);
+}
+:root[data-finish=pearl] #editRail :is([data-tool="snap"],[data-tool="beatFollow"])[aria-pressed="true"]{
+ color:#143c68;
+ border-color:#6f97c5;
+ background:linear-gradient(#e2efff,#b8d1ee);
+}
+
+/* The Viewer is a raised control; menus remain plain text. */
+.command-bar #dubViewBtn.dub-launch{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ min-height:33px;padding:3px 8px;margin-left:auto;
+ background:var(--viewer-button-face,linear-gradient(#eef1f5,#c3cad2 55%,#9aa3ae));
+ color:var(--viewer-button-ink,#23303e);border:1px solid var(--viewer-button-edge,#7e8893);
+ border-radius:5px;box-shadow:var(--viewer-button-bevel,0 1px 2px #1e242e2e,inset 0 1px #fff,inset 0 -2px 4px #1e242e54);
+ font-weight:750;text-shadow:none;cursor:pointer;
+}
+:root:not([data-finish=pearl]) .command-bar #dubViewBtn.dub-launch{
+ --viewer-button-face:var(--smoke-button-face,linear-gradient(#363a41,#22262d 56%,#101318));
+ --viewer-button-ink:var(--smoke-button-ink,#edf2f7);
+ --viewer-button-edge:var(--smoke-button-edge,#505761);
+ --viewer-button-bevel:var(--smoke-button-bevel,inset 0 1px #d9e0e747,inset 0 -2px 3px #10151d88,0 2px 4px #0007);
+}
+.command-bar #dubViewBtn.dub-launch::before{
+ content:"";flex:0 0 8px;inline-size:8px;block-size:8px;border-radius:50%;
+ background:radial-gradient(circle at 36% 30%,#f3fff1 0 13%,#9dffb5 23%,#39ff81 49%,#07a94d 78%,#066838);
+ box-shadow:0 0 0 1px #108748,0 0 7px #00ec62c7,0 0 12px #1cff5f66;
+}
+.command-bar #dubViewBtn.dub-launch:is(:hover,[aria-expanded=true]){
+ filter:brightness(1.08);
+}
+.command-bar #dubViewBtn.dub-launch:is(:hover,[aria-expanded=true])::before{
+ box-shadow:0 0 0 1px #18a456,0 0 8px #27ff74,0 0 13px #1cff5f99;
+}
+.command-bar #dubViewBtn.dub-launch:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media(max-width:430px){
+ .command-bar #dubViewBtn.dub-launch{gap:5px;padding-inline:5px}
+ .command-bar #dubViewBtn.dub-launch::before{flex-basis:7px;inline-size:7px;block-size:7px}
+}

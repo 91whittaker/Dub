@@ -1,0 +1,545 @@
+/* Solid fader-metal colors on every insert face. Mixer Console is unchanged. */
+:root{
+ --dub-metal-face:color-mix(in srgb,var(--dub-console-fader-metal-pearl) 72%,var(--dub-console-fader-edge-pearl));
+ --dub-metal-shell:color-mix(in srgb,var(--dub-console-fader-edge-pearl) 89%,#71859a);
+ --dub-metal-edge:#565d68;
+ --dub-metal-ink:#262a32;
+ --dub-metal-muted:#3f454f;
+ --dub-metal-bevel:inset 0 1px #ffffffdd,inset 0 -1px #68778875;
+}
+:root .fx-card.fx-hardware,
+:is(#pluginWindows,#viewerStripEffects) .tune-river-window .fx-hardware[data-muse-v5].tune-river-card,
+#viewerStripEffects .viewer-plugin .fx-hardware.fx-hardware,
+:root[data-finish=pearl] #viewerStripEffects .viewer-plugin .fx-hardware.fx-hardware{
+ background:var(--dub-metal-face);
+ color:var(--dub-metal-ink);
+ border-color:var(--dub-metal-edge);
+ box-shadow:var(--dub-metal-bevel);
+ --v5-face-text:var(--dub-metal-ink);
+ --v5-face-muted:var(--dub-metal-muted);
+}
+.fx-hardware.fx-hardware::before{background:none}
+.fx-hardware.fx-hardware.bypassed{border-color:var(--dub-metal-edge)}
+.fx-hardware.fx-hardware :is(.fx-brand,.fx-card-name,.fx-node-label){color:var(--dub-metal-ink)}
+.fx-hardware.fx-hardware :is(.fx-card-where,.fx-knob-label,.fx-knob-value,.fx-graphic-band>span,.fx-graphic-band>output){
+ color:var(--dub-metal-muted);
+}
+#viewerStripEffects .viewer-plugin .fx-hardware .fx-brand,
+#viewerStripEffects .viewer-plugin .fx-hardware .dub-strip-insert-number{color:var(--dub-metal-ink)}
+:is(#pluginWindows,#viewerStripEffects) .tune-river-top.muse-v5-tune-head{
+ background:var(--dub-metal-face);border-color:var(--dub-metal-edge);box-shadow:var(--dub-metal-bevel);color:var(--dub-metal-ink);
+}
+.fx-hardware:not([data-muse-v5]) .fx-knob::before,.fx-hardware .dub-eq-controls .fx-knob::before{background-color:var(--dub-metal-muted)}
+
+:root:not([data-finish=pearl]) .fx-card.fx-hardware[data-muse-v5] :is(.dub-eq-inspector-title,.dub-eq-inspector-title span,.dub-pitch-status,.dub-eq-chip-label,.dub-eq-chip-value,.dub-eq-chip-frequency,.dub-eq-band output,.dub-eq-shapes button,.fx-node-value input){
+ color:var(--dub-metal-ink);
+}
+:root:not([data-finish=pearl]) :is(#pluginWindows,#viewerStripEffects) .tune-river-top.muse-v5-tune-head .tune-river-brand span{color:var(--dub-metal-muted)}
+:root:not([data-finish=pearl]) :is(#pluginWindows,#viewerStripEffects) .tune-river-rail :is(.fx-knob-label,.fx-knob-value){color:var(--dub-metal-ink)}
+:root:not([data-finish=pearl]) .fx-card.fx-hardware[data-muse-v5] :is(.dub-eq-chip-label,.dub-eq-chip-value,.dub-eq-chip-frequency,.dub-eq-band output){color:var(--dub-metal-ink)}
+
+:root:not([data-finish=pearl]) .fx-card.fx-hardware[data-muse-v5] .muse-v5-main-head .fx-brand{color:var(--dub-metal-ink)}
+
+/* Tune also uses the shared solid surface on its surrounding chassis. */
+#pluginWindows>.plugin-window.tune-river-window,
+#viewerStripEffects .viewer-plugin.tune-river-window{
+ background:var(--dub-metal-face);border-color:var(--dub-metal-edge);
+}
+
+/* The four existing fasteners are the console hardware on every plate. */
+/* Use Muse's console screw and slot material, at plug-in scale. */
+:root .fx-card.fx-hardware>.fx-screws,
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware>.fx-screws,
+#viewerStripEffects .strip-insert-chassis>.strip-insert-screws{
+ display:block;position:absolute;inset:0;z-index:3;pointer-events:none;
+}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i{
+ display:block;position:absolute;width:9px;height:9px;border:1px solid #454c57;
+ border-radius:50%;background:var(--dub-console-screw-face);box-shadow:var(--dub-console-screw-shadow);
+}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i::after{
+ content:"";position:absolute;left:1px;right:1px;top:50%;height:1px;margin-top:0;
+ background:var(--dub-console-screw-slot);border-radius:1px;box-shadow:var(--dub-console-screw-slot-shadow);
+}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i:nth-child(1){top:4px;left:4px}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i:nth-child(2){top:4px;right:4px}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i:nth-child(3){bottom:4px;left:4px}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i:nth-child(4){bottom:4px;right:4px}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i:nth-child(1)::after{transform:rotate(38deg)}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i:nth-child(2)::after{transform:rotate(-24deg)}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i:nth-child(3)::after{transform:rotate(-52deg)}
+:is(:root .fx-card.fx-hardware>.fx-screws,#viewerStripEffects .strip-insert-chassis>.strip-insert-screws)>i:nth-child(4)::after{transform:rotate(17deg)}
+:is(#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=peq]>.fx-face-top{padding-inline:9px}
+
+/* Separate insert chrome from the page theme, using the console palette. */
+#pluginWindows>.plugin-window,
+#viewerStripEffects .viewer-plugin,
+:root[data-finish=pearl] #viewerStripEffects .viewer-plugin{
+ background:var(--dub-metal-shell);border-color:var(--dub-metal-edge);color:var(--dub-metal-ink);
+}
+:is(#pluginWindows,#viewerStripEffects) .plugin-window>:is(.plugin-window-body,.plugin-window-head,.plugin-window-tools),
+:root[data-finish=pearl] #viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-tools{
+ background:var(--dub-metal-shell);color:var(--dub-metal-ink);
+}
+:is(#pluginWindows,#viewerStripEffects) .plugin-window>.plugin-window-head>span{color:var(--dub-metal-muted)}
+:is(#pluginWindows,#viewerStripEffects) .plugin-window>:is(.plugin-window-head,.plugin-window-tools) :is(button,select):not(.fx-led){
+ background:var(--dub-metal-face);color:var(--dub-metal-ink);border-color:var(--dub-metal-edge);
+}
+
+/* One Glacier White insert face in the rack, channel strip, and floating windows.
+   Both finishes share the exact hardware cover; plots and meters stay separate. */
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects)
+ :is(.fx-card.fx-hardware,.muse-v5-face,.tune-river-top.muse-v5-tune-head){
+ background:var(--dub-metal-face);
+ color:var(--dub-metal-ink);
+ border-color:var(--dub-metal-edge);
+ box-shadow:var(--dub-metal-bevel);
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects)
+ :is(.fx-card.fx-hardware,.muse-v5-face)::before{
+ background:none;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#pluginWindows,#viewerStripEffects)
+ :is(.plugin-window,.viewer-plugin),
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#pluginWindows,#viewerStripEffects)
+ :is(.plugin-window,.viewer-plugin)>:is(.plugin-window-head,.plugin-window-body,.plugin-window-tools){
+ background:var(--dub-metal-shell);
+ color:var(--dub-metal-ink);
+ border-color:var(--dub-metal-edge);
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects)
+ :is(.fx-card.fx-hardware,.muse-v5-face,.tune-river-top.muse-v5-tune-head)
+ :is(.muse-v5-name,.fx-brand,.fx-card-name,.tune-river-brand){
+ color:var(--dub-metal-ink);
+}
+
+/* Plug-ins share one fixed scale element. Keep the existing face line,
+   and do not let per-effect artwork substitute a second scale. */
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware .fx-knob:has(>.fx-knob-scale) {
+ --fx-ring-bleed:calc(-5px - 8%);
+ overflow:visible;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware .fx-knob:has(>.fx-knob-scale):not([data-muse-v5] .muse-v5-controls .fx-knob)::before,
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-muse-v5] .muse-v5-controls .fx-knob:has(>.fx-knob-scale)::after {
+ background:none;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware .fx-knob>.fx-knob-scale {
+ position:absolute;inset:var(--fx-ring-bleed);z-index:1;pointer-events:none;
+ background:#38536b;
+ -webkit-mask:url("./fx-dial-notches.svg") center/100% 100% no-repeat;
+ mask:url("./fx-dial-notches.svg") center/100% 100% no-repeat;
+}
+
+/* On the single cutoff dials keep the metal bevel and moving face line,
+   but avoid an inner decorative scale competing with the outer one. */
+#pluginWindows .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){margin-block-start:21px}
+@media(min-height:476px), (orientation:portrait){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{padding-block-start:17px}
+}
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){margin-block-start:8px;margin-inline-start:12px}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]){column-gap:14px}
+}
+
+/* Keep the Compressor's rotating face line legible against the silver cap. */
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubcomp] .muse-v5-controls .fx-knob-indicator::before{
+ background:linear-gradient(#22d3ee,#0891b2);
+ box-shadow:0 0 0 .55px #125566;
+}
+
+/* All plug-in faceplates and window shells inherit the same Peak Limiter metal.
+   Light and dark display/control colors are independent of the common plate. */
+:root[data-finish=glass] :is(#fxRack,#pluginWindows,#viewerStripEffects)
+ .fx-hardware[data-pro-edition] :is(.fx-knob-label,.fx-knob-value,.dub-eq-band output,
+ .dub-eq-chip-label,.dub-eq-chip-frequency,.dub-eq-chip-value,.dub-eq-inspector-title,
+ .fx-face-top .fx-brand,.dub-strip-insert-number){
+ color:var(--dub-metal-ink);
+}
+:root[data-finish=glass] :is(#fxRack,#pluginWindows,#viewerStripEffects)
+ .fx-hardware[data-pro-edition] .fx-knob>.fx-knob-scale{background:#92a6b8}
+
+/* Peak Limiter uses its own horizontal control row, not strip knob placement. */
+#viewerStripEffects .viewer-plugin .fx-hardware[data-fx=limiter]>.fx-limiter-display{
+ grid-area:2/1/3/-1;min-width:0;margin:0;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-hardware[data-fx=limiter]>.fx-limiter-button-row{
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:column;
+ gap:5px;grid-area:3/1/4/-1;min-width:0;
+ --limiter-knob-size:66px;--limiter-tick-radius:7px;
+ padding:13px 4px 4px;margin:0;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-limiter-button-row>.fx-knob-wrap{
+ display:grid;grid-row:1;grid-column:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;
+ justify-items:center;align-items:center;min-width:0;gap:1px;padding:0;margin:0;
+}
+#viewerStripEffects .viewer-plugin .fx-hardware[data-fx=limiter]>.fx-limiter-button-row{
+ --limiter-knob-size:56px;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-limiter-button-row .fx-knob{
+ grid-area:auto;inline-size:var(--limiter-knob-size);block-size:var(--limiter-knob-size);
+ min-height:var(--limiter-knob-size);border-radius:50%;margin:3px 0 5px;
+
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-button-row .fx-knob>.fx-knob-scale{
+ display:block;inset:calc(-1 * var(--limiter-tick-radius));background:#7e94a7;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-limiter-button-row .fx-knob-indicator{inset:4px}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-limiter-button-row .fx-knob-indicator::before{
+ background:#edf5fc;inline-size:2px;margin-inline-start:-1px;box-shadow:0 0 0 .5px #26394a;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-limiter-button-row :is(.fx-knob-label,.fx-knob-value){
+ grid-area:auto;white-space:nowrap;text-align:center;font:700 9px/1.12 ui-monospace,monospace;
+ color:var(--dub-metal-ink);
+}
+.fx-hardware[data-fx=limiter]>.fx-limiter-display{
+ --lim-panel:#0a1420;--lim-edge:#304252;--lim-ink:#e5f0f9;--lim-muted:#b9cde0;
+ --lim-rail:#152a3e;--lim-rule:var(--dub-template-meter-rule);--lim-fill:#4db5e6;--lim-peak:#e5f7ff;--lim-tick-edge:#173e5c;--lim-output:#a2e8fb;
+ border-color:var(--lim-edge);border-radius:8px;background:var(--lim-panel);color:var(--lim-ink);
+ box-shadow:inset 0 1px 0 #a4c4df36,inset 0 -2px 4px #02070eac,0 1px 0 #b5d2e73d;
+}
+:root[data-finish=pearl] .fx-hardware[data-fx=limiter]>.fx-limiter-display{
+ --lim-panel:#eaf1f7;--lim-edge:#74899f;--lim-ink:#243b52;--lim-muted:#415d77;
+ --lim-rail:#d3e1ec;--lim-fill:#187db2;--lim-peak:#f5fbff;--lim-tick-edge:#195373;--lim-output:#087487;
+ border-color:var(--lim-edge);background:var(--lim-panel);
+ box-shadow:inset 0 1px 0 #fff,inset 0 -2px 5px #6b859d32,0 1px 0 #f8fbffb8;
+}
+.fx-limiter-display>.fx-dynamics-legend{grid-template-columns:minmax(0,1fr) auto}
+.fx-limiter-display>.fx-dynamics-legend>strong,.fx-limiter-display>.fx-dynamics-legend>output:nth-child(2),
+:root[data-finish=pearl] .fx-limiter-display>.fx-dynamics-legend>output:nth-child(2){color:var(--lim-output)}
+.fx-limiter-display>.fx-dynamics-key{color:var(--lim-muted)}
+.fx-limiter-display>canvas{min-width:0;min-height:60px;height:82px}
+.fx-limiter-reduction{
+ --gain-reduction:0;--gain-reduction-peak:0%;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 7px auto;
+ gap:2px 6px;padding:3px 6px;background:var(--lim-panel);border:1px solid var(--lim-edge);
+ border-radius:4px;color:var(--lim-ink);font:650 9px/1.05 ui-monospace,monospace;
+}
+.fx-limiter-reduction>b{grid-area:1/1;text-align:left;white-space:nowrap}
+.fx-limiter-reduction>output{grid-area:1/2;color:var(--lim-output);font-size:10px;text-align:right;white-space:nowrap}
+.fx-limiter-meter-rail{
+ grid-area:2/1/3/-1;position:relative;overflow:hidden;background:var(--lim-rail);border-radius:2px;
+ box-shadow:inset 0 0 0 1px var(--lim-edge);
+}
+.fx-limiter-meter-fill{
+ position:absolute;inset:0;background:var(--lim-fill);transform-origin:left;transform:scaleX(var(--gain-reduction));
+}
+.fx-limiter-meter-rail::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),var(--lim-rule) calc(25% - 1px) 25%)}
+.fx-limiter-meter-peak{position:absolute;z-index:1;top:1px;bottom:1px;inline-size:2px;left:clamp(1px,var(--gain-reduction-peak),calc(100% - 2px));transform:translateX(-50%);background:var(--lim-peak);box-shadow:0 0 0 1px var(--lim-tick-edge)}
+.fx-limiter-meter-peak[hidden]{display:none}
+.fx-limiter-meter-ticks{grid-area:3/1/4/-1;display:flex;flex-direction:row-reverse;justify-content:space-between;color:var(--lim-muted);font-size:8px}
+@media(max-height:475px) and (orientation:landscape){
+ :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-hardware[data-fx=limiter]>.fx-limiter-button-row{
+  --limiter-knob-size:50px;--limiter-tick-radius:5px;
+  padding-block:10px 3px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=limiter]{
+  grid-template-columns:minmax(0,1fr) minmax(158px,.94fr);grid-template-rows:22px minmax(0,1fr);
+  gap:3px 12px;padding-block:3px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-display{
+  grid-area:2/1;margin:0!important;width:100%!important;height:auto!important;
+  min-height:0!important;align-self:start;padding:3px;gap:2px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-display>canvas{
+  min-height:0;height:36px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=limiter] .fx-limiter-reduction{
+  grid-template-rows:auto 6px auto;padding:2px 4px;gap:1px 4px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-button-row{
+  grid-area:2/2;align-self:center;gap:2px;padding-inline:4px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-button-row .fx-knob{
+  width:var(--limiter-knob-size);height:var(--limiter-knob-size);min-height:var(--limiter-knob-size);
+ }
+}
+
+/* Flat Pro chassis edges; the non-Pro rack and plot data stay unchanged. */
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition],
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#pluginWindows,#viewerStripEffects) :is(.plugin-window,.viewer-plugin):has(.fx-hardware[data-pro-edition]),
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#pluginWindows,#viewerStripEffects) .tune-river-top.muse-v5-tune-head{
+ border-radius:0;
+}
+
+/* Keep the Limiter output, meter and drag arcs on the same teal. */
+.fx-limiter-display .fx-limiter-meter-fill{background:var(--limiter-meter-active-ink,var(--lim-fill))}
+.fx-limiter-display .fx-limiter-reduction>output{color:var(--limiter-meter-active-ink,var(--lim-output))}
+.fx-limiter-display .fx-dynamics-key{display:flex;flex-wrap:wrap;gap:3px 7px}
+.fx-limiter-display .fx-dynamics-key [data-ink]{white-space:nowrap}
+.fx-limiter-display .fx-dynamics-key [data-ink]::before{
+ content:"";display:inline-block;width:7px;margin-inline-end:3px;vertical-align:middle;border-top:2px solid var(--limiter-after-ink,var(--lim-fill));
+}
+.fx-limiter-display .fx-dynamics-key [data-ink=before]::before{border-top-style:dashed;border-color:var(--limiter-before-ink,var(--lim-muted))}
+.fx-limiter-display .fx-dynamics-key [data-ink=removed]::before{height:6px;border-top:0;background:var(--limiter-reducedFill-ink,#b8b8b84d)}
+.fx-limiter-display .fx-dynamics-key [data-ink=ceiling]::before{border-top:2px dashed currentColor}
+.fx-limiter-button-row .fx-knob>.fx-limiter-level-arc{
+ position:absolute;inset:-2.5px;border-radius:50%;z-index:3;pointer-events:none;
+ --knob-progress-ink:var(--limiter-after-ink,#45dfff);
+ -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));
+ mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));
+ opacity:0;transition:opacity .46s cubic-bezier(.18,.62,.35,1);
+}
+.fx-limiter-button-row .fx-knob[data-limiter-drag=true]>.fx-limiter-level-arc{opacity:1;transition:none}
+/* A white specular highlight follows the active end of each existing drag bar. */
+#viewerStripEffects [data-pro-edition=wide] .fx-knob>.fx-width-level{
+ --knob-progress-ink:var(--wide-graph-blue);
+}
+:is(.fx-limiter-button-row .fx-knob>.fx-limiter-level-arc,#viewerStripEffects [data-pro-edition=wide] .fx-knob>.fx-width-level){
+ --knob-progress-end:calc(var(--turn,-135deg) + 135deg);
+ --knob-progress-sheen:max(0deg,calc(var(--knob-progress-end) - 36deg));
+ --knob-progress-tip:max(0deg,calc(var(--knob-progress-end) - 4deg));
+ background:conic-gradient(from 225deg,
+  var(--knob-progress-ink) 0deg var(--knob-progress-sheen),
+  color-mix(in srgb,var(--knob-progress-ink) 14%,white) var(--knob-progress-tip),
+  white var(--knob-progress-end),
+  transparent var(--knob-progress-end));
+}
+
+@media(prefers-reduced-motion:reduce){
+ .fx-limiter-button-row .fx-knob>.fx-limiter-level-arc{transition:none}
+}
+
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=limiter]{
+  display:grid!important;grid-template-columns:minmax(0,1fr) minmax(186px,1fr)!important;
+  grid-template-rows:22px minmax(0,1fr)!important;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-display{
+  grid-area:2/1!important;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-button-row{
+  grid-area:2/2!important;--limiter-knob-size:50px!important;--limiter-tick-radius:4px!important;padding-block:4px 2px;
+ }
+}
+
+/* Match the cutoff card's plot title and light grid treatment. */
+.fx-limiter-plot-title{
+ color:var(--lim-ink);font:750 9px/1.13 system-ui,sans-serif;letter-spacing:.035em;
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin .fx-limiter-plot-title{display:none}
+}
+
+/* Shared instrument chrome for opted-in Pro inserts. The illustration and
+   live ink stay in the signal display; only its rim and controls are themed. */
+:root[data-finish=pearl] :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]{
+ --pro-instrument-face:#eaf1f7;--pro-instrument-inset:#dce7f0;--pro-instrument-edge:#8195aa;
+ --pro-instrument-ink:#263e55;--pro-instrument-muted:#425e76;--pro-instrument-control:#e2ecf4;
+ --pro-instrument-active:#c0e1ee;--pro-instrument-active-edge:#397f9d;--pro-instrument-active-ink:#133e58;
+ --pro-instrument-bevel:inset 0 1px #fff,inset 0 -2px 4px #6b859d26;
+ --pro-instrument-button-shadow:inset 0 1px #fff,inset 0 -1px #8098ad4d;
+}
+:root[data-finish=glass] :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]{
+ --pro-instrument-face:#121b24;--pro-instrument-inset:#1b2834;--pro-instrument-edge:#536577;
+ --pro-instrument-ink:#e5eef5;--pro-instrument-muted:#b5c7d6;--pro-instrument-control:#222e3a;
+ --pro-instrument-active:#23465a;--pro-instrument-active-edge:#60a2bb;--pro-instrument-active-ink:#e3f8ff;
+ --pro-instrument-bevel:inset 0 1px #ffffff1a,inset 0 -2px 5px #02070e85;
+ --pro-instrument-button-shadow:inset 0 1px #ffffff22,inset 0 -1px #05090d85;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ :is(.muse-v5-glass,.muse-v5-supplement,.dub-pitch-cell,.tune-river-rail,.dub-eq-controls){
+ background:var(--pro-instrument-face);border-color:var(--pro-instrument-edge);
+ box-shadow:var(--pro-instrument-bevel);color:var(--pro-instrument-ink);
+}
+:root[data-finish=pearl] :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition] .muse-v5-glass::before{
+ background:none;
+}
+:root[data-finish=pearl] :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ .muse-v5-glass .muse-v5-scene>svg{
+ background:#172733;border-radius:5px;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects)
+ .fx-card.fx-hardware[data-fx=dubpitch][data-pro-edition]>.tune-pro-console.dub-pitch-display{
+ background:var(--pro-instrument-face);color:var(--pro-instrument-ink);border-color:var(--pro-instrument-edge);box-shadow:var(--pro-instrument-bevel);
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ :is(.muse-v5-hud,.mix-pro-signal,.mix-pro-signal-status,.muse-v5-cue,.muse-v5-caption,.mix-pro-scene-caption,.dub-pitch-state,.dub-pitch-signal,.dub-pitch-signal output,.dub-pitch-selects label,.tune-range-help,.dub-pitch-brand,.dub-pitch-cell small,.tune-pro-console .fx-knob-label,.dub-eq-inspector-title span,.dub-eq-spectrum-key,.dub-eq-signal-state){
+ color:var(--pro-instrument-muted);text-shadow:none;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ :is(.muse-v5-hud :is(b,strong,output),.muse-v5-caption b,.tune-pro-console .fx-knob-value,.dub-pitch-cell output){
+ color:var(--pro-instrument-ink);text-shadow:none;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ :is(.mix-pro-signal-track,.dub-pitch-signal span:nth-child(2)){
+ background:var(--pro-instrument-inset);
+}
+:root[data-finish=pearl] :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition] .mix-pro-signal-track i{
+ background:#3184a5;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ :is(.muse-v5-pill,.muse-v5-power,.muse-v5-action,.dub-pitch-selects select,.dub-pitch-note-mode,.dub-eq-band,.dub-eq-band-type,.dub-eq-shapes button,.dub-eq-power,.dub-eq-hear-band,.fx-node-value input,.eq-compare-panel :is(button,select),.reverb-grid-pick,.muse-v5-cue-lamp):not([aria-pressed=true]){
+ background:var(--pro-instrument-control);border-color:var(--pro-instrument-edge);color:var(--pro-instrument-ink);
+ box-shadow:var(--pro-instrument-button-shadow);
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ :is(.muse-v5-pill,.muse-v5-power,.muse-v5-action,.dub-pitch-note-mode,.dub-eq-shapes button,.dub-eq-power,.dub-eq-hear-band,.eq-compare-panel button)[aria-pressed=true]{
+ background:var(--pro-instrument-active);border-color:var(--pro-instrument-active-edge);color:var(--pro-instrument-active-ink);
+ box-shadow:var(--pro-instrument-button-shadow);
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ .dub-pitch-notes .dub-pitch-cell:nth-child(2){
+ background:var(--pro-instrument-active);border-color:var(--pro-instrument-active-edge);
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ .dub-pitch-notes .dub-pitch-cell:nth-child(2) output{color:var(--pro-instrument-active-ink)}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ .muse-v5-cue[data-state=good] .muse-v5-cue-lamp{
+ background:var(--pro-instrument-active);border-color:var(--pro-instrument-active-edge);color:var(--pro-instrument-active-ink);
+}
+:root[data-finish=pearl] :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-pro-edition]
+ .muse-v5-cue:is([data-state=check],[data-state=action]) .muse-v5-cue-lamp{
+ background:#f1e1bd;border-color:#9a793b;color:#543a13;box-shadow:none;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=peq][data-pro-edition]
+ >.fx-effect-history.eq-live-spectrum{
+ background:var(--pro-instrument-face);border-color:var(--pro-instrument-edge);
+ box-shadow:var(--pro-instrument-bevel);color:var(--pro-instrument-ink);
+}
+:root[data-finish=pearl] :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=peq][data-pro-edition] .dub-eq-grid text{
+ fill:var(--pro-instrument-muted);
+}
+:root[data-finish=pearl] :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=peq][data-pro-edition] .dub-eq-response{
+ stroke:#087487;
+}
+
+/* Light art belongs to the Pro Widener only; do not invert the signal drawing. */
+:root[data-finish=pearl] :is(#fxRack,#pluginWindows,#viewerStripEffects)
+ .fx-card.fx-hardware[data-pro-edition=wide] .muse-v5-glass .muse-v5-scene>svg{
+ background:#f6f9fb;
+}
+
+/* Give corner bypass dots the High Pass faceplate clearance. Keep the
+   filters and Tune's separate header in their original positions. */
+#pluginWindows .fx-hardware[data-fx=graphicEq]>.fx-face-top>.fx-led{margin-inline-end:5px}
+#pluginWindows .fx-hardware[data-fx=peq]:not([data-muse-v5])>.fx-face-top>.fx-led{margin-inline-end:1px}
+#viewerStripEffects .viewer-plugin .fx-hardware:not([data-fx=high],[data-fx=low],[data-fx=peq])>.fx-face-top>.fx-led{margin-inline-end:5px}
+#viewerStripEffects .viewer-plugin .fx-hardware[data-muse-v5]:not([data-fx=high],[data-fx=low],[data-fx=peq])>.fx-face-top>.fx-led{margin-inline-end:7px}
+#viewerStripEffects .viewer-plugin .fx-hardware[data-fx=peq]>.fx-face-top>.fx-led{margin-inline-end:1px}
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows .fx-hardware:not([data-muse-v5],[data-fx=high],[data-fx=low],[data-fx=trim],[data-fx=graphicEq],[data-fx=peq])>.fx-face-top>.fx-led{margin-inline-end:6px}
+ #pluginWindows .fx-hardware[data-muse-v5]:not([data-fx=peq])>.fx-face-top>.fx-led{margin-inline-end:2px}
+ #pluginWindows .fx-hardware[data-fx=peq]:not([data-muse-v5])>.fx-face-top>.fx-led{margin-inline-end:2px}
+ #viewerStripEffects .viewer-plugin .fx-hardware:not([data-fx=high],[data-fx=low],[data-fx=peq])>.fx-face-top>.fx-led{margin-inline-end:7px}
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-fx=peq]:not([data-muse-v5])>.fx-face-top>.fx-led{margin-inline-end:2px}
+}
+
+/* Accommodate the seventh Reverb Pro control without altering standard Reverb. */
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-pro-edition=reverb]>.fx-knobs:not(:empty){
+  grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 2px;
+ }
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-pro-edition=reverb]>.fx-knobs .fx-knob{
+  inline-size:28px;block-size:28px;min-height:28px;
+ }
+}
+
+/* V2: smooth metal lobes follow the dial value under separate soft light pools. */
+/* Machined silver dial face shared by Peak Limiter and standard inserts.
+   Dial dimensions, indicator inks, outside ticks and drag progress stay local. */
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware:is(:not([data-pro-edition],[data-fx=peq],[data-fx=proDeEsser],[data-fx=proSaturation]),[data-fx=limiter]) .fx-knob:has(>.fx-knob-scale){
+ border-radius:50% !important;
+ background:conic-gradient(from calc(var(--turn, -135deg) * 1.4),#f4f6f8,#7d838c 18%,#e8ebee 32%,#6f757e 48%,#f0f2f4 62%,#828891 80%,#eef0f2) !important;
+ border:1px solid #85929c !important;
+ box-shadow:0 2px 5px #0006,inset 0 1px 2px #fff,inset 0 -3px 6px #0007 !important;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware:is(:not([data-pro-edition],[data-fx=peq],[data-fx=proDeEsser],[data-fx=proSaturation]),[data-fx=limiter]) .fx-knob:has(>.fx-knob-scale)::before{
+ content:"" !important;position:absolute;inset:6.36% !important;width:auto !important;height:auto !important;
+ z-index:1;border:0 !important;border-radius:50% !important;opacity:1 !important;transform:none !important;
+ filter:none !important;pointer-events:none;-webkit-mask:none !important;mask:none !important;box-shadow:none !important;
+ background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.35),transparent 55%),radial-gradient(circle at 70% 75%,rgba(0,0,0,.18),transparent 60%) !important;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware:is(:not([data-pro-edition],[data-fx=peq],[data-fx=proDeEsser],[data-fx=proSaturation]),[data-fx=limiter]) .fx-knob:has(>.fx-knob-scale)::after{content:none !important}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware:is(:not([data-pro-edition],[data-fx=peq],[data-fx=proDeEsser],[data-fx=proSaturation]),[data-fx=limiter]) .fx-knob:has(>.fx-knob-scale) >.fx-knob-indicator{z-index:2}
+
+/* Both themes use the Glacier White engraving on the common metal plate. */
+:root{
+ --dub-template-scale-ink:var(--low-pass-axis-light,#334b66);
+ --dub-template-meter-rule:#7094b092;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware .fx-knob>.fx-knob-scale{
+ background:var(--dub-template-scale-ink) !important;
+ opacity:var(--low-pass-axis-coverage,1) !important;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware .fx-gr-scale{
+ color:var(--dub-template-scale-ink);
+}
+/* Use the existing position line as the light source, without adding a dot. */
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware .fx-knob[data-fx-dragging=true]>.fx-knob-indicator::before{
+ filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #fff9);
+}
+
+/* A real SVG stroke keeps the white moving tip visible on touch Safari. */
+:is(.fx-limiter-button-row .fx-knob>.fx-limiter-level-arc,#viewerStripEffects [data-pro-edition=wide] .fx-knob>.fx-width-level):has(>.fx-drag-ring){
+ background:none;-webkit-mask:none;mask:none;filter:none;
+}
+.fx-drag-ring{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.fx-drag-ring-aura{stroke:#eceeef;stroke-opacity:.24;stroke-linecap:round}
+.fx-drag-ring-base{stroke:#e5e8e9;stroke-opacity:.76;stroke-linecap:round;filter:drop-shadow(0 0 1px #51606c7a)}
+.fx-drag-ring-halo{stroke:#eceeef;stroke-opacity:.22;stroke-linecap:round}
+.fx-drag-ring-white{stroke:#eff1f2;stroke-opacity:.91;stroke-linecap:round}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware .fx-knob[data-fx-dragging=true]>.fx-knob-indicator::before{
+ outline:.65px solid #edf0f0c4;outline-offset:.45px;filter:drop-shadow(0 0 1.4px #eeeff08c);
+}
+
+/* Only while moving a plug-in dial; no idle bar or accent-color substitution. */
+.fx-card.fx-hardware .fx-knob>.fx-knob-progress-arc{
+ position:absolute;inset:-2.5px;border-radius:50%;z-index:3;pointer-events:none;
+ opacity:0;transition:opacity .46s cubic-bezier(.18,.62,.35,1);
+}
+.fx-card.fx-hardware .fx-knob[data-fx-dragging=true]>.fx-knob-progress-arc{opacity:1;transition:none}
+@media(prefers-reduced-motion:reduce){.fx-card.fx-hardware .fx-knob>.fx-knob-progress-arc{transition:none}}
+
+.fx-drag-ring-trail{stroke:#eff1f2;stroke-linecap:round;pointer-events:none}
+
+#viewerStripEffects [data-pro-edition=wide] .fx-knob:not([data-widener-drag=true])>.fx-width-level{
+ transition:opacity .46s cubic-bezier(.18,.62,.35,1);
+}
+@media(prefers-reduced-motion:reduce){
+ #viewerStripEffects [data-pro-edition=wide] .fx-knob>.fx-width-level{transition:none!important}
+}
+
+@media(prefers-reduced-motion:reduce){
+ :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware .fx-knob:has(>.fx-knob-scale){transition:none}
+}
+
+/* The real front-on bezel stays fixed. The neutral machined cap and mark
+   share the control angle; Muse's soft light layer never uses that angle. */
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx] .fx-knob:has(>.fx-knob-scale){
+ background:transparent url("./muse-knob-384.svg") center/135.4% auto no-repeat !important;
+ border-color:transparent !important;border-radius:50% !important;box-shadow:0 1px 2px #09141d55 !important;isolation:isolate;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx] .fx-knob:has(>.fx-knob-scale)::before{
+ content:"" !important;position:absolute;inset:6% !important;width:auto !important;height:auto !important;
+ border:0 !important;opacity:1 !important;filter:none !important;pointer-events:none;
+ -webkit-mask:none !important;mask:none !important;
+ background:
+  radial-gradient(circle,#e3e6e8 0%,#cdd2d7 51%,#aeb7bf 82%,#838e99 100%) !important;
+ transform:rotate(var(--turn,0deg)) !important;
+ box-shadow:inset 0 0 0 .55px #d4dce499 !important;
+ clip-path:circle(50%);border-radius:50% !important;z-index:1;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx] .fx-knob:has(>.fx-knob-scale)::after{
+ content:"" !important;position:absolute;inset:6% !important;width:auto !important;height:auto !important;
+ z-index:2;pointer-events:none;transform:none !important;opacity:.78 !important;
+ border:0 !important;border-radius:50% !important;box-shadow:none !important;filter:none !important;
+ -webkit-mask:none !important;mask:none !important;
+ background:linear-gradient(136deg,transparent 10%,#ffffff46 28%,#ffffff88 41%,#d8dce22e 55%,transparent 70%),radial-gradient(circle at 32% 24%,rgba(255,255,255,.55),rgba(255,255,255,.12) 34%,transparent 58%),linear-gradient(135deg,rgba(255,255,255,.22),transparent 45%,rgba(0,0,0,.28) 85%) !important;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx] .fx-knob:has(>.fx-knob-scale)>.fx-knob-indicator{z-index:3}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=limiter] .fx-knob:has(>.fx-knob-scale)>.fx-knob-indicator{opacity:1 !important;inset:6%}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=limiter] .fx-knob:has(>.fx-knob-scale)>.fx-knob-indicator::before{
+ top:9%;height:25%;width:1.7px;margin-inline-start:-.85px;
+ background:#1a2630;box-shadow:0 .3px .45px #e1e7eb89;
+}
+
+/* Smoke Glass: let the live waveform sit directly on the faceplate. */
+:root[data-finish=glass] .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-display{
+ background:transparent;box-shadow:none;border-color:transparent;
+}
+:root[data-finish=glass] .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-display>canvas{
+ background:transparent;box-shadow:none;
+}
+
+:root[data-finish=glass] .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-display>:is(.fx-limiter-plot-title,.fx-dynamics-key){
+ color:var(--dub-metal-ink);
+}

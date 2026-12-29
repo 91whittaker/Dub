@@ -9,7 +9,7 @@ export class LinkedDynamics {
   this.threshold=db(clamp(p.threshold,-90,0,-45));this.floor=db(-clamp(p.range,0,90,60));
   this.ceiling=db(clamp(p.ceiling,-24,0,-1));this.inputGain=db(clamp(p.inputGain,-24,24,0));
  }
- process(a,b){
+ process(a,b,scope){
   for(let i=0;i<b[0].length;i++){
    let peak=0;
    for(let c=0;c<a.length;c++)peak=Math.max(peak,Math.abs(a[c][i]));
@@ -23,6 +23,14 @@ export class LinkedDynamics {
     this.gain=Math.min(desired,1+(this.gain-1)*this.release);
    }
    for(let c=0;c<a.length;c++)b[c][i]=a[c][i]*this.gain*(this.type==='gate'?1:this.inputGain);
+   if(scope){
+    const n=4*Math.min(9,Math.floor((scope.offset+i)/scope.window*10));
+    for(let ch=0;ch<a.length;ch++){
+     const driven=a[ch][i]*this.inputGain,rendered=b[ch][i];
+     if(driven>scope.points[n]){scope.points[n]=driven;scope.points[n+2]=rendered;}
+     if(driven<scope.points[n+1]){scope.points[n+1]=driven;scope.points[n+3]=rendered;}
+    }
+   }
   }
  }
  get reductionDb(){return -20*Math.log10(Math.max(1e-12,this.gain));}

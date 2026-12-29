@@ -1,0 +1,11 @@
+/* Keep the original desktop strip layout on short touch panels. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 620px) {
+ #dubMixerConsole .muse-desk-scroll {
+  container-name:none;
+  overflow:auto;
+  touch-action:pan-x pan-y;
+ }
+ #dubMixerConsole .muse-console {
+  min-block-size:756px;
+ }
+}

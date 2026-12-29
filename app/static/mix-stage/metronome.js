@@ -1,10 +1,25 @@
 // A private monitor cue. Connect only to the device destination, not the mix.
 // Use the device output clock where supported, not the arrangement/UI clock.
-export function outputTime(ctx, frame){
- const stamp=ctx.getOutputTimestamp?.(), now=ctx.currentTime;
- if(stamp?.contextTime>0&&stamp.performanceTime>0)
-  return Math.min(now,Math.max(0,stamp.contextTime+(frame-stamp.performanceTime)/1000));
- return Math.max(0,now-(ctx.outputLatency||0)-(ctx.baseLatency||0));
+const deviceLatency=ctx=>{
+ const valid=n=>Number.isFinite(n)&&n>0&&n<2?n:0;
+ return valid(ctx.outputLatency)+valid(ctx.baseLatency);
+};
+function outputEstimate(ctx,frame){
+ let stamp;
+ try{stamp=ctx.getOutputTimestamp?.();}catch{}
+ if(!Number.isFinite(stamp?.contextTime)||!Number.isFinite(stamp?.performanceTime)||stamp.contextTime<=0||stamp.performanceTime<=0)return null;
+ const latency=deviceLatency(ctx),now=ctx.currentTime,delta=(frame-stamp.performanceTime)/1000;
+ const projected=stamp.contextTime+delta;
+ // Some WebKit devices report an output-clock timestamp increasingly far
+ // in the future even while the render clock and audio advance normally.
+ // Trust measured latency rather than letting such a stamp pin playback to PRE.
+ if(delta<-Math.max(.032,Math.min(.10,latency+.012))||
+    projected>now+.10||now-projected>Math.max(.50,latency+.15))return null;
+ return projected;
+}
+export function outputTime(ctx,frame){
+ const now=ctx.currentTime,projected=outputEstimate(ctx,frame);
+ return Math.max(0,projected===null?now-deviceLatency(ctx):Math.min(now,projected));
 }
 // The render clock drives sources; the output clock drives what the listener sees.
 export function displayTime(ctx,frame,origin,offset,{running=false,capturing=false}={}){
@@ -31,10 +46,9 @@ export function makePresentationClock(){
 export function presentationTime(ctx,target,now,origin,offset,flags){
  const actual=displayTime(ctx,now,origin,offset,flags);
  if(!flags.running||flags.capturing||!ctx||ctx.state!=='running')return actual;
- const stamp=ctx.getOutputTimestamp?.();
- if(stamp?.contextTime>0&&stamp.performanceTime>0)
-  return Math.max(offset,stamp.contextTime+(target-stamp.performanceTime)/1000-origin);
- return actual+Math.max(0,target-now)/1000;
+ const estimate=outputEstimate(ctx,now),lead=Math.max(0,target-now)/1000;
+ if(estimate!==null)return Math.max(offset,estimate+lead-origin);
+ return actual+lead;
 }
 export function beatReadout(t,indexAt,count){
  const absolute=Math.floor(indexAt(t)+1e-8), index=((absolute%count)+count)%count;

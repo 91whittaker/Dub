@@ -45,15 +45,15 @@
 .fx-screws i:nth-child(3){bottom:7px;left:7px}.fx-screws i:nth-child(4){bottom:7px;right:7px}
 .fx-face-top{display:flex;justify-content:space-between;align-items:center;margin:0 12px 2px}
 .fx-brand{font:800 9px ui-monospace,monospace;letter-spacing:.3em;color:var(--fx-dim)}
-.fx-hardware button.fx-led,.fx-hardware button.fx-led:hover:not(:disabled),.fx-hardware button.fx-led:active{
+:is(.fx-hardware,.strip-insert-chassis) button.fx-led,:is(.fx-hardware,.strip-insert-chassis) button.fx-led:hover:not(:disabled),:is(.fx-hardware,.strip-insert-chassis) button.fx-led:active{
  appearance:none;-webkit-tap-highlight-color:transparent;width:24px;height:24px;min-height:24px;
  border-radius:50%;padding:0;cursor:pointer;border:1px solid #566274;
  background:radial-gradient(circle at 38% 32%,#475362,#1c232d 70%);
  box-shadow:inset 0 1px 2px #fff3,0 1px 2px #0008}
-.fx-hardware button.fx-led.on,.fx-hardware button.fx-led.on:hover:not(:disabled),.fx-hardware button.fx-led.on:active{
+:is(.fx-hardware,.strip-insert-chassis) button.fx-led.on,:is(.fx-hardware,.strip-insert-chassis) button.fx-led.on:hover:not(:disabled),:is(.fx-hardware,.strip-insert-chassis) button.fx-led.on:active{
  background:radial-gradient(circle at 38% 32%,var(--fx-accent),#27384c 67%);
  box-shadow:0 0 6px var(--fx-accent),inset 0 1px 2px #fff6}
-.fx-hardware button.fx-led:focus-visible{outline:2px solid var(--fx-accent);outline-offset:2px}
+:is(.fx-hardware,.strip-insert-chassis) button.fx-led:focus-visible{outline:2px solid var(--fx-accent);outline-offset:2px}
 .fx-card-name{display:block;text-align:center;font-size:17px;font-weight:750;letter-spacing:.01em;
  color:var(--fx-ink);text-shadow:0 1px 0 #ffffff22}
 :root[data-finish=pearl] .fx-card-name{text-shadow:0 1px 0 #fff}
@@ -578,7 +578,7 @@
 .plugin-window [data-fx=widener] .fx-live-image .fx-readout{text-align:center}
 .plugin-window [data-fx=widener] .fx-image-readouts{
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;
- block-size:auto;min-block-size:24px;line-height:1.15;font-variant-numeric:tabular-nums;
+ block-size:16px;font-variant-numeric:tabular-nums;
 }
 .plugin-window [data-fx=widener] .fx-image-readouts>span:last-child{text-align:end}
 .plugin-window .fx-effect-history .fx-history-note{min-block-size:9px}
@@ -764,10 +764,27 @@ button.rotary.fx-knob::before{
  .plugin-window [data-fx=nodeEq] .dub-eq-bank{grid-template-columns:repeat(3,minmax(0,1fr));}
  .plugin-window [data-fx=nodeEq] .dub-eq-controls .fx-node-fields{column-gap:4px;}
 }
-/* A touch press must not replace Glacier White's hardware face with plain button paint. */
-@media (hover:none) {
- :root[data-finish=pearl] :is(#fxRack,.plugin-window,#viewerStripEffects) button.fx-knob:is(:hover,:active) {
-  background:radial-gradient(circle at 32% 26%,var(--fx-knob-hi),var(--fx-knob-mid) 42%,var(--fx-knob-lo) 88%);
-  -webkit-tap-highlight-color:transparent;
- }
+
+/* Keep light instrument labels legible without losing secondary hierarchy. */
+:root[data-finish=pearl] .fx-hardware :is(.fx-effect-history>strong,.fx-history-note,.fx-history-legend,.fx-comp-status,.fx-scope-legend){
+ color:#3b5269;
 }
+:root[data-finish=pearl] .fx-hardware[data-fx=nodeEq] :is(.fx-effect-history>strong,.fx-history-note,.fx-history-legend){
+ color:#b7cce0; /* Node EQ keeps its dark spectrum glass. */
+}
+/* Domed indicator lens: reflection is static and only the engaged lamp glows. */
+:is(.fx-hardware,.strip-insert-chassis) button.fx-led:is(.fx-led,:hover:not(:disabled),:active){
+ background:radial-gradient(ellipse at 34% 24%,#ffffff4d,transparent 34%),radial-gradient(circle at 42% 43%,#566173,#1e2732 72%);
+ box-shadow:inset 0 -2px 4px #0008,0 1px 2px #0007;
+}
+:is(.fx-hardware,.strip-insert-chassis) button.fx-led.on:is(.fx-led,:hover:not(:disabled),:active){
+ background:radial-gradient(ellipse at 34% 24%,#ffffffe0 0%,#ffffff55 14%,transparent 38%),
+ radial-gradient(circle at 43% 44%,var(--fx-accent) 3%,color-mix(in srgb,var(--fx-accent) 66%,#152332) 45%,#1e2c3d 76%);
+ box-shadow:inset 0 -2px 4px #0008,0 1px 2px #0007,0 0 5px color-mix(in srgb,var(--fx-accent) 56%,transparent);
+}
+
+.dub-eq-node-rim{fill:#203343;stroke:#9bbad2;stroke-width:1;vector-effect:non-scaling-stroke;pointer-events:none}
+.dub-eq-node-glint{fill:none;stroke:#fff;stroke-opacity:.7;stroke-width:1.15;stroke-linecap:round;pointer-events:none}
+.dub-eq-plot .fx-eq-node.selected .dub-eq-node-rim{stroke:#c4f3ff;stroke-width:1.6}
+.dub-eq-plot .fx-eq-node.selected .dub-eq-dot{stroke:#142a38;stroke-width:1}
+.dub-eq-plot .fx-eq-node text{font:800 10.5px system-ui;fill:#071520}

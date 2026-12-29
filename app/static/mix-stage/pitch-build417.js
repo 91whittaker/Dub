@@ -1,0 +1,154 @@
+// Monophonic note detection and linked-channel pitch shift; no audio leaves the graph.
+export const PITCH_ROOTS=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+export const PITCH_LIMITS=[[62,1050],[160,3000]];
+export const PITCH_SCALES=['Chromatic','Major','Natural minor','Major pentatonic','Minor pentatonic'];
+const tones=[null,[0,2,4,5,7,9,11],[0,2,3,5,7,8,10],[0,2,4,7,9],[0,3,5,7,10]];
+const clip=(v,a,b,d)=>Number.isFinite(v)?Math.min(b,Math.max(a,v)):d;
+const wrap=n=>(n%12+12)%12;
+const note=hz=>69+12*Math.log2(hz/440);
+export const pitchName=n=>Number.isFinite(n)?PITCH_ROOTS[wrap(Math.round(n))]+(Math.floor(Math.round(n)/12)-1):'—';
+export function allowedNote(midi,root,scale,prior=null,mask=0){
+ const set=tones[scale];if(!set&&!mask)return Math.round(midi);
+ let best=Math.round(midi),cost=Infinity;
+ for(let n=Math.floor(midi)-6;n<=Math.ceil(midi)+6;n++){
+  if(mask?!(mask&(1<<wrap(n))):!set.includes(wrap(n-root)))continue;
+  const d=Math.abs(n-midi)-(n===prior?0.08:0);
+  if(d<cost){cost=d;best=n;}
+ }
+ return best;
+}
+export class DubPitch {
+ constructor(rate){
+  this.rate=rate;this.mask=16383;this.rings=[new Float32Array(16384),new Float32Array(16384)];
+  this.down=Math.max(2,Math.round(rate/12000));this.dm=1023;this.dec=new Float32Array(1024);
+  this.yin=new Float32Array(352);this.n=0;this.d=0;this.lp=0;this.pitchChannel=0;this.inputPower=[0,0];this.phase=0;this.ratio=1;this.blend=0;this.target=null;this.center=null;this.gap=0;
+  this.halfPeriods=null;this.periodWarm=0;this.span=rate*.032;this.dry=rate*.025;this.guard=rate*.009;this.tick=0;
+  this.smoothSpan=1-Math.exp(-1/(rate*.025));this.smoothBlend=1-Math.exp(-1/(rate*.010));
+  this.detectEvery=Math.max(1,Math.round(rate*.012));this.set({});
+ }
+ set(p){
+  const range=p.pitchRange===1?1:0;
+  if(range!==this.pitchRange){
+   this.pitchRange=range;this.down=range?Math.max(1,Math.round(this.rate/48000)):Math.max(2,Math.round(this.rate/12000));
+   this.d=0;this.detected=null;this.center=null;this.target=null;this.gap=0;this.halfPeriods=null;this.periodWarm=0;this.highLast=null;this.highJump=null;this.highCount=0;
+  }
+  this.root=Math.round(clip(p.root,0,11,0));this.scale=Math.round(clip(p.scale,0,4,0));
+  this.amount=clip(p.amount,0,100,85)/100;this.speed=clip(p.speed,1,200,40);
+  if(this.n===0)this.directMix=this.amount===0?1:0;
+  this.humanize=clip(p.humanize,0,100,100)/100;
+  this.tolerance=clip(p.tolerance,0,35,0);
+  this.noteMask=Math.round(clip(p.noteMask,0,4095,0));
+  this.strength=1-Math.exp(-1000/(this.rate*this.speed));
+ }
+ clearPitch(){this.detected=null;this.confidence=0;if(++this.gap>=5){this.center=null;this.target=null;this.highLast=null;this.highJump=null;this.highCount=0;}}
+ detect(){
+  // Check short periods first; otherwise an out-of-range note can masquerade as its lower octave.
+  const high=this.pitchRange===1,r=this.rate/this.down,[lo,hi]=PITCH_LIMITS[this.pitchRange];
+  const min=Math.max(2,Math.floor(r/(high?11000:2400))),max=high?Math.min(340,Math.ceil(r/lo)+1):Math.min(244,Math.ceil(r/65)),win=high?Math.min(680,Math.round(r*.013)):Math.min(300,Math.max(144,Math.round(r*.019)));
+  const stride=high?2:1;
+  if(this.d<win+max){this.clearPitch();return;}
+  const pos=this.d-win,buf=this.dec,mask=this.dm;let energy=0;
+  for(let j=0;j<win;j++){const v=buf[(pos+j)&mask];energy+=v*v;}
+  if(energy/win<.000006){this.clearPitch();return;}
+  const y=this.yin;let total=0,tau=-1;
+  for(let i=1;i<=max;i++){
+   let e=0;for(let j=0;j<win;j+=stride){const delta=buf[(pos+j)&mask]-buf[(pos+j-i)&mask];e+=delta*delta;}
+   total+=e;y[i]=total>1e-15?e*i/total:1;
+   if(i>min+1&&y[i-1]<.16&&y[i-1]<=y[i-2]&&y[i-1]<=y[i]){tau=i-1;break;}
+  }
+  if(tau<0){this.clearPitch();return;}
+  const a=y[tau-1],b=y[tau],c=y[tau+1],den=2*(2*b-a-c);
+  let fitted=tau+(Math.abs(den)>1e-9?clip((c-a)/den,-.5,.5,0):0);
+  if(high){
+   // Check the longer candidate against the observed waveform, after interpolation.
+   // Strong even harmonics can make half the actual period look deceptively good.
+   const mismatch=lag=>{
+    const k=Math.floor(lag),f=lag-k;let e=0,s=0;
+    for(let j=0;j<win;j+=2){
+     const v=buf[(pos+j)&mask],z=buf[(pos+j-k)&mask]*(1-f)+buf[(pos+j-k-1)&mask]*f;
+     e+=(v-z)**2;s+=v*v+z*z;
+    }
+    return e/Math.max(1e-12,s);
+   };
+   const first=mismatch(fitted);
+   // A longer fit is evidence only if it clearly beats the shorter period.
+   if(first>.006&&fitted*2+2+win<buf.length){
+    const base=fitted*2;let best=base,diff=mismatch(base);
+    for(const shift of [-1,-.5,.5,1]){const v=mismatch(base+shift);if(v<diff){best=base+shift;diff=v;}}
+    if(diff<first*.36&&first-diff>.006)fitted=best;
+   }
+  }
+  const period=fitted*this.down,hz=this.rate/period,midi=note(hz);
+  if(!Number.isFinite(midi)||hz<lo||hz>hi){this.clearPitch();return;}
+  if(high){
+   // One subharmonic frame during a sustained note can look like a register jump.
+   // Withhold only octave-like jumps until they persist, rather than snapping there.
+   const jump=this.highLast!==null&&Math.abs(Math.abs(midi-this.highLast)-12)<.8;
+   if(jump){
+    this.highCount=this.highJump!==null&&Math.abs(midi-this.highJump)<.6?this.highCount+1:1;
+    this.highJump=midi;
+    if(this.highCount<3){this.clearPitch();return;}
+   }
+   this.highLast=midi;this.highJump=null;this.highCount=0;
+  }
+  this.gap=0;
+  this.confidence=clip((.16-b)/.115,0,1,0);
+  const delta=this.center===null?0:midi-this.center;
+  const k=Math.abs(delta)>.85?.7:1-Math.exp(-.012/.108);
+  this.center=this.center===null?midi:this.center+delta*k;
+  const base=midi+this.humanize*(this.center-midi);
+  const dest=allowedNote(base,this.root,this.scale,this.target,this.noteMask);
+  if(this.target!==null&&dest!==this.target)this.periodWarm=3;
+  this.target=dest;this.detected=midi;
+  const error=dest-base,correction=Math.sign(error)*Math.max(0,Math.abs(error)-this.tolerance/100);
+  const conf=this.confidence;
+  this.targetRatio=2**(correction*this.amount*(.30+.70*conf*conf*(3-2*conf))/12);
+  // Keep the delay heads a whole number of periods apart. Vibrato can barely
+  // cross a rounding boundary and repeatedly change the spacing by a full
+  // period. Hold that count until the change is clear; allow fresh spacing
+  // briefly on a genuine target-note change.
+  const halfPeriods=this.rate*.016/period;
+  if(this.halfPeriods===null||this.periodWarm>0||Math.abs(halfPeriods-this.halfPeriods)>.75)this.halfPeriods=Math.round(halfPeriods);
+  this.periodWarm=Math.max(0,this.periodWarm-1);
+  this.targetSpan=2*period*Math.max(1,this.halfPeriods);
+ }
+ read(r,d){const at=this.n-d,i=Math.floor(at),f=at-i;return r[i&this.mask]*(1-f)+r[(i+1)&this.mask]*f;}
+ process(src,out){
+  if(!out.length)return;
+  for(let i=0;i<out[0].length;i++){
+   const l=src[0]?.[i]||0,rr=src[1]?.[i]??l;
+   this.rings[0][this.n&this.mask]=l;this.rings[1][this.n&this.mask]=rr;
+   // Use the clearer side, not a stereo sum that can cancel a voiced input.
+   this.inputPower[0]+=.012*(l*l-this.inputPower[0]);this.inputPower[1]+=.012*(rr*rr-this.inputPower[1]);
+   const other=this.pitchChannel^1;if(this.inputPower[other]>1.8*this.inputPower[this.pitchChannel]+1e-8)this.pitchChannel=other;
+   this.lp+=.25*((this.pitchChannel?rr:l)-this.lp);
+   if(this.n%this.down===0)this.dec[this.d++&this.dm]=this.lp;
+   if(++this.tick>=this.detectEvery){this.tick=0;this.detect();}
+   this.span+=((this.targetSpan??this.rate*.032)-this.span)*this.smoothSpan;
+   const ratio=this.detected===null||this.detected===undefined?1:this.targetRatio;
+   this.ratio+=(ratio-this.ratio)*this.strength;
+   const wet=this.detected!=null&&this.amount>0&&Math.abs(this.ratio-1)>.0004?1:0;
+   this.blend+=(wet-this.blend)*this.smoothBlend;
+   // Preserve the live analysis at Amount 0, but do not delay unchanged audio.
+   // Crossfade only across the zero/nonzero boundary; static zero is bit exact.
+   const directTarget=this.amount===0?1:0;
+   this.directMix+=(directTarget-this.directMix)*this.smoothBlend;
+   if(Math.abs(this.directMix-directTarget)<1e-4)this.directMix=directTarget;
+   this.phase+=(1-this.ratio)/this.span;this.phase-=Math.floor(this.phase);
+   const phaseB=(this.phase+.5)%1,mix=.5-.5*Math.cos(2*Math.PI*this.phase);
+   const d0=this.guard+this.phase*this.span,d1=this.guard+phaseB*this.span;
+   for(let k=0;k<out.length;k++){
+    const r=this.rings[Math.min(k,1)],dry=this.read(r,this.dry);
+    const immediate=k===0?l:rr;
+    if(this.directMix===1){out[k][i]=immediate;continue;}
+    const processed=dry+(this.read(r,d0)*mix+this.read(r,d1)*(1-mix)-dry)*this.blend;
+    out[k][i]=processed+(immediate-processed)*this.directMix;
+   }
+   this.n++;
+  }
+ }
+ meter(){
+  return this.detected==null?null:{inNote:pitchName(this.detected),targetNote:pitchName(this.target),
+   cents:Math.round((this.target-this.detected)*100),confidence:Math.round(this.confidence*100),applied:Math.round(1200*Math.log2(this.ratio))};
+ }
+}

@@ -1,0 +1,92 @@
+/* Markers color open lane space; clip bodies shield their waveforms and labels. */
+#scroll #tracks .lane[data-track]::before{z-index:0;pointer-events:none}
+/* Beat-grid overlays must never paint over an audio or MIDI clip. */
+#scroll #tracks .lane[data-track]>.trackedGrid{z-index:0}
+#scroll #tracks .lane[data-track]>.trackedGrid.candidateGrid{z-index:1}
+#scroll #tracks .lane[data-track]>.clip:not(.selected):not(.dragging){z-index:2}
+#scroll #tracks .lane[data-track]>.clip.selected:not(.dragging),
+#scroll #tracks .lane[data-track]>.capture-region:not(.dragging){z-index:3}
+#scroll #tracks .lane[data-track]>.clip:not(.capture-region){
+ background:var(--clip-dark,#83b7ff);
+ border-color:transparent;
+ box-shadow:none;
+}
+
+#scroll #tracks .lane[data-track]>.clip:focus-visible:not(.selected):not(.capture-region){
+ outline:1px dotted var(--ink);
+ outline-offset:1px;
+}
+#scroll #tracks .lane[data-track]>.clip.dragging{opacity:1}
+#scroll #tracks .lane[data-track]>.capture-region{background-color:color-mix(in srgb,#a33851 70%,var(--lane,#0e1118))}
+#scroll #tracks .clip>canvas.clipwave{z-index:1;pointer-events:none}
+/* Sample detail covers only its own region. The full waveform is never masked. */
+#scroll #tracks .lane[data-track]>.clip>canvas.clipwave-detail{background:var(--clip-dark,#83b7ff)}
+
+#scroll #tracks .clip:not(.midi-clip)>span:first-child{z-index:2}
+
+/* Trim saved audio clip chrome; never change track height, timing, or capture previews. */
+#scroll #tracks .lane[data-track]>.clip:not(.capture-region){inset-block:0;height:auto;margin-block:0;border-radius:2px}
+#scroll #tracks .lane[data-track]>.clip:not(.midi-clip,.capture-region){
+ /* The lane separator supplies the fourth visible pixel below. */
+ --clip-top-trim:4px;--clip-bottom-trim:3px;
+ inset-block:var(--clip-top-trim) var(--clip-bottom-trim);
+}
+/* Keep equal space above and below the audio, independent of the title. */
+#scroll #tracks .lane[data-track]>.clip:not(.midi-clip):not(.capture-region)>canvas.clipwave{
+ top:calc(50% + (var(--clip-bottom-trim,0px) - var(--clip-top-trim,0px))/2);
+ height:max(16px,calc(100% - 26px + var(--clip-top-trim,0px) + var(--clip-bottom-trim,0px)));transform:translateY(-50%);
+}
+#scroll #tracks .lane[data-track]>.clip.selected:not(.capture-region){
+ --clip-selected-glow:color-mix(in srgb,var(--clip-dark,#83b7ff) 86%,white);
+ outline:1px solid var(--clip-selected-glow);
+ outline-offset:0;
+ box-shadow:0 0 6px color-mix(in srgb,var(--clip-selected-glow) 83%,transparent),
+            inset 0 0 0 1px color-mix(in srgb,var(--clip-selected-glow) 74%,transparent);
+}
+
+/* Make the two independent timeline cursors readable without covering bar labels. */
+#scroll .ruler-track-label{display:flex;flex-wrap:wrap;align-items:center;align-content:center;gap:2px 9px}
+#scroll .timeline-cursor-key{display:inline-flex;white-space:nowrap;align-items:center;gap:7px;font:600 9px/11px system-ui,sans-serif;letter-spacing:0;color:var(--ink)}
+#scroll .timeline-cursor-key span{display:inline-flex;align-items:center;gap:4px}
+#scroll .timeline-cursor-key span::before{content:'';width:0;height:8px;border-left:2px solid var(--playhead,#f5f7ff)}
+#scroll .timeline-cursor-key span+span::before{width:2px;height:11px;border-left:0;background:repeating-linear-gradient(to bottom,#ffb96a 0 2px,transparent 2px 4px)}
+:root[data-finish=pearl] #scroll .timeline-cursor-key span+span::before{background:repeating-linear-gradient(to bottom,#9b4608 0 2px,transparent 2px 4px)}
+#scroll .edit-cursor{width:2px}
+/* The name has its own 13px header, ending at the waveform's top edge.
+   Never let a block-width title background cover samples farther into the clip. */
+#scroll #tracks .clip:not(.capture-region)>span:first-child{
+ position:relative;z-index:2;display:block;inline-size:max-content;max-inline-size:100%;
+ block-size:13px;padding:0 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ font:650 10px/13px system-ui,sans-serif;
+ background:transparent;color:var(--clip-ink,#0b1018);
+}
+
+/* A take in progress uses the same lane and centerline as a saved clip. */
+#scroll #tracks .lane[data-track]>.capture-region{
+ inset-block:0;height:auto;margin-block:0;border-radius:2px;
+}
+#scroll #tracks .lane[data-track]>.capture-region>.capture-wave{
+ top:50%;height:max(16px,calc(100% - 26px));transform:translateY(-50%);
+}
+#scroll #tracks .lane[data-track]>.capture-region>.capture-label{
+ display:block;inline-size:max-content;max-inline-size:100%;block-size:13px;
+ padding:0 3px;overflow:hidden;line-height:13px;background:transparent;
+}
+
+/* Smoke Glass audio clips carry their track color in the trace and rim only. */
+:root[data-finish=glass] #scroll #tracks .lane[data-track] > .clip:not(.capture-region,.midi-clip){
+ background:transparent;border-color:var(--clip-dark,#83b7ff);
+}
+:root[data-finish=glass] #scroll #tracks .lane[data-track] > .clip:not(.capture-region,.midi-clip) > canvas.clipwave-detail{
+ background:transparent;
+}
+:root[data-finish=glass] #scroll #tracks .clip:not(.capture-region,.midi-clip) > span:first-child{
+ color:#e8eef7;
+}
+
+/* Keep the clip name inside its top strip without laying ink over the samples. */
+#scroll #tracks .lane[data-track]>.clip:not(.midi-clip,.capture-region)>span:first-child{
+ block-size:calc(13px - var(--clip-top-trim,0px));
+ font-size:9px;
+ line-height:calc(13px - var(--clip-top-trim,0px));
+}

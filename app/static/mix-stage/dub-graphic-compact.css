@@ -1,0 +1,119 @@
+/* Match the standalone single-filter footprint without scaling down labels. */
+#pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-hardware[data-fx=graphicEq]){
+ --shared-plugin-width:min(376px,calc(100vw - 24px));
+ --shared-plugin-height:min(var(--graphic-cutoff-height,470px),var(--plugin-height,calc(100dvh - 75px)));
+ max-inline-size:var(--shared-plugin-width);
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq]{
+ display:flex;flex-direction:column;gap:0;padding:6px 8px;
+ --face-chart:75px;--face-screen:0px;
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-face-top{margin:0 3px}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-effect-history{
+ grid-area:auto;margin:4px 0 1px;padding:4px 5px;min-height:0;
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-history-overlap{height:75px;min-height:0}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-display-svg{height:56px}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-history-note{block-size:auto;min-block-size:0}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-graphic-bank{grid-area:auto;margin:4px 0 0;gap:1px}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-graphic-slider{height:76px;width:min(24px,100%)}
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-hardware[data-fx=graphicEq]){
+  --shared-plugin-height:min(var(--graphic-cutoff-height,255px),var(--plugin-height,calc(100dvh - 75px)));
+ }
+ #pluginWindows .fx-hardware[data-fx=graphicEq]{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);
+  grid-template-rows:auto auto;align-items:start;gap:3px 6px;
+ }
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-face-top{grid-area:1/1/2/-1}
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-effect-history{grid-area:2/1;margin:0}
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-history-overlap{height:63px}
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-display-svg{height:43px}
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-graphic-bank{grid-area:2/2;margin:4px 0 0}
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-graphic-slider{height:66px}
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-graphic-slider::-webkit-slider-thumb{width:17px}
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-graphic-band{font-size:7px;white-space:nowrap}
+}
+/* The readout duplicates the nine labeled controls; do not cover the analyzer. */
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-readout{display:none}
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-history-overlap{height:67px}
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-effect-history>strong{font-size:9px}
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-history-note:last-child{display:none}
+}
+
+/* Allocate real analyzer height: the shared zero screen height previously
+   left its canvas overflowing into the fader row. */
+#pluginWindows .fx-hardware[data-fx=graphicEq]{
+ --graphic-plot:clamp(46px,12dvh,88px);
+ gap:5px;
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-effect-history.layered{
+ height:auto;
+ flex:none;
+ grid-template-rows:auto var(--graphic-plot) auto auto auto;
+ margin:0;
+ padding:5px 6px;
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-effect-history .fx-history-overlap{
+ height:100%;min-height:0;overflow:hidden;
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-effect-history .fx-history-canvas{
+ min-height:0;
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-history-overlap .fx-display-svg{
+ height:0;min-height:0;
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-history-note{
+ height:auto;min-height:0;
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-graphic-bank{
+ margin:1px 0 0;
+}
+#pluginWindows .fx-hardware[data-fx=graphicEq] .fx-graphic-slider{
+ height:clamp(76px,15dvh,106px);
+}
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-hardware[data-fx=graphicEq]){
+  --shared-plugin-width:min(376px,calc(100vw - 24px));
+ }
+ #pluginWindows .fx-hardware[data-fx=graphicEq]{
+  --graphic-plot:66px;gap:4px 8px;
+ }
+ #pluginWindows .fx-hardware[data-fx=graphicEq] .fx-graphic-slider{height:75px}
+}
+
+/* Size floating plug-in shells to their controls instead of reserving an
+   empty row. Existing viewport caps and the fit pass remain in force. */
+#pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-card.fx-hardware):not(.tune-river-window){
+ height:auto;
+ grid-template-rows:auto minmax(0,auto) auto;
+ max-height:var(--shared-plugin-height);
+}
+
+/* Only the opened Graphic EQ: reserve the footer before fitting the face. */
+#pluginWindows>.plugin-window.uniform-plugin-window:not(.tune-river-window):has(.fx-card.fx-hardware[data-fx=graphicEq]){
+ height:var(--shared-plugin-height);
+ grid-template-rows:auto minmax(0,1fr) auto;
+}
+@media(min-height:476px), (orientation:portrait){
+ #pluginWindows .fx-hardware[data-fx=graphicEq]{
+  --graphic-plot:clamp(62px,calc(var(--graphic-cutoff-height,470px) - 350px),145px);
+ }
+}
+
+/* Main-screen standalone Compressor and both Stereo Widener editions use the same shell as the two filters. */
+#pluginWindows>.plugin-window.uniform-plugin-window:not(.tune-river-window):has(.fx-card.fx-hardware:is([data-fx=dubcomp],[data-fx=widener])){
+ --shared-plugin-width:min(376px,calc(100vw - 24px));
+ --shared-plugin-height:min(var(--graphic-cutoff-height,470px),var(--plugin-height,calc(100dvh - 75px)));
+ width:var(--shared-plugin-width);
+ max-inline-size:var(--shared-plugin-width);
+ height:var(--shared-plugin-height);
+ max-height:var(--shared-plugin-height);
+ grid-template-rows:auto minmax(0,1fr) auto;
+}
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows>.plugin-window.uniform-plugin-window:not(.tune-river-window):has(.fx-card.fx-hardware:is([data-fx=dubcomp],[data-fx=widener])){
+  --shared-plugin-height:min(var(--graphic-cutoff-height,255px),var(--plugin-height,calc(100dvh - 75px)));
+ }
+}

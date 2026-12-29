@@ -1,0 +1,14 @@
+.desk-precision-fader.is-cached-console[data-fader-idle]{visibility:hidden;opacity:0}
+.desk-precision-fader.is-cached-console .desk-precision-rail{
+ background:#070c0f url('./console-fader-rail.svg') center/100% 100% no-repeat;
+ box-shadow:none
+}
+.desk-precision-fader.is-cached-console .desk-precision-rail i{
+ background:#b2bdc8 url('./console-fader-cap.svg') center/100% 100% no-repeat;
+ border:0;box-shadow:0 2px 4px #0007;
+ will-change:transform;backface-visibility:hidden
+}
+.desk-precision-fader.is-cached-console output{font-variant-numeric:tabular-nums}
+
+.desk-precision-fader.is-cached-console{isolation:isolate;contain:layout paint;transform:translate3d(0,-50%,0)}
+#consoleBank .track-fader[data-precision-owns-visual] .track-fader-cap{visibility:hidden}

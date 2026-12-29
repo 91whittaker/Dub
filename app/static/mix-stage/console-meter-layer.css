@@ -1,0 +1,28 @@
+#consoleBank .console-deck .console-db-layer{isolation:isolate}
+#consoleBank .console-deck .console-db-layer .dbfill{height:100%;inset:0;background-size:100% 100%}
+#consoleBank .console-deck .console-db-layer .console-db-cover{
+ position:absolute;inset:0;background:#090b0a;pointer-events:none;
+ transform:translate3d(0,0,0);transition:transform 31ms linear;will-change:transform
+}
+#consoleBank .console-deck .console-db-layer .dbhold{z-index:1}
+@media(prefers-reduced-motion:reduce){#consoleBank .console-deck .console-db-cover{transition:none}}
+
+/* Visual attack/release runs in JS. Transform-driven rails don't change layout. */
+.trackdb .dbrail:not(.console-db-layer) .dbfill{
+ height:100%;transform:scaleY(0);transform-origin:center bottom;
+ transition:transform 30ms linear;
+}
+@media(prefers-reduced-motion:reduce){.trackdb .dbrail:not(.console-db-layer) .dbfill{transition:none}}
+
+/* A hot signal is still green. Only the measured 0 dBFS flag lights the cap. */
+.trackdb .dbrail .dbfill,#tracks .track .trackdb .dbrail .dbfill{
+ background-image:linear-gradient(to top,#1e814e,#54d784 80%,#81eaa5);
+}
+.trackdb .dbclip-cap{
+ position:absolute;inset:1px 1px auto;height:clamp(6px,11%,14px);z-index:3;
+ opacity:0;pointer-events:none;
+ background:#ff5362;box-shadow:0 0 4px #ff5362aa;
+}
+.trackdb .dbrail[data-clipped] .dbclip-cap{opacity:1}
+#consoleBank .console-deck .db-passive[data-clip=true] .dbvalue{color:inherit}
+.trackdb .dbreset[aria-pressed=true]{background:transparent;border-color:currentColor;color:inherit}

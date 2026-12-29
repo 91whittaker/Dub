@@ -1,0 +1,21 @@
+.muse-console #consoleBank .desk-flip-position button.desk-strip-flip{
+ position:relative;box-sizing:border-box;inline-size:54px;min-inline-size:54px;max-inline-size:54px;
+ padding-inline:10px 5px;font:800 9px/1 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.025em;
+ color:#283540;border:1px solid #748291;border-radius:4px;
+ background:radial-gradient(circle 2px at 7px 50%,#758391 96%,transparent),linear-gradient(#eef1f5,#c3cad2 55%,#9aa3ae);
+ box-shadow:0 2px 3px #121a255d,inset 0 1px #fff9,inset 0 -2px 3px #1e242e50
+}
+.muse-console #consoleBank .desk-flip-position button.desk-strip-flip[aria-pressed=true]{
+ color:#effdff;border-color:#65a7b9;outline:none;
+ background:radial-gradient(circle 2px at 7px 50%,#7bf3ff 96%,transparent),linear-gradient(#426d78,#2a515b 55%,#203740);
+ box-shadow:0 2px 3px #1018248c,inset 0 1px #adf8ff4d,0 0 5px #5cc9db40
+}
+.muse-console #consoleBank .desk-flip-position button.desk-strip-flip:active{
+ box-shadow:inset 0 2px 3px #161e2a75
+}
+.muse-console #consoleBank .desk-flip-position button.desk-strip-flip:focus-visible{
+ outline:2px solid #278ca2;outline-offset:1px
+}
+.muse-console #consoleBank .console-mix-switches button.muse-solo[aria-pressed=true]{
+ box-shadow:0 0 8px #f6cf6da8,inset 0 1px #fff9,0 2px 3px #0005
+}

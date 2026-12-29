@@ -1,0 +1,738 @@
+/* The Channel Strip, not the loose plug-in windows, has one card aperture. */
+#viewerStripEffects{--strip-card-width:min(332px,100cqw);--strip-card-height:min(510px,calc(100cqh - 5px))}
+#viewerStripEffects .viewer-fit-slot{
+ flex-basis:var(--strip-card-width);block-size:var(--strip-card-height);
+}
+#viewerStripEffects .viewer-fit-slot>.viewer-plugin:not(.viewer-plugin-collapsed){
+ box-sizing:border-box;flex:0 0 100%;width:100%;min-width:0;max-width:none;
+ height:var(--strip-card-height);min-height:0;max-height:none;zoom:1;
+}
+#viewerStripEffects .viewer-fit-slot>.viewer-plugin:not(.viewer-plugin-collapsed)>.plugin-window-body{
+ overflow:hidden;min-height:0;min-width:0;
+}
+#viewerStripEffects .viewer-fit-empty>.viewer-fit-open{max-width:none}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects{--strip-card-width:min(365px,100cqw)}
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq .plugin-window-body>.fx-rack-grid{
+  position:relative;min-height:0;height:100%;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .fx-hardware[data-fx=peq]{
+  position:absolute;inset:0;box-sizing:border-box;height:100%;min-height:0;
+  grid-template:"head head" auto "graph inspector" minmax(0,1fr) "bands compare" auto / minmax(0,1.7fr) minmax(190px,1fr);
+  align-content:stretch;gap:3px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .fx-effect-history.eq-live-spectrum,
+ #viewerStripEffects .viewer-fit-pro-eq .fx-history-overlap{
+  height:100%;min-height:0;box-sizing:border-box;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .fx-hardware>.dub-eq-controls{gap:3px;padding:4px}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-shapes button{height:23px}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-power{min-height:21px}
+ #viewerStripEffects .viewer-fit-pro-eq .eq-compare-panel{align-self:center}
+}
+@media(max-width:560px){
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .fx-history-overlap{
+  min-height:clamp(128px,27dvh,190px);
+ }
+}
+/* Keep the readable Pro EQ graph above its inspector at normal heights. */
+@media(min-height:476px){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-hardware[data-fx=peq]{
+  grid-template:"head" auto "graph" auto "bands" auto "inspector" auto "compare" auto / minmax(0,1fr);
+  gap:4px;padding:6px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .fx-history-overlap{min-height:164px}
+ #viewerStripEffects .viewer-fit-pro-eq .fx-hardware>.dub-eq-controls{
+  grid-template:"title title" auto "shapes shapes" auto "knobs bypass" auto / minmax(0,1fr) auto;
+  gap:4px;padding:6px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-inspector-title{grid-area:title}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-shapes{grid-area:shapes}
+ #viewerStripEffects .viewer-fit-pro-eq .fx-node-fields{grid-area:knobs}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-power{grid-area:bypass;align-self:center}
+}
+@media(max-width:600px) and (orientation:portrait){
+ #viewerStripEffects{--strip-card-width:min(320px,100cqw)}
+}
+@media(min-height:476px){
+ #viewerStripEffects [data-fx=nodeEq] .fx-effect-history.eq-live-spectrum{height:calc(var(--matching-screen,var(--face-screen)) - 34px);min-height:0}
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .fx-history-overlap{min-height:145px}
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq])>.fx-knobs:not(:empty){
+  grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(47px,auto);gap:3px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq])>.fx-knobs>.fx-knob-wrap{
+  grid-column:auto;min-width:0;margin:0;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq]) .fx-knob{
+  width:31px;height:31px;min-height:31px;
+ }
+ #viewerStripEffects .viewer-plugin .fx-hardware:not([data-fx=peq],[data-fx=dubpitch]) .fx-knob-label{
+  max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.05;
+ }
+ #viewerStripEffects [data-fx=nodeEq] .dub-eq-bank .dub-eq-band{
+  display:grid;place-items:center;min-height:25px;padding:2px;
+ }
+ #viewerStripEffects [data-fx=nodeEq] .dub-eq-bank .dub-eq-band :is(.dub-eq-chip-label,output){display:none}
+ #viewerStripEffects [data-fx=nodeEq] .dub-eq-bank{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+ #viewerStripEffects [data-fx=nodeEq] .fx-node-fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
+ #viewerStripEffects [data-fx=nodeEq] .fx-node-value input{width:29px}
+ #viewerStripEffects [data-fx=nodeEq] .fx-node-control,.viewer-fit-pro-eq .fx-node-control{min-width:0}
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin .fx-hardware:is([data-fx=gate],[data-fx=dubcomp],[data-fx=reverb],[data-fx=dubdelay]){
+  padding-inline-end:21px;
+ }
+}
+@media(min-height:476px){
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-band-actions{grid-area:bypass;align-self:center;display:grid;gap:2px}
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-hardware>.dub-eq-controls{align-content:start;gap:2px;padding:3px}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-controls .fx-knob{width:27px;height:27px;min-height:27px}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-controls .fx-node-control{gap:2px}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-controls .fx-node-value input{min-height:18px}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-band-actions :is(.dub-eq-power,.dub-eq-audition){min-height:21px}
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-controls .fx-node-control .fx-knob-label{
+  grid-area:auto;white-space:nowrap;overflow-wrap:normal;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-controls .fx-node-control .fx-node-value{grid-area:auto}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-shapes button{min-height:22px;height:22px}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-band-actions .dub-eq-hear-band{min-height:21px}
+}
+/* Embedded hardware: deliberately shaped, not a scaled standalone window. */
+#viewerStripEffects .viewer-plugin:not(.tune-river-window){
+ background:#141c26;border-color:#47576a;
+}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware{
+ background:linear-gradient(165deg,#293341,#1a2330 48%,#141c25);
+ box-shadow:inset 0 1px #dceeff25;
+}
+:root[data-finish=pearl] #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware{
+ background:linear-gradient(165deg,#f5f8fb,#e4ebf2 55%,#d7e0e9);box-shadow:inset 0 1px #fff;
+}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware>.fx-screws{display:none}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-face-top{
+ display:flex;align-items:center;gap:6px;min-height:28px;margin:0 0 5px;padding:0 2px;
+}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-brand{
+ color:var(--fx-ink);font:760 13px/1 system-ui,sans-serif;letter-spacing:.018em;
+ min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-inline-end:auto;
+}
+#viewerStripEffects .dub-strip-insert-number{
+ flex:none;font:650 9px/1 ui-monospace,monospace;letter-spacing:.045em;
+ color:var(--fx-dim);padding:3px 4px;border:1px solid #8398ab40;border-radius:4px;
+}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-tools{
+ display:grid;grid-template-columns:minmax(0,1fr) repeat(4,auto);gap:4px;padding:6px;
+ background:#111923;border-top:1px solid #6f829852;box-shadow:none;
+}
+:root[data-finish=pearl] #viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-tools{background:#d6e0eb}
+#viewerStripEffects .viewer-plugin>.plugin-window-tools[hidden]{display:none}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .plugin-window-preset-actions{display:contents}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-tools :is(button,select){
+ margin:0;min-height:28px;height:28px;padding:2px 6px;border-radius:5px;
+ font-size:10px;white-space:nowrap;min-width:0;
+}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-tools select{
+ width:100%;max-width:none;text-overflow:ellipsis;
+}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-tools>button:last-child{
+ background:#254051;color:#effaff;border-color:#55778c;
+}
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-knob-label{line-height:1.15}
+#viewerStripEffects .viewer-fit-pro-eq .fx-hardware>.dub-eq-controls .fx-node-fields{
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:4px;align-items:start;justify-items:center;
+}
+#viewerStripEffects .viewer-fit-pro-eq .fx-node-fields .fx-node-control{
+ width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;
+ justify-items:center;align-items:center;gap:2px;
+}
+#viewerStripEffects .viewer-fit-pro-eq .fx-node-control:not([hidden]) :is(.fx-knob-label,.fx-knob,.fx-node-value){grid-area:auto}
+#viewerStripEffects .viewer-fit-pro-eq .fx-node-control[hidden]{display:none!important}
+#viewerStripEffects .viewer-fit-pro-eq .fx-node-control .fx-knob-label{white-space:nowrap;overflow-wrap:normal}
+#viewerStripEffects .viewer-fit-pro-eq .fx-node-control .fx-node-value input{width:37px}
+#viewerStripEffects .viewer-fit-pro-eq .dub-eq-spectrum-key{font-size:9px;right:5px}
+@media(min-height:476px){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-hardware>.dub-eq-controls{
+  grid-template:"title" auto "shapes" auto "knobs" auto "bypass" auto / minmax(0,1fr);gap:4px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-band-actions{
+  grid-template-columns:1fr 1fr;gap:5px;justify-self:stretch;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-band-actions>.dub-eq-power{grid-area:auto}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-band :is(.dub-eq-chip-label,output){display:none}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-band{display:grid;place-items:center;padding:1px;min-height:24px}
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-hardware[data-fx=peq]{
+  grid-template:"head head" auto "graph inspector" minmax(0,1fr) "bands inspector" auto "compare compare" auto / minmax(0,1fr) minmax(157px,1fr);
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .eq-compare-panel{gap:5px}
+ #viewerStripEffects .viewer-fit-pro-eq .fx-node-control .fx-node-value input{width:31px}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq]) .fx-face-top{margin-block-end:0;min-height:20px}
+}
+#viewerStripEffects .viewer-fit-pro-eq .fx-node-control .fx-node-value input{
+ width:44px;padding-inline:2px;font:720 11px/1 ui-monospace,monospace;
+}
+@media(min-height:476px){
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-band{
+  grid-template-columns:minmax(0,1fr);grid-template-rows:16px 10px;gap:2px;
+  min-height:33px;padding:2px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-chip-number{grid-row:auto}
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-band>output{display:block;font-size:8px;width:100%;text-align:center}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:is([data-fx=dubcomp],[data-fx=dubdelay],[data-fx=delay],[data-fx=reverb]){
+  --matching-screen:224px;
+ }
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-node-control .fx-node-value input{width:39px}
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-grid text[y="189"]{
+  transform-box:fill-box;transform-origin:center;transform:scaleX(1.72);
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-grid text[y="189"]:nth-of-type(2n):not(:last-child){display:none}
+ #viewerStripEffects .tune-river-window .dub-pitch-axis>span:is(:nth-child(2),:nth-child(4)){visibility:hidden}
+}
+/* Short cards retain the same visual reading order: identifier, screen and
+   controls, actions. Never squeeze a caption into a sidecar behind its knob. */
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq]){
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  grid-template-rows:26px minmax(0,1fr);gap:4px 6px;padding:5px 7px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq])>.fx-face-top{
+  grid-area:1/1/2/-1;min-height:24px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq])>:is(.fx-effect-history,.fx-compressor-history,.fx-display,.fx-live-image){
+  grid-area:2/1;margin:0;min-width:0;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq])>:is(.fx-knobs,.fx-graphic-bank,.fx-node-editor){
+  grid-area:2/2;margin:0;min-width:0;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq])>.fx-knobs>.fx-knob-wrap{
+  grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;justify-items:center;align-content:start;gap:2px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq])>.fx-knobs .fx-knob-wrap>:is(.fx-knob,.fx-knob-label,.fx-knob-value){
+  grid-area:auto;align-self:center;justify-self:center;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq])>.fx-knobs .fx-knob-label{
+  white-space:normal;overflow-wrap:normal;word-break:normal;font-size:8px;min-width:0;text-align:center;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:not([data-fx=peq])>.fx-knobs .fx-knob-value{
+  white-space:normal;overflow-wrap:normal;word-break:normal;text-align:center;
+ }
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:is([data-fx=dubcomp],[data-fx=dubdelay],[data-fx=reverb],[data-fx=delay]){
+  --matching-screen:154px;--face-chart:97px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:is([data-fx=dubcomp],[data-fx=dubdelay],[data-fx=reverb],[data-fx=delay])>.fx-knobs{
+  row-gap:8px;
+ }
+ #viewerStripEffects .viewer-plugin [data-fx=dubcomp] .fx-wave-modebar{display:grid;gap:1px;
+  min-width:0;white-space:normal;line-height:1.1;
+ }
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin [data-fx=dubcomp] .fx-input-threshold{
+  justify-content:space-between;margin:0;font-size:8px;gap:3px;
+ }
+}
+
+/* The two single-cutoff filters get a centered, full-size dial and
+   a deliberate gap before the engraved label and frequency. */
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ grid-auto-rows:auto;
+ place-items:center;
+}
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{
+ grid-column:1/-1;
+ grid-template-columns:minmax(0,1fr);
+ grid-template-rows:auto auto auto;
+ justify-items:center;
+ align-content:center;
+ gap:4px;
+ margin:0;
+ padding-block:7px;
+}
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>:is(.fx-knob,.fx-knob-label,.fx-knob-value){
+ grid-area:auto;
+ justify-self:center;
+ align-self:center;
+ text-align:center;
+}
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob{
+ --filter-dial-size:clamp(88px,15dvh,126px);
+ width:var(--filter-dial-size);
+ height:var(--filter-dial-size);
+ min-height:var(--filter-dial-size);
+}
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-label{
+ margin-top:clamp(10px,2dvh,18px);
+ font-size:10px;
+}
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-value{font-size:12px}
+@media(max-height:475px) and (orientation:landscape){
+ :is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob{
+  --filter-dial-size:clamp(65px,19dvh,90px);
+ }
+}
+
+#viewerLowerSpectrum .viewer-spectrum-title{
+ padding:3px 2px;color:#bed5e8;font:650 9px/1.1 system-ui,sans-serif;
+}
+#viewerLowerSpectrum:not([hidden]) #viewerSpectrumCanvas{
+ display:block;width:100%;height:clamp(60px,14dvh,128px);
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerLowerSpectrum:not([hidden]) #viewerSpectrumCanvas{height:clamp(37px,11dvh,52px)}
+}
+
+/* Short filter cards: the label and number are visible even when the graph
+   and knob have to sit side by side. Give the dial the title row's height too. */
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window):has(.fx-hardware:is([data-fx=low],[data-fx=high]))>.plugin-window-tools{
+  padding-block:3px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window):has(.fx-hardware:is([data-fx=low],[data-fx=high]))>.plugin-window-tools :is(button,select){
+  height:24px;min-height:24px;
+ }
+ #viewerStripEffects .viewer-fit-slot>.viewer-plugin:has(.fx-hardware:is([data-fx=low],[data-fx=high]))>.plugin-window-body{
+  overflow-y:auto;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]){
+  grid-template-columns:minmax(0,1fr) minmax(125px,1fr);
+  grid-template-rows:auto minmax(0,1fr);
+  gap:2px 6px;padding-block:2px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-face-top{
+  grid-area:1/1;min-height:20px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){
+  grid-area:1/2/3/3;align-self:center;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{
+  grid-template-columns:max-content max-content;
+  grid-template-rows:auto auto;
+  gap:7px 6px;padding-block:3px 1px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob{grid-area:1/1/2/3}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob-label{
+  grid-area:2/1;white-space:nowrap;margin:0;font-size:10px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob-value{grid-area:2/2;white-space:nowrap;line-height:14px}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]) .fx-history-canvas{
+  height:clamp(38px,12dvh,60px);min-height:0;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]) .fx-history-legend{gap:3px 6px;flex-wrap:wrap}
+}
+@media(max-height:385px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){align-self:start}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{
+  grid-template-rows:1fr 1fr;gap:2px 12px;padding-block:4px 1px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob{grid-area:1/1/3/2}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob-label{grid-area:1/2;align-self:end}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob-value{grid-area:2/2;align-self:start}
+}
+
+/* In stacked filter cards, the graph adapts to the panel, not the other way
+   around. Reserve the complete dial/readout row above the separate tools. */
+@media(min-height:476px), (orientation:portrait){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-body:has(.fx-cutoff-filter-live){
+  overflow-y:auto;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-body:has(.fx-cutoff-filter-live)>.fx-rack-grid{
+  height:100%;grid-template-rows:minmax(0,1fr);
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]){
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto minmax(90px,1fr) auto;
+  gap:5px;
+  padding-bottom:14px;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:is([data-fx=low],[data-fx=high])>.fx-cutoff-filter-live{
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;
+  min-height:0;margin:0;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:is([data-fx=low],[data-fx=high]) .fx-cutoff-filter-live>.fx-history-canvas{
+  height:100%;min-height:0;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){
+  margin:0;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{
+  padding-block:9px 0;
+ }
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]) .fx-knob-value{
+  overflow:visible;line-height:1.3;
+ }
+}
+
+/* Pro EQ compact strip: number tabs select a band; the inspector underneath
+   already exposes that band's exact frequency, gain, and bandwidth. */
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-bank>.dub-eq-band{
+ display:grid;grid-template:1fr / 1fr;place-items:center;min-height:30px;padding:3px 1px;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-bank .dub-eq-chip-number{
+ grid-row:1;inline-size:19px;block-size:19px;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-bank .dub-eq-band>:is(.dub-eq-chip-label,output){display:none}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-bank>.dub-eq-band{min-height:25px}
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq]>.dub-eq-controls{
+ grid-template:"title" auto "shapes" auto "knobs" auto "bypass" auto / minmax(0,1fr);
+ align-items:center;gap:5px;padding:5px 6px;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-inspector-title{grid-area:title}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-shapes{grid-area:shapes}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .fx-node-fields{grid-area:knobs;justify-self:stretch}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-band-actions{
+ grid-area:bypass;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-self:stretch;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-band-actions>*{grid-area:auto;min-width:0}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .eq-compare-panel{
+ display:flex;flex-wrap:wrap;gap:4px;align-items:center;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .eq-compare-panel>select{
+ width:auto;max-width:100%;min-width:0;min-height:25px;flex:1 1 100%;
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq]>.dub-eq-controls{gap:3px;padding:3px}
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-band-actions{gap:3px}
+}
+
+/* Channel Strip Pro EQ: the chart yields height to the full inspector
+   and footer rather than letting the band actions fall under the footer. */
+#viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]{
+ display:grid;height:100%;min-height:0;box-sizing:border-box;
+}
+#viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]>.fx-effect-history.eq-live-spectrum{
+ margin:0;min-height:0;
+}
+#viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq] .fx-history-overlap{
+ height:100%;min-height:0;
+}
+#viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]>.dub-eq-controls{
+ min-height:0;row-gap:3px;padding-block:3px;
+}
+@media(min-height:476px), (orientation:portrait){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]{
+  grid-template:"head" auto "graph" minmax(70px,1fr) "bands" auto "inspector" auto "compare" auto / minmax(0,1fr);
+  gap:4px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]>.dub-eq-controls{
+  grid-template:"title shapes" auto "knobs knobs" auto "bypass bypass" auto / minmax(68px,.52fr) minmax(0,1.48fr);
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .dub-eq-shapes{min-width:0}
+}
+@media(min-height:476px), (orientation:portrait){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]>.fx-effect-history.eq-live-spectrum{
+  height:100%;min-height:70px;align-self:stretch;width:100%;
+ }
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]>.fx-effect-history.eq-live-spectrum{
+  height:100%;min-height:64px;
+ }
+}
+
+/* Make only the filter-shape strip quieter and tighter; keep readable
+   labels, the actual rotary sizes, and the same inspector behavior. */
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq]>.dub-eq-controls>.dub-eq-shapes{
+ gap:2px;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq]>.dub-eq-controls>.dub-eq-shapes>button{
+ min-height:22px;height:22px;padding:1px 2px;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq]>.dub-eq-controls>.dub-eq-shapes>button svg{
+ height:13px;max-width:17px;
+}
+
+
+/* Match the visible frame in Channel Strip only. Never restyle the references. */
+#viewerStripEffects{--cutoff-default-box-height:clamp(132px,calc(var(--strip-card-height) - 297px),232px)}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects{--cutoff-default-box-height:clamp(82px,calc(12dvh + 53px),115px)}
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high],[data-fx=dubpitch]) >
+:is(.fx-effect-history,.fx-compressor-history,.fx-display,.fx-live-image,.muse-v5-glass){
+ box-sizing:border-box;
+ height:var(--cutoff-reference-height,var(--cutoff-default-box-height)) !important;
+ min-height:0 !important;
+ max-height:none;
+ flex:none;
+ width:var(--cutoff-reference-width,100%) !important;
+ max-width:none;
+ align-self:start;
+ margin-block-start:var(--strip-box-nudge,0px) !important;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high]) > .fx-effect-history{
+ display:grid;
+ grid-template-rows:auto minmax(0,1fr) auto auto;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high]) > .fx-effect-history.layered{
+ grid-template-rows:auto minmax(0,1fr) auto auto auto;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=peq] > .fx-effect-history.eq-live-spectrum{
+ grid-template-rows:minmax(0,1fr);
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high]) > .fx-effect-history >
+:is(.fx-history-overlap,.fx-history-canvas){
+ min-height:0 !important;
+ height:100%;
+ max-height:100%;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware > .muse-v5-glass .muse-v5-scene{
+ height:100%;min-height:0;max-height:100%;
+}
+@media(min-height:476px), (orientation:portrait){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]{
+  grid-template-rows:auto auto auto auto auto;
+ }
+}
+
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]{
+  grid-template-columns:var(--cutoff-reference-width,minmax(0,1fr)) minmax(0,1fr);
+ }
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=dubpitch]) > .muse-v5-glass > .mix-pro-scene{
+ display:grid;
+ height:100%;
+ grid-template-rows:auto minmax(0,1fr) auto auto;
+}
+/* Pro EQ has one graph, not the heading/plot/legend rows of history cards. */
+#viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq] > .fx-effect-history.eq-live-spectrum > .fx-history-overlap{
+ grid-area:1/1;
+ position:absolute;
+ inset:0;
+}
+#viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq] > .fx-effect-history.eq-live-spectrum{
+ position:relative;
+}
+
+/* Docked Pro EQ only: the dials edit values; the readouts never open a keyboard. */
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .fx-node-value output{
+ font:700 10px/14px ui-monospace,monospace;
+ min-inline-size:0;
+ padding-inline:2px;
+ text-align:center;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-band-actions>
+:is(.dub-eq-power,.dub-eq-hear-band){
+ min-height:27px;
+ font-size:10px;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-bank>.dub-eq-band{
+ min-height:29px;
+}
+
+/* Keep original card gaps. Only the scroller extends through the side gutters. */
+#dubChannelStrip{--strip-inline-padding:12px;padding-inline:var(--strip-inline-padding)}
+@media (pointer:coarse) and (max-width:600px), (pointer:coarse) and (orientation:landscape) and (max-height:500px){
+ #dubChannelStrip{--strip-inline-padding:8px}
+}
+#viewerStripEffects{
+ column-gap:8px;
+ margin-inline:calc(-1 * var(--strip-inline-padding,12px));
+ padding-inline:0;
+ overscroll-behavior-inline:none;
+}
+#viewerStripEffects>.viewer-fit-slot.viewer-compact-empty{
+ flex:0 0 36px;
+ block-size:auto;
+ align-self:start;
+}
+#viewerStripEffects>.viewer-compact-empty>.viewer-fit-open{
+ min-block-size:36px;
+ min-inline-size:0;
+ width:100%;
+ padding-inline:0;
+ font-size:19px;
+}
+
+/* Keep the original Widener dial artwork and center its scaled face. */
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener] > .fx-knobs{
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ justify-items:stretch;
+ justify-self:stretch;
+ margin-inline:0;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener] > .fx-knobs > .fx-knob-wrap{
+ grid-column:1/-1;
+ width:100%;
+ grid-template-columns:minmax(0,1fr);
+ grid-template-rows:calc(var(--visible-widener-diameter,40px) + 24px) auto auto;
+ justify-items:center;
+ align-items:center;
+ gap:4px;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener] > .fx-knobs .fx-knob{
+ grid-area:1/1;
+ justify-self:center;
+ align-self:center;
+}
+
+/* Docked Dub Widener Pro: brushed bevel, recessed insert, inlaid blue pointer.
+   Diameter, axis, external scale, and all control behavior remain unchanged. */
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5] > .fx-knobs .fx-knob{
+ background:
+  radial-gradient(ellipse at 39% 15%,#eef8ff46 0%,transparent 50%),
+  repeating-radial-gradient(circle,#ffffff11 0 .33px,#06101b15 .33px .67px,transparent .67px 1.15px),
+  conic-gradient(from -33deg,#3e4a55 0deg,#a3b0b8 43deg,#dce5ea 69deg,#82949f 108deg,#35434d 157deg,#65727c 196deg,#b2c0c9 226deg,#d7e2e8 254deg,#7b8c98 296deg,#3e4a55 360deg);
+ border:1px solid #354350;
+ box-shadow:inset 0 0 0 .65px #c5d4deaa,inset 0 -1.7px 2.8px #17222cb8,0 2.2px 3.5px #172d4499;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5] > .fx-knobs .fx-knob::before{
+ inset:24%;
+ border:.65px solid #253848;
+ background:
+  repeating-radial-gradient(circle at 42% 38%,#9cb7ca0e 0 .28px,transparent .28px .83px),
+  radial-gradient(circle at 36% 27%,#526677,#334959 53%,#1d2a36);
+ box-shadow:inset 0 1.2px 2px #142838cf,0 .65px 0 #d8e7f6a3;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5] > .fx-knobs .fx-knob-indicator::before{
+ top:10%;
+ width:1.75px;
+ height:23%;
+ margin-inline-start:-.875px;
+ border-radius:.65px;
+ background:var(--wide-graph-blue);
+ box-shadow:0 0 0 .65px #263d4c,0 0 1.2px #52758a77;
+}
+
+/* Match the cutoff readout's type and spacing but retain the Widener value ink. */
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5] .fx-knob-wrap>.fx-knob-label{
+ font:700 10px/1.15 ui-monospace,monospace;
+ letter-spacing:.09em;
+ margin-block-start:3px;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5] .fx-knob-wrap>.fx-knob-value{
+ font:700 12px/1.3 ui-monospace,monospace;
+}
+/* One continuous zero-to-Width bar; the existing face line stays put after release. */
+#viewerStripEffects [data-pro-edition=wide]{
+ --wide-graph-blue:#52758a; /* Widener graph’s sweep rail */
+}
+#viewerStripEffects [data-pro-edition=wide] .fx-knob>.fx-width-level{
+ position:absolute;
+ inset:calc(var(--fx-ring-bleed,-5px) - 2px);
+ z-index:2;
+ pointer-events:none;
+ border-radius:50%;
+ background:conic-gradient(from 225deg,var(--wide-graph-blue) 0deg calc(var(--turn,-135deg) + 135deg),transparent 0deg);
+ -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));
+ mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));
+ filter:drop-shadow(0 0 1.5px var(--wide-graph-blue));
+ opacity:0;
+ transition:opacity .14s ease-out;
+}
+#viewerStripEffects [data-pro-edition=wide] .fx-knob[data-widener-drag=true]>.fx-width-level{
+ opacity:1;
+ transition:none;
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5]{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(125px,1fr);
+  grid-template-rows:auto minmax(0,1fr);
+  column-gap:14px;
+ }
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5]>.fx-face-top{grid-area:1/1/2/-1}
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5]>:is(.muse-v5-glass,.fx-effect-history){grid-area:2/1}
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5]>.fx-knobs{grid-area:2/2;align-self:center}
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5]>.fx-knobs>.fx-knob-wrap{
+  grid-template-columns:1fr 1fr;
+  grid-template-rows:calc(var(--visible-widener-diameter,40px) + 22px) auto;
+  gap:4px 5px;
+ }
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5] .fx-knob-wrap>.fx-knob{grid-area:1/1/2/3}
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5] .fx-knob-wrap>.fx-knob-label{grid-area:2/1;justify-self:end;letter-spacing:normal;margin:0;line-height:1.05}
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5] .fx-knob-wrap>.fx-knob-value{grid-area:2/2;justify-self:start;line-height:14px}
+}
+@media(prefers-reduced-motion:reduce){
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=widener][data-muse-v5] .fx-knob>.fx-width-level{transition:none}
+}
+
+/* Graphic EQ in Channel Strip: use the free space below its unchanged display. */
+#viewerStripEffects .viewer-plugin .fx-hardware[data-fx=graphicEq]>.fx-graphic-bank{
+ grid-template-columns:repeat(9,minmax(0,1fr));
+ column-gap:3px;min-width:0;
+}
+@media(min-height:476px), (orientation:portrait){
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-fx=graphicEq] .fx-graphic-slider{
+  height:clamp(94px,calc(var(--strip-card-height) - var(--matching-screen,var(--face-screen)) - 102px),142px);
+  width:min(26px,100%);
+ }
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-fx=graphicEq]>.fx-graphic-bank{
+  align-self:start;column-gap:1px;grid-auto-rows:auto;
+ }
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-fx=graphicEq] .fx-graphic-band{
+  gap:1px;font-size:8px;line-height:1.05;white-space:nowrap;
+ }
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-fx=graphicEq] .fx-graphic-band output{min-height:10px}
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-fx=graphicEq] .fx-graphic-slider{
+  height:clamp(30px,calc(var(--strip-card-height) - 95px),54px);
+  width:min(18px,100%);
+ }
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-fx=graphicEq] .fx-graphic-slider::-webkit-slider-thumb{width:14px}
+ #viewerStripEffects .viewer-plugin .fx-hardware[data-fx=graphicEq] .fx-graphic-slider::-moz-range-thumb{width:14px}
+}
+
+
+/* Shared dock chassis: four screws and the actual bypass control use the
+   same offsets, independent of plot height, plug-in type or footer clipping. */
+#viewerStripEffects .strip-insert-chassis{
+ position:relative;
+ --strip-bypass-top:10px;--strip-bypass-end:25px;--strip-bypass-size:24px;--strip-heading-start:17px;
+}
+#viewerStripEffects .strip-insert-chassis>.strip-insert-bypass.fx-led{
+ position:absolute;z-index:4;inset:var(--strip-bypass-top) var(--strip-bypass-end) auto auto;
+ width:var(--strip-bypass-size);height:var(--strip-bypass-size);min-height:var(--strip-bypass-size);min-width:var(--strip-bypass-size);margin:0;
+}
+#viewerStripEffects .strip-insert-chassis .fx-card.fx-hardware>.fx-face-top{
+ padding-inline-start:var(--strip-heading-start) !important;
+ padding-inline-end:max(2px,calc(var(--strip-bypass-end) + var(--strip-bypass-size) - 2px));
+}
+#viewerStripEffects .tune-river-window.strip-insert-chassis>.tune-river-top{
+ padding-inline-start:var(--strip-heading-start) !important;
+ padding-inline-end:calc(var(--strip-bypass-size) + var(--strip-bypass-end) + 3px);
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .strip-insert-chassis{
+  --strip-bypass-top:8px;--strip-bypass-end:25px;--strip-bypass-size:19px;--strip-heading-start:17px;
+ }
+}
+
+
+/* Engraved insert IDs belong under their titles, not beside bypass. */
+#viewerStripEffects .dub-strip-heading{
+ display:flex;flex:1 1 auto;min-width:0;flex-direction:column;align-items:flex-start;justify-content:center;gap:.5px;margin-inline-end:auto;
+}
+#viewerStripEffects .dub-strip-heading>:is(.fx-brand,.tune-river-brand){min-width:0;max-width:100%;margin:0}
+#viewerStripEffects .dub-strip-heading>.dub-strip-insert-number{
+ display:block;flex:none;border:0;padding:0;margin:0;
+ color:var(--dub-metal-ink,#9eacbc);opacity:.83;
+ font:700 8px/.98 ui-monospace,monospace;letter-spacing:.1em;
+ text-shadow:0 .6px #0008;white-space:nowrap;
+}
+:root[data-finish=pearl] #viewerStripEffects .dub-strip-heading>.dub-strip-insert-number{
+ color:#35495f;text-shadow:0 .65px #fff9;
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .dub-strip-heading>.dub-strip-insert-number{font-size:7px}
+}

@@ -1,0 +1,104 @@
+#pluginWindows>.plugin-window.uniform-plugin-window{
+ --shared-plugin-width:min(578px,calc(100vw - 28px));
+ --shared-plugin-height:min(410px,var(--plugin-height,calc(100dvh - 88px)));
+ box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);
+ grid-template-rows:auto minmax(0,1fr) auto;
+ width:var(--shared-plugin-width);height:var(--shared-plugin-height);
+}
+#pluginWindows>.plugin-window.uniform-plugin-window>.plugin-window-head{grid-area:1/1}
+#pluginWindows>.plugin-window.uniform-plugin-window>.plugin-window-body{grid-area:2/1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#pluginWindows>.plugin-window.uniform-plugin-window>.plugin-window-tools{grid-area:3/1}
+@media(max-width:590px){#pluginWindows>.plugin-window.uniform-plugin-window{--shared-plugin-width:calc(100vw - 25px)}}
+#masterDock .master-spec{grid-template-rows:28px minmax(0,1fr)}
+#masterDock .master-spec-label{font-size:12px;font-weight:750;letter-spacing:.035em;color:#edf5ff}
+:root[data-finish=pearl] #masterDock .master-spec-label{color:#213d5b}
+#masterDock .master-spec-label .master-spec-controls{gap:8px;white-space:nowrap}
+#masterDock .master-spec-label .master-spec-controls select{min-height:23px;padding:0 5px;font:650 12px/1 system-ui,sans-serif}
+#scroll #ticks{isolation:isolate}
+/* Fixed Tracks headers mask the native scrolling surface without per-frame clip paths. */
+#scroll .ruler>div:first-child{z-index:4}
+#scroll #ticks .session-marker.timeline-section{
+ top:0;height:100%;min-height:0;min-width:0;max-width:none;
+ border:0;border-inline-start:1px solid #0007;border-radius:0;
+ color:var(--marker-label-ink,#080b10);background:var(--marker-accent);box-shadow:none;
+ font:750 10px/1 system-ui,sans-serif;text-align:left;text-shadow:none;
+ padding:2px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+#scroll #ticks .session-marker.timeline-section:hover{outline:none;box-shadow:inset 0 -2px #0004}
+#scroll #ticks .session-marker.timeline-section:focus-visible{outline:2px solid var(--marker-label-ink);outline-offset:-2px}
+
+/* Pop-ups only: use the available workspace and fit each complete face in it. */
+#pluginWindows>.plugin-window.uniform-plugin-window{
+ --shared-plugin-height:min(520px,var(--plugin-height,calc(100dvh - 88px)));
+ max-height:min(520px,calc(100dvh - var(--plugin-top,6px) - var(--plugin-bottom,6px)));
+ overflow:hidden;
+}
+#pluginWindows>.plugin-window.uniform-plugin-window.plugin-window-floated{
+ max-height:min(520px,var(--plugin-height,calc(100dvh - 12px)));
+}
+#pluginWindows>.plugin-window.uniform-plugin-window>.plugin-window-body{
+ overflow:clip;
+ padding:0;
+}
+#pluginWindows>.plugin-window.uniform-plugin-window>.plugin-window-body>.fx-rack-grid{
+ display:block;min-height:0;height:auto;box-sizing:border-box;
+}
+#pluginWindows>.plugin-window.uniform-plugin-window>.plugin-window-body>.fx-rack-grid>.fx-hardware{
+ min-height:0;height:auto;
+}
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows>.plugin-window.uniform-plugin-window{--shared-plugin-width:min(660px,calc(100vw - 24px))}
+}
+
+/* Every expanded Viewer uses the page's full bottom footprint. */
+#dubViewDock[data-expanded]:not([hidden]){
+ height:auto;max-height:none;padding-block-end:0;
+}
+#dubViewDock[data-expanded]:not([hidden]):has(#dubMixView:not([hidden]),#dubOrbit:not([hidden])){
+ grid-template-rows:auto minmax(0,1fr);background:#101828;
+}
+/* Definite grid size keeps WebKit's iframe inside the space below the dock. */
+#dubViewDock[data-expanded]:not([hidden]):has(#dubMixView:not([hidden])){
+ height:100dvh;overflow:hidden;
+}
+#dubViewDock[data-expanded]>#dubMixView:not([hidden]){height:auto;min-height:0;align-self:stretch;grid-row:2}
+:root[data-finish=pearl] #dubViewDock[data-expanded]:has(#dubMixView:not([hidden])){
+ background:#e7ecf1;
+}
+
+/* Match the routing popovers: compact title, clear fields, separated actions. */
+#markerEditor{width:min(382px,calc(100vw - 24px));max-height:calc(100dvh - 20px);border-radius:14px;box-shadow:0 20px 54px #02060a66}
+#markerEditor .export-body{display:grid;gap:15px;padding:16px}
+#markerEditor .marker-edit-head{display:grid;grid-template-columns:10px 1fr auto;align-items:center;gap:8px;min-width:0}
+#markerEditor .marker-edit-head h2{color:inherit;margin:0;font:750 16px/1.25 system-ui}
+#markerEditor .marker-edit-swatch{display:block;background:var(--marker-editor-accent,#d39a4d);height:10px;border-radius:3px}
+#markerEditor #markerWhen{padding:4px 7px;border:1px solid var(--track-edge);border-radius:6px;color:inherit;white-space:nowrap;font:650 12px/1 ui-monospace,monospace}
+#markerEditor .marker-edit-fields{display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:9px}
+#markerEditor .marker-edit-fields label{display:grid;align-items:center;gap:5px;min-width:0;margin:0;color:inherit;font:650 11px/1.2 system-ui}
+#markerEditor .marker-edit-fields input{box-sizing:border-box;width:100%;min-width:0;height:37px;font-size:16px}
+#markerEditor #markerColor{padding:4px;cursor:pointer}
+#markerEditor .marker-actions{display:flex;justify-content:space-between;align-items:center;gap:5px;border-top:1px solid var(--track-edge);margin:0;padding-top:10px}
+#markerEditor .marker-edit-buttons{display:flex;gap:6px}
+#markerEditor #markerDelete{color:#ff9692}
+:root[data-finish=pearl] #markerEditor #markerDelete{color:#982b36}
+#markerEditor .marker-actions button{min-height:33px}
+
+/* Kept-open inserts share a viewport-safe dock cell instead of extending
+   the flex scroller past the screen. Manually dragged windows stay fixed. */
+body #pluginWindows:has(> .plugin-window:not(.plugin-window-floated) ~ .plugin-window:not(.plugin-window-floated)){
+ display:grid;grid-template-columns:minmax(0,1fr);justify-items:end;align-items:start;overflow:visible;
+}
+#pluginWindows:has(> .plugin-window:not(.plugin-window-floated) ~ .plugin-window:not(.plugin-window-floated))>.plugin-window:not(.plugin-window-floated){
+ grid-area:1 / 1;max-width:100%;translate:var(--plugin-cascade-x,0px) 0;
+ max-height:calc(100dvh - var(--plugin-top,6px) - var(--plugin-bottom,6px));
+}
+@media(max-width:620px){
+ #pluginWindows:not([data-lane-safe]):has(> .plugin-window:not(.plugin-window-floated) ~ .plugin-window:not(.plugin-window-floated))>.plugin-window:not(.plugin-window-floated){
+  max-height:min(61dvh,calc(100dvh - var(--plugin-top,6px) - var(--plugin-bottom,6px)));
+ }
+ body #pluginWindows:not([data-lane-safe]):has(> .plugin-window:not(.plugin-window-floated) ~ .plugin-window:not(.plugin-window-floated)){width:auto}
+}
+
+#pluginWindows[data-lane-safe]:has(> .plugin-window:not(.plugin-window-floated) ~ .plugin-window:not(.plugin-window-floated))>.plugin-window:not(.plugin-window-floated){
+ max-height:var(--plugin-dock-height);
+}

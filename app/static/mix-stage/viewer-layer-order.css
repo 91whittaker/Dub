@@ -1,0 +1,20 @@
+/* Workspace layers. Plug-ins are ordered within their own stack, not against menus. */
+:root {
+  --viewer-board-layer: 80;
+  --viewer-plugin-layer: 88;
+  --viewer-menu-layer: 95;
+}
+#dubViewDock[data-expanded]:not([hidden]) { z-index: var(--viewer-board-layer); }
+body:has(#dubViewDock[data-expanded]:not([hidden])) #pluginWindows {
+  z-index: var(--viewer-plugin-layer);
+  pointer-events: none;
+}
+body:has(#dubViewDock[data-expanded]:not([hidden])) #insertFlyout:not([hidden]) {
+  z-index: var(--viewer-menu-layer);
+}
+/* Co-scroll the retained strip bank and SVG. Keep cable paint out of hit testing;
+   the desk handler still picks up a cable when its body is grabbed. */
+#dubMixerConsole .muse-console { isolation: isolate; }
+#dubMixerConsole .desk-cords { pointer-events: none; }
+#dubMixerConsole .desk-drag-cords { z-index: 2; }
+#dubMixerConsole #consoleBank :is(.desk-jack-wrap,.desk-send-jack) { z-index: 4; }

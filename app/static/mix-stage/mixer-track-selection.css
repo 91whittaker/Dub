@@ -1,0 +1,3 @@
+#consoleBank .console-strip[data-group-selected] {
+  box-shadow:inset 0 0 0 1px var(--accent-border,#7198be);
+}

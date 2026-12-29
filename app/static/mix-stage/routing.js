@@ -17,7 +17,7 @@ function setDelayLevels(ctx,dry,wet,params,initial){
  writeParam(ctx,dry.gain,levels.dryLevel/100,initial);
  writeParam(ctx,wet.gain,levels.wetLevel/100,initial);
 }
-export function fxTailSeconds(fx=[]){let t=0;for(const s of fx){if(!s.on)continue;const q=fxParams(s.type,s);
+export function fxTailSeconds(fx=[]){let t=0;for(const s of fx){if(!s.on)continue;const q=fxParams(s.type,s);if(s.type==='dubpitch')t+=.07;
  if(s.type==='delay'||s.type==='dubdelay')t=Math.max(t,(q.time??s.value??250)/1000*8);
  if(s.type==='reverb')t=Math.max(t,q.decay??2.4);}return Math.min(12,t)}
 function composite(ctx,build){const input=ctx.createGain(),output=ctx.createGain();const {nodes,update,readReduction,wetTap,dryTap,dispose}=build(input,output);
@@ -126,16 +126,31 @@ function nativeCompressor(ctx){
  }
  return {node:ctx.createDynamicsCompressor(),manual:false};
 }
-const stockDynamics=new Set(['gate','limiter']);
+const stockDynamics=new Set(['gate','limiter','dubpitch']);
 const stockKey=Symbol.for('dub.stockDynamics.v1');
 const needsStock=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&stockDynamics.has(slot.type)));
+const needsPitch=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='dubpitch'));
+const needsDynamics=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&['gate','limiter'].includes(slot.type)));
 export async function prepareStockDynamics(ctx,data){
- if(data&&!needsStock(data))return false;
- if(ctx[stockKey]?.ready)return true;
- if(!ctx.audioWorklet||!globalThis.AudioWorkletNode)throw Error('Noise Gate and Peak Limiter need browser AudioWorklet support.');
+ const pitch=!data||needsPitch(data),dynamics=!data||needsDynamics(data);
+ if(!pitch&&!dynamics)return false;
+ if(!ctx.audioWorklet||!globalThis.AudioWorkletNode){if(data)throw Error('This insert needs browser AudioWorklet support.');return false;}
  const state=ctx[stockKey]??(ctx[stockKey]={});
- state.loading??=ctx.audioWorklet.addModule('./stock-dynamics-worklet.js?v=1').then(()=>{state.ready=true;return true;}).catch(()=>{state.loading=null;throw Error('Noise Gate and Peak Limiter could not load. No audio was rendered without them.');});
- return state.loading;
+ const load=(key,url,label)=>{
+  if(state[key+'Ready'])return Promise.resolve(true);
+  state[key+'Loading']??=ctx.audioWorklet.addModule(url).then(()=>{state[key+'Ready']=true;return true;}).catch(()=>{state[key+'Loading']=null;throw Error(label+' could not load in this browser.');});
+  return state[key+'Loading'];
+ };
+ const jobs=[];
+ if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=1','Noise Gate and Peak Limiter'));
+ if(pitch)jobs.push(load('pitch','./pitch-worklet-build277.js','Dub Tune'));
+ if(data){await Promise.all(jobs);return true;}
+ return (await Promise.allSettled(jobs)).some(r=>r.status==='fulfilled');
+}
+function pitchEffect(ctx,controls,channels){
+ const node=new AudioWorkletNode(ctx,'dub-pitch',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls}});
+ let meter=null;node.port.onmessage=({data})=>{meter=data;};
+ return {input:node,output:node,update:controls=>node.port.postMessage({type:'controls',controls}),readPitch:()=>meter,disconnect(){node.port.close();node.disconnect();}};
 }
 function stockEffect(ctx,type,controls,channels){
  const node=new AudioWorkletNode(ctx,'dub-stock-dynamics',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{type,controls}});
@@ -144,6 +159,8 @@ function stockEffect(ctx,type,controls,channels){
  return {input:node,output:node,update:controls=>node.port.postMessage({type:'controls',controls}),readReduction:()=>reduction,readGateOpen:()=>gateOpen,disconnect(){node.port.close();node.disconnect();}};
 }
 export const INSERTS={
+ dubpitch:{title:'Dub Tune',param:'Amount',min:0,max:100,step:1,init:85,unit:'%',params:[P('amount','Amount',0,100,1,85,'%'),P('speed','Retune',1,200,1,40,'ms'),P('root','Key',0,11,1,0,''),P('scale','Scale',0,4,1,0,'')],
+  make:(ctx,v,q,channels=2)=>pitchEffect(ctx,q,channels)},
  gate:{title:'Noise Gate',param:'Threshold',min:-90,max:0,step:1,init:-45,unit:'dBFS',params:[P('threshold','Threshold',-90,0,1,-45,'dBFS'),P('attack','Attack',.1,100,.1,2,'ms'),P('hold','Hold',0,500,1,35,'ms'),P('release','Release',5,2000,5,120,'ms'),P('range','Range',0,90,1,60,'dB')],
   make:(ctx,v,q,channels=2)=>stockEffect(ctx,'gate',q,channels)},
  limiter:{title:'Peak Limiter',param:'Ceiling',min:-24,max:0,step:.1,init:-1,unit:'dBFS',params:[P('ceiling','Ceiling',-24,0,.1,-1,'dBFS'),P('release','Release',5,2000,5,80,'ms'),P('inputGain','Input Gain',-24,24,.1,0,'dB')],
@@ -237,7 +254,7 @@ export const DESK_EQ_BANDS=[
  {label:'HIGH',hz:8500,type:'highshelf',color:'#3d6cad'}
 ];
 export const deskEqValues=value=>DESK_EQ_BANDS.map((_,i)=>typeof value?.[i]==='number'&&Number.isFinite(value[i])?Math.max(-12,Math.min(12,value[i])):0);
-export function stripData(id,name,kind){return {id,name,kind,deskEq:[0,0,0,0],level:0,output:'main',fx:Array.from({length:SLOT_COUNT},()=>({type:'',value:0,on:true})),sends:Array.from({length:SLOT_COUNT},()=>({target:'',db:-18}))}}
+export function stripData(id,name,kind){return {id,name,kind,deskEq:[0,0,0,0],level:0,mute:false,output:'main',fx:Array.from({length:SLOT_COUNT},()=>({type:'',value:0,on:true})),sends:Array.from({length:SLOT_COUNT},()=>({target:'',db:-18}))}}
 // Same mid/side width and 3 dB depth taper as the standalone Orbit Lab.
 // Pan stays in the DAW's native panner. The neutral stage is unity.
 export function orbitCoefficients(width=1,depth=0){
@@ -424,33 +441,45 @@ export function createRouter(ctx,destination){
  }
  function detachPatches(n){
   for(const [path,g] of n.patches){n.post.disconnect(g||path);if(g)g.disconnect();}
-  n.patches=[];
+  n.patches=[];n.sendGains?.clear();
+ }
+ function setSendLevel(id,index,db){
+  const send=strips.get(id)?.sendGains?.get(index);
+  if(!send||!Number.isFinite(db))return false;
+  const value=Math.max(-60,Math.min(0,db));
+  if(send.db!==value){send.db=value;writeParam(ctx,send.node.gain,linear(value),typeof ctx.startRendering==='function');}
+  return true;
  }
  function nextPatches(d,n,outputs,sendPlan){
-  const route=outputs.get(d.id),sends=sendPlan.get(d.id)?.filter(Boolean)??[];
-  const key=JSON.stringify([route,sends]);
-  return n.patchKey===key?null:{d,n,key,route,sends};
+  const route=outputs.get(d.id),sends=(sendPlan.get(d.id)??[]).flatMap((s,index)=>s?[{...s,index}]:[]);
+  const key=JSON.stringify([route,sends.map(s=>[s.index,s.target])]);
+  if(n.patchKey===key){for(const s of sends)setSendLevel(d.id,s.index,s.db);return null;}
+  return {d,n,key,route,sends};
  }
  function connectPatches({n,key,route,sends},ids){
   if(route!=='none'){const out=route===null?destination:node(ids.get(route)).input;n.post.connect(out);n.patches.push([out,null]);}
-  for(const s of sends){const g=ctx.createGain(),aux=node(ids.get(s.target)).input;g.gain.value=linear(s.db);n.post.connect(g);g.connect(aux);n.patches.push([aux,g]);}
+  n.sendGains??=new Map();
+  for(const s of sends){const g=ctx.createGain(),aux=node(ids.get(s.target)).input;g.gain.value=linear(s.db);n.post.connect(g);g.connect(aux);n.patches.push([aux,g]);n.sendGains.set(s.index,{node:g,db:s.db});}
   n.patchKey=key;
  }
  function syncTrackGains(data,outputs=resolveStripOutputs(data)){
   const solo=trackSoloPlan(data,outputs);
+  const set=(param,prior,value)=>{
+   if(prior===undefined||ctx.state!=='running'||typeof ctx.startRendering==='function'){param.value=value;return;}
+   if(prior!==value)param.setTargetAtTime(value,ctx.currentTime,.003);
+  };
   for(const d of data){
-   if(d.kind!=='track')continue;
    const n=strips.get(d.id);if(!n)continue;
+   if(d.kind!=='track'){
+    const out=d.mute?0:linear(d.level);
+    set(n.output.gain,n.lastOutGain,out);n.lastOutGain=out;continue;
+   }
    const out=solo.outputs.has(d.id)?(Number.isFinite(d.gain)?d.gain:1):0,clip=solo.sources.has(d.id)?1:0;
-   const set=(param,prior,value)=>{
-    if(prior===undefined||ctx.state!=='running'||typeof ctx.startRendering==='function'){param.value=value;return;}
-    if(prior!==value)param.setTargetAtTime(value,ctx.currentTime,.0025);
-   };
    set(n.output.gain,n.lastOutGain,out);set(n.clipInput.gain,n.lastClipGain,clip);
    n.lastOutGain=out;n.lastClipGain=clip;
   }
  }
- function rebuild(data){if(needsStock(data)&&!ctx[stockKey]?.ready)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d])),outputs=resolveStripOutputs(ids),sendPlan=resolveStripSends(ids);
+ function rebuild(data){if(needsDynamics(data)&&!ctx[stockKey]?.dynamicsReady)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');if(needsPitch(data)&&!ctx[stockKey]?.pitchReady)throw Error('Dub Tune is not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d])),outputs=resolveStripOutputs(ids),sendPlan=resolveStripSends(ids);
   for(const [id,n] of strips)if(!ids.has(id)){
    for(const effect of n.chain)effect.disconnect();for(const [,g] of n.patches)g?.disconnect();
    routeTrackPan(null,n,false);
@@ -460,7 +489,6 @@ export function createRouter(ctx,destination){
   const changed=[];
   for(const d of data)node(d);for(const d of data){const n=node(d);setDeskEq(d,ctx.state!=='running'||typeof ctx.startRendering==='function');updateChain(d,n);
    const p=nextPatches(d,n,outputs,sendPlan);if(p)changed.push(p);
-   if(d.kind!=='track')n.output.gain.setTargetAtTime(linear(d.level),ctx.currentTime,.012);
   }
   // Remove all stale edges before connecting replacements, so a reroute
   // cannot briefly create a feedback loop on the live audio thread.
@@ -473,9 +501,9 @@ export function createRouter(ctx,destination){
   return i<0?null:n.chain[i];
  }
  function resetTimeEffects(data){
-  for(const d of data){const n=strips.get(d.id);if(!n||!d.fx.some(s=>s.on&&(s.type==='delay'||s.type==='dubdelay'||s.type==='reverb')))continue;
+  for(const d of data){const n=strips.get(d.id);if(!n||!d.fx.some(s=>s.on&&(s.type==='delay'||s.type==='dubdelay'||s.type==='reverb'||s.type==='dubpitch')))continue;
    n.fxKey=null;n.fxSignature=null;updateChain(d,n);
   }
  }
- return {node,rebuild,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects,syncTrackGains};
+ return {node,rebuild,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects,syncTrackGains,setSendLevel};
 }

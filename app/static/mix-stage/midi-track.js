@@ -1,5 +1,5 @@
 // Standard MIDI File formats 0 and 1, with a PPQ clock.
-const MAX_BYTES=2*1024*1024,MAX_EVENTS=60000,MAX_SECONDS=900;
+const MAX_BYTES=2*1024*1024,MAX_EVENTS=60000;
 export const isMidiFile=f=>/\.(mid|midi)$/i.test(f.name)||/^audio\/(?:x-)?midi$/i.test(f.type);
 export function readMidi(buffer){
  const b=new Uint8Array(buffer),v=new DataView(b.buffer,b.byteOffset,b.byteLength);
@@ -44,10 +44,15 @@ export function readMidi(buffer){
  function time(tick){let lo=0,hi=clock.length;while(lo+1<hi){const mid=(lo+hi)>>1;if(clock[mid].tick<=tick)lo=mid;else hi=mid;}const c=clock[lo];return c.at+(tick-c.tick)*c.us/ppq/1e6;}
  const events=notes.map(n=>({...n,start:time(n.tick),end:time(n.to)})).sort((a,b)=>a.start-b.start);
  const duration=events.reduce((max,n)=>Math.max(max,n.end),0);
- if(duration>MAX_SECONDS)throw Error('MIDI preview is limited to 15 minutes');
  return {format,ppq,tracks,tempos,events,duration};
 }
+export function midiNotesBuffer(data,rate=24000){
+ const duration=data.duration;
+ if(!Number.isFinite(duration)||duration<=0||!Number.isSafeInteger(Math.ceil(duration*rate)))throw Error('Invalid MIDI note duration');
+ return {midiNotesOnly:true,duration,sampleRate:rate,length:Math.ceil(duration*rate),numberOfChannels:1};
+}
 export function midiPreview(data,rate=24000){
+ if(data.duration>900)throw Error('MIDI audio preview is limited to 15 minutes');
  const frames=Math.ceil((data.duration+.015)*rate),work=data.events.reduce((n,e)=>n+Math.ceil((e.end-e.start)*rate),0);
  if(work>24000000)throw Error('MIDI arrangement is too dense for the built-in preview');
  const output=new Float32Array(frames);
@@ -59,10 +64,10 @@ export function midiPreview(data,rate=24000){
  for(let i=0;i<frames;i++){const x=output[i];output[i]=x/(1+Math.abs(x));}
  return output;
 }
-export function paintMidi(canvas,data,from,duration,width,left,right,color){
+export function paintMidi(canvas,data,from,duration,width,left,right,color,height=42){
  const css=Math.ceil(right-left);if(css<1)return;
- const dpr=Math.min(2,devicePixelRatio||1),w=Math.ceil(css*dpr),h=Math.round(42*dpr),begin=from+left/width*duration,end=from+right/width*duration;
- canvas.style.left=left+'px';canvas.style.width=css+'px';canvas.width=w;canvas.height=h;
+ const dpr=Math.min(2,devicePixelRatio||1),w=Math.ceil(css*dpr),h=Math.round(height*dpr),begin=from+left/width*duration,end=from+right/width*duration;
+ canvas.style.height=height+'px';canvas.style.left=left+'px';canvas.style.width=css+'px';canvas.width=w;canvas.height=h;
  const g=canvas.getContext('2d'),min=data.events.reduce((m,n)=>Math.min(m,n.note),127),max=data.events.reduce((m,n)=>Math.max(m,n.note),0);
  const low=min-2,high=max+2,step=h/(high-low+1);g.clearRect(0,0,w,h);g.fillStyle=color;
  for(const n of data.events){

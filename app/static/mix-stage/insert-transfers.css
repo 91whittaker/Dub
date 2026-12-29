@@ -1,0 +1,5 @@
+#consoleBank :is([data-insert-drop][data-loaded=true],.insert-drag-source),#tracks [data-insert-drop].assigned{
+ touch-action:none
+}
+[data-insert-drop].insert-drag-source{opacity:.68;cursor:grabbing}
+[data-insert-drop].insert-drop-target{outline:2px solid #4fd6e8;outline-offset:-2px}

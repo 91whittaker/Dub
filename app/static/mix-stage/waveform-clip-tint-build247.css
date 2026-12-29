@@ -1,0 +1,14 @@
+/* Tint the clip fill, never the waveform, text, or selection border. */
+#tracks .clip:not(.midi-clip){
+ --waveform-fill-color:var(--clip-dark,#83b7ff);
+}
+:root[data-finish=pearl] #tracks .clip:not(.midi-clip){
+ --waveform-fill-color:var(--clip-light,var(--clip-dark,#234c91));
+}
+#tracks .clip:not(.midi-clip):not(.selected){
+ background-color:color-mix(in srgb,var(--waveform-fill-color) 28%,transparent);
+}
+#tracks .clip:not(.midi-clip).selected,
+:root[data-finish=pearl] #tracks .clip:not(.midi-clip).selected{
+ background-color:color-mix(in srgb,var(--waveform-fill-color) 38%,transparent);
+}

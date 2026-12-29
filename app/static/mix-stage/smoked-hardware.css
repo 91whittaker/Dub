@@ -1,0 +1,30 @@
+/* Smoked Glass only: graphite caps with a bevel, not bright silver controls. */
+:root:not([data-finish=pearl],[data-mix-finish=pearl]){
+ --smoke-button-top:#363a41;
+ --smoke-button-mid:#22262d;
+ --smoke-button-base:#101318;
+ --smoke-button-edge:#505761;
+ --smoke-button-ink:#edf2f7;
+ --smoke-button-face:linear-gradient(168deg,var(--smoke-button-top),var(--smoke-button-mid) 56%,var(--smoke-button-base));
+ --smoke-button-bevel:inset 0 1px #d9e0e747,inset 0 -2px 3px #10151d88,0 2px 4px #0007;
+}
+:root:not([data-finish=pearl]) :is(.command-bar,.glass-transport,#editRail,#dubViewDock,#consoleBank,#tracks)
+ :is(button:not([aria-pressed=true],[aria-selected=true],[role=slider],.on,.active,.bright,.desk-jack,.desk-color-hit,.fx-led,.dub-launch,.session-marker,.record[aria-pressed=true]),select):not(.console-deck *,#viewerStripEffects *,#pluginWindows *,#fxRack *,.menu-root *),
+:root:not([data-mix-finish=pearl]) .dub-viewer
+ :is(button:not([aria-pressed=true],[aria-selected=true],[role=slider],.on,.active,.dv-soloed),select){
+ background:var(--smoke-button-face);
+ border-color:var(--smoke-button-edge);
+ box-shadow:var(--smoke-button-bevel);
+ color:var(--smoke-button-ink);
+}
+:root:not([data-finish=pearl]) #tracks .track[data-track-strip] .mix button:not([aria-pressed=true]){
+ --track-switch-face:radial-gradient(circle 2.5px at 50% 6px,#858e98 98%,transparent),var(--smoke-button-face);
+ --track-switch-edge:var(--smoke-button-edge);
+ --track-switch-ink:var(--smoke-button-ink);
+ --track-switch-shadow:var(--smoke-button-bevel);
+}
+:root:not([data-finish=pearl]) #consoleBank .console-mix-switches button:not([aria-pressed=true]){
+ background:radial-gradient(circle 2.5px at 50% 6px,#858e98 98%,transparent),var(--smoke-button-face);
+ border-color:var(--smoke-button-edge);color:var(--smoke-button-ink);
+ box-shadow:var(--smoke-button-bevel);
+}

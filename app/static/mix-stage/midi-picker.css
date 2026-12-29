@@ -1,0 +1,9 @@
+.midi-instrument-picker{
+  display:block;width:100%;min-width:0;max-width:100%;font:inherit;font-size:.72rem;
+  color:inherit;background:var(--panel,#1a1d20);border:1px solid currentColor;
+  border-radius:4px;text-overflow:ellipsis;padding:1px 3px;
+}
+#scroll #tracks .row[data-midi-track] .lane>.midi-clip canvas{display:block}
+#scroll #tracks .row[data-midi-expanded] .lane{height:154px;min-height:154px}
+#scroll #tracks .row[data-midi-expanded] .lane>.midi-clip{height:132px;max-height:none}
+#scroll #tracks .row[data-midi-track]:not([data-midi-expanded]) .lane>.midi-clip{height:50px;max-height:none}

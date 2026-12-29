@@ -1,0 +1,310 @@
+/* Mix Stage Pro v5 • Muse's actual insert hardware.
+   No page wrapper/theme resets; these hooks only skin opted-in insert faces. */
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]){
+ --v5-face-text:#141a20;--v5-face-muted:#454f59;
+ --v5-dark:#03060a;--v5-ink:#eef3f7;--v5-metal:#d3dae1;--v5-cyan:#22d3ee;--v5-bright:#a5f3fc;
+ --v5-pad:clamp(7px,1.6cqw,14px);--v5-gap:clamp(5px,1.32cqw,10px);
+ --v5-knob:clamp(35px,10.2cqw,63px);--v5-label:clamp(8px,2.28cqw,12px);
+ color:var(--v5-face-text);position:relative;isolation:isolate;container-type:inline-size;
+ min-width:0;box-sizing:border-box;border:1px solid #788590;border-radius:13px;padding:var(--v5-pad);
+ background:
+  repeating-linear-gradient(93deg,#ffffff0d 0 1px,transparent 1px 3px),
+  linear-gradient(158deg,#f4f7f9 0%,#c7cfd7 24%,#e9edf1 46%,#9faab5 72%,#d8dfe5 100%);
+ box-shadow:inset 0 2px 0 #fffffff2,inset 0 -3px 8px #141a2066,inset 2px 0 6px #ffffff59,inset -2px 0 6px #141a2038,0 6px 13px #0006,0 0 22px #22d3ee14;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5])::before{
+ content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;pointer-events:none;
+ background:linear-gradient(112deg,transparent 32%,#ffffff57 45%,#ffffff0d 54%,transparent 66%),radial-gradient(90% 60% at 50% 108%,#22d3ee33,transparent 60%);
+}
+#viewerStripEffects :is(.muse-v5-face,.fx-hardware[data-muse-v5]){
+ background:repeating-linear-gradient(93deg,#ffffff0d 0 1px,transparent 1px 3px),linear-gradient(158deg,#f4f7f9,#c7cfd7 24%,#e9edf1 46%,#9faab5 72%,#d8dfe5);
+ color:var(--v5-face-text);
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-screws{
+ position:absolute;inset:0;z-index:3;pointer-events:none;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-screws>i{
+ display:block;position:absolute;width:8px;height:8px;border-radius:50%;
+ background:radial-gradient(circle at 34% 28%,#fbfcfd,#97a2ac 55%,#525c65 92%);
+ box-shadow:inset 0 0 2px #0008,0 1px 2px #fffb,0 1px 3px #0005;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-screws>i::after{
+ content:"";position:absolute;left:1px;right:1px;top:50%;height:1px;border-radius:2px;
+ background:#182027bc;transform:rotate(38deg);box-shadow:0 1px 0 #fff8;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-screws>i:nth-child(1){top:4px;left:4px}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-screws>i:nth-child(2){top:4px;right:4px}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-screws>i:nth-child(3){bottom:4px;left:4px}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-screws>i:nth-child(4){bottom:4px;right:4px}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-head{
+ display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:2px 6px;min-width:0;
+ padding:1px 6px 5px;margin:0;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-name{
+ grid-column:1;min-width:0;color:var(--v5-face-text);margin:0;
+ font:800 clamp(13px,4.05cqw,27px)/1.06 "Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+ text-transform:uppercase;letter-spacing:.072em;text-shadow:0 1px #fffc;overflow-wrap:normal;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-meta{
+ grid-column:1;grid-row:2;min-width:0;color:var(--v5-face-muted);
+ font:700 clamp(8px,2.45cqw,13px)/1.05 system-ui,sans-serif;letter-spacing:.085em;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-badge{
+ grid-column:2;grid-row:1/3;align-self:center;border:1px solid #06222aa6;border-radius:4px;
+ background:linear-gradient(#a5f3fc,#22d3ee 55%,#0e7490);color:#04222b;
+ box-shadow:inset 0 1px #fffd,inset 0 -2px 4px #06222a73,0 2px 5px #0891b280,0 0 11px #22d3ee69;
+ padding:3px 5px 2px 6px;font:900 clamp(9px,2.55cqw,16px)/1.1 "Arial Narrow",system-ui,sans-serif;
+ letter-spacing:.16em;text-shadow:0 1px #fff8;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-power{grid-column:3;grid-row:1/3}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) :is(.muse-v5-pill,.muse-v5-power,.muse-v5-action){
+ min-width:0;min-height:24px;padding:2px 7px;border-radius:999px;border:1px solid #171b1f8c;
+ color:var(--v5-metal);font:750 clamp(8px,2.4cqw,12px)/1.06 system-ui,sans-serif;
+ background:linear-gradient(#39424c,#141a20 60%,#0c1015);
+ box-shadow:inset 0 1px #ffffff47,inset 0 -2px 5px #0009,0 2px 5px #0004;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) :is(.muse-v5-pill,.muse-v5-power,.muse-v5-action)[aria-pressed=true]{
+ color:#04222b;background:linear-gradient(#a5f3fc,#22d3ee 60%,#0891b2);border-color:#06222aa6;
+ box-shadow:inset 0 1px #fffc,0 0 12px #22d3ee8a;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) :is(.muse-v5-glass,.muse-v5-supplement){
+ position:relative;isolation:isolate;min-width:0;min-height:0;overflow:hidden;
+ border:1px solid #67e8f938;border-radius:9px;padding:5px 6px;color:var(--v5-ink);
+ background:radial-gradient(130% 150% at 50% -10%,#101c24,#060b10 52%,#03060a);
+ box-shadow:inset 0 8px 19px #000e,inset 0 -15px 24px #22d3ee17,inset 0 -1px #ffffff1a,0 1px #ffffff8c,0 4px 11px #0a101648;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-glass{
+ display:grid;grid-template-rows:auto minmax(45px,1fr) auto;align-items:stretch;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-glass::before{
+ content:"";position:absolute;inset:0;z-index:3;pointer-events:none;
+ background:linear-gradient(114deg,#ffffff21,#ffffff08 26%,transparent 42%),radial-gradient(120% 90% at 50% 50%,transparent 58%,#0008);
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-hud{
+ display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0;padding:1px 2px 3px;margin:0;
+ color:var(--v5-metal);font:650 clamp(8px,2.45cqw,13px)/1.2 "IBM Plex Mono",ui-monospace,monospace;
+ font-variant-numeric:tabular-nums;text-wrap:pretty;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-hud :is(b,strong,output){
+ color:var(--v5-bright);font-size:1em;font-weight:750;line-height:1.15;text-shadow:0 0 8px #22d3eea0;white-space:nowrap;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-hud .dim{color:#99a4b0}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-scene{
+ position:relative;min-width:0;min-height:0;display:grid;place-items:center;overflow:hidden;
+ max-height:clamp(95px,47cqw,300px);
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-scene>svg{
+ display:block;width:100%;height:100%;max-height:inherit;min-height:0;min-width:0;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-caption{
+ margin:3px 1px 0;padding:3px 0 0;border-top:1px solid #67e8f933;
+ color:var(--v5-metal);font:600 clamp(8px,2.35cqw,13px)/1.15 system-ui,sans-serif;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-caption b{color:var(--v5-bright)}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(58px,22%),1fr));gap:4px 6px;
+ margin:0;padding:5px 2px 2px;min-width:0;align-items:start;
+ color:var(--v5-face-text);
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob-wrap,.muse-v5-control){
+ display:grid;grid-column:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;
+ justify-items:center;align-content:start;min-width:0;gap:2px;margin:0;padding:0;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob,.muse-v5-knob){
+ position:relative;isolation:isolate;display:block;grid-area:auto;border-radius:50%;
+ inline-size:var(--v5-knob);block-size:var(--v5-knob);min-width:0;min-height:0;
+ padding:0;margin:3px 0 2px;touch-action:none;cursor:ns-resize;
+ background:repeating-conic-gradient(#ffffff29 0deg 3deg,#141a2029 3deg 6deg),radial-gradient(circle at 34% 28%,#fbfcfd,#c3ccd4 42%,#7d8894 78%,#4c565f);
+ border:1px solid #141a2099;box-shadow:inset 0 2px 3px #ffffffe6,inset 0 -5px 9px #141a2080,0 4px 8px #0a101659,0 1px 3px #0a101666;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob,.muse-v5-knob)::before{
+ content:"";position:absolute;z-index:0;inset:14%;border-radius:50%;pointer-events:none;
+ background:radial-gradient(circle at 36% 30%,#eef2f5,#aeb9c3 55%,#6d7883);
+ -webkit-mask:none;mask:none;filter:none;opacity:1;
+ box-shadow:inset 0 1px 2px #ffffffe6,inset 0 -3px 4px #141a2073;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob,.muse-v5-knob)::after{
+ content:"";position:absolute;z-index:-1;inset:-6px;border-radius:50%;pointer-events:none;
+ background:#141a20ae;transform:none;
+ -webkit-mask:var(--fx-stop-dots) center/100% 100% no-repeat;
+ mask:var(--fx-stop-dots) center/100% 100% no-repeat;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob-indicator,.muse-v5-indicator){
+ display:block;position:absolute;inset:0;z-index:1;transform:rotate(var(--turn,0deg));pointer-events:none;
+ background:none;box-shadow:none;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob-indicator,.muse-v5-indicator)::before{
+ content:"";position:absolute;left:50%;top:10%;width:3px;height:30%;margin-left:-1.5px;border-radius:3px;
+ background:linear-gradient(#a5f3fc,#0891b2);box-shadow:0 0 6px #22d3eef2,0 1px 2px #0006;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob-indicator,.muse-v5-indicator)::after{content:none}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob-label,.fx-knob-value,.muse-v5-label,.muse-v5-value){
+ grid-area:auto;min-width:0;max-width:100%;margin:0;color:var(--v5-face-text);text-align:center;overflow-wrap:normal;word-break:normal;
+ font:800 var(--v5-label)/1.14 "IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob-label,.muse-v5-label){color:var(--v5-face-muted);text-transform:uppercase;letter-spacing:.07em}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) :is(button,input,select):focus-visible{
+ outline:2px solid #0e7490;outline-offset:2px;
+}
+@container (min-width:475px){
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-head{
+  grid-template-columns:auto minmax(0,1fr) auto auto;gap:3px 12px;
+ }
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-meta{grid-column:2;grid-row:1}
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-badge{grid-column:3;grid-row:1}
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-power{grid-column:4;grid-row:1}
+}
+@media(max-height:475px) and (orientation:landscape){
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]){
+  --v5-pad:5px;--v5-gap:3px;--v5-knob:clamp(26px,8.5cqw,39px);--v5-label:8px;
+ }
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-glass{padding:3px 5px;grid-template-rows:auto minmax(32px,1fr) auto}
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-scene{max-height:clamp(50px,24dvh,112px)}
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls{padding-top:3px;gap:2px 4px}
+}
+/* Explicit native stack avoids inheriting legacy plug-in grid placement. */
+:is(.muse-v5-face,.fx-hardware[data-muse-v5])>.muse-v5-layout{
+ display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0;min-width:0;
+ height:100%;gap:var(--v5-gap);
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-modes{
+ display:flex;flex-wrap:wrap;gap:3px 4px;justify-content:center;padding:0 2px;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-mode{
+ min-height:23px;padding:2px 7px;border-radius:999px;border:1px solid #171b1f73;color:var(--v5-face-text);
+ background:linear-gradient(#ffffffa5,#ffffff38);font:700 9px/1.08 system-ui,sans-serif;
+ box-shadow:inset 0 1px #fffd,0 2px 5px #0a101648;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-mode[aria-pressed=true]{
+ background:linear-gradient(#232b33,#0d1218);color:#a5f3fc;border-color:#0d1218;
+ box-shadow:inset 0 1px #ffffff38,inset 0 -5px 10px #22d3ee38,0 0 8px #22d3ee66;
+}
+:is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls :is(.fx-knob-value,.muse-v5-value){color:#075e75;text-transform:none}
+@container (max-width:420px){
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls:has(>:nth-child(6):last-child){
+  grid-template-columns:repeat(3,minmax(0,1fr));
+ }
+ :is(.muse-v5-face,.fx-hardware[data-muse-v5]) .muse-v5-controls:has(>:is(:nth-child(7),:nth-child(8)):last-child){
+  grid-template-columns:repeat(4,minmax(0,1fr));
+ }
+}
+
+/* Original glass first. The measured graph is an explicit alternate display. */
+:is(.plugin-window,#fxRack,#viewerStripEffects) .fx-hardware[data-muse-v5]{
+ display:flex;flex-direction:column;gap:5px;align-items:stretch;
+ padding:7px;min-height:0;
+}
+.fx-hardware[data-muse-v5]>.fx-card-name,.fx-hardware[data-muse-v5]>.fx-card-where{display:none}
+.fx-hardware[data-muse-v5] .muse-v5-main-head{display:flex;min-height:24px;align-items:center;gap:5px;padding-inline:5px}
+.fx-hardware[data-muse-v5] .muse-v5-main-head .fx-brand{color:#141a20;letter-spacing:.07em;font-weight:850;margin-inline-end:3px}
+.fx-hardware[data-muse-v5] .muse-v5-main-head .muse-v5-meta{margin-inline-end:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx-hardware[data-muse-v5] .muse-v5-main-head .muse-v5-power{width:auto;height:auto;min-width:36px;white-space:nowrap;text-indent:0}
+.fx-hardware[data-muse-v5]:not(.muse-v5-graph-open) .muse-v5-secondary,.fx-hardware[data-muse-v5].muse-v5-graph-open .muse-original-glass{display:none!important}
+.fx-hardware[data-muse-v5] .muse-original-glass{display:block;min-height:105px;flex:1 1 auto}
+.fx-hardware[data-muse-v5] .muse-original-glass>.mix-pro-scene{border:0;background:none;margin:0;padding:0}
+.fx-hardware[data-muse-v5] .muse-original-glass .muse-v5-scene{height:clamp(122px,27dvh,246px);max-height:none}
+.fx-hardware[data-muse-v5] .muse-original-glass .muse-v5-scene>svg{width:100%;height:100%;max-width:none;position:static}
+.fx-hardware[data-muse-v5] .muse-original-glass .mix-pro-scene-caption:not(.muse-comp-timing){display:none}
+.fx-hardware[data-muse-v5] .muse-original-glass .mix-pro-scene-caption{color:#e4f5fc}
+.fx-hardware[data-muse-v5] .muse-original-glass .mix-pro-signal{display:grid}
+.fx-hardware[data-muse-v5] :is(.fx-knob-label,.fx-knob-value,.fx-node-label,.fx-timing-label){color:#24313d}
+.fx-hardware[data-muse-v5] .fx-timing{display:none}
+.fx-hardware[data-muse-v5] .dub-eq-controls{padding:4px}
+.fx-hardware[data-muse-v5] .eq-compare-panel{justify-content:start}
+.fx-hardware[data-muse-v5][data-fx=dubpitch]>.tune-river-display.dub-pitch-display{
+ display:flex;flex-direction:column;gap:4px;background:none;color:#172832;
+}
+.fx-hardware[data-muse-v5]:not(.muse-v5-graph-open) .tune-river-body{display:block}
+.fx-hardware[data-muse-v5]:not(.muse-v5-graph-open) .tune-river-rail{display:grid;grid-template-columns:minmax(90px,.35fr) minmax(0,1fr);align-items:center;gap:3px}
+.fx-hardware[data-muse-v5] .tune-river-display .dub-pitch-piano{height:39px}
+.fx-hardware[data-muse-v5] .tune-river-display .dub-pitch-status{color:#203542}
+[data-muse-v5] .muse-v5-scene [data-muse-node]{touch-action:none;cursor:grab}
+@media(max-height:475px) and (orientation:landscape){
+ .fx-hardware[data-muse-v5] .muse-original-glass .muse-v5-scene{height:clamp(82px,25dvh,132px)}
+ .fx-hardware[data-muse-v5] .muse-v5-main-head .muse-v5-meta{display:none}
+ .fx-hardware[data-muse-v5] .tune-river-display .dub-pitch-piano{height:32px}
+}
+.fx-hardware[data-muse-v5] .muse-v5-main-head .fx-brand{font:850 clamp(10px,2.35cqw,17px)/1.1 "Arial Narrow",system-ui,sans-serif}
+.fx-hardware[data-muse-v5] .mix-pro-signal-level{grid-template-columns:auto minmax(8px,1fr) 5ch;column-gap:4px}
+.fx-hardware[data-muse-v5] .mix-pro-signal-status{margin-inline-start:4px}
+.fx-hardware[data-muse-v5] :is(.dub-eq-inspector-title,.dub-eq-chip-label,.dub-eq-chip-frequency,.dub-eq-chip-value,.dub-eq-band output,.dub-eq-shapes button,.fx-node-value input){color:#172733}
+.fx-hardware[data-muse-v5] .dub-eq-shapes button[aria-pressed=true]{color:#e8fdff}
+@media(min-height:635px){
+ #pluginWindows>.plugin-window.uniform-plugin-window:has([data-muse-v5]){--shared-plugin-height:min(560px,var(--plugin-height,calc(100dvh - 88px)))}
+ #pluginWindows .fx-hardware[data-muse-v5] .muse-original-glass .muse-v5-scene{height:clamp(170px,33dvh,279px)}
+}
+
+/* Pitch River gets the same silver face and a single, reachable control row. */
+:is(#pluginWindows,#viewerStripEffects) .tune-river-window .fx-hardware[data-muse-v5].tune-river-card{
+ background:repeating-linear-gradient(93deg,#ffffff0d 0 1px,transparent 1px 3px),linear-gradient(158deg,#f4f7f9,#c7cfd7 24%,#e9edf1 46%,#9faab5 72%,#d8dfe5);
+ padding:6px;box-sizing:border-box;
+}
+:is(#pluginWindows,#viewerStripEffects) .fx-hardware[data-muse-v5]>.tune-river-display.dub-pitch-display{
+ flex:1;block-size:auto;background:transparent;gap:4px;overflow:hidden;
+}
+.fx-hardware[data-muse-v5]>.tune-river-display .muse-original-glass{flex:0 1 auto;min-height:90px}
+.fx-hardware[data-muse-v5]>.tune-river-display .dub-pitch-notes{flex:none;padding:3px;background:transparent;border:0}
+.fx-hardware[data-muse-v5]>.tune-river-display .dub-pitch-cell{padding:3px 5px;border-radius:5px}
+.fx-hardware[data-muse-v5]>.tune-river-display .dub-pitch-cell output{font-size:clamp(13px,3cqw,20px)}
+.fx-hardware[data-muse-v5]>.tune-river-display .tune-river-body{flex:none;padding:2px 3px}
+:is(#pluginWindows,#viewerStripEffects) .tune-river-card.fx-hardware[data-muse-v5] .tune-river-rail>.fx-knobs{
+ display:grid;grid-template: auto / repeat(4,minmax(0,1fr));gap:2px;
+}
+:is(#pluginWindows,#viewerStripEffects) .tune-river-card.fx-hardware[data-muse-v5] .tune-river-rail>.fx-knobs>.fx-knob-wrap{grid-column:auto}
+:is(#pluginWindows,#viewerStripEffects) .tune-river-card.fx-hardware[data-muse-v5] .tune-river-rail .fx-knob{width:clamp(24px,6cqw,46px);height:clamp(24px,6cqw,46px)}
+:is(#pluginWindows,#viewerStripEffects) .tune-river-rail .fx-knob-label{color:#253541}
+:is(#pluginWindows,#viewerStripEffects) .tune-river-rail .fx-knob-value{color:#09566b}
+.tune-river-top.muse-v5-tune-head{background:linear-gradient(158deg,#e9edf1,#b9c2cb);color:#17222b;border:1px solid #828d97}
+.tune-river-top.muse-v5-tune-head .tune-river-brand span{color:#08536a}
+@media(max-height:475px) and (orientation:landscape){
+ :is(#pluginWindows,#viewerStripEffects) .tune-river-card.fx-hardware[data-muse-v5] .tune-river-rail .fx-knob{width:25px;height:25px}
+ .fx-hardware[data-muse-v5]>.tune-river-display .dub-pitch-cell output{font-size:13px}
+ .fx-hardware[data-muse-v5]>.tune-river-display .dub-pitch-piano{flex:none;min-height:29px}
+}
+.muse-v5-cue{grid-column:1/-1;display:flex;align-items:center;gap:6px;min-width:0;font:650 9px/1.15 system-ui;color:#c4d4df}
+.muse-v5-cue-lamp{flex:none;padding:2px 5px;border:1px solid #47606c;border-radius:999px;background:#15222d;color:#b8ceda;text-transform:uppercase;letter-spacing:.03em}
+.muse-v5-cue[data-state=good] .muse-v5-cue-lamp{color:#a5f3fc;border-color:#228599;background:#103541}
+.muse-v5-cue:is([data-state=check],[data-state=action]) .muse-v5-cue-lamp{color:#ffe5a1;background:#463614;border-color:#af8640}
+.muse-v5-cue[data-state=action] .muse-v5-cue-lamp{box-shadow:0 0 7px #f5b54485}
+.muse-v5-cue-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* On a short screen, give the full-size scene a column instead of a thin letterbox. */
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows .fx-hardware[data-muse-v5]:not([data-fx=peq],[data-fx=dubpitch]){
+  display:grid;grid-template-columns:minmax(0,1.9fr) minmax(125px,1fr);
+  grid-template-rows:auto minmax(0,1fr);column-gap:7px;
+ }
+ #pluginWindows .fx-hardware[data-muse-v5]:not([data-fx=peq],[data-fx=dubpitch])>.muse-v5-main-head{grid-column:1/-1}
+ #pluginWindows .fx-hardware[data-muse-v5]:not([data-fx=peq],[data-fx=dubpitch])>:is(.muse-original-glass,.muse-v5-secondary){grid-column:1;grid-row:2}
+ #pluginWindows .fx-hardware[data-muse-v5]:not([data-fx=peq],[data-fx=dubpitch])>.muse-v5-controls{
+  grid-column:2;grid-row:2;grid-template-columns:repeat(3,minmax(0,1fr));align-content:center;
+ }
+ #pluginWindows .fx-hardware[data-muse-v5]:not([data-fx=peq],[data-fx=dubpitch]) .muse-original-glass .muse-v5-scene{height:clamp(130px,43dvh,190px)}
+ #pluginWindows .fx-hardware[data-muse-v5]:not(.muse-v5-graph-open)[data-fx=dubpitch]>.tune-river-display.dub-pitch-display{
+  display:grid;grid-template:"glass info" auto "glass controls" auto "glass piano" auto "glass foot" auto/minmax(0,1.65fr) minmax(175px,1fr);align-content:start;
+ }
+ #pluginWindows .fx-hardware[data-muse-v5][data-fx=dubpitch]:not(.muse-v5-graph-open) .muse-original-glass{grid-area:glass}
+ #pluginWindows .fx-hardware[data-muse-v5][data-fx=dubpitch]:not(.muse-v5-graph-open) .muse-v5-scene{height:clamp(134px,44dvh,194px)}
+ #pluginWindows .fx-hardware[data-muse-v5][data-fx=dubpitch]:not(.muse-v5-graph-open) .dub-pitch-notes{grid-area:info}
+ #pluginWindows .fx-hardware[data-muse-v5][data-fx=dubpitch]:not(.muse-v5-graph-open) .tune-river-body{grid-area:controls}
+ #pluginWindows .fx-hardware[data-muse-v5][data-fx=dubpitch]:not(.muse-v5-graph-open) .dub-pitch-piano{grid-area:piano}
+ #pluginWindows .fx-hardware[data-muse-v5][data-fx=dubpitch]:not(.muse-v5-graph-open) .dub-pitch-state{grid-area:foot}
+ #pluginWindows .fx-hardware[data-muse-v5][data-fx=dubpitch]:not(.muse-v5-graph-open) .tune-river-rail{grid-template-columns:1fr}
+}
+
+/* The Tamer keeps only two primary dials; detailed timing stays folded. */
+.fx-hardware[data-fx=proDeEsser] .dub-deess-more{margin:2px 6px 0;font:650 10px/1.25 system-ui}
+.fx-hardware[data-fx=proDeEsser] .dub-deess-more>summary{width:fit-content;cursor:pointer}
+.fx-hardware[data-fx=proDeEsser] .dub-deess-more .dub-deess-advanced{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.fx-hardware[data-fx=proDeEsser] .dub-deess-threshold-mode{min-height:24px;margin:2px 0;padding:2px 6px;font:inherit}
+#pluginWindows .fx-hardware[data-fx=proDeEsser]:has(.dub-deess-more[open]) .muse-v5-scene{
+ height:clamp(96px,20dvh,150px);max-height:150px;
+}
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows .fx-hardware[data-fx=proDeEsser]>.muse-v5-controls{grid-template-columns:repeat(2,minmax(0,1fr));align-content:start}
+ #pluginWindows .fx-hardware[data-fx=proDeEsser] .dub-deess-more{grid-column:2;grid-row:3}
+}
+@media(max-width:560px) and (orientation:portrait){
+ #pluginWindows .fx-hardware[data-fx=proDeEsser] .muse-v5-scene{height:clamp(76px,24vw,126px);max-height:126px}
+ #pluginWindows .fx-hardware[data-fx=proDeEsser]:has(.dub-deess-more[open]) .muse-original-glass{display:none}
+}

@@ -1,0 +1,188 @@
+/* Graph-first face, shared insert frame and original Dub hardware finish. */
+[data-fx=peq] .fx-effect-history.eq-live-spectrum{background:#08111b;color:#c4daec;border-color:#354b60}
+[data-fx=peq] .fx-display:has(.dub-eq-plot){padding:0;overflow:hidden}
+[data-fx=peq] .fx-history-overlap .fx-readout{background:transparent;color:#c1d5e6}
+[data-fx=peq] .dub-eq-plot{width:100%;min-height:100px;touch-action:none}
+[data-fx=peq] > .fx-knobs:empty{display:none}
+.fx-hardware[data-fx=peq]>.dub-eq-controls{margin:4px 0;gap:5px}
+[data-fx=peq] .dub-eq-band{min-height:32px}
+[data-fx=peq] .dub-eq-band output{overflow:hidden;text-overflow:ellipsis}
+:root[data-finish=pearl] .fx-hardware[data-fx=peq] :is(.fx-effect-history>strong,.fx-history-note,.fx-history-legend){color:#b7cce0}
+@media(max-height:475px){
+ [data-fx=peq] .dub-eq-plot{min-height:78px}
+ [data-fx=peq] .dub-eq-controls .fx-node-fields{column-gap:6px}
+}
+[data-fx=peq]{--pro-eq-chart:clamp(124px,34dvh,224px)}
+.plugin-window [data-fx=peq] .fx-effect-history.eq-live-spectrum{
+ block-size:calc(var(--pro-eq-chart) + 39px);
+ grid-template-rows:auto minmax(0,1fr) auto;
+}
+.plugin-window [data-fx=peq] .fx-history-overlap .dub-eq-plot{
+ height:100%;
+ min-height:0;
+}
+[data-fx=peq] .fx-effect-history .fx-history-note:last-child{display:none}
+@media(max-height:475px){
+ [data-fx=peq]{--pro-eq-chart:145px}
+ [data-fx=peq] .dub-eq-band{min-height:27px}
+ [data-fx=peq] .dub-eq-controls .fx-knob{width:31px;height:31px}
+}
+[data-fx=peq] .dub-eq-band-tools{display:flex;align-items:center;justify-content:space-between;gap:5px;font:650 10px/1 system-ui}
+[data-fx=peq] .dub-eq-band-tools label{display:flex;align-items:center;gap:5px;color:inherit}
+[data-fx=peq] .dub-eq-band-tools :is(button,select){min-height:23px;padding:2px 7px;border-radius:5px;font-size:10px}
+[data-fx=peq] .dub-eq-power[aria-pressed=true]{background:#103b43;color:#b5faff;border-color:#55a9ab}
+[data-fx=peq] .dub-eq-band-muted{opacity:.45}
+[data-fx=peq] .fx-node-control[hidden]{display:none!important}
+[data-fx=peq] .eq-compare-ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+[data-fx=peq] .eq-compare-ink[hidden]{display:none}
+[data-fx=peq] .eq-compare-panel{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:2px 0}
+[data-fx=peq] .eq-compare-panel :is(button,select){min-height:22px;max-width:100%;padding:2px 5px;font:650 10px/1.1 system-ui}
+[data-fx=peq] .eq-compare-panel output{font:650 10px/1.1 ui-monospace,monospace;color:inherit}
+[data-fx=peq] .eq-compare-panel button[aria-pressed=true]{background:#11394b;color:#c9faff}
+/* Muse Graph First: a prominent plot, numbered bands and focused controls. */
+#pluginWindows>.plugin-window.uniform-plugin-window:has([data-fx=peq]){--shared-plugin-width:min(636px,calc(100vw - 24px));--shared-plugin-height:min(490px,var(--plugin-height,calc(100dvh - 88px)))}
+:is(.plugin-window,#fxRack) .fx-hardware[data-fx=peq]{display:grid;grid-template:"head head" auto "graph inspector" minmax(0,auto) "bands bands" auto "compare compare" auto "foot foot" auto / minmax(0,2fr) minmax(190px,1fr);align-content:start;align-items:stretch;gap:7px;padding:8px;color:var(--fx-ink);position:relative}
+[data-fx=peq] :is(.fx-card-name,.fx-card-where,.fx-screws,.fx-knobs){display:none}
+[data-fx=peq] .fx-face-top{grid-area:head;min-height:24px;display:flex;align-items:center;gap:8px;margin:0;padding:0 2px}
+[data-fx=peq] .fx-brand{margin-inline-end:auto;letter-spacing:.13em;font-weight:850}
+[data-fx=peq] .dub-eq-analyzer{border:1px solid #7f9db26e;min-height:24px;padding:0 8px;border-radius:6px;color:inherit;background:#61779025;font:700 10px/1 system-ui}
+[data-fx=peq] .dub-eq-analyzer[aria-pressed=true]{color:#d8f9ff;background:#164151;border-color:#46a6b6}
+[data-fx=peq].dub-eq-no-spectrum .fx-history-canvas{visibility:hidden}
+:is(.plugin-window,#fxRack) [data-fx=peq] .fx-effect-history.eq-live-spectrum{grid-area:graph;display:grid;grid-template:1fr / minmax(0,1fr);align-items:stretch;align-self:stretch;min-width:0;min-height:0;height:auto;margin:0;padding:0;overflow:hidden;border-radius:11px;background:radial-gradient(ellipse at 65% 0,#18233a 0,#10192a 47%,#0a111e 100%);border:1px solid #46566f;box-shadow:inset 0 2px 8px #03070dba,0 1px 1px #a4c0da30}
+:is(.plugin-window,#fxRack) [data-fx=peq] .fx-history-overlap{height:auto;min-height:clamp(174px,36dvh,295px);position:relative;isolation:isolate;display:grid;grid-template:1fr / minmax(0,1fr)}
+[data-fx=peq] .fx-history-overlap>.fx-history-canvas{width:100%;height:100%;min-height:0}
+:is(.plugin-window,#fxRack) [data-fx=peq] .fx-history-overlap .dub-eq-plot{position:absolute;inset:0;width:100%;height:100%;min-height:0;touch-action:none}
+[data-fx=peq] .fx-history-overlap>.fx-display{position:relative;min-height:0;color:#d2e4f8}
+[data-fx=peq] .dub-eq-grid text{fill:#a9b8ce}
+[data-fx=peq] .dub-eq-response{stroke:#61d8ed}
+[data-fx=peq] .fx-effect-history>:is(strong,.fx-history-legend,.fx-history-note),[data-fx=peq] .fx-history-overlap .fx-readout{display:none}
+[data-fx=peq] .dub-eq-spectrum-key{position:absolute;right:7px;top:6px;display:flex;gap:7px;font:700 9px/1 system-ui;z-index:3;color:#b6c5db;pointer-events:none}
+[data-fx=peq] .dub-eq-spectrum-key span{display:flex;align-items:center;gap:4px}
+[data-fx=peq] .dub-eq-spectrum-key span::before{content:"";width:6px;height:6px;border-radius:50%;background:#71829d}
+[data-fx=peq] .dub-eq-spectrum-key .after::before{background:#c4b5fd}
+[data-fx=peq].dub-eq-no-spectrum .dub-eq-spectrum-key{visibility:hidden}
+.fx-hardware[data-fx=peq]>.dub-eq-controls{grid-area:inspector;margin:0;min-width:0;display:grid;align-content:center;gap:8px;padding:10px;border:1px solid #859cb348;border-radius:10px;background:linear-gradient(154deg,#9fb5cd19,#01071019)}
+[data-fx=peq] .dub-eq-inspector-title{display:flex;align-items:center;gap:7px;min-width:0;line-height:1.1}
+[data-fx=peq] .dub-eq-inspector-title::before{content:"";width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:var(--fx-accent);box-shadow:0 0 8px color-mix(in srgb,var(--fx-accent),transparent 36%)}
+[data-fx=peq] .dub-eq-inspector-title strong{font-size:13px;white-space:nowrap}
+[data-fx=peq] .dub-eq-inspector-title span{font-size:10px;color:var(--fx-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-fx=peq] .dub-eq-shapes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+[data-fx=peq] .dub-eq-shapes button{display:grid;place-items:center;width:100%;min-width:0;height:27px;padding:2px;border:1px solid #809ab663;border-radius:5px;background:linear-gradient(#829ab12b,#0e142136);color:inherit}
+[data-fx=peq] .dub-eq-shapes button[aria-pressed=true]{border-color:var(--fx-accent);background:#0c2c39;color:#e3fbff}
+[data-fx=peq] .dub-eq-shapes svg{width:100%;max-width:23px;height:20px}
+[data-fx=peq] .fx-node-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;justify-items:center;align-items:start}
+[data-fx=peq] .fx-node-control{min-width:0;display:grid;justify-items:center;gap:4px}
+[data-fx=peq] .fx-node-control .fx-knob-label{order:2;font-size:9px;letter-spacing:0;text-align:center}
+[data-fx=peq] .fx-node-control .fx-node-value{order:3;max-width:100%;display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:8px;gap:2px}
+[data-fx=peq] .fx-node-value input{width:42px;min-width:0;min-height:22px;text-align:center;appearance:textfield}
+[data-fx=peq] .fx-node-value input::-webkit-inner-spin-button{display:none}
+:is(.plugin-window,#fxRack) [data-fx=peq] .dub-eq-controls .fx-knob{width:38px;height:38px;min-height:38px;touch-action:none}
+[data-fx=peq] .dub-eq-power{min-height:26px;padding:2px 8px;justify-self:stretch;font:700 10px/1 system-ui;border:1px solid #869cb66e;border-radius:6px;color:inherit;background:#687d9625}
+[data-fx=peq] .dub-eq-power[aria-pressed=true]{color:#ffe0a8;border-color:#bd8a49;background:#4a351b}
+[data-fx=peq] .dub-eq-bank{grid-area:bands;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:0}
+[data-fx=peq] .dub-eq-band{display:grid;grid-template-columns:17px minmax(0,1fr);gap:2px 4px;align-items:center;text-align:left;padding:4px 6px;min-width:0;min-height:33px;border:1px solid #8099b15b;border-radius:7px;color:inherit;background:linear-gradient(#8a9eb026,#0002)}
+[data-fx=peq] .dub-eq-band[aria-pressed=true]{border-color:var(--band);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--band),transparent 55%)}
+[data-fx=peq] .dub-eq-chip-number{grid-row:span 2;display:grid;place-items:center;min-width:0;width:16px;height:16px;border-radius:50%;color:#121722;background:var(--band);font:800 9px/1 system-ui}
+[data-fx=peq] .dub-eq-chip-label,[data-fx=peq] .dub-eq-band output{font:650 9px/1.1 system-ui;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+[data-fx=peq] .dub-eq-band output{color:var(--fx-dim);font-variant-numeric:tabular-nums}
+[data-fx=peq] .eq-compare-panel{grid-area:compare;flex-wrap:nowrap;min-width:0;padding:0;margin:0;gap:4px}
+[data-fx=peq] .eq-compare-panel select{min-width:0;max-width:min(42%,160px);text-overflow:ellipsis;color:inherit}
+[data-fx=peq] .eq-compare-panel button{flex:none;white-space:nowrap}
+[data-fx=peq] .eq-compare-panel output{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-fx=peq] .fx-face-foot{grid-area:foot}
+@media(max-width:560px){
+ :is(.plugin-window,#fxRack) .fx-hardware[data-fx=peq]{grid-template:"head" auto "graph" auto "bands" auto "inspector" auto "compare" auto "foot" auto / minmax(0,1fr);gap:4px;padding:6px}
+ :is(.plugin-window,#fxRack) [data-fx=peq] .fx-history-overlap{min-height:clamp(150px,31dvh,240px)}
+ .fx-hardware[data-fx=peq]>.dub-eq-controls{grid-template:"title title" auto "shapes shapes" auto "knobs bypass" auto / minmax(0,1fr) auto;gap:4px;padding:6px}
+ [data-fx=peq] .dub-eq-inspector-title{grid-area:title}
+ [data-fx=peq] .dub-eq-shapes{grid-area:shapes}
+ [data-fx=peq] .fx-node-fields{grid-area:knobs}
+ [data-fx=peq] .dub-eq-power{grid-area:bypass;align-self:center}
+ [data-fx=peq] .dub-eq-band{display:grid;place-items:center;min-height:24px;padding:1px}
+ [data-fx=peq] .dub-eq-band :is(.dub-eq-chip-label,output){display:none}
+}
+@media(max-height:475px) and (orientation:landscape){
+ :is(.plugin-window,#fxRack) .fx-hardware[data-fx=peq]{gap:4px;padding:5px}
+ :is(.plugin-window,#fxRack) [data-fx=peq] .fx-history-overlap{min-height:clamp(120px,41dvh,170px)}
+ .fx-hardware[data-fx=peq]>.dub-eq-controls{gap:4px;padding:5px}
+}
+/* Keep analyzer ink behind the response line, never behind an opaque display face. */
+:is(.plugin-window,#fxRack) [data-fx=peq] .fx-history-overlap>.fx-display{
+ grid-area:1/1;position:absolute;inset:0;border:0;box-shadow:none;background:transparent;z-index:1;padding:0;
+}
+:is(.plugin-window,#fxRack) [data-fx=peq] .fx-history-overlap>.fx-history-canvas{
+ grid-area:1/1;position:absolute;inset:0;margin:0;width:100%;height:100%;min-height:0;opacity:1;z-index:0;
+}
+[data-fx=peq] .dub-eq-spectrum-key span::before{width:11px;height:0;border-top:2px dashed var(--spectrum-before,#9eb7dc);border-radius:0;background:none}
+[data-fx=peq] .dub-eq-spectrum-key .after::before{border-top:2px solid var(--spectrum-after,#60dfb2)}
+#viewerStripEffects .viewer-fit-pro-eq>.viewer-plugin:not(.viewer-plugin-collapsed){
+ width:min(690px,calc(100vw - 32px));max-width:none;
+}
+#viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .fx-history-overlap{min-height:clamp(115px,32dvh,240px)}
+[data-fx=peq] .dub-eq-band-actions{display:grid;grid-template-columns:1fr 1fr;gap:4px;min-width:0}
+[data-fx=peq] .dub-eq-hear-band{min-height:26px;min-width:0;padding:2px 5px;font:700 10px/1 system-ui;border:1px solid #61a1b790;border-radius:6px;background:#203e52;color:#e0f7ff;touch-action:none;user-select:none}
+[data-fx=peq] .dub-eq-hear-band[aria-pressed=true]{background:#126980;border-color:#79e6fc;color:#fff}
+@media(max-width:560px){[data-fx=peq] .dub-eq-band-actions{grid-area:bypass;align-self:center;grid-template-columns:1fr}[data-fx=peq] .dub-eq-band-actions .dub-eq-power{grid-area:auto}[data-fx=peq] .dub-eq-band-actions :is(.dub-eq-power,.dub-eq-hear-band){min-height:23px}}
+
+/* Expanded EQ: graph first, band controls below, listening tools in the header. */
+#pluginWindows .fx-hardware[data-fx=peq].dub-eq-expanded{
+ grid-template:"head" auto "graph" minmax(0,auto) "bands" auto "inspector" auto "compare" auto / minmax(0,1fr);
+ gap:5px;
+}
+#pluginWindows .dub-eq-expanded .dub-eq-chip-frequency{display:none}
+#pluginWindows .dub-eq-expanded .fx-history-overlap{min-height:clamp(112px,26dvh,233px)}
+#pluginWindows .dub-eq-expanded .dub-eq-controls{
+ grid-template:"title shapes fields" auto / minmax(74px,.65fr) minmax(138px,1fr) minmax(147px,1.16fr);
+ align-items:center;gap:6px;padding:5px 0;background:none;border:0;border-top:1px solid #859cb348;border-radius:0;
+}
+#pluginWindows .dub-eq-expanded .dub-eq-inspector-title{grid-area:title}
+#pluginWindows .dub-eq-expanded .dub-eq-shapes{grid-area:shapes}
+#pluginWindows .dub-eq-expanded .fx-node-fields{grid-area:fields}
+#pluginWindows .dub-eq-expanded .dub-eq-shapes button{height:23px}
+#pluginWindows .dub-eq-expanded .fx-node-control .fx-knob{width:31px;height:31px;min-height:31px}
+#pluginWindows .dub-eq-expanded .fx-node-value input{min-height:19px;width:39px}
+#pluginWindows .dub-eq-expanded .fx-face-top .dub-eq-band-actions{display:flex;gap:4px}
+#pluginWindows .dub-eq-expanded .fx-face-top .dub-eq-band-actions button{white-space:nowrap}
+@media(max-width:560px){
+ #pluginWindows .dub-eq-expanded .dub-eq-controls{
+  grid-template:"title fields" auto "shapes shapes" auto / minmax(68px,.55fr) minmax(0,1.45fr);
+ }
+ #pluginWindows .dub-eq-expanded .fx-face-top{gap:4px}
+ #pluginWindows .dub-eq-expanded .fx-face-top :is(.dub-eq-analyzer,.dub-eq-hear-band,.dub-eq-power){padding-inline:4px}
+}
+@media(max-height:475px) and (orientation:landscape){
+ #pluginWindows .dub-eq-expanded .fx-history-overlap{min-height:clamp(82px,25dvh,124px)}
+ #pluginWindows .dub-eq-expanded .dub-eq-controls{padding:2px 0}
+ #pluginWindows .dub-eq-expanded .fx-node-control .fx-knob{width:27px;height:27px;min-height:27px}
+}
+
+/* Separate the EQ settings curve from measured spectrum traces. */
+[data-fx=peq] .dub-eq-spectrum-key{right:8px;max-width:calc(100% - 48px);gap:7px;line-height:1.1;color:#ddedf8}
+[data-fx=peq] .dub-eq-spectrum-key .curve::before{border-top:2px solid #61d8ed}
+[data-fx=peq].dub-eq-no-spectrum .dub-eq-spectrum-key{visibility:visible}
+[data-fx=peq].dub-eq-no-spectrum .dub-eq-spectrum-key :is(.before,.after){display:none}
+[data-fx=peq] .dub-eq-signal-state{
+ position:absolute;z-index:3;bottom:17%;right:8px;padding:3px 6px;border-radius:4px;
+ background:#101b2ccb;color:#dceaf3;font:650 10px/1.2 system-ui;pointer-events:none;
+}
+[data-fx=peq] :is(.dub-eq-signal-state,.dub-eq-analyzer,.eq-compare-panel button)[hidden]{display:none}
+
+/* Keep the analyzer glass neutral; color belongs to the data traces. */
+:is(.plugin-window,#fxRack) [data-fx=peq] .fx-effect-history.eq-live-spectrum{
+ background:#10192a;
+}
+.fx-hardware[data-fx=peq]>.dub-eq-controls{background:none}
+
+/* The opened Pro EQ keeps actions with their selected band, not in the header. */
+#pluginWindows .dub-eq-expanded .dub-eq-controls{
+ grid-template:"title shapes fields" auto ". actions actions" auto / minmax(74px,.65fr) minmax(138px,1fr) minmax(147px,1.16fr);
+}
+#pluginWindows .dub-eq-expanded .dub-eq-band-actions{
+ grid-area:actions;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+}
+#pluginWindows .dub-eq-expanded .dub-eq-band-actions>*{grid-area:auto}
+@media(max-width:560px){
+ #pluginWindows .dub-eq-expanded .dub-eq-controls{
+  grid-template:"title fields" auto "shapes shapes" auto "actions actions" auto / minmax(68px,.55fr) minmax(0,1.45fr);
+ }
+}

@@ -1,0 +1,323 @@
+/* Dub Tune — Pitch River, from Muse's approved iPad/phone face reference. */
+.tune-river-window,.tune-river-card {
+ --river-bg:#0a0e12;--river-ink:#eef5fa;--river-muted:#a4b4c1;
+ --river-line:#3a424d;--river-accent:#50e6fa;--river-shadow:#22d3ee75;
+ color-scheme:dark;
+}
+#pluginWindows>.plugin-window.tune-river-window{
+ --shared-plugin-width:min(880px,calc(100vw - 18px));
+ --shared-plugin-height:min(610px,calc(100dvh - var(--plugin-top,48px) - var(--plugin-bottom,6px)));
+ grid-template-rows:auto minmax(0,1fr);
+ max-height:var(--shared-plugin-height);background:linear-gradient(153deg,#e3e9ee,#7c8793 43%,#e0e6eb 75%,#8b949d);
+ border:1px solid #b9c3cc;border-radius:13px;padding:3px;
+ color:var(--river-ink);container-type:inline-size;
+}
+#pluginWindows>.plugin-window.tune-river-window.plugin-window-floated{
+ max-height:min(610px,var(--plugin-height,calc(100dvh - 12px)));
+}
+body #pluginWindows:has(>.tune-river-window):not([data-lane-safe]){
+ width:min(880px,calc(100vw - 12px));max-height:calc(100dvh - var(--plugin-top,48px) - var(--plugin-bottom,6px));
+}
+#pluginWindows>.tune-river-window>.plugin-window-body,#viewerStripEffects .tune-river-window>.plugin-window-body{
+ grid-row:2;display:block;min-height:0;overflow:hidden;padding:0;overscroll-behavior:none;
+}
+#pluginWindows>.tune-river-window>.plugin-window-body>.fx-rack-grid,#viewerStripEffects .tune-river-window>.plugin-window-body>.fx-rack-grid{
+ display:block;width:100%;height:100%;min-height:0;overflow:hidden;
+}
+#pluginWindows>.tune-river-window>.plugin-window-body>.fx-rack-grid>.tune-river-card,#viewerStripEffects .tune-river-window>.plugin-window-body>.fx-rack-grid>.tune-river-card{
+ height:100%;min-height:0;min-width:0;
+}
+#viewerStripEffects .viewer-plugin.tune-river-window:not(.viewer-plugin-collapsed){
+ --plugin-face-width:min(490px,calc(100vw - 26px));
+ height:var(--face-reference,531px);
+ display:grid;grid-template-rows:auto minmax(0,1fr);
+ border:1px solid #72828c;border-radius:9px;container-type:inline-size;
+}
+#viewerStripEffects .tune-river-window>.plugin-window-head{grid-row:1}
+.tune-river-window .plugin-window-tools[hidden]{display:none!important}
+.tune-river-top{
+ display:flex;align-items:center;gap:clamp(5px,1.4cqw,11px);padding:5px clamp(6px,2cqw,14px);
+ position:relative;z-index:2;min-width:0;min-height:38px;
+ background:linear-gradient(#26303a,#151b21);border-bottom:1px solid #070a0c;color:var(--river-ink);
+ border-radius:8px 8px 0 0;
+}
+.tune-river-top .tune-river-brand{
+ white-space:nowrap;font:850 clamp(12px,2.3cqw,19px)/1 system-ui,sans-serif;
+ letter-spacing:.105em;
+}
+.tune-river-top .tune-river-brand span{font:inherit;color:var(--river-accent);letter-spacing:inherit}
+.tune-river-actions{display:flex;align-items:center;margin-inline-start:auto;gap:5px;flex:none}
+.tune-river-top :is(button,summary,.fx-preset){
+ background:linear-gradient(#29333b,#141b22);border:1px solid var(--river-line);
+ color:var(--river-ink);font:650 clamp(10px,1.65cqw,13px)/1.1 system-ui,sans-serif;
+ border-radius:5px;min-width:0;min-height:27px;padding:3px 6px;text-align:center;white-space:nowrap;
+}
+.tune-river-top .fx-preset{
+ background:#0b1015;flex:0 1 auto;width:auto;min-width:0;max-width:24cqw;text-align:left;
+ color:var(--river-muted);text-overflow:ellipsis;
+}
+.tune-river-top button.fx-led{
+ flex:0 0 24px;width:24px;height:24px;min-width:24px;min-height:24px;
+ padding:0;border-radius:50%;
+}
+.tune-river-top .tune-river-ab{min-width:23px;color:#bbe1e9}
+.tune-river-more{display:block;position:relative}
+.tune-river-more summary{list-style:none;cursor:pointer;display:grid;align-items:center;user-select:none}
+.tune-river-more summary::-webkit-details-marker{display:none}
+.tune-river-menu{
+ position:absolute;top:calc(100% + 5px);right:0;z-index:5;
+ display:grid;gap:4px;padding:6px;min-width:135px;max-width:240px;
+ border:1px solid var(--river-line);border-radius:6px;background:#141d26;box-shadow:0 8px 20px #0009;
+}
+.tune-river-more:not([open]) .tune-river-menu{display:none}
+.tune-river-menu button{min-height:29px;text-align:left;white-space:normal}
+.tune-river-window .tune-river-top button[aria-label="Close plug-in window"]{
+ min-width:25px;font-size:17px;padding:2px 5px;
+}
+.tune-river-window .fx-hardware.tune-river-card,.fx-hardware.tune-river-card{
+ display:flex;flex-direction:column;align-items:stretch;gap:0;padding:0;min-width:0;min-height:0;
+ border:0;border-radius:0 0 8px 8px;box-shadow:none;color:var(--river-ink);
+ background:linear-gradient(160deg,#17212a,#090f14 75%);overflow:hidden;
+}
+.fx-hardware[data-fx=dubpitch]>.tune-river-display.dub-pitch-display{
+ display:grid;grid-template-columns:minmax(0,1fr);
+ grid-template-rows:auto minmax(0,1fr) auto auto;
+ gap:0;align-items:stretch;flex:1;min-width:0;min-height:0;
+ border:0;border-radius:0;box-shadow:none;padding:0;
+ background:linear-gradient(165deg,#17212a,#0a1015 70%);
+}
+.tune-river-display .dub-pitch-notes{
+ grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) minmax(0,1.22fr);
+ gap:clamp(4px,1cqw,9px);padding:clamp(5px,1.1cqw,10px) clamp(7px,2cqw,16px);
+ background:#0a0e12;border-bottom:1px solid #05090d;
+}
+.tune-river-display .dub-pitch-cell,.tune-river-display .dub-pitch-cell:last-child{
+ position:relative;display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;
+ gap:0 5px;text-align:left;padding:clamp(4px,.9cqw,8px) clamp(5px,1.1cqw,11px);
+ min-width:0;border:1px solid #293441;border-radius:7px;background:linear-gradient(#18202a,#0d131b);
+}
+.tune-river-display .dub-pitch-cell small{
+ flex:0 0 100%;color:#a7b7c5;
+ font:750 clamp(8px,1.23cqw,11px)/1.18 system-ui,sans-serif;letter-spacing:.095em;text-transform:uppercase;
+}
+.tune-river-display .dub-pitch-cell output{
+ display:block;white-space:nowrap;color:var(--river-ink);font:800 clamp(18px,3.7cqw,33px)/1.12 system-ui,sans-serif;
+ font-variant-numeric:tabular-nums;
+}
+.tune-river-display .dub-pitch-cell:nth-of-type(2) output,.tune-river-display .dub-pitch-cell [aria-label="Target"]{
+ color:var(--river-accent);text-shadow:0 0 12px var(--river-shadow);
+}
+.tune-river-cents{font:650 clamp(9px,1.7cqw,14px)/1.1 ui-monospace,monospace;color:#aabac8}
+.tune-river-arrow{align-self:center;color:var(--river-accent);font-size:clamp(13px,2.3cqw,21px)}
+.tune-river-pull{display:block;flex:0 0 100%;height:3px;border-radius:4px;background:#26313b;overflow:hidden}
+.tune-river-pull i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#197788,#7cf5ff);transform:scaleX(0);transform-origin:left center}
+.tune-river-body{
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(127px,23%);
+ min-height:0;min-width:0;gap:clamp(7px,1.4cqw,13px);
+ padding:clamp(6px,1.3cqw,12px) clamp(7px,2cqw,16px);
+}
+.tune-river-display .dub-pitch-trace{
+ position:relative;display:grid;grid-template-columns:clamp(25px,5cqw,43px) minmax(0,1fr);
+ height:auto;min-height:0;min-width:0;padding:10px 4px 7px 5px;gap:3px;
+ border:1px solid #244452;border-radius:9px;
+ background:radial-gradient(130% 140% at 75% 16%,#142f3d,#070d13 64%);
+ overflow:hidden;
+}
+.tune-river-display .dub-pitch-trace>svg{height:100%;width:100%;min-height:0;overflow:hidden}
+.tune-river-display .dub-pitch-axis{
+ font:700 clamp(8px,1.35cqw,11px)/1 ui-monospace,monospace;color:#92abb8;min-width:0;
+}
+.tune-river-axis-target{color:#a5f3fc;overflow:hidden;text-overflow:ellipsis}
+.tune-river-target-lane{fill:#1b586956}
+.tune-river-display .dub-pitch-zero{stroke:#66dbe6;opacity:.67;stroke-dasharray:none}
+.tune-river-display .dub-pitch-input-line{stroke:#9bb2be;stroke-width:1.55;opacity:.69}
+.tune-river-display .dub-pitch-output-line{stroke:#75efff;stroke-width:2.2}
+.tune-river-halo{stroke:#37e1ff;stroke-width:5.4;opacity:.19;vector-effect:non-scaling-stroke;stroke-linecap:round}
+.tune-river-display .dub-pitch-legend{
+ position:absolute;top:5px;right:6px;align-items:center;gap:5px 9px;padding:3px 4px;
+ border-radius:4px;background:#09131bdd;font:650 clamp(8px,1.36cqw,11px)/1 system-ui,sans-serif;
+}
+.tune-river-display .dub-pitch-legend .input::before{background:#9bb2be}
+.tune-river-display .dub-pitch-legend .output::before{background:#75efff}
+.tune-river-rail{
+ display:grid;grid-template-rows:auto minmax(0,1fr);gap:4px;
+ min-height:0;min-width:0;
+}
+.tune-river-rail .dub-pitch-selects{margin:0;gap:5px;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+.tune-river-rail .dub-pitch-selects label{font:700 clamp(8px,1.18cqw,10px)/1 system-ui,sans-serif;color:#a7b7c5;gap:3px}
+.tune-river-rail .dub-pitch-selects select{
+ appearance:auto;display:block;width:100%;min-width:0;min-height:26px;height:27px;padding:2px 4px;
+ color:var(--river-ink);font:700 clamp(10px,1.55cqw,13px)/1.1 system-ui,sans-serif;
+ background:#111921;border:1px solid #3a4b5a;border-radius:4px;text-overflow:ellipsis;
+}
+.tune-river-card.fx-hardware[data-fx=dubpitch] .tune-river-rail>.fx-knobs{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1.15fr 1fr .9fr;
+ min-height:0;min-width:0;gap:2px 4px;margin:0;align-items:center;
+}
+.tune-river-card .tune-river-rail .fx-knob-wrap{
+ display:grid;align-content:center;justify-items:center;grid-template-columns:minmax(0,1fr);
+ grid-template-rows:auto auto auto;gap:1px;margin:0;min-height:0;min-width:0;
+}
+.tune-river-card .tune-river-rail .fx-knob-wrap[data-param=speed],.tune-river-card .tune-river-rail .fx-knob-wrap[data-param=amount]{grid-column:1/-1}
+.tune-river-card .tune-river-rail .fx-knob{
+ grid-area:auto;width:clamp(26px,6cqw,48px);height:clamp(26px,6cqw,48px);
+ min-width:0;min-height:0;aspect-ratio:1;
+ background:radial-gradient(circle at 32% 27%,#e4eaf0,#acb7c1 39%,#707b86 70%,#3b4957);
+}
+.tune-river-card .tune-river-rail .fx-knob-wrap[data-param=speed] .fx-knob{width:clamp(40px,10cqw,80px);height:clamp(40px,10cqw,80px)}
+.tune-river-card .tune-river-rail .fx-knob-wrap[data-param=amount] .fx-knob{width:clamp(35px,8cqw,63px);height:clamp(35px,8cqw,63px)}
+.tune-river-card .tune-river-rail :is(.fx-knob-label,.fx-knob-value){
+ grid-area:auto;justify-self:center;align-self:center;text-align:center;white-space:nowrap;
+ font:750 clamp(8px,1.38cqw,11px)/1.1 system-ui,sans-serif;color:#abc0ce;
+}
+.tune-river-card .tune-river-rail .fx-knob-value{font-size:clamp(10px,1.7cqw,14px);color:var(--river-ink);font-variant-numeric:tabular-nums}
+.fx-hardware[data-fx=dubpitch] .tune-river-display .dub-pitch-piano{
+ margin:0 clamp(7px,2cqw,16px);height:clamp(47px,10cqw,94px);border:1px solid #020508;border-radius:0 0 6px 6px;
+}
+.fx-hardware[data-fx=dubpitch] .tune-river-display .dub-pitch-piano button{
+ font-size:clamp(8px,1.2cqw,11px);font-variant-numeric:tabular-nums;
+}
+.fx-hardware[data-fx=dubpitch] .tune-river-display .dub-pitch-piano .dub-white-key{
+ background:linear-gradient(#e1e5e9,#c8d0d7 75%,#a1adb9);color:#182938;
+}
+.fx-hardware[data-fx=dubpitch] .tune-river-display .dub-pitch-piano button.is-target{
+ background:linear-gradient(#c5fbff,#54e5f6);color:#07313a;box-shadow:inset 0 -4px #1593ab;
+}
+.fx-hardware[data-fx=dubpitch] .tune-river-display .dub-pitch-piano button.is-input{
+ outline:2px solid #71f0ff;outline-offset:-2px;z-index:2;
+}
+.fx-hardware[data-fx=dubpitch] .tune-river-display .dub-pitch-piano button.is-input::after{
+ content:'';position:absolute;bottom:12px;width:5px;height:5px;border-radius:50%;
+ background:#fff;box-shadow:0 0 5px #fff;
+}
+.tune-river-display .dub-pitch-state{
+ margin:4px clamp(7px,2cqw,16px) 6px;min-height:10px;color:#abc2cb;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ font:650 clamp(8px,1.42cqw,11px)/1.1 ui-monospace,monospace;
+}
+@container (max-width:515px){
+ .tune-river-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:5px}
+ .tune-river-rail{grid-template-rows:auto auto}
+ .tune-river-card.fx-hardware[data-fx=dubpitch] .tune-river-rail>.fx-knobs{grid-template-columns:1.15fr 1fr 1fr 1fr;grid-template-rows:auto;align-items:end}
+ .tune-river-card .tune-river-rail .fx-knob-wrap[data-param]{grid-column:auto}
+ .tune-river-card .tune-river-rail .fx-knob-wrap[data-param=speed] .fx-knob{width:clamp(40px,13cqw,54px);height:clamp(40px,13cqw,54px)}
+ .tune-river-card .tune-river-rail .fx-knob-wrap[data-param=amount] .fx-knob{width:clamp(34px,11cqw,45px);height:clamp(34px,11cqw,45px)}
+ .tune-river-card .tune-river-rail .fx-knob{width:clamp(26px,8.7cqw,35px);height:clamp(26px,8.7cqw,35px)}
+ .tune-river-display .dub-pitch-cell small{letter-spacing:.03em}
+ .tune-river-display .dub-pitch-notes{grid-template-columns:minmax(0,1.11fr) auto minmax(0,.84fr) minmax(0,1.06fr)}
+ .fx-hardware[data-fx=dubpitch] .tune-river-display .dub-pitch-piano{height:clamp(50px,16cqw,75px)}
+}
+@media(max-width:620px){
+ body #pluginWindows:has(>.tune-river-window):not([data-lane-safe]){inset:auto 6px max(6px,env(safe-area-inset-bottom)) 6px}
+ #pluginWindows>.plugin-window.tune-river-window{--shared-plugin-width:100%;--shared-plugin-height:min(650px,calc(100dvh - var(--plugin-top,48px) - var(--plugin-bottom,6px)))}
+}
+@media(max-height:520px) and (orientation:landscape){
+ #pluginWindows>.plugin-window.tune-river-window{--shared-plugin-height:calc(100dvh - var(--plugin-top,48px) - var(--plugin-bottom,6px))}
+ .tune-river-top{min-height:32px;padding-block:3px}
+ .tune-river-display .dub-pitch-notes{padding-block:3px}
+ .tune-river-display .dub-pitch-cell,.tune-river-display .dub-pitch-cell:last-child{padding-block:3px}
+ .tune-river-display .dub-pitch-cell output{font-size:clamp(15px,3.6dvh,22px)}
+ .tune-river-body{gap:5px;padding-block:4px}
+ .tune-river-rail .dub-pitch-selects select{height:22px;min-height:22px}
+ .tune-river-card .tune-river-rail .fx-knob-wrap[data-param=speed] .fx-knob{width:clamp(25px,10dvh,48px);height:clamp(25px,10dvh,48px)}
+ .tune-river-card .tune-river-rail .fx-knob-wrap[data-param=amount] .fx-knob{width:clamp(24px,7.5dvh,37px);height:clamp(24px,7.5dvh,37px)}
+ .tune-river-card .tune-river-rail .fx-knob{width:clamp(20px,5dvh,28px);height:clamp(20px,5dvh,28px)}
+ .fx-hardware[data-fx=dubpitch] .tune-river-display .dub-pitch-piano{height:clamp(27px,13dvh,56px)}
+}
+/* Use definite grid rows rather than chained percentage heights in docked popups. */
+#pluginWindows>.tune-river-window>.plugin-window-body,#viewerStripEffects .tune-river-window>.plugin-window-body{
+ display:grid;grid-template-rows:minmax(0,1fr);
+}
+#pluginWindows>.tune-river-window>.plugin-window-body>.fx-rack-grid,#viewerStripEffects .tune-river-window>.plugin-window-body>.fx-rack-grid{
+ display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:auto;
+}
+#pluginWindows>.tune-river-window>.plugin-window-body>.fx-rack-grid>.tune-river-card,#viewerStripEffects .tune-river-window>.plugin-window-body>.fx-rack-grid>.tune-river-card{
+ height:auto;min-height:0;
+}
+/* The contained face must use the available body height, not its intrinsic grid height. */
+#pluginWindows>.plugin-window.tune-river-window>.plugin-window-body>.fx-rack-grid>.tune-river-card,
+#viewerStripEffects .tune-river-window>.plugin-window-body>.fx-rack-grid>.tune-river-card{
+ align-self:stretch;block-size:100%;max-block-size:100%;min-block-size:0;
+}
+.fx-hardware[data-fx=dubpitch]>.tune-river-display.dub-pitch-display{
+ block-size:0;flex:1 1 0%;min-block-size:0;
+}
+
+/* Tune Pro: a direct control face, without the scrolling Pitch River. */
+.fx-hardware[data-fx=dubpitch].tune-pro-card>.tune-pro-console.dub-pitch-display{
+ box-sizing:border-box;
+ grid-template-rows:auto auto auto auto;
+ align-content:center;
+ gap:clamp(4px,1.2dvh,10px);
+ padding:clamp(5px,1.5dvh,14px) clamp(7px,2cqw,18px);
+ overflow:auto;
+}
+.tune-pro-console .dub-pitch-notes{
+ grid-template-columns:repeat(3,minmax(0,1fr));padding:0;
+ border:0;background:none;
+}
+.tune-pro-console .dub-pitch-cell small{letter-spacing:.025em}
+.tune-pro-console .dub-pitch-cell,.tune-pro-console .dub-pitch-cell:last-child{min-height:42px}
+.tune-pro-console .tune-river-body{
+ display:block;padding:0;
+}
+.tune-pro-console .tune-river-rail{grid-template-rows:auto auto;gap:9px}
+.tune-pro-card.fx-hardware[data-fx=dubpitch] .tune-pro-console .tune-river-rail>.fx-knobs{
+ grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto;align-items:start;
+ padding:6px 2px;
+}
+.tune-pro-card.fx-hardware[data-fx=dubpitch] .tune-pro-console .fx-knob-wrap[data-param]{
+ grid-column:auto;gap:4px;
+}
+.tune-pro-card.fx-hardware[data-fx=dubpitch] .tune-pro-console .fx-knob-wrap[data-param] .fx-knob{
+ inline-size:clamp(30px,9cqw,58px);block-size:clamp(30px,9cqw,58px);
+}
+.tune-pro-console .tune-pro-note-tools{
+ display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0;
+}
+.tune-pro-console .dub-pitch-note-mode{
+ background:#172530;color:#dceaf1;border:1px solid #526676;border-radius:5px;
+ font:700 10px/1.2 system-ui,sans-serif;padding:4px 6px;white-space:nowrap;
+}
+.tune-pro-console .tune-pro-note-tools .dub-pitch-state{
+ margin:0;white-space:normal;overflow:visible;text-align:right;
+}
+.fx-hardware[data-fx=dubpitch] .tune-pro-console .dub-pitch-piano{
+ margin:0;height:clamp(36px,10dvh,70px);
+}
+@media(max-height:520px) and (orientation:landscape){
+ .fx-hardware[data-fx=dubpitch].tune-pro-card>.tune-pro-console.dub-pitch-display{
+  align-content:start;gap:4px;padding-block:4px;
+ }
+ .tune-pro-console .tune-river-rail{gap:3px}
+ .tune-pro-card.fx-hardware[data-fx=dubpitch] .tune-pro-console .tune-river-rail>.fx-knobs{padding-block:2px}
+ .tune-pro-card.fx-hardware[data-fx=dubpitch] .tune-pro-console .fx-knob-wrap[data-param] .fx-knob{
+  inline-size:clamp(28px,9dvh,40px);block-size:clamp(28px,9dvh,40px);
+ }
+ .fx-hardware[data-fx=dubpitch] .tune-pro-console .dub-pitch-piano{height:33px}
+}
+:is(#pluginWindows,#viewerStripEffects) .tune-river-window .fx-hardware.tune-pro-card>.tune-pro-console.dub-pitch-display{
+ grid-template-areas:none;grid-template-columns:minmax(0,1fr);
+ grid-template-rows:auto auto auto auto;
+ background:#141c25;color:#e9f2f8;overflow:auto;overscroll-behavior:contain;
+}
+:is(#pluginWindows,#viewerStripEffects) .tune-pro-card .tune-pro-console :is(.dub-pitch-notes,.tune-river-body,.dub-pitch-piano,.dub-pitch-state){
+ grid-area:auto;
+}
+:is(#pluginWindows,#viewerStripEffects) .tune-pro-card .tune-pro-console .tune-river-rail{
+ grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;align-items:stretch;
+}
+.tune-pro-console .tune-river-rail .dub-pitch-selects{
+ display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1.2fr) minmax(0,1.5fr);
+}
+.tune-pro-console .dub-pitch-selects>label:nth-of-type(1){grid-column:1;grid-row:1}
+.tune-pro-console .dub-pitch-selects>label:nth-of-type(2){grid-column:2;grid-row:1}
+.tune-pro-console .dub-pitch-selects>.tune-voice-range{grid-column:3;grid-row:1}
+.tune-pro-console .dub-pitch-selects>select{grid-column:1/-1;width:100%;min-width:0}
+.tune-pro-console .dub-pitch-selects .tune-range-help{color:#b5c9d8;font:600 10px/1.2 system-ui,sans-serif}
+:is(#pluginWindows,#viewerStripEffects) .tune-pro-card .tune-pro-console .fx-knob-label{color:#b5c9d8}
+:is(#pluginWindows,#viewerStripEffects) .tune-pro-card .tune-pro-console .fx-knob-value{color:#eef9ff}
+@media(max-height:520px) and (orientation:landscape){
+ #viewerStripEffects:has(.tune-pro-console){touch-action:pan-x pan-y}
+ #viewerStripEffects .tune-pro-console{touch-action:pan-x pan-y}
+}

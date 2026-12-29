@@ -1,5 +1,5 @@
 const MiB=1024*1024;
-export const IMPORT_RATE=48000, IMPORT_FILE_PCM=128*MiB, IMPORT_SESSION_PCM=1024*MiB;
+export const IMPORT_RATE=48000, IMPORT_FILE_PCM=128*MiB, IMPORT_SESSION_PCM=1024*MiB, IMPORT_SOURCE_BYTES=200*MiB;
 const tag=(d,p)=>String.fromCharCode(d.getUint8(p),d.getUint8(p+1),d.getUint8(p+2),d.getUint8(p+3));
 const read=async(f,p,n)=>new DataView(await f.slice(p,p+n).arrayBuffer());
 const damaged=()=>Error('damaged or incomplete audio header; export a new PCM WAV');
@@ -7,8 +7,31 @@ const validShape=(frames,rate,channels)=>Number.isSafeInteger(frames)&&frames>0&
 export function bufferBytes(b){return b.length*b.numberOfChannels*4}
 export function assertImportBudget(incoming,retained){
  if(!Number.isSafeInteger(incoming)||incoming<=0)throw Error('no decoded audio samples');
- if(incoming>IMPORT_FILE_PCM)throw Error('decoded audio exceeds 128 MiB per file; trim the file or import a shorter portion');
- if(retained+incoming>IMPORT_SESSION_PCM)throw Error('this import needs '+Math.ceil(incoming/MiB)+' MiB of decoded audio; '+Math.max(0,Math.floor((IMPORT_SESSION_PCM-retained)/MiB))+' MiB remains in the 1 GiB session budget');
+ if(incoming>IMPORT_FILE_PCM)throw Error('this file would use '+importMiB(incoming)+' of decoded audio, above the 128 MiB per-file safety budget; split or trim it before importing');
+ if(retained+incoming>IMPORT_SESSION_PCM)throw Error('decoded audio needs '+importMiB(incoming)+'; '+importMiB(Math.max(0,IMPORT_SESSION_PCM-retained),false)+' remains in the 1 GiB session safety budget');
+}
+export function importMiB(bytes,roundUp=true){
+ return (roundUp?Math.ceil(bytes/MiB):Math.floor(bytes/MiB))+' MiB';
+}
+export function assertImportSourceBytes(bytes){
+ if(Number.isFinite(bytes)&&bytes>IMPORT_SOURCE_BYTES)throw Error('this file is '+importMiB(bytes)+' on disk, above the 200 MiB single-read safety budget; split or trim it before importing');
+}
+// A queue projection, not a reservation or an upload. Deferred items may
+// change what fits; always run the live budget check before each decode.
+export function planImportQueue(items,retained){
+ let known=0,scheduled=retained,fit=0,deferred=0;
+ const rows=items.map(item=>{
+  if(item.error)return {name:item.name,state:'blocked',reason:item.error};
+  if(!Number.isSafeInteger(item.estimated)||item.estimated<=0){
+   deferred++;return {name:item.name,state:'deferred'};
+  }
+  known+=item.estimated;
+  try{assertImportBudget(item.estimated,scheduled);}
+  catch(e){return {name:item.name,state:'blocked',estimated:item.estimated,reason:e.message};}
+  scheduled+=item.estimated;fit++;
+  return {name:item.name,state:'fits',estimated:item.estimated};
+ });
+ return {retained,known,fit,deferred,blocked:rows.length-fit-deferred,rows};
 }
 export function peakImportEstimate(info){
  if(!validShape(info.frames,info.rate,info.channels))throw damaged();
@@ -109,4 +132,63 @@ export function localMediaDuration(file){
   };
   probe.src=url;
  });
+}
+
+// Some browser decoders scale positive 16-bit samples differently (one
+// quantization step). Calibrate all 16-bit codes once in a tiny local WAV,
+// then reuse that decoder's exact conversion (at most a 256 KiB table).
+const native16Tables=new WeakMap();
+function nativePcm16Table(context,header){
+ if(!native16Tables.has(context))native16Tables.set(context,(async()=>{
+  const frames=65536,probe=new ArrayBuffer(44+frames*2),d=new DataView(probe);
+  new Uint8Array(probe,0,44).set(new Uint8Array(header.buffer));
+  d.setUint32(4,probe.byteLength-8,true);d.setUint16(22,1,true);
+  d.setUint32(28,IMPORT_RATE*2,true);d.setUint16(32,2,true);
+  d.setUint32(40,frames*2,true);
+  for(let i=0;i<frames;i++)d.setInt16(44+2*i,i-32768,true);
+  const decoded=await context.decodeAudioData(probe);
+  if(decoded.length!==frames||decoded.numberOfChannels!==1||decoded.sampleRate!==IMPORT_RATE)return false;
+  const samples=decoded.getChannelData(0);
+  for(let i=0;i<frames;i++)if(samples[i]!==i/32768-1)return samples;
+  return null;
+ })().catch(()=>false));
+ return native16Tables.get(context);
+}
+
+// This exact-rate fast path needs no resampler and no encoded file copy.
+// Keep other WAV layouts and codecs on the browser decoder; do not infer
+// valid-bit width or channel layout from WAVE_FORMAT_EXTENSIBLE.
+export async function decodeBoundedPcmWav(file,h,context){
+ const {kind,rate,channels,bits,frames,align,start,dataBytes}=h;
+ if(kind!=='wave'||rate!==IMPORT_RATE||context.sampleRate!==rate||
+    (channels!==1&&channels!==2)||![16,24,32].includes(bits)||
+    !validShape(frames,rate,channels)||start!==44||
+    align!==channels*bits/8||dataBytes!==frames*align)return null;
+ const head=await read(file,0,44);
+ if(head.byteLength!==44||tag(head,0)!=='RIFF'||tag(head,8)!=='WAVE'||
+    tag(head,12)!=='fmt '||head.getUint32(16,true)!==16||head.getUint16(20,true)!==1||
+    head.getUint32(28,true)!==rate*align||tag(head,36)!=='data'||
+    head.getUint32(40,true)!==dataBytes||
+    head.getUint32(4,true)!==36+dataBytes+(dataBytes&1)||
+    file.size!==start+dataBytes+(dataBytes&1))return null;
+ const native16=bits===16?await nativePcm16Table(context,head):null;
+ if(native16===false)return null;
+ const buffer=context.createBuffer(channels,frames,rate);
+ const planes=Array.from({length:channels},(_,i)=>buffer.getChannelData(i));
+ const unit=bits/8,scale=2**(1-bits),chunkFrames=Math.floor(262144/align);
+ for(let first=0;first<frames;first+=chunkFrames){
+  const count=Math.min(chunkFrames,frames-first),offset=start+first*align;
+  const view=await read(file,offset,count*align);
+  if(view.byteLength!==count*align)throw damaged();
+  const bytes=new Uint8Array(view.buffer);
+  let p=0;
+  for(let i=first,end=first+count;i<end;i++){
+   for(let c=0;c<channels;c++,p+=unit){
+    const sample=unit===2?view.getInt16(p,true):unit===4?view.getInt32(p,true):
+     (bytes[p]|bytes[p+1]<<8|bytes[p+2]<<16)<<8>>8;
+    planes[c][i]=native16?native16[sample+32768]:sample*scale;
+   }
+  }
+ }
+ return buffer;
 }

@@ -1,0 +1,10 @@
+.muse-console #consoleBank .console-deck{grid-template-rows:16px minmax(0,1fr) 10px}
+#consoleBank .console-deck .desk-channel-number{
+ grid-row:3;grid-column:1/-1;align-self:center;justify-self:center;
+ color:var(--ink);background:none;font:750 9px/1 ui-monospace,monospace;font-variant-numeric:tabular-nums;
+ pointer-events:none
+}
+@media(max-height:480px){
+ .muse-console #consoleBank .console-deck{grid-template-rows:3.6cqh minmax(0,1fr) clamp(6px,2.5cqh,9px)}
+ #consoleBank .console-deck .desk-channel-number{font-size:clamp(6px,2.35cqh,8px)}
+}

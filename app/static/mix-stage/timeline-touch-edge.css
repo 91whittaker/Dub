@@ -1,0 +1,2 @@
+#scroll{overscroll-behavior:none;isolation:isolate}
+#scroll .track,#scroll .ruler>div:first-child{left:0;position:sticky}

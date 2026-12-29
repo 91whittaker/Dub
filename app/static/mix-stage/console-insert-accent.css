@@ -1,0 +1,110 @@
+#consoleBank .console-inserts{--rail-face:linear-gradient(180deg,#141e27,#25313d);--rail-edge:#415466;--rail-depth:inset 0 1px 3px #070d16c9,0 1px #9ab3c320;--rail-engrave:#9eafbe;--rail-slot:#111b25;--rail-slot-hover:#263747;--rail-slot-edge:#35495a;--rail-slot-ink:#bad0df;--rail-lit:#a3e6ef;--rail-lit-edge:#3c7d87;--rail-lit-face:linear-gradient(#294753,#18323e);--rail-inactive:#a5b2bd;--rail-glint:#e8f8ff14}
+:root[data-finish=pearl] #consoleBank .console-inserts{--rail-face:linear-gradient(180deg,#c7d3de,#dee6ef);--rail-edge:#8c9ead;--rail-depth:inset 0 1px 3px #3b50664d,0 1px #fff8;--rail-engrave:#43586b;--rail-slot:#eef3f8;--rail-slot-hover:#fff;--rail-slot-edge:#a0b0be;--rail-slot-ink:#344d61;--rail-lit:#174c59;--rail-lit-edge:#7099a2;--rail-lit-face:linear-gradient(#ecf9fa,#bddfe2);--rail-inactive:#4b5f70;--rail-glint:#fff9}
+/* Keep the original cyan face for every assigned insert. Its indicator still shows bypass. */
+.muse-console #consoleBank .console-insert [data-insert-drop][data-loaded=true]{
+ color:var(--rail-lit);
+ background:var(--rail-lit-face);
+ border-color:var(--rail-lit-edge);
+ box-shadow:inset 0 1px var(--rail-glint),inset 0 -1px var(--rail-lit-edge);
+}
+.muse-console #consoleBank .console-insert [data-insert-drop][data-loaded=true][data-bypassed=false]::before{
+ background:var(--slot-led);
+ box-shadow:0 0 7px var(--slot-led);
+}
+
+/* Let the bottom fader/meter row consume the chassis' unused vertical space. */
+#dubMixerConsole .muse-console{padding-bottom:2px}
+#dubMixerConsole .muse-console #consoleBank .console-strip{padding-bottom:2px}
+/* Match the area behind Safari's home indicator without putting controls there. */
+:root[data-finish=pearl] #dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden])){background:#c8d0d8}
+
+/* The custom picker has one text label, not the old two-column slot markup. */
+#consoleBank .desk-send-select{grid-template-columns:14px minmax(0,1fr)}
+#consoleBank .desk-send-select button.desk-send-letter{padding-inline:0;min-width:0}
+#consoleBank .desk-send-select .route-picker-trigger.desk-send-slot{
+ display:block;height:100%;padding-inline:2px;
+ font:750 9px/1 ui-monospace,monospace;letter-spacing:0;
+}
+@container mixer-viewport (max-height:390px){
+ #consoleBank .desk-send-select .route-picker-trigger.desk-send-slot{font-size:clamp(6px,2.3cqh,8px)}
+}
+
+#consoleBank .desk-send-select .route-picker-trigger.desk-send-slot{
+ font-family:system-ui,sans-serif;font-weight:650
+}
+@media (orientation:landscape) and (pointer:coarse){
+ #dubMixerConsole .muse-console{padding-top:4px}
+ #dubMixerConsole .muse-console #consoleBank .console-strip{row-gap:2px}
+}
+
+/* Phone landscape: allocate enough of the actual scroll viewport to the lower deck. */
+@container mixer-viewport (max-height:390px){
+ #dubMixerConsole .muse-console{padding-top:1px}
+ #dubMixerConsole .muse-console #consoleBank .console-strip{
+  grid-template-rows:12.6cqh 8cqh 16.5cqh 17cqh 16.5cqh 5cqh minmax(0,1fr);
+  row-gap:1px;
+ }
+ .muse-console #consoleBank .console-insert{gap:1px}
+ .muse-console #consoleBank .console-insert button,.muse-console #consoleBank .console-insert button:first-child{
+  height:2.45cqh;min-height:2.45cqh;line-height:2.3cqh
+ }
+ .muse-console #consoleBank :is(.console-switches,.console-switches.desk-return-switches){
+  grid-template-rows:6.3cqh 4.5cqh 4.5cqh;row-gap:.4cqh
+ }
+ .muse-console #consoleBank .desk-knob-line{height:6.3cqh}
+ .muse-console #consoleBank .desk-knob-line .muse-dial{grid-template-rows:4.3cqh 2cqh}
+ .muse-console #consoleBank .desk-knob-line .muse-knob{height:4.3cqh;min-height:4.3cqh;width:4.3cqh;min-width:4.3cqh}
+ .muse-console #consoleBank .desk-knob-line .rotaryvalue{line-height:2cqh}
+}
+
+/* Space the control rows, not the buttons. Flip keeps its stock sizing. */
+#dubMixerConsole .muse-console #consoleBank .desk-controls-with-flip{
+ --desk-pan-row:44px;--desk-ms-row:24px;--desk-output-row:18px;--desk-control-gap:6px;
+ grid-row:span 2;
+ grid-template-rows:var(--desk-pan-row) var(--desk-ms-row) var(--desk-output-row) auto;
+ align-content:start;row-gap:var(--desk-control-gap)
+}
+#dubMixerConsole #consoleBank .desk-controls-with-flip .desk-output-control{height:100%;margin-block:0}
+#dubMixerConsole #consoleBank .desk-controls-with-flip .desk-output-control .route-picker-trigger{height:100%;padding-block:0}
+#dubMixerConsole #consoleBank .desk-controls-with-flip .desk-flip-position{grid-row:4;grid-column:1/-1;align-self:start}
+@container mixer-viewport (max-height:620px){
+ #dubMixerConsole .muse-console #consoleBank .desk-controls-with-flip{--desk-pan-row:39px;--desk-ms-row:21px;--desk-control-gap:4px}
+}
+@container mixer-viewport (max-height:500px){
+ #dubMixerConsole .muse-console #consoleBank .desk-controls-with-flip{--desk-pan-row:33px;--desk-ms-row:17px;--desk-control-gap:3px}
+}
+@container mixer-viewport (max-height:390px){
+ #dubMixerConsole .muse-console #consoleBank .desk-controls-with-flip{--desk-pan-row:6.3cqh;--desk-ms-row:4.5cqh;--desk-output-row:4.5cqh;--desk-control-gap:1.25px}
+}
+@media(max-height:620px){
+ #dubMixerConsole .muse-console #consoleBank .desk-controls-with-flip{--desk-output-row:14px}
+}
+@media(max-height:480px){
+ #dubMixerConsole .muse-console #consoleBank .desk-controls-with-flip{--desk-output-row:4.5cqh}
+}
+
+/* Fill the app viewport and paint the in-page safe area in the same finish. */
+html:has(#dubViewDock[data-expanded]:not([hidden]) #dubMixerConsole:not([hidden])),
+body:has(#dubViewDock[data-expanded]:not([hidden]) #dubMixerConsole:not([hidden])),
+#dubViewDock[data-expanded]:not([hidden]):has(#dubMixerConsole:not([hidden])){
+ background:#121c29;
+}
+:root[data-finish=pearl]:has(#dubViewDock[data-expanded]:not([hidden]) #dubMixerConsole:not([hidden])),
+:root[data-finish=pearl] body:has(#dubViewDock[data-expanded]:not([hidden]) #dubMixerConsole:not([hidden])),
+:root[data-finish=pearl] #dubViewDock[data-expanded]:not([hidden]):has(#dubMixerConsole:not([hidden])){
+ background:#c8d0d8;
+}
+#dubViewDock[data-expanded]:not([hidden]):has(#dubMixerConsole:not([hidden])){
+ height:auto;max-height:none;
+ /* The chassis, not just the dock background, fills the bottom safe area.
+    Top and side insets still protect the title bar and horizontal controls. */
+ padding-block-end:0;
+}
+
+/* Keep native momentum, but stop the board before it bounces or chains. */
+#dubMixerConsole .muse-desk-scroll,
+#dubViewDock[data-expanded]:not([hidden]):has(#dubMixerConsole:not([hidden])),
+html:has(#dubViewDock[data-expanded]:not([hidden]) #dubMixerConsole:not([hidden])),
+body:has(#dubViewDock[data-expanded]:not([hidden]) #dubMixerConsole:not([hidden])){
+ overscroll-behavior-x:none;
+}

@@ -1,0 +1,22 @@
+/* Main Tracks only: keep the same rack footprint and give names the full key. */
+:is(#tracks,.track-row-lift) .track > .inlineSlots .slotRail{
+ grid-template-rows:11px repeat(5,16px);
+ row-gap:0;
+}
+:is(#tracks,.track-row-lift) .track > .inlineSlots .slotRail .inlineSlot{height:16px}
+:is(#tracks,.track-row-lift) .track > .inlineSlots .slotRail .inlineSlot.assigned{
+ grid-template-columns:minmax(0,1fr);
+ gap:0;
+ padding-inline:2px;
+ border:0;
+ box-shadow:inset 0 0 0 1px var(--rail-lit-edge,var(--accent-border)),inset 0 1px var(--rail-glint,transparent);
+ font-size:8.5px;
+ letter-spacing:-.08px;
+}
+:is(#tracks,.track-row-lift) .track > .inlineSlots .inlineSlot.assigned .inline-slot-index{display:none}
+:is(#tracks,.track-row-lift) .track > .inlineSlots .inlineSlot.assigned .inline-slot-name{
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15;max-height:16px;
+}
+:is(#tracks,.track-row-lift) .track > .inlineSlots .slotRail .inlineSlot.assigned.bypassed{
+ box-shadow:inset 0 0 0 1px var(--rail-slot-edge,var(--track-edge));
+}

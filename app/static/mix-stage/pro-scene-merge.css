@@ -1,0 +1,100 @@
+/* One instrument surface: inherited graph remains the source of truth.
+   The native edition art sits inside that same plot, never above/below it. */
+.mix-pro-scene-plot{
+ --pro-graph-scene-opacity:.32;
+ --pro-graph-scene-color:#286276;
+ --pro-graph-scene-ink:#8dc8d2;
+ position:relative;isolation:isolate;
+}
+.mix-pro-scene-plot>.mix-pro-scene{
+ position:absolute;inset:0;z-index:-1;box-sizing:border-box;
+ pointer-events:none;user-select:none;
+ display:block;margin:0;padding:0;min-width:0;min-height:0;
+ overflow:hidden;border:0;border-radius:inherit;background:none;
+}
+.mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image{
+ position:absolute;inset:7% 3% 8%;margin:0;
+ height:auto!important;opacity:var(--pro-graph-scene-opacity);
+}
+.mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image svg{
+ display:block;width:100%;height:100%;overflow:hidden;
+}
+.mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image text{display:none}
+.mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image :is(.pro-dark,.pro-terrain,.pro-metal,.pro-lane,.pro-hot-fill){
+ fill:var(--pro-graph-scene-color);stroke:var(--pro-graph-scene-ink);
+}
+.mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image :is(.pro-hot,.pro-line,.pro-dashed,.pro-soft){
+ stroke:var(--pro-graph-scene-ink);
+}
+.mix-pro-scene-plot>.mix-pro-scene :is(.mix-pro-scene-caption,.mix-pro-signal){display:none}
+.mix-pro-scene-plot>.mix-pro-scene-bypassed .mix-pro-scene-image{opacity:.12}
+
+/* Place active graph and dial layers above decorative art without swallowing
+   any transfer-curve drag, compare control, or canvas input. */
+.mix-pro-scene-plot>:is(.fx-history-canvas,.fx-image-canvas,.fx-dynamics-canvas,.fx-input-wave){
+ z-index:0;
+}
+.mix-pro-scene-plot>:is(.dub-eq-spectrum-key,.dub-pitch-legend,.fx-image-readouts,.fx-dynamics-legend,.fx-dynamics-key){
+ z-index:2;
+}
+.mix-pro-scene-plot>.fx-display{background:transparent}
+/* The prior Edition reserved a separate EQ art row. Reclaim the full graph. */
+.fx-hardware[data-pro-edition="eq"] .fx-effect-history.eq-live-spectrum:has(>.mix-pro-scene-plot){
+ grid-template-rows:minmax(0,1fr);
+}
+.fx-hardware[data-pro-edition="eq"] .fx-effect-history>.fx-history-overlap.mix-pro-scene-plot{grid-row:1}
+/* Tune has its own live note guide and keyboard; omit their duplicated native
+   art labels while keeping the singer and pitch-lane forms behind the trace. */
+.mix-pro-scene-plot.dub-pitch-trace{--pro-graph-scene-opacity:.28}
+.dub-pitch-trace.mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image{inset:5% 2% 7% 7%}
+.dub-pitch-trace.mix-pro-scene-plot>.mix-pro-scene .pro-hot-fill{fill:var(--pro-graph-scene-color)}
+/* Delay and Reverb keep the actual echo/return history and legends. */
+.fx-history-overlap.mix-pro-scene-plot>.mix-pro-scene[data-pro-scene=delay] .mix-pro-scene-image,
+.fx-history-overlap.mix-pro-scene-plot>.mix-pro-scene[data-pro-scene=reverb] .mix-pro-scene-image{inset:4% 2% 12%}
+.fx-live-image.mix-pro-scene-plot{--pro-graph-scene-opacity:.25}
+/* Where no former scope exists (stock saturation/de-ess), keep the existing
+   live reader within its art. The meters then measure IN/OUT, not the art. */
+.mix-pro-scene-plot:is([data-pro-plot=sat],[data-pro-plot=deess]){min-height:98px}
+.mix-pro-scene-plot:is([data-pro-plot=sat],[data-pro-plot=deess])>.mix-pro-scene{
+ z-index:0;
+}
+.mix-pro-scene-plot:is([data-pro-plot=sat],[data-pro-plot=deess]) .mix-pro-scene-image{
+ inset:3px 5px 23px;opacity:.79;
+}
+.mix-pro-scene-plot:is([data-pro-plot=sat],[data-pro-plot=deess])>.mix-pro-scene .mix-pro-signal{
+ position:absolute;inset:auto 5px 5px;
+ display:grid;align-items:center;gap:3px;
+ min-width:0;margin:0;padding:3px 5px;border-radius:4px;
+ background:#0d1821d9;
+}
+:root[data-finish=pearl] .mix-pro-scene-plot:not(.fx-history-overlap,.dub-pitch-trace,.fx-live-image){
+ --pro-graph-scene-color:#397d91;--pro-graph-scene-ink:#21667b;--pro-graph-scene-opacity:.25;
+}
+@media(max-height:475px) and (orientation:landscape){
+ .mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image{inset:4% 2% 7%}
+ .mix-pro-scene-plot:is([data-pro-plot=sat],[data-pro-plot=deess]){min-height:76px}
+}
+@media(forced-colors:active){.mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image{visibility:hidden}}
+.mix-pro-plot-signal{
+ position:absolute;z-index:4;inset:3px 7px auto 26px;
+ box-sizing:border-box;margin:0;gap:4px;padding:2px 5px;
+ background:#0c1722e8;border-radius:3px;pointer-events:none;
+}
+[data-pro-plot=eq]>.mix-pro-plot-signal{right:103px;left:34px}
+[data-pro-plot=tune]>.mix-pro-plot-signal{left:25px}
+[data-pro-plot=wide]>.mix-pro-plot-signal{bottom:auto}
+.mix-pro-scene svg :is(.pro-live-before,.pro-live-after){fill:none;stroke:#aabed2;stroke-width:1.4;opacity:1}
+.mix-pro-scene svg .pro-live-after{stroke:#81ecff;stroke-width:2}
+.fx-hardware[data-pro-edition] .mix-pro-scene-plot>[data-pro-scene].mix-pro-scene{grid-row:auto}
+
+/* The Squeeze: live mechanics and its pre-makeup waveform on the same glass. */
+[data-pro-plot=comp].mix-pro-scene-plot>.mix-pro-scene{z-index:1}
+[data-pro-plot=comp].mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image{inset:12% 1% 5%;opacity:.95}
+[data-pro-plot=comp].mix-pro-scene-plot>.mix-pro-scene .mix-pro-scene-image text{display:block;font-size:9px;fill:#d9edf5}
+[data-pro-plot=comp]>.mix-pro-scene .squeeze-housing{fill:#0b182bc0;stroke:#9cafbd;stroke-width:1}
+[data-pro-plot=comp]>.mix-pro-scene .squeeze-rail{fill:#617689;stroke:#c8dfe7;stroke-width:.8}
+[data-pro-plot=comp]>.mix-pro-scene .squeeze-plate{fill:#c6dfe6;stroke:#7fe5f3;stroke-width:1}
+[data-pro-plot=comp]>.mix-pro-scene :is(.squeeze-baseline,.squeeze-before,.squeeze-after){fill:none;stroke-width:1.25;stroke:#aebfce}
+[data-pro-plot=comp]>.mix-pro-scene .squeeze-baseline{stroke-dasharray:3 4;opacity:.45}
+[data-pro-plot=comp]>.mix-pro-scene .squeeze-after{stroke:#86f5ff;stroke-width:1.55}
+[data-pro-plot=comp]>.fx-display{z-index:2}

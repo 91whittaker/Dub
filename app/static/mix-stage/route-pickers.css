@@ -1,0 +1,16 @@
+.route-native-select[hidden]{display:none!important}
+.route-picker-trigger{box-sizing:border-box;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;text-align:left}
+#consoleBank :is(.route-picker-trigger.desk-send-slot,.desk-output-control .route-picker-trigger){
+ min-height:0;width:100%;min-width:0;line-height:1;
+ padding-inline:3px;text-align:left
+}
+#consoleBank .desk-output-control .route-picker-trigger{
+ min-height:18px;font:700 9px/1 ui-monospace,monospace;border:1px solid #8092a77c;border-radius:3px;
+ color:var(--ink);background:var(--button-bg,var(--rule));white-space:nowrap
+}
+@media(max-height:620px){
+ #consoleBank .desk-output-control .route-picker-trigger{min-height:14px}
+}
+@media(max-height:480px){
+ #consoleBank .desk-output-control .route-picker-trigger{min-height:4.5cqh;height:4.5cqh;font-size:clamp(6px,2.35cqh,8px)}
+}
