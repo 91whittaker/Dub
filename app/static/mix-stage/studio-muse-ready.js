@@ -19,14 +19,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export-build352.js?v=exact-timefx1';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=exact-timefx1';
+import {exportSession,floatWav} from './audio-export-build352.js?v=graph-comp1';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=graph-comp1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=exact-timefx1';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=exact-timefx1';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=graph-comp1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=graph-comp1';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=listen-hd2';
 import {mountOrbit} from './dub-orbit-build378.js?v=selected-depth';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=live-center-full-width';
@@ -35,8 +35,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke-reload1';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=exact-timefx1';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=exact-timefx1';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=graph-comp1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=graph-comp1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -6291,12 +6291,13 @@ $('export').onclick=()=>{
  describeExport();exportProgress.textContent='';exportDialog.showModal();
 };
 exportDialog.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+const sessionRenderRate=()=>audio?.sampleRate||decoder?.sampleRate||48000;
 exportForm.onsubmit=async event=>{
  event.preventDefault();
  if(!editOK()||!arranged().some(c=>!c.buffer.midiNotesOnly))return;
  const mode=$('exportMode').value,format=$('exportFormat').value,speed=$('exportSpeed').valueAsNumber;
  const snapshot=audioRenderRouting().map(t=>({...t,fx:t.fx.map(e=>({...e,params:e.params?{...e.params}:undefined})),sends:t.sends.map(s=>({...s})),clips:t.clips?.map(c=>({...c}))}));
- const rate=audio?.sampleRate||decoder?.sampleRate||48000;
+ const rate=sessionRenderRate();
  saving=true;buttons();$('exportFields').disabled=$('exportClose').disabled=$('projectBackup').disabled=true;
  try{
   const result=await exportSession(snapshot,{mode,format,speed,rate,sessionName:projectDetails.song||currentProject?.name},message=>{exportProgress.textContent=message;status(message);});
@@ -6322,13 +6323,18 @@ $('renderListen').onclick=async()=>{
  if(renderBusy||!outputSafe())return;const used=playable(), message=$('outputNote');
  if(!used.length){message.textContent='Import an audio file and unmute its track before preparing playback.';return}
  const end=Math.max(...used.map(c=>c.at+clipTime(c))),first=Math.min(...used.map(c=>c.at));
- const start=offset<end?Math.max(offset,first):first,rate=44100;
+ const start=offset<end?Math.max(offset,first):first,rate=sessionRenderRate();
  const snapshot=previewMixWindow(audioRenderRouting(),start,end);
  renderBusy=true;const epoch=++outputEpoch;$('renderListen').disabled=true;$('previewAudio').pause();message.textContent='Rendering a local preview with effect tails…';
  try{
   const mix=await renderSessionMix(snapshot,rate);if(epoch!==outputEpoch)return;
-  setNative(pcm16([mix.getChannelData(0),mix.getChannelData(1)],rate));
-  message.textContent='Ready. Tap Play for up to 60 seconds of the mix from '+clockTime(start)+', plus its effect tails.';
+  let overFullScale=false;
+  for(let channel=0;channel<mix.numberOfChannels&&!overFullScale;channel++){
+   overFullScale=mix.getChannelData(channel).some(sample=>Math.abs(sample)>1);
+  }
+  setNative(new Blob([floatWav(mix)],{type:'audio/wav'}));
+  message.textContent='Ready. Tap Play for up to 60 seconds of the mix from '+clockTime(start)+', plus its effect tails.'+
+   (overFullScale?' Preview exceeds 0 dBFS and may clip during playback. Lower Master and prepare it again.':'');
  }catch(e){if(epoch===outputEpoch)message.textContent='Could not render the preview: '+e.message;}
  finally{renderBusy=false;$('renderListen').disabled=false}
 };

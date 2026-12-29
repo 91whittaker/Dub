@@ -1,3 +1,4 @@
+import {graphicSectionQ,solveGraphicGains} from './graphic-eq-compensation.js?v=1';
 import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
@@ -10,6 +11,7 @@ export function fxParams(type,slot={}){if(!Object.hasOwn(INSERTS,type))return {}
 export function factoryFxParams(type,edition){
  const def=INSERTS[type];if(!def)return {};
  const out=def.params?Object.fromEntries(def.params.map(p=>[p.key,p.init])):{value:def.init};
+ if(type==='graphicEq')out.responseMode=1;
  if(type==='dubdelay')out.division=DELAY_DEFAULT_DIVISION;
  if(type==='reverb'){out.preDivision=1;out.decayDivision=6;}
  if(type==='proDeEsser'){out.adaptive=1;out.range=6;}
@@ -201,24 +203,32 @@ export const NODE_BANDS=[
  {key:'mid',freq:1000,type:'peaking'},{key:'presence',freq:3600,type:'peaking'},
  {key:'high',freq:9000,type:'highshelf'}
 ];
+export function graphicEqSections(q,rate){
+ const commands=GRAPHIC_BANDS.map((_,i)=>q['band'+i]);
+ return q.responseMode===1?{gains:solveGraphicGains(rate,GRAPHIC_BANDS,commands),quality:GRAPHIC_BANDS.map(f=>graphicSectionQ(rate,f))}:{gains:commands,quality:GRAPHIC_BANDS.map(()=>1.414)};
+}
 export function eqBandNodes(ctx,type,q){
+ const graphic=type==='graphicEq'?graphicEqSections(q,ctx.sampleRate):null;
  const bands=type==='graphicEq'?GRAPHIC_BANDS.map((freq,i)=>({key:'band'+i,freq,type:'peaking'})):NODE_BANDS;
- return bands.map(b=>{
+ return bands.map((b,i)=>{
   const n=ctx.createBiquadFilter();n.type=b.type;n.frequency.value=Math.min(q[b.key+'Hz']??b.freq,ctx.sampleRate*.49);
-  n.gain.value=q[b.key];n.Q.value=q[b.key+'Q']??1.414;return n;
+  n.gain.value=graphic?graphic.gains[i]:q[b.key];n.Q.value=graphic?graphic.quality[i]:q[b.key+'Q']??1.414;return n;
  });
 }
 function makeBandEq(type){return (ctx,v,q)=>composite(ctx,(input,output)=>{
  const nodes=eqBandNodes(ctx,type,q);
  input.connect(nodes[0]);nodes.forEach((node,i)=>node.connect(nodes[i+1]??output));
- return {nodes,update:p=>nodes.forEach((node,i)=>{
-  const k=type==='graphicEq'?'band'+i:NODE_BANDS[i].key;
+ return {nodes,update:p=>{
+  const graphic=type==='graphicEq'?graphicEqSections(p,ctx.sampleRate):null;
+  nodes.forEach((node,i)=>{
+  if(graphic){writeParam(ctx,node.gain,graphic.gains[i]);writeParam(ctx,node.Q,graphic.quality[i]);return;}
+  const k=NODE_BANDS[i].key;
   writeParam(ctx,node.gain,p[k]);
   if(type==='nodeEq'){
    writeParam(ctx,node.frequency,Math.min(p[k+'Hz'],ctx.sampleRate*.49));
    if(NODE_BANDS[i].type==='peaking')writeParam(ctx,node.Q,p[k+'Q']);
   }
- })};
+ })}};
 })}
 const bandGain=(key,name)=>P(key,name,-15,15,.5,0,'dB');
 // Web Audio's automatic makeup is the inverse of the full-scale curve
@@ -301,7 +311,7 @@ export const INSERTS={
  limiter:{title:'Peak Limiter',param:'Ceiling',min:-24,max:0,step:.1,init:-1,unit:'dBFS',params:[P('ceiling','Ceiling',-24,0,.1,-1,'dBFS'),P('release','Release',5,2000,5,80,'ms'),P('inputGain','Input Gain',-24,24,.1,0,'dB')],
   make:(ctx,v,q,channels=2)=>stockEffect(ctx,'limiter',q,channels)},
  graphicEq:{title:'Graphic EQ',param:'63 Hz',min:-15,max:15,step:.5,init:0,unit:'dB',
-  params:GRAPHIC_BANDS.map((f,i)=>bandGain('band'+i,f>=1000?f/1000+'k':String(f))),make:makeBandEq('graphicEq')},
+  params:[...GRAPHIC_BANDS.map((f,i)=>bandGain('band'+i,f>=1000?f/1000+'k':String(f))),P('responseMode','Band response',0,1,1,0,'')],make:makeBandEq('graphicEq')},
  nodeEq:{title:'Dub EQ',param:'Low shelf gain',min:-15,max:15,step:.5,init:0,unit:'dB',
   params:NODE_BANDS.flatMap(b=>[
    bandGain(b.key,b.key),P(b.key+'Hz','Frequency',20,20000,1,b.freq,'Hz'),

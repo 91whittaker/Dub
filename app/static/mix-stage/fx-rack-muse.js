@@ -6,7 +6,7 @@ import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=gate-snap-verified1';
 import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=actual-frequency-ink';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=exact-timefx1';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=graph-comp1';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a
@@ -328,13 +328,20 @@ function centerpiece(type,q,bpm,rate){
  const line=(pts,cls='fx-curve')=>svg.append(svgEl('path',{d:pathFrom(pts),class:cls,fill:'none'}));
  const dot=(x,y,r=4)=>svg.append(svgEl('circle',{cx:x,cy:y,r,class:'fx-node'}));
  if(type==='graphicEq'){
-  const min=20,max=Math.min(20000,rate*.49),oct=Math.log(max/min),py=g=>43-g*35/30;
+  const min=20,max=Math.min(20000,rate*.49),oct=Math.log(max/min);
   const key=type+':'+rate;let model=eqCache.get(key);
   if(!model){model={ctx:new OfflineAudioContext(1,1,rate),nodes:null};model.nodes=eqBandNodes(model.ctx,type,q);eqCache.set(key,model)}
-  model.nodes.forEach((n,i)=>{n.gain.value=q['band'+i];});
+  const sections=graphicEqSections(q,rate);
+  model.nodes.forEach((n,i)=>{n.gain.value=sections.gains[i];n.Q.value=sections.quality[i];});
   const freqs=Float32Array.from({length:129},(_,i)=>min*Math.exp(oct*i/128));
   const db=measureEqResponse(model.nodes,freqs);
-  line([[8,43],[252,43]],'fx-zero');line(Array.from(db,(g,i)=>[8+244*i/128,py(Math.max(-30,Math.min(30,g)))]));
+  const limit=Math.max(18,Math.ceil(Math.max(...db.map(Math.abs))/6)*6), gy=g=>43-g*29/limit;
+  line([[24,43],[252,43]],'fx-zero');line(Array.from(db,(g,i)=>[24+228*i/128,gy(g)]));
+  const label=(x,y,t,anchor='start')=>{const e=svgEl('text',{x,y,fill:'currentColor','font-size':8,'text-anchor':anchor});e.textContent=t;svg.append(e);};
+  for(const d of [limit,0,-limit])label(2,gy(d)+2,(d>0?'+':'')+d);
+  for(const hz of [63,250,1000,4000,16000])if(hz<=max)label(24+228*Math.log(hz/min)/oct,81,hz>=1000?(hz/1000)+'k':hz,'middle');
+  label(1,72,'dB');label(24,81,'Hz');
+  svg.setAttribute('aria-label','Combined Graphic EQ frequency response: frequency in hertz and gain in decibels');
  }else if(type==='high'||type==='low'){
   const low=20,high=Math.min(20000,rate*.49),oct=Math.log(high/low),key=type+':'+rate;
   let n=eqCache.get(key);
@@ -1283,8 +1290,11 @@ export function renderPremiumFxRack(ctx){
   }
   let paintNodes;
   if(f.type==='graphicEq'){
+   const mode=control('','Graphic EQ response mode',()=>setParams({responseMode:q.responseMode===1?0:1}));
+   const paintMode=()=>{mode.textContent=q.responseMode===1?'Calibrated bands':'Legacy response';mode.setAttribute('aria-pressed',String(q.responseMode===1));};
+   paintMode();knobPaints.push(paintMode);card.append(mode);
    const bank=E('div','fx-graphic-bank');bank.setAttribute('aria-label','Graphic EQ faders');
-   for(const p of params){
+   for(const p of params.filter(p=>p.key!=='responseMode')){
     const wrap=E('label','fx-graphic-band'),name=E('span'),val=E('output'),slider=E('input','fx-graphic-slider');
     name.textContent=p.param;slider.type='range';slider.min=p.min;slider.max=p.max;slider.step=p.step;
     slider.setAttribute('aria-label',(p.param.endsWith('k')?p.param.slice(0,-1)+' kHz':p.param+' Hz')+' band gain');slider.setAttribute('orient','vertical');
