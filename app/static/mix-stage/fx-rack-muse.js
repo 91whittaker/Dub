@@ -943,8 +943,11 @@ function paintLimiterTrace(c,history,ink,left,right,top,bottom,d,oneSided=false)
  c.save();
  c.fillStyle=ink.fill;c.fill(remaining);
  c.strokeStyle=ink.after;c.lineWidth=ink.afterWidth*d;c.stroke(afterTop);if(!oneSided)c.stroke(afterBottom);
- c.strokeStyle=ink.before;c.lineWidth=ink.beforeWidth*d;c.setLineDash([4*d,3*d]);c.stroke(before);if(!oneSided)c.stroke(beforeBottom);
- c.setLineDash([]);c.strokeStyle=ink.after;c.globalAlpha=.48;c.lineWidth=d;c.stroke(hits);
+ c.strokeStyle=ink.before;c.lineWidth=(oneSided?1:ink.beforeWidth)*d;c.setLineDash([4*d,3*d]);
+ if(oneSided)c.globalAlpha=.56;
+ c.stroke(before);if(!oneSided)c.stroke(beforeBottom);
+ c.setLineDash([]);
+ if(!oneSided){c.strokeStyle=ink.after;c.globalAlpha=.48;c.lineWidth=d;c.stroke(hits);}
  c.restore();
 }
 

@@ -34,7 +34,7 @@ import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationT
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,DELAY_DEFAULT_DIVISION} from './routing-build407.js?v=room-size-model';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-pro-oneside1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-pro-clean2';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -4035,11 +4035,31 @@ let stripPlotObserver=null;
 function refreshStripDialTemplate(rack){
  stripPlotObserver?.disconnect();
  const dials=[...rack.querySelectorAll('[data-fx=widener]>.fx-knobs .fx-knob')];
- if(!dials.length)return;
+ const frames=[...rack.querySelectorAll('.viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware>:is(.fx-effect-history,.fx-compressor-history,.fx-display,.fx-live-image,.muse-v5-glass)')]
+  .map(plot=>({plot,card:plot.closest('.viewer-plugin')}));
+ if(!dials.length&&!frames.length)return;
  const probe=E('i');probe.setAttribute('aria-hidden','true');
  probe.style.cssText='position:absolute;visibility:hidden;height:0;pointer-events:none';
  const measure=()=>{
   const short=matchMedia('(max-height:475px) and (orientation:landscape)').matches;
+  const geometries=frames.map(({plot,card})=>({plot,rect:card.getBoundingClientRect()}));
+  // Measure the fixed card aperture, never another loaded plug-in.
+  for(const {plot,rect} of geometries){
+   const w=Math.max(1,short?(rect.width-32)/2:rect.width-22);
+   const h=short?limit(.12*innerHeight+55,82,115):limit(rect.height-304,132,206);
+   plot.style.setProperty('--strip-graph-w',w+'px');
+   plot.style.setProperty('--strip-graph-h',h+'px');
+   plot.style.removeProperty('--strip-graph-x');plot.style.removeProperty('--strip-graph-y');
+  }
+  const offsets=geometries.map(({plot,rect})=>{
+   const box=plot.getBoundingClientRect();
+   return {plot,x:rect.left+(short?9:11)-box.left,y:rect.top+(short?37:46)-box.top};
+  });
+  for(const {plot,x,y} of offsets){
+   plot.style.setProperty('--strip-graph-x',x+'px');
+   plot.style.setProperty('--strip-graph-y',y+'px');
+  }
+  if(!dials.length)return;
   probe.style.width=short?'clamp(65px,19dvh,90px)':'clamp(88px,15dvh,126px)';
   rack.append(probe);const diameter=probe.getBoundingClientRect().width;probe.remove();
   for(const dial of dials){

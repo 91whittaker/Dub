@@ -570,3 +570,32 @@
 :root[data-finish=glass] .fx-card.fx-hardware[data-fx=limiter][data-pro-edition=limiter]>.fx-limiter-display>:is(.fx-limiter-plot-title,.fx-dynamics-key){
  color:var(--lim-ink);
 }
+
+
+/* Square Channel Strip frames, independent of the inserted effect or graph type. */
+#viewerStripEffects>.viewer-fit-slot>.viewer-plugin,
+#viewerStripEffects>.viewer-fit-slot>.viewer-plugin>:is(.plugin-window-body,.plugin-window-tools,.plugin-window-head),
+#viewerStripEffects>.viewer-fit-slot>.viewer-plugin .fx-card.fx-hardware{
+ border-radius:0!important;
+ box-shadow:none!important;
+}
+#viewerStripEffects>.viewer-fit-slot>.viewer-plugin:not(.tune-river-window)>.plugin-window-body.strip-insert-chassis
+ .fx-card.fx-hardware>:is(.fx-effect-history,.fx-compressor-history,.fx-display,.fx-live-image,.muse-v5-glass){
+ box-sizing:border-box;
+ width:var(--strip-graph-w,100%)!important;max-width:none!important;min-width:0!important;
+ height:var(--strip-graph-h,var(--strip-plot-height))!important;max-height:none!important;min-height:0!important;
+ border-radius:0!important;box-shadow:none!important;
+ translate:var(--strip-graph-x,0px) var(--strip-graph-y,0px);
+ align-self:start;
+}
+
+
+/* Give the Pro waveform the available graph space. The reduction meter
+   carries the amount, so the waveform itself can stay clear. */
+#viewerStripEffects .fx-card.fx-hardware[data-fx=limiter][data-pro-edition=limiter]>.fx-limiter-display{
+ display:grid;
+ grid-template-rows:auto minmax(25px,1fr) auto auto;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=limiter][data-pro-edition=limiter]>.fx-limiter-display>canvas{
+ height:100%!important;min-height:0!important;
+}
