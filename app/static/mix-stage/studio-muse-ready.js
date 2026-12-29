@@ -1,4 +1,4 @@
-import {installRoomSession} from './room-session.js?v=1';
+import {installRoomSession} from './room-session.js?v=menu2';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';

@@ -7,13 +7,18 @@ function tokenFromLink(value){
  return u.hash.slice(HASH.length);
 }
 const api=async (name,body)=>{
- const r=await fetch(ROOT+'/'+name,{cache:'no-store',signal:AbortSignal.timeout(6000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
- const j=await r.json();if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Check your room access and try again.');return j;
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6000);
+ try{
+  const r=await fetch(ROOT+'/'+name,{cache:'no-store',signal:controller.signal,...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+  const j=await r.json();if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Check your room access and try again.');return j;
+ }catch(e){
+  if(controller.signal.aborted||e instanceof TypeError||e instanceof SyntaxError)throw Error('Room service did not respond. Try again.');
+  throw e;
+ }finally{clearTimeout(timeout);}
 };
 export async function installRoomSession(getArmedMic){
  const menu=document.querySelector('#commands-file'),bar=document.querySelector('.command-bar');if(!menu||!bar)return;
- const state=await api('state');if(!state.available)return;
- let role=state.role,mode,ws,ctx,player,cap,source,media,ownsMic=false,peer=false,attempt=0,ping;
+ let role=null,mode,ws,ctx,player,cap,source,media,ownsMic=false,peer=false,attempt=0,ping;
  const dlg=document.createElement('dialog');dlg.setAttribute('aria-label','Mix Stage session');
  dlg.innerHTML='<div class="mixhead"><h2>Mix Stage session</h2><button type="button" data-hide>Close</button></div><div class="outputbody"><p role="status"></p><form><label><span></span><input required></label><button type="submit"></button></form><p><button type="button" data-copy hidden>Copy artist link</button></p><div data-voice hidden><p>Talkback is separate from the recorded take. Use headphones. Each device keeps its own timeline and projects in this test.</p><button type="button" data-listen>Join voice</button> <button type="button" data-mic disabled>Enable microphone</button> <button type="button" data-leave>Leave voice</button></div></div>';
  document.body.append(dlg);
@@ -24,8 +29,8 @@ export async function installRoomSession(getArmedMic){
   q('label span').textContent=m==='Host Session'?'Host access key':'Artist invite link or five-character code';q('[type=submit]').textContent=m;
   status.textContent=m==='Voice'?(peer?'Other side connected':role+' · join voice when ready'):'Save any open take before switching rooms.';
   if(!dlg.open)dlg.showModal();}
- function add(name){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>visible(name);menu.append(b);}
- add('Host Session');add('Join Session');
+ function add(name){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>visible(name);return b;}
+ menu.prepend(add('Host Session'),add('Join Session'));
  const vb=document.createElement('button');vb.type='button';vb.textContent='Room Voice';vb.className='menu-trigger';vb.hidden=!role;vb.onclick=()=>visible('Voice');bar.append(vb);
  q('[data-hide]').onclick=()=>dlg.close();
  copy.onclick=async()=>{
@@ -98,5 +103,7 @@ export async function installRoomSession(getArmedMic){
   const fragment=location.href;history.replaceState(null,'',location.pathname+location.search);
   try{const data=await api('join',{token:tokenFromLink(fragment)});role=data.role;vb.hidden=false;visible('Voice');}
   catch(e){visible('Join Session');status.textContent=e.message;}
+ }else{
+  try{const state=await api('state');if(!role&&state.role){role=state.role;vb.hidden=false;}}catch{/* File commands remain available and retry on use. */}
  }
 }
