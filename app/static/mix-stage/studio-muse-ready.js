@@ -4901,7 +4901,7 @@ viewerView.onchange=()=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1-palettefloor1-flatanchor1-visiblefloor1-rampbase1-flooralpha1-cyan-toolbar1-scope-palette1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1-palettefloor1-flatanchor1-visiblefloor1-rampbase1-flooralpha1-cyan-toolbar1-scope-palette1-hd-3d-tap1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };

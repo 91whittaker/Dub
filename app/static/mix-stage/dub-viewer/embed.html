@@ -672,7 +672,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas">
         <optgroup label="Spectrum">
           <option value="listen">Listening Mode</option>
-          <option value="depth" selected>3D Waterfall / Wireframe</option><option value="2d">2D Spectrogram</option>
+          <option value="depth" selected>3D Waterfall / Wireframe</option><option value="2d">2D Spectrogram</option><option value="sideways">3D Spectrogram</option>
           <option value="depth-surface">3D surface</option>
           <option value="scope">Oscilloscope Waterfall</option><option value="scope-trace">Oscilloscope Waveform</option>
         </optgroup>
@@ -949,7 +949,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
       <canvas id="dubSurfaceOverlay" aria-hidden="true" hidden></canvas>
       <div id="dubScopeRuler" class="dv-scope-ruler" aria-hidden="true" hidden><span><b>+1</b><i></i></span><span><b>0</b><i></i></span><span><b>−1</b><i></i></span></div>
       <div id="dubScopePins" class="dv-scope-pins" aria-label="Detected clipping marked along the 3D history" hidden></div>
-      <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Linear frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
+      <p id="dub3DAngleKey" class="dv-angle-key" hidden><strong>Time →</strong> left to right · <strong>Frequency</strong> 20 Hz in front to 20 kHz in back · <strong>Height</strong> = level</p>
     </div>
       <aside class="dv-lufs-column dv-meter-pair">
         <div class="dv-lufs-ticks" aria-hidden="true"><span style="--rail-top:0%">0</span><span style="--rail-top:16.66667%">−10</span><span style="--rail-top:33.33333%">−20</span><span style="--rail-top:50%">−30</span><span style="--rail-top:66.66667%">−40</span><span style="--rail-top:83.33333%">−50</span><span style="--rail-top:100%">−60</span></div>
@@ -2482,6 +2482,14 @@ function classifyScopeClip(e){
     if(!flatMode||regionView)return;
     flatCompareFrame=null;surfaceFlatMode=false;views.value='depth-surface';selectView(undefined,true);
   }
+  function activateLive2D(){
+    // In live Mix Stage, reveal the same history with bass at the near edge.
+    // A frozen snapshot keeps its own tap/drag frequency selection.
+    if(flatMode&&!regionView&&window.parent!==window){
+      resetDepth();views.value='sideways';selectView(undefined,true);return;
+    }
+    toggleLive2D();
+  }
   function toggleLive2D(){
     if(!flatMode||regionView||window.parent!==window)return;
     if(flatCompareFrame){flatCompareFrame=null;flatLiveVariant='surface';}
@@ -2577,7 +2585,7 @@ function classifyScopeClip(e){
       const dx=Math.abs(e.clientX-start.x),dy=Math.abs(e.clientY-start.y);
       const tap=!start.moved&&e.timeStamp-start.t<=depthTapTime&&Math.hypot(dx,dy)<depthTapSlop;
       if(start.from2D){
-        if(tap)toggleLive2D();
+        if(tap)activateLive2D();
         else if(dx>=40&&dx>=1.5*dy)exitLive2D();
         return;
       }
@@ -2724,7 +2732,7 @@ function classifyScopeClip(e){
     canvas.setAttribute('role',frozen||flatMode||canRotate||useColorSurface?'group':'img');
     canvas.setAttribute('aria-label',scopeMode?(scopeTraceOnly?'Oscilloscope waveform: time and amplitude.':'3D oscilloscope waveform history.'):frozen
       ?'Select a region in the snapshot. Drag, or use Left and Right for time, Up and Down for frequency, and Enter to set each corner. Escape clears the box.'
-      :flatMode?(window.parent!==window?'HD spectrogram. Time across, frequency from 20 hertz to 20 kilohertz vertically.':(flatLiveVariant==='surface'?'A, flattened surface':'B, HD spectrogram')+'. Live scrolling 2D. Tap or press Enter to compare. Swipe sideways to return to raised 3D.')
+      :flatMode?(window.parent!==window?'HD spectrogram. Time across, frequency from 20 hertz to 20 kilohertz vertically. Tap for 3D, with bass nearest you.':(flatLiveVariant==='surface'?'A, flattened surface':'B, HD spectrogram')+'. Live scrolling 2D. Tap or press Enter to compare. Swipe sideways to return to raised 3D.')
       :angled?'Sideways 3D spectrum: oldest sound on the left, newest on the right; bass at the front, treble at the back; height shows level.'
       :useColorSurface?'Flat 3D spectrogram: bass to treble, six seconds of scrolling time. Tap or press Enter for the detailed live 2D spectrogram.'
       :depthExplore?'Interactive frequency waterfall camera'
@@ -8919,7 +8927,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     toggleCyan(){if(!frontCyanToggle.hidden)frontCyanToggle.click();},
     setView(mode){
       if(mode==='2d'){selectView('2d');queueHostedFit();return;}
-      if(!['depth','depth-surface','scope','scope-trace','listen'].includes(mode))throw RangeError('Unknown Dub view');
+      if(!['depth','depth-surface','sideways','scope','scope-trace','listen'].includes(mode))throw RangeError('Unknown Dub view');
       views.value=mode;selectView();queueHostedFit();
     }
   });
