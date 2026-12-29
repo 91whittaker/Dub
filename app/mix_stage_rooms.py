@@ -23,9 +23,6 @@ SAFE_KEY = re.compile(r"^[A-Za-z0-9_-]{43}$")
 CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 SAFE_CODE = re.compile(r"^[" + CODE_ALPHABET + r"]{5}$")
 
-class Host(BaseModel):
-    key: str = Field(max_length=128)
-
 class Join(BaseModel):
     token: str = Field(max_length=80)
 
@@ -35,21 +32,26 @@ class Room:
     artist: str
     code: str
     expires: float
+    creator: str
     sessions: dict[str, str] = field(default_factory=dict)
     sockets: dict[str, Any] = field(default_factory=dict)
 
 def mount_rooms(app: FastAPI) -> None:
     rooms: dict[str, Room] = {}
     code_quota: dict[str, tuple[int,int]] = {}
-    def allow_code_attempt(req: Request) -> bool:
+    host_quota: dict[str, tuple[int,int]] = {}
+    def client_id(req: Request) -> str:
+        # Use the server's peer identity, never arbitrary client-supplied headers.
+        return req.client.host if req.client else "unknown"
+    def allow_attempt(req: Request, quota: dict[str, tuple[int,int]], global_max: int, client_max: int) -> bool:
         minute=int(time.monotonic()//60)
-        for k,(m,n) in list(code_quota.items()):
-            if m!=minute: del code_quota[k]
-        client=req.client.host if req.client else "unknown"
-        _,total=code_quota.get("*",(minute,0))
-        _,count=code_quota.get(client,(minute,0))
-        if total>=24 or count>=5: return False
-        code_quota["*"]=(minute,total+1);code_quota[client]=(minute,count+1)
+        for k,(m,_) in list(quota.items()):
+            if m!=minute: del quota[k]
+        client=client_id(req)
+        _,total=quota.get("*",(minute,0))
+        _,count=quota.get(client,(minute,0))
+        if total>=global_max or count>=client_max: return False
+        quota["*"]=(minute,total+1);quota[client]=(minute,count+1)
         return True
     def origin() -> str:
         return os.environ.get("DUB_ROOM_ORIGIN", ORIGIN_DEFAULT).rstrip("/")
@@ -78,23 +80,35 @@ def mount_rooms(app: FastAPI) -> None:
         ctx=resolve(req.cookies.get(COOKIE))
         return json({"available":enabled(),"role":ctx[2] if ctx else None})
 
+    def room_invite(room: Room) -> dict[str, Any]:
+        return {"role":"engineer","artistLink":origin()+"/mix-stage/#dub-room="+room.code,
+                "artistCode":room.code,"validForSeconds":max(0,int(room.expires-time.monotonic()))}
+
     @app.post(P + "/host", include_in_schema=False)
-    async def host(req: Request, value: Host):
+    async def host(req: Request):
         require_origin(req)
-        key=owner_key()
         if not enabled(): raise HTTPException(503,"Session hosting has not been enabled.")
-        if not secrets.compare_digest(value.key.encode(),key.encode()): raise HTTPException(403,"Host access required.")
+        if req.headers.get("content-type","").split(";",1)[0].strip().lower()!="application/json":
+            raise HTTPException(415,"Use Host Session from Mix Stage.")
         now=time.monotonic()
-        for id,r in list(rooms.items()):
-            if r.expires<=now: del rooms[id]
-        if len(rooms)>=MAX_ROOMS: raise HTTPException(429,"The test room limit is reached.")
-        id=secrets.token_urlsafe(18);engineer=secrets.token_urlsafe(32);artist=secrets.token_urlsafe(32)
+        previous=resolve(req.cookies.get(COOKIE))
+        if previous and previous[2]=="engineer":
+            return json(room_invite(previous[1]))
+        if not allow_attempt(req,host_quota,12,2):
+            raise HTTPException(429,"Too many new rooms. Wait a minute and try again.")
+        for ident,r in list(rooms.items()):
+            if r.expires<=now: del rooms[ident]
+        client=client_id(req)
+        if len(rooms)>=MAX_ROOMS or sum(r.creator==client for r in rooms.values())>=2:
+            raise HTTPException(429,"No new rooms available right now. Try again shortly.")
+        ident=secrets.token_urlsafe(18);engineer=secrets.token_urlsafe(32);artist=secrets.token_urlsafe(32)
         while True:
             code="".join(secrets.choice(CODE_ALPHABET) for _ in range(5))
             if all(r.code!=code for r in rooms.values()): break
-        rooms[id]=Room(secrets.token_urlsafe(32),artist,code,now+TTL,{"engineer":engineer})
-        out=json({"role":"engineer","artistLink":origin()+"/mix-stage/#dub-room="+code,"artistCode":code,"validForSeconds":TTL},201)
-        set_seat(out,id,engineer);return out
+        room=Room(secrets.token_urlsafe(32),artist,code,now+TTL,client,{"engineer":engineer})
+        rooms[ident]=room
+        out=json(room_invite(room),201)
+        set_seat(out,ident,engineer);return out
 
     @app.post(P + "/join", include_in_schema=False)
     async def join(req: Request, value: Join):
@@ -102,7 +116,7 @@ def mount_rooms(app: FastAPI) -> None:
         id,dot,token=value.token.partition(".")
         manual=value.token.strip().upper()
         if not dot and SAFE_CODE.fullmatch(manual):
-            if not allow_code_attempt(req):raise HTTPException(429,"Too many code attempts. Wait a minute before retrying.")
+            if not allow_attempt(req,code_quota,24,5):raise HTTPException(429,"Too many code attempts. Wait a minute before retrying.")
             match=next(((key,room) for key,room in rooms.items() if room.code==manual),None)
             id,r=match if match else ("",None)
             valid=r is not None

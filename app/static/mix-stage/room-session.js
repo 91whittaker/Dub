@@ -23,32 +23,42 @@ export async function installRoomSession(getArmedMic){
  dlg.innerHTML='<div class="mixhead"><h2>Mix Stage session</h2><button type="button" data-hide>Close</button></div><div class="outputbody"><p role="status"></p><form><label><span></span><input required></label><button type="submit"></button></form><p><button type="button" data-copy hidden>Copy artist link</button></p><div data-voice hidden><p>Talkback is separate from the recorded take. Use headphones. Each device keeps its own timeline and projects in this test.</p><button type="button" data-listen>Join voice</button> <button type="button" data-mic disabled>Enable microphone</button> <button type="button" data-leave>Leave voice</button></div></div>';
  document.body.append(dlg);
  const q=s=>dlg.querySelector(s),status=q('[role=status]'), form=q('form'),input=q('input'),copy=q('[data-copy]'),v=q('[data-voice]'),mic=q('[data-mic]'),listen=q('[data-listen]');
- let artistLink='';
- function visible(m){mode=m;form.hidden=m==='Voice';v.hidden=m!=='Voice';copy.hidden=true;input.readOnly=false;
-  input.value='';input.type=m==='Host Session'?'password':'text';input.autocomplete='off';input.maxLength=240;
-  q('label span').textContent=m==='Host Session'?'Host access key':'Artist invite link or five-character code';q('[type=submit]').textContent=m;
-  status.textContent=m==='Voice'?(peer?'Other side connected':role+' · join voice when ready'):'Save any open take before switching rooms.';
-  if(!dlg.open)dlg.showModal();}
- function add(name){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>visible(name);return b;}
- menu.prepend(add('Host Session'),add('Join Session'));
+ let artistLink='',artistCode='',hosting=false;
+ function visible(m){
+  mode=m;form.hidden=m!=='Join Session';v.hidden=m!=='Voice';copy.hidden=!(m==='Voice'&&role==='engineer'&&artistLink);
+  input.readOnly=false;input.value='';input.type='text';input.autocomplete='off';input.maxLength=240;
+  q('h2').textContent=m==='Voice'?(role==='engineer'?'Hosted session':'Room voice'):m==='Hosting'?'Host Session':m;
+  q('label span').textContent='Artist invite link or five-character code';q('[type=submit]').hidden=false;q('[type=submit]').textContent='Join Session';
+  status.textContent=m==='Hosting'?'Creating your room…':m==='Voice'?(role==='engineer'&&artistCode?'Room code: '+artistCode:peer?'Other side connected':role+' · join voice when ready'):'Enter the code your host sent.';
+  if(!dlg.open)dlg.showModal();
+ }
+ async function hostRoom(){
+  if(hosting)return;hosting=true;visible('Hosting');
+  try{
+   const data=await api('host',{});
+   if(!dlg.open||mode!=='Hosting')return;
+   if(role!=='engineer'||artistCode&&artistCode!==data.artistCode)leave();
+   role=data.role;artistLink=data.artistLink;artistCode=data.artistCode;vb.hidden=false;visible('Voice');
+  }catch(e){
+   if(dlg.open&&mode==='Hosting')status.textContent=e.message;
+  }finally{hosting=false;}
+ }
+ function add(name,open){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=open;return b;}
+ menu.prepend(add('Host Session',hostRoom),add('Join Session',()=>visible('Join Session')));
  const vb=document.createElement('button');vb.type='button';vb.textContent='Room Voice';vb.className='menu-trigger';vb.hidden=!role;vb.onclick=()=>visible('Voice');bar.append(vb);
  q('[data-hide]').onclick=()=>dlg.close();
  copy.onclick=async()=>{
-  try{await navigator.clipboard.writeText(artistLink);status.textContent='Artist link copied.';}
-  catch{form.hidden=false;input.type='text';input.readOnly=true;input.value=artistLink;q('[type=submit]').hidden=true;input.select();status.textContent='Copy the selected artist link.';}
+  try{await navigator.clipboard.writeText(artistLink);status.textContent='Room code: '+artistCode+' · artist link copied.';}
+  catch{form.hidden=false;input.readOnly=true;input.value=artistLink;q('label span').textContent='Artist link';q('[type=submit]').hidden=true;input.select();status.textContent='Room code: '+artistCode+' · copy the selected artist link.';}
  };
  form.onsubmit=async e=>{
-  e.preventDefault();const b=q('[type=submit]');if(b.hidden||b.disabled)return;b.disabled=true;
+  e.preventDefault();const b=q('[type=submit]');if(mode!=='Join Session'||b.hidden||b.disabled)return;b.disabled=true;
   try{
-   if(mode==='Host Session'){
-    const data=await api('host',{key:input.value});input.value='';artistLink=data.artistLink;
-    leave();role=data.role;vb.hidden=false;visible('Voice');copy.hidden=false;status.textContent=data.artistCode?'Room code: '+data.artistCode+' · copy the artist link, then join voice.':'Room hosted. Copy the artist link, then join voice.';
-   }else{
-    const data=await api('join',{token:tokenFromLink(input.value)});
-    leave();role=data.role;vb.hidden=false;visible('Voice');status.textContent='Joined as artist. Arm your recording track in Dub when ready.';
-   }
+   const data=await api('join',{token:tokenFromLink(input.value)});
+   leave();role=data.role;artistLink=artistCode='';vb.hidden=false;visible('Voice');status.textContent='Joined as artist. Arm your recording track in Dub when ready.';
   }catch(e){status.textContent=e.message;}finally{b.disabled=false;}
  };
+
  function mute(){
   attempt++;if(cap)cap.port.onmessage=null;cap?.disconnect();source?.disconnect();
   if(ownsMic)media?.getTracks().forEach(track=>track.stop());
