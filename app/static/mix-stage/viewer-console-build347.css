@@ -943,29 +943,30 @@
  .glass-transport.has-recording button#rec[aria-pressed=true]{animation:dub-rec-breathe 1.28s ease-in-out infinite}
 }
 
-/* Timeline only: reuse the console's domed metal cap, lamp and bevel. */
-#tracks .track[data-track-strip] .mix button{
+/* Timeline track and Master switches share the same cap, lamp and bevel. */
+#tracks .track.masterrow .mix button{justify-self:stretch}
+#tracks .track:is([data-track-strip],.masterrow) .mix button{
  --track-switch-face:radial-gradient(circle 2.5px at 50% 6px,#7d8692 98%,transparent),linear-gradient(#eef1f5,#c3cad2 55%,#9aa3ae);
  --track-switch-edge:#778493;--track-switch-ink:#18232e;
  --track-switch-shadow:0 3px 5px #1e242e60,inset 0 1px #fff,inset 0 -2px 4px #1e242e54;
  min-height:30px;padding:8px 0 2px;border-radius:5px;
 }
-#tracks .track[data-track-strip] .mix button:is([aria-pressed],:hover:not(:disabled),:active){
+#tracks .track:is([data-track-strip],.masterrow) .mix button:is([aria-pressed],:hover:not(:disabled),:active){
  color:var(--track-switch-ink);border:1px solid var(--track-switch-edge);text-shadow:none;
  background:var(--track-switch-face);box-shadow:var(--track-switch-shadow);
  font:800 12px/1 system-ui,sans-serif;
 }
-#tracks .track[data-track-strip] .mix button[data-mix-action=mute][aria-pressed=true]{
+#tracks .track:is([data-track-strip],.masterrow) .mix button[data-mix-action=mute][aria-pressed=true]{
  --track-switch-ink:#edf4fc;--track-switch-edge:#374658;
  --track-switch-face:radial-gradient(circle 2.5px at 50% 6px,#c1dcf3 98%,transparent),linear-gradient(#65798f,#475a70 58%,#334456);
  --track-switch-shadow:0 2px 4px #22314666,inset 0 1px #edf4fc80,inset 0 -2px 3px #101c2d66;
 }
-#tracks .track[data-track-strip] .mix button[data-mix-action=solo][aria-pressed=true]{
+#tracks .track:is([data-track-strip],.masterrow) .mix button[data-mix-action=solo][aria-pressed=true]{
  --track-switch-ink:#282300;--track-switch-edge:#9f8922;
  --track-switch-face:radial-gradient(circle 2.5px at 50% 6px,#fff3aa 96%,transparent),linear-gradient(#ecda64,#d7bb45);
  --track-switch-shadow:0 0 6px #e6cc595c,inset 0 1px #fff7,0 2px 3px #0005;
 }
-#tracks .track[data-track-strip] .mix button.record[aria-pressed=true]{
+#tracks .track:is([data-track-strip],.masterrow) .mix button.record[aria-pressed=true]{
  --track-switch-ink:#fff5f3;--track-switch-edge:#981c32;
  --track-switch-face:radial-gradient(circle 3px at 50% 6px,#ffd0c5 96%,transparent),linear-gradient(#ef5469,#be1735 68%,#8f142b);
  --track-switch-shadow:0 0 8px #ec405c88,inset 0 1px #ffffff9d,0 2px 3px #0005;
