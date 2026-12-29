@@ -929,14 +929,15 @@
 .watch-meter meter[data-level=near]{--out-fill:linear-gradient(90deg,#e2b742,#ffe078);accent-color:#ffe078}
 .watch-meter meter[data-level=clip]{--out-fill:linear-gradient(90deg,#f15357,#ff7179);accent-color:#ff7179}
 
-/* The transport output separates fill, live tip, and a brief clip light. */
+/* The transport output separates fill, peak hold, and a separate clip cap. */
 .watch-meter .out-meter-rail{position:relative;min-width:0;display:grid;align-items:center}
 .watch-meter .out-meter-rail meter{width:100%;--out-fill:linear-gradient(90deg,#218458,#71dc98);accent-color:#42c585}
 .out-meter-rail :is(.out-meter-marker,.out-meter-clip){position:absolute;pointer-events:none;opacity:0;top:50%;transform:translateY(-50%)}
 .out-meter-rail .out-meter-marker{height:70%;min-height:3px;width:2px;left:clamp(0px,calc(var(--out-pos,0%) - 1px),calc(100% - 2px));background:#ffe078;border-radius:1px}
-.out-meter-rail[data-signal]:not([data-clip]) .out-meter-marker{opacity:1}
-.out-meter-rail .out-meter-clip{right:0;width:5px;height:5px;border-radius:50%;background:#ff535f;box-shadow:0 0 3px #f15357a0}
+.out-meter-rail[data-signal] .out-meter-marker{opacity:1}
+.out-meter-rail .out-meter-clip{right:0;width:3px;height:70%;min-height:3px;border-radius:1px;background:#ff535f}
 .out-meter-rail[data-clip] .out-meter-clip{opacity:1}
+.out-meter-rail[data-clip] .out-meter-marker{left:clamp(0px,calc(var(--out-pos,0%) - 1px),calc(100% - 5px))}
 
 /* Record stays the same neutral button at rest; only active capture pulses. */
 @media(prefers-reduced-motion:no-preference){

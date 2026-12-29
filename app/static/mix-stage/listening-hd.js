@@ -24,8 +24,14 @@
       const out=new Uint8Array(W*H),L=new Uint8Array(W*H),R=right?new Uint8Array(W*H):null;
       const ref=p=>encode(p>0?20*Math.log10(2*p/coherentSum):-Infinity,floor);
       const bounds=Array.from({length:H},(_,y)=>[
-        Math.max(1,Math.ceil(20*1000**(y/H)*n/rate)),Math.min(half,Math.ceil(20*1000**((y+1)/H)*n/rate))
+        Math.max(1,Math.ceil(20*1000**(y/H)*n/rate)),Math.min(half,Math.ceil(20*1000**((y+1)/H)*n/rate)),
+        20*1000**((y+.5)/H)*n/rate,20*(1000**((y+1)/H)-1000**(y/H))*n/rate
       ]);
+      function magnitude(k){
+        if(!right)return [Math.hypot(re[k],im[k]),0,0];
+        const j=n-k,ar=(re[k]+re[j])*.5,ai=(im[k]-im[j])*.5,br=(im[k]+im[j])*.5,bi=(re[j]-re[k])*.5;
+        return [Math.hypot((ar+br)*.5,(ai+bi)*.5),Math.hypot(ar,ai),Math.hypot(br,bi)];
+      }
       for(let x=0;x<W;x++){
         if(!valid[x])continue;
         const start=x*n;
@@ -36,8 +42,14 @@
           re[v]=re[u]-c;im[v]=im[u]-d;re[u]+=c;im[u]+=d;
         }}
         for(let y=0;y<H;y++){
-          const [i,e]=bounds[y];let mono=0,a=0,b=0;
-          for(let k=i;k<e;k++){
+          const [i,e,center,width]=bounds[y];let mono=0,a=0,b=0;
+          // Narrow log bands can have no FFT-bin center. Interpolate adjacent
+          // powers instead of painting false black gaps between measured bins.
+          if(width<1&&center>=1&&center<half-1){
+            const k=Math.floor(center),f=center-k,p=magnitude(k),q=magnitude(k+1);
+            const blend=(lo,hi)=>Math.sqrt((1-f)*lo*lo+f*hi*hi);
+            mono=blend(p[0],q[0]);a=blend(p[1],q[1]);b=blend(p[2],q[2]);
+          }else for(let k=i;k<e;k++){
             if(!right){mono=Math.max(mono,Math.hypot(re[k],im[k]));continue;}
             const j=n-k,ar=(re[k]+re[j])*.5,ai=(im[k]-im[j])*.5,br=(im[k]+im[j])*.5,bi=(re[j]-re[k])*.5;
             a=Math.max(a,Math.hypot(ar,ai));b=Math.max(b,Math.hypot(br,bi));

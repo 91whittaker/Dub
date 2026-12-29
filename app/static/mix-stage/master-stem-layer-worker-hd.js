@@ -1,4 +1,4 @@
-import {FFT_WINDOW,STEM_ROWS,STEM_CACHE_BYTES,compositeStemLayers} from './master-stem-layers-hd.js?v=listen-hd';
+import {FFT_WINDOW,STEM_ROWS,STEM_CACHE_BYTES,compositeStemLayers} from './master-stem-layers-hd.js?v=listen-hd2';
 const cache=new Map();let bytes=0,batch=null;
 const peakByte=(db,floor)=>!(db>floor)?0:Math.min(255,Math.round(255*(db-floor)/-floor));
 const local={onmessage:null,postMessage:result=>{batch=result;}};

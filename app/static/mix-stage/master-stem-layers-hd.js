@@ -1,4 +1,4 @@
-import "./listening-hd.js?v=1";
+import "./listening-hd.js?v=2";
 export const FFT_WINDOW=globalThis.DubListeningHD.FFT_SIZE, STEM_ROWS=256, STEM_CACHE_BYTES=24*1024*1024;
 const MAX_WIDTH=1536, BATCH=8;
 const widthFor=buffer=>Math.round(Math.max(8,Math.min(MAX_WIDTH,buffer.duration*24)));
@@ -47,7 +47,7 @@ export function createStemLayerOverview(onFrame,onError=()=>{}){
  function connect(){
   if(worker||stopped)return;
   try{
-   worker=new Worker('./master-stem-layer-worker-hd.js?v=listen-hd',{type:'module'});
+   worker=new Worker('./master-stem-layer-worker-hd.js?v=listen-hd2',{type:'module'});
    worker.onerror=fail;
    worker.onmessage=({data:m})=>{
     if(m.error){fail();return;}
