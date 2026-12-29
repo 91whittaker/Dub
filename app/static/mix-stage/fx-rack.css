@@ -764,3 +764,10 @@ button.rotary.fx-knob::before{
  .plugin-window [data-fx=nodeEq] .dub-eq-bank{grid-template-columns:repeat(3,minmax(0,1fr));}
  .plugin-window [data-fx=nodeEq] .dub-eq-controls .fx-node-fields{column-gap:4px;}
 }
+/* A touch press must not replace Glacier White's hardware face with plain button paint. */
+@media (hover:none) {
+ :root[data-finish=pearl] :is(#fxRack,.plugin-window,#viewerStripEffects) button.fx-knob:is(:hover,:active) {
+  background:radial-gradient(circle at 32% 26%,var(--fx-knob-hi),var(--fx-knob-mid) 42%,var(--fx-knob-lo) 88%);
+  -webkit-tap-highlight-color:transparent;
+ }
+}
