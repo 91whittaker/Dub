@@ -73,7 +73,7 @@
  padding:0 3px;overflow:hidden;line-height:13px;background:transparent;
 }
 
-/* Smoke Glass uses the track pigment for the full clip and a white trace. */
+/* Smoke Glass uses the track pigment for the full clip and a black trace. */
 :root[data-finish=glass] #scroll #tracks .lane[data-track] > .clip:not(.capture-region,.midi-clip){
  background:var(--clip-dark,#83b7ff);border-color:var(--clip-dark,#83b7ff);
 }
@@ -91,6 +91,6 @@
  line-height:calc(13px - var(--clip-top-trim,0px));
 }
 
-:root[data-finish=glass] #scroll #tracks .clip[data-wave-contrast=dark] > .clipwave{
- filter:drop-shadow(0 0 1px #000);
+:root[data-finish=glass] #scroll #tracks .clip[data-wave-contrast=light] > .clipwave{
+ filter:drop-shadow(0 0 1px #8b95a4);
 }
