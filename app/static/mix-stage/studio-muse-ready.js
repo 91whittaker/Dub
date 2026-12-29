@@ -1871,7 +1871,7 @@ function draw(){
   wireTimelineRowSelection(row,left,t,selectTrack);
   left.dataset.trackStrip=t.id;left.tabIndex=0;left.setAttribute('aria-label','Select '+t.name);if(active===t.id)left.setAttribute('aria-current','true');
   left.onclick=e=>{if(!timelineGroupModifier(e)&&!e.target.closest('button,input,select,[data-fader-reset]'))selectTrack();};
-  left.setAttribute('aria-keyshortcuts','Meta+ArrowUp Meta+ArrowDown F2');
+  left.setAttribute('aria-keyshortcuts','Meta+ArrowUp Meta+ArrowDown '+Array.from({length:9},(_,i)=>'Meta+Alt+'+(i+1)).join(' ')+' F2');
   left.onkeydown=e=>{
    if(e.target!==left)return;
    if(e.key==='F2'){e.preventDefault();renameTrack();return;}
@@ -4701,7 +4701,7 @@ viewerView.onchange=()=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -6870,6 +6870,8 @@ for(const trigger of document.querySelectorAll('.command-bar .menu-trigger[aria-
 }
 $('shortcutHelpOpen').onclick=()=>{closeCommands(false);$('shortcutHelp').showModal();};
 $('shortcutHelp').addEventListener('close',()=>document.querySelector('[aria-controls="commands-help"]')?.focus({preventScroll:true}));
+$('aboutMixStageOpen').onclick=()=>{closeCommands(false);$('aboutMixStage').showModal();};
+$('aboutMixStage').addEventListener('close',()=>document.querySelector('[aria-controls="commands-help"]')?.focus({preventScroll:true}));
 document.addEventListener('pointerdown',e=>{if(activeCommand&&!activeCommand.panel.contains(e.target)&&!activeCommand.button.contains(e.target))closeCommands()},true);
 document.addEventListener('keydown',e=>{if(activeCommand&&e.key==='Escape'){e.stopImmediatePropagation();e.preventDefault();closeCommands(true)}},true);
 window.addEventListener('resize',positionCommands);
@@ -7488,12 +7490,19 @@ function trackNavigationDirection(e){
 }
 function handleTimelineReorderKeys(e){
  const command=e.metaKey||e.getModifierState?.('Meta');
- if(!viewerDock.hidden||!command||e.altKey||e.ctrlKey||e.shiftKey||e.defaultPrevented||e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
- const delta=trackNavigationDirection(e),target=e.composedPath?.()[0]??e.target;
- if(!delta||target?.closest?.(protectedTransportInput+', .plugin-window, #masterSpecSeek'))return false;
- const rows=orderedTimelineRows(),i=rows.findIndex(t=>stripIsSelected(t.id));
+ if(!viewerDock.hidden||!command||e.ctrlKey||e.shiftKey||e.defaultPrevented||e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
+ const digit=e.altKey?Number(/^(?:Digit|Numpad)([1-9])$/.exec(e.code??'')?.[1]??(/^[1-9]$/.test(e.key??'')?e.key:0)):0;
+ const delta=e.altKey?0:trackNavigationDirection(e),target=e.composedPath?.()[0]??e.target;
+ if((!delta&&!digit)||target?.closest?.(protectedTransportInput+', .plugin-window, #masterSpecSeek'))return false;
+ const rows=orderedTimelineRows(),selected=rows.filter(t=>stripIsSelected(t.id)),track=selected[0];
  if(arrowScrub)finishArrowScrub(false);
- revealShift=null;e.preventDefault();e.stopPropagation();if(i>=0)reorderTrack(rows[i],i+delta,true);
+ revealShift=null;e.preventDefault();e.stopPropagation();
+ if(digit){
+  if(e.repeat)return true;
+  if(selected.length!==1){status('Select one track before moving it to a numbered row.');return true;}
+  if(digit>rows.length){status('There is no row '+digit+'.');return true;}
+  reorderTrack(track,digit-1,true);
+ }else if(track)reorderTrack(track,rows.indexOf(track)+delta,true);
  return true;
 }
 function handleTrackMixArrow(e){

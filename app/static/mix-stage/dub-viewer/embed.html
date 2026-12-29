@@ -896,15 +896,32 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
 #audioViewer[data-fit-hosted] :is(.dv-stage,#dubListen .dl-panel>canvas,#dubMonoPlot){
  background:var(--viewer-plot-backdrop);
 }
-#dubSurfaceTop:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:2px 7px}
+#dubSurfaceTop:not([hidden]){
+ display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px;
+ min-width:0;max-width:100%;font:650 11px system-ui;color:#e2efff;
+}
+#dubSurfaceTop>:is(.dv-files,.dv-region-tools,.dv-scope-tools,.dv-listen-top):not([hidden]){
+ flex:0 1 auto;display:flex;align-items:center;flex-wrap:wrap;gap:3px 6px;
+ min-width:0;max-width:100%;margin:0;
+}
+#dubSurfaceTop :is(label,.dv-listen-top label){display:inline-flex;align-items:center;gap:4px}
+#dubSurfaceTop :is(button,select){max-width:100%;white-space:normal}
+#dubSurfaceTop .dv-listen-top[hidden]{display:none!important}
+#dubSurfaceTop #dubScopeReading{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+#audioViewer[data-fit-hosted] #dubSurfaceTop :is(button,select){height:auto;min-height:29px;padding:4px 7px;font:650 11px system-ui}
+@media(max-height:430px){
+ #audioViewer[data-fit-hosted] #dubSurfaceTop :is(button,select){min-height:23px;padding:2px 5px}
+}
+:root[data-mix-finish=pearl] #audioViewer[data-fit-hosted] #dubSurfaceTop{color:#172d4b}
 #dubSurfaceTop :is(.dv-files,.dv-region-tools){margin:0;padding:0}
+#audioViewer[data-fit-hosted] #dubSurfaceTop:not(:has(> :not([hidden],.dub-child-dock-controls,.dv-transport,.dv-peaks))):not(:has(#dubFullMono:not([hidden]),#dubWaterfallMode:not([hidden]))){border-bottom-width:0;padding-block:0}
 #dubSurfaceTop .dv-peaks{flex:1 1 100%;margin:1px 0}
 #dubSurfaceTop :is(.dv-explore-tools,#dubPeakInspector){flex:1 1 100%;margin:1px 0}
 #audioViewer:is([data-cloud-sky],[data-fit-hosted]) .dv-stage :is(#dubViewerCanvas,#dubSurfaceOverlay,.dv-surface-webgl,#dubSurfaceRoom){background:transparent!important}
 /* Keep the base canvas measurable for navigation, but never show its stale mono ruler under stereo. */
 #audioViewer[data-fit-hosted="depth-surface"] .dv-stage.dv-stereo-extended #dubViewerCanvas{opacity:0}
 </style>
-    <div id="dubSurfaceTop" hidden aria-label="3D spectrogram controls"></div>
+    <div id="dubSurfaceTop" hidden role="group" aria-label="Viewer controls"></div>
     <div class="dv-stage-meter">
     <div class="dv-stage">
       <div id="dubRegionLegend" class="dv-region-legend" hidden>
@@ -8023,17 +8040,17 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function syncCloudBackdrop(){
     byId('audioViewer').toggleAttribute('data-cloud-sky',showCloudBackdrop());
   }
-  const surfaceTopItems=[views.closest('.dv-files'),byId('dubSurfaceActions'),document.querySelector('.dv-region-tools'),byId('dubDepthTools'),document.querySelector('.dv-transport'),peaks.parentElement].map(node=>{
-    const slot=document.createComment('viewer control');node.before(slot);return {node,slot};
-  });
-  function arrangeSurfaceControls(top){
-    if(surfaceTop.hidden===!top)return;
-    surfaceTop.hidden=!top;
-    for(const {node,slot} of surfaceTopItems){
-      if(top)surfaceTop.append(node);
-      else slot.after(node);
-    }
-    if(top&&window.scrollY>0)window.scrollTo(0,0);
+  // One stable control rail, with the same order across all Viewer modes.
+  // Move the original elements so focus, handlers and settings stay intact.
+  const listenTop=document.createElement('div');listenTop.className='dv-listen-top';
+  listenTop.append(listenUI.channel.closest('label'),listenUI.palette.closest('label'));
+  listenBox.before(surfaceTop);
+  surfaceTop.append(views.closest('.dv-files'),byId('dubSurfaceActions'),byId('dubScopeTools'),
+    document.querySelector('.dv-region-tools'),listenTop,document.querySelector('.dv-transport'),
+    byId('dubDepthTools'),peaks.parentElement);
+  function arrangeSurfaceControls(){
+    listenTop.hidden=!listenMode;
+    surfaceTop.hidden=false;
   }
   let activePaintMode=null,viewPaintGeneration=0;
   function clearViewSurface(){
@@ -8081,7 +8098,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     useWireframe=inWaterfall&&waterfallStep===2;useHybrid=inWaterfall&&waterfallStep===0;
     loudnessDetails.hidden=useWireframe;
     useSurface=mode==='depth-surface';
-    arrangeSurfaceControls(!nextFlat&&!scopeMode&&!listenMode);
+    arrangeSurfaceControls();
     monoButton.hidden=useSurface||flatMode;
     if(monoButton.hidden&&!monoPanel.hidden)toggleFullMono(false);
     useColorSurface=useSurface&&surfaceFlatMode;
