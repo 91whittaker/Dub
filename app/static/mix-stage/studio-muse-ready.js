@@ -34,7 +34,7 @@ import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationT
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=neutral-fx-defaults1';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-fixedpeak1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -4078,12 +4078,103 @@ function refreshStripDialTemplate(rack){
 }
 const mobileStripQuery=matchMedia('(pointer:coarse) and (max-width:600px), (pointer:coarse) and (orientation:landscape) and (max-height:500px)');
 const viewerInsertPager=$('viewerStripEffects');
-viewerInsertPager.addEventListener('keydown',e=>{
- if(!mobileStripQuery.matches||e.target!==viewerInsertPager||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+function handleStripCarousel(e){
+ const direction=deskArrowDirection(e.key),target=e.composedPath?.()[0]??e.target;
+ if(!direction||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||
+    viewerDock.hidden||viewMode!=='channel-strip'||stripPanel.hidden||activeCommand||fly||
+    document.querySelector('dialog[open]')||
+    target?.closest?.('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role=slider],[role=combobox],[role=menu],#pluginWindows'))return false;
+ const max=viewerInsertPager.scrollWidth-viewerInsertPager.clientWidth;
+ if(max<1)return false;
  e.preventDefault();e.stopPropagation();
- viewerInsertPager.scrollLeft+=(e.key==='ArrowRight'?1:-1)*Math.max(48,viewerInsertPager.clientWidth*.30);
-});
+ if(!e.repeat)viewerInsertPager.scrollTo({left:direction>0?max:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ return true;
+}
 mobileStripQuery.addEventListener?.('change',()=>{stripKey='';renderViewerStrip();});
+let stripReorder=null;
+function reorderStripInsert(track,from,to){
+ const fx=track.fx,source=fx[from],target=fx[to];
+ if(!editOK()||!INSERTS[source?.type]||!target||target.unavailable||from===to)return false;
+ if(!target.type)return insertTransfer(track,from,track,to,false);
+ const positions=fx.map((slot,i)=>slot.type&&!slot.unavailable?i:-1).filter(i=>i>=0),
+  a=positions.indexOf(from),b=positions.indexOf(to);
+ if(a<0||b<0)return false;
+ const order=positions.map(i=>fx[i]);order.splice(b,0,order.splice(a,1)[0]);
+ const changed=positions.filter((i,j)=>fx[i]!==order[j]);
+ pushEditHistory({insertTransfer:changed.map(i=>insertSnapshot(track,i).insert)});
+ const moved=[];
+ for(const i of changed){
+  const key=pluginKey(track,i),win=pluginWindows.get(key);
+  if(win){stopBandAuditionIn(win.root);pluginWindows.delete(key);moved.push([win,positions[order.indexOf(fx[i])]]);}
+ }
+ for(const i of changed)fx[i]=order[positions.indexOf(i)];
+ for(const [win,i] of moved){
+  const key=pluginKey(track,i);Object.assign(win,{key,t:track,i,last:null,fit:null});
+  win.retarget(track,i);pluginWindows.set(key,win);
+ }
+ syncRouting();draw();if(moved.length)fitPluginWindows();
+ status('Moved '+insertTitle(source,INSERTS)+' to insert '+(to+1)+'.');
+ return true;
+}
+function clearStripReorder(){
+ const d=stripReorder;if(!d)return;
+ stripReorder=null;cancelAnimationFrame(d.frame);d.preview?.remove();
+ d.cell.classList.remove('strip-reorder-source');
+ d.target?.classList.remove('strip-reorder-target');
+}
+function stripReorderTarget(x,y){
+ const cell=document.elementFromPoint(x,y)?.closest('.viewer-fit-slot');
+ return cell?.parentElement===viewerInsertPager?cell:null;
+}
+function paintStripReorder(d){
+ const rack=viewerInsertPager,r=rack.getBoundingClientRect(),edge=35;
+ if(!d.cell.isConnected||viewerDock.hidden||viewMode!=='channel-strip'){clearStripReorder();return;}
+ if(d.y>=r.top&&d.y<=r.bottom&&d.x>=r.left&&d.x<=r.right){
+  const speed=d.x<r.left+edge?-8:d.x>r.right-edge?8:0;
+  if(speed)rack.scrollLeft+=speed;
+ }
+ const cell=stripReorderTarget(d.x,d.y);
+ const target=cell&&cell!==d.cell&&!d.track.fx[+cell.dataset.fitInsert]?.unavailable?cell:null;
+ if(target!==d.target){
+  d.target?.classList.remove('strip-reorder-target');
+  target?.classList.add('strip-reorder-target');
+  d.target=target;
+ }
+ d.frame=requestAnimationFrame(()=>paintStripReorder(d));
+}
+function wireStripReorder(handle,cell,track,from){
+ if(!handle)return;
+ handle.classList.add('strip-reorder-handle');
+ handle.title='Drag to reorder this plug-in';
+ handle.addEventListener('dragstart',e=>e.preventDefault());
+ handle.addEventListener('pointerdown',e=>{
+  if(e.button!==0||!e.isPrimary||e.target.closest('button,input,select,a,[role=slider]')||!editOK())return;
+  e.preventDefault();clearStripReorder();
+  stripReorder={id:e.pointerId,track,from,cell,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,frame:0,target:null,preview:null};
+  handle.setPointerCapture(e.pointerId);
+ });
+ handle.addEventListener('pointermove',e=>{
+  const d=stripReorder;
+  if(!d||d.cell!==cell||d.id!==e.pointerId)return;
+  d.x=e.clientX;d.y=e.clientY;
+  if(!d.preview){
+   if(Math.hypot(d.x-d.x0,d.y-d.y0)<5)return;
+   d.preview=E('span','insert-drag-preview');d.preview.textContent=insertTitle(track.fx[from],INSERTS);
+   d.preview.setAttribute('aria-hidden','true');document.body.append(d.preview);
+   cell.classList.add('strip-reorder-source');paintStripReorder(d);
+  }
+  d.preview.style.transform='translate3d('+limit(d.x+14,4,Math.max(4,innerWidth-174))+'px,'+limit(d.y-28,4,Math.max(4,innerHeight-31))+'px,0)';
+ });
+ const end=(e,drop)=>{
+  const d=stripReorder;if(d?.cell!==cell||d.id!==e.pointerId)return;
+  const to=drop&&d.preview?stripReorderTarget(e.clientX,e.clientY):null;
+  clearStripReorder();
+  if(to)reorderStripInsert(track,from,+to.dataset.fitInsert);
+ };
+ handle.addEventListener('pointerup',e=>end(e,true));
+ handle.addEventListener('pointercancel',e=>end(e,false));
+ handle.addEventListener('lostpointercapture',e=>end(e,false));
+}
 function renderViewerStrip(){
  if(viewerDock.hidden)return;
  if(viewMode==='mixer-console'){renderMixerConsole();return;}
@@ -4100,7 +4191,7 @@ function renderViewerStrip(){
  const priorPosition=rack.dataset.channel===String(selected.id)?rack.scrollLeft:0;
  rack.dataset.channel=String(selected.id);
 
- slots.replaceChildren();rack.replaceChildren();
+ clearStripReorder();slots.replaceChildren();rack.replaceChildren();
  const emptyInserts=[];
  for(const [i,f] of selected.fx.entries()){
   const def=INSERTS[f.type],cell=E('div','viewer-fit-slot');
@@ -4122,6 +4213,7 @@ function renderViewerStrip(){
   // renderer card. Reuse the original fasteners and bypass button.
   const chassis=pitchChrome?shell.root:body;
   chassis.classList.add('strip-insert-chassis');
+  wireStripReorder(shell.root.querySelector('.dub-strip-heading'),cell,selected,i);
   const screws=body.querySelector('.fx-hardware > .fx-screws'),bypass=shell.root.querySelector('button.fx-led');
   if(screws){screws.classList.add('strip-insert-screws');chassis.append(screws);}
   if(bypass){
@@ -6866,7 +6958,8 @@ function viewerTransportKeys(e){
 // Transport takes priority over every non-modal workspace control. Register
 // once on Window so focus changes and individual view handlers cannot steal it.
 window.addEventListener('keydown',e=>{
- if(handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleDeskArrow(e))return;
+ if(e.key==='Escape'&&stripReorder){e.preventDefault();e.stopPropagation();clearStripReorder();return;}
+ if(handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e))return;
  if(!viewerDock.hidden&&viewMode==='mixer-console')handleMixShortcuts(e);
 },true);
 

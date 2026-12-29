@@ -259,8 +259,19 @@ function dubEqPlot(q,rate,type){
  const line=(x1,y1,x2,y2,cls='')=>grid.append(svgEl('line',{x1,y1,x2,y2,class:cls}));
  const label=(x,y,value,anchor)=>{const el=svgEl('text',{x,y,'text-anchor':anchor});el.textContent=value;grid.append(el)};
  for(const db of [24,12,0,-12,-24]){const y=py(db);line(EQ_L,y,EQ_R,y,db===0?'dub-eq-zero':'');label(EQ_L-6,y+4,(db>0?'+':'')+db,'end');}
+ // Uniform vertical spacing in log-frequency space for Pro EQ.
+ // Labels describe the same frequency mapping used by the live trace and handles.
+ if(type==='peq'){
+  for(let i=0;i<=10;i++){
+   const hz=20*Math.exp(span*i/10),x=EQ_L+(EQ_R-EQ_L)*i/10;
+   line(x,EQ_TOP,x,EQ_BOT);
+   const rounded=Number((hz>=1000?hz/1000:hz).toPrecision(2));
+   label(x,189,String(rounded)+(hz>=1000?'k':''),i===0?'start':i===10?'end':'middle');
+  }
+ }else{
  for(const hz of [20,50,100,200,500,1000,2000,5000,10000,20000].filter(h=>h<=hi)){
   const x=px(hz);line(x,EQ_TOP,x,EQ_BOT);label(x,189,hz>=1000?hz/1000+'k':String(hz),hz===20000?'end':hz===20?'start':'middle');
+ }
  }
  svg.append(grid);
  const key=type+':'+rate;let model=eqCache.get(key);
@@ -761,8 +772,8 @@ function drawLimiterViews(now){
 function dynamicsDisplay(E,source,f,q,suppressIdle=false,pro=false){
  const box=E('section','fx-display fx-dynamics'),canvas=E('canvas','fx-dynamics-canvas'),legend=E('div','fx-dynamics-legend');
  const status=E('strong'),level=E('output'),reduction=E('output'),gate=f.type==='gate',oneSided=pro&&!gate;
- canvas.setAttribute('role','img');canvas.setAttribute('aria-label',gate?'Live gate input and output with threshold guide':oneSided?'Fixed live input and output peak levels with limiter ceiling line':'Live limiter waveform before and after limiting');
- if(oneSided)canvas.dataset.peakMode='fixed';
+ canvas.setAttribute('role','img');canvas.setAttribute('aria-label',gate?'Live gate input and output with threshold guide':oneSided?'Live frequency spectrum before and after limiting. The horizontal guide is the broadband peak ceiling.':'Live limiter waveform before and after limiting');
+ if(oneSided)canvas.dataset.peakMode='spectrum';
  level.setAttribute('aria-label',gate?'Gate output peak':'Limiter output peak');reduction.setAttribute('aria-label','Measured attenuation');
  const key=E('small','fx-dynamics-key');
  if(gate)key.textContent='Blue: input · Gold: output · Dashed: threshold';
@@ -812,7 +823,7 @@ function tickDynamics(){
    v.heldGR=0;v.grHoldUntil=0;
    v.input=v.output=null;
    if(effect?.readStockSignal)effect.monitorStockSignal(true);
-   else if(effect){v.input=stereoTap(curr.audio,effect.input,4096);v.output=stereoTap(curr.audio,effect.output,4096);}
+   if(effect&&(!effect.readStockSignal||v.oneSided)){v.input=stereoTap(curr.audio,effect.input,4096);v.output=stereoTap(curr.audio,effect.output,4096);}
   }
   const measured=effect?.readStockSignal?.();
   const db=v=>v==null?null:v>0?Math.max(-96,20*Math.log10(v)):-96;
@@ -855,12 +866,13 @@ function tickDynamics(){
   const d=Math.min(2,devicePixelRatio||1),w=Math.round(canvas.clientWidth*d),h=Math.round(canvas.clientHeight*d);
   if(!w||!h)continue;
   if(v.oneSided){
-   const frame={w,h,ink,pearl,left:10*d,right:w-7*d,top:11*d,bottom:h-9*d,d,ceiling:threshold,oneSided:true};
-   const key=[w,h,d,pearl,threshold,input,output].join('/');
+   const rate=curr?.audio.sampleRate??48000;
+   const frame={w,h,ink,pearl,left:11*d,right:w-11*d,top:8*d,bottom:h-15*d,d,ceiling:threshold,oneSided:true};
+   const key=[w,h,d,pearl,threshold,rate,!!effect].join('/');
    canvas.dataset.limitingNow=String((gr??0)>.05);
-   if(v.fixedPeaksKey!==key){
-    v.fixedPeaksKey=key;
-    paintFixedLimiterPeaks(canvas,frame,input,output);
+   if(v.fixedSpectrumKey!==key||effect&&now-(v.lastSpectrumDraw??-Infinity)>=40){
+    v.fixedSpectrumKey=key;v.lastSpectrumDraw=now;
+    paintFixedLimiterSpectrum(v,frame,rate);
    }
    continue;
   }
@@ -885,21 +897,49 @@ function tickDynamics(){
 
 // Smooth peak envelopes and translucent measured reduction, styled like the cutoff display.
 // Values come from paired signed samples; interpolation for display stays inside each measured pair.
-function paintFixedLimiterPeaks(canvas,frame,input,output){
- const {w,h,ink,left,right,top,bottom,d}=frame;
+function paintFixedLimiterSpectrum(view,frame,rate){
+ const {canvas}=view,{w,h,ink,left,right,top,bottom,d}=frame;
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const c=canvas.getContext('2d');
  c.clearRect(0,0,w,h);
  if(right<=left||bottom<=top)return;
- paintCutoffChartGrid(c,left,right,top,bottom,[],[],ink);
- for(const [db,color,dashed] of [[input,ink.before,true],[output,ink.after,false]]){
-  if(!Number.isFinite(db)||db<=-60)continue;
-  const y=bottom-limiterHeight(10**(db/20),bottom-top);
-  c.save();
-  c.strokeStyle=color;c.lineWidth=(dashed?1:1.65)*d;c.globalAlpha=dashed?.56:1;
-  c.setLineDash(dashed?[4*d,3*d]:[]);
-  c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.restore();
+ const hi=Math.min(20000,rate*.49),span=Math.log(hi/20),map=hz=>left+(right-left)*Math.log(hz/20)/span;
+ const marks=[20,100,1000,10000,20000].filter(hz=>hz<=hi);
+ paintCutoffChartGrid(c,left,right,top,bottom,[50,200,500,2000,5000].filter(hz=>hz<=hi).map(map),marks.map(map),ink);
+ c.font=(9*d)+'px system-ui';c.fillStyle=ink.axis;
+ for(const [i,hz] of marks.entries()){
+  c.textAlign=i===0?'left':i===marks.length-1?'right':'center';
+  c.fillText(hz>=1000?hz/1000+'k':String(hz),map(hz),bottom+11*d);
  }
+ const spanY=bottom-top,count=Math.max(2,Math.min(220,Math.round((right-left)/d)));
+ const scratch=view.spectrumScratch??=(Array.from({length:2},()=>new Float32Array(2048)));
+ const draw=(tap,dashed)=>{
+  if(!tap)return 0;
+  const [a,b]=scratch;tap.meters[0].getFloatFrequencyData(a);tap.meters[1].getFloatFrequencyData(b);
+  const step=rate/(2*a.length),path=new Path2D();
+  const at=i=>Math.max(-60,a[i],b[i]);
+  let seen=0;
+  for(let i=0;i<count;i++){
+   const u=i/(count-1),x=left+(right-left)*u,bin=20*Math.exp(span*u)/step,lo=Math.floor(bin),frac=bin-lo;
+   let db=at(lo)+(at(lo+1)-at(lo))*frac;
+   const next=20*Math.exp(span*(u+.5/(count-1)))/step;
+   for(let p=Math.ceil(20*Math.exp(span*(u-.5/(count-1)))/step);p<=next;p++)db=Math.max(db,at(p));
+   if(db>-60)seen++;
+   const y=bottom-limiterHeight(10**(db/20),spanY);
+   if(i)path.lineTo(x,y);else path.moveTo(x,y);
+  }
+  if(!seen)return 0;
+  c.save();
+  if(!dashed){
+   const fill=new Path2D(path);fill.lineTo(right,bottom);fill.lineTo(left,bottom);fill.closePath();
+   c.fillStyle=ink.fill;c.fill(fill);
+  }
+  c.strokeStyle=dashed?ink.before:ink.after;c.lineWidth=(dashed?1.3:1.65)*d;
+  c.setLineDash(dashed?[4*d,3*d]:[]);c.stroke(path);c.restore();
+  return seen;
+ };
+ const after=draw(view.output,false),before=draw(view.input,true);
+ canvas.dataset.spectrumPoints=String(Math.min(before,after));
  paintLimiterCeiling(c,frame,false);
 }
 function paintLimiterGrid(c,ink,left,right,top,bottom,d){

@@ -9,3 +9,8 @@
 #viewerStripEffects .viewer-plugin>.plugin-window-tools{grid-row:2}
 #viewerStripEffects .viewer-fit-empty{display:grid;place-items:stretch;align-self:stretch}
 #viewerStripEffects .viewer-fit-empty>.viewer-fit-open{margin:0;height:100%;min-height:40px}
+
+#viewerStripEffects .strip-reorder-handle{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+#viewerStripEffects .strip-reorder-source{opacity:.68}
+#viewerStripEffects .strip-reorder-source .strip-reorder-handle{cursor:grabbing}
+#viewerStripEffects .strip-reorder-target{outline:2px solid #4fd6e8;outline-offset:-2px}
