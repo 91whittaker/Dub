@@ -3043,7 +3043,7 @@ function restoreDeskCordStack(){
  deskWeaveChanged=false;
  for(const e of [...committedDeskCords.values()].sort((a,b)=>(a.restStack??0)-(b.restStack??0)))deskSvg.append(e.group);
 }
-let deskCordLayout=0,deskCordSignature='';
+let deskCordLayout=0,deskCordSignature='',deskSelectedCableId=null;
 function invalidateDeskCordLayout(){deskCordLayout++;drawDeskCords();}
 function drawDeskCords(){
  if(consoleCordFrame)return;
@@ -3073,13 +3073,13 @@ function drawDeskCords(){
    retained.add(id);
    let entry=committedDeskCords.get(id);
    if(!entry){
-    const group=document.createElementNS(deskSvg.namespaceURI,'g');group.dataset.wire=isSend?'send':'out';
+    const group=document.createElementNS(deskSvg.namespaceURI,'g');group.dataset.wire=isSend?'send':'out';group.dataset.routeId=id;
     const paths=[[color,4,'1',0],['#fff',1,'.55',-1]].map(([stroke,w,opacity,shift])=>{
      const el=document.createElementNS(deskSvg.namespaceURI,'path');
      el.setAttribute('stroke',stroke);el.setAttribute('stroke-width',w);
      el.setAttribute('opacity',opacity);el.setAttribute('transform','translate(0 '+shift+')');group.append(el);return el;
     });
-    entry={group,paths,path:'',color,motion:deskCordPersonality(id)};committedDeskCords.set(id,entry);deskSvg.append(group);
+    entry={id,group,paths,path:'',color,motion:deskCordPersonality(id)};committedDeskCords.set(id,entry);deskSvg.append(group);
    }
    entry.restStack=restStack++;
    const a=midpoint(from),b=midpoint(to),next=deskCordD(a,b);
@@ -3090,7 +3090,7 @@ function drawDeskCords(){
    }
    if(entry.color!==color){entry.color=color;entry.paths[0].setAttribute('stroke',color);}
   }
-  for(const [id,entry] of committedDeskCords)if(!retained.has(id)){entry.group.remove();committedDeskCords.delete(id);deskSwaying.delete(entry);if(deskCableGrab){deskCableGrab.members=deskCableGrab.members.filter(h=>h.entry!==entry);if(!deskCableGrab.members.length)deskCableGrab=null;}}
+  for(const [id,entry] of committedDeskCords)if(!retained.has(id)){entry.group.remove();committedDeskCords.delete(id);if(deskSelectedCableId===id)deskSelectedCableId=null;deskSwaying.delete(entry);if(deskCableGrab){deskCableGrab.members=deskCableGrab.members.filter(h=>h.entry!==entry);if(!deskCableGrab.members.length)deskCableGrab=null;}}
   indexDeskCordGeometry();
   deskSvg.dataset.wireCount=String(committedDeskCords.size);
  });
@@ -3158,12 +3158,12 @@ function beginDeskCableGrab(x,y,type,id,target){
    best=d;held={entry:e,initialX:e.x,initialY:e.y,
     wx:Math.max(.17,a[2]+(b[2]-a[2])*u),wy:Math.max(.17,a[3]+(b[3]-a[3])*u)};
   }
-  if(held)members.push(held);
+  if(held)members.push({...held,distance:best});
  }
  if(members.length){
   finishDeskCableGrab();
   for(const {entry} of members){deskSwaying.delete(entry);entry.vx=entry.vy=0;entry.releaseRippleUntil=0;}
-  deskCableGrab={members,type,id,startX:px,startY:py,x,y,time:performance.now(),dirty:false};
+  deskCableGrab={members,type,id,startX:px,startY:py,screenX:x,screenY:y,x,y,time:performance.now(),dirty:false,selectable:!target?.closest?.('button,input,select,textarea,a,[role=slider]')};
  }
 }
 function moveDeskCableGrab(x,y,type,id){
@@ -3321,6 +3321,44 @@ function captureDeskSweep(x,y,type,id){
  deskSweepPending={a:deskSweepPending?.a??last,b:next};
  if(!deskSwayFrame)deskSwayFrame=requestAnimationFrame(animateDeskSway);
 }
+function selectDeskCable(id){
+ committedDeskCords.get(deskSelectedCableId)?.group.removeAttribute('data-selected');
+ deskSelectedCableId=id;
+ committedDeskCords.get(id)?.group.setAttribute('data-selected','true');
+}
+function selectDeskCableTap(x,y,type,id){
+ const g=deskCableGrab;
+ if(!g?.selectable||g.id!==id||g.type!==type||Math.hypot(x-g.screenX,y-g.screenY)>6)return;
+ const nearest=g.members.reduce((a,b)=>!a||b.distance<a.distance?b:a,null);
+ if(!nearest||nearest.distance>(type==='touch'?15:8)**2)return;
+ const next=nearest.entry.id;
+ selectDeskCable(deskSelectedCableId===next?null:next);
+ if(deskSelectedCableId)deskScroll.focus({preventScroll:true});
+}
+function deskOutletConnection(source,index){
+ const id=index===null?source.output||'main':source.sends?.[index]?.target;
+ if(!id||id==='none')return null;
+ const destination=routingData().find(t=>String(t.id)===String(id));
+ return destination?{source,index,destination}:null;
+}
+function deskSelectedConnection(){
+ if(!deskSelectedCableId)return null;
+ for(const {t,patch,sendButtons} of consoleControls.values()){
+  if(patch&&deskSelectedCableId===t.id+':out')return deskOutletConnection(t,null);
+  for(let i=0;i<(sendButtons?.length??0);i++)if(deskSelectedCableId===t.id+':send:'+i)return deskOutletConnection(t,i);
+ }
+ return null;
+}
+function handleDeskCableKey(e){
+ if(!deskSelectedCableId||!['Delete','Backspace','Escape'].includes(e.key)||e.defaultPrevented||e.isComposing||
+    e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!deskArrowAvailable()||
+    e.target?.closest?.('input,textarea,select,[contenteditable],[role=slider],.plugin-window'))return false;
+ e.preventDefault();e.stopPropagation();
+ const selected=deskSelectedConnection();
+ selectDeskCable(null);
+ if(e.key!=='Escape'&&selected)unplugDeskEnd(selected,selected.destination);
+ return true;
+}
 deskScroll.addEventListener('pointerdown',e=>{
  if((e.pointerType==='mouse'||e.pointerType==='pen')&&e.isPrimary&&e.button===0){
   deskCableClickUntil=0;beginDeskCableGrab(e.clientX,e.clientY,e.pointerType,e.pointerId,e.target);
@@ -3337,6 +3375,7 @@ deskScroll.addEventListener('pointermove',e=>{
  }
 },{passive:true});
 for(const type of ['pointerup','pointercancel','lostpointercapture','pointerleave'])deskScroll.addEventListener(type,e=>{
+ if(type==='pointerup')selectDeskCableTap(e.clientX,e.clientY,e.pointerType,e.pointerId);
  if(type!=='pointerleave')finishDeskCableGrab(e.pointerType,e.pointerId);
  deskSweepPrevious=null;
 },{passive:true});
@@ -3350,7 +3389,7 @@ deskScroll.addEventListener('click',e=>{
  if(viewMode!=='mixer-console'||!e.detail||e.defaultPrevented||!t||
     t.closest('.console-strip,button,input,select,textarea,a,svg,[role=slider],[data-desk-color-popover],#consoleTransport'))return;
  if(t!==deskScroll&&t!==consoleBank&&!deskChassis.contains(t))return;
- clearDeskSelection();
+ selectDeskCable(null);clearDeskSelection();
 });
 function clearDeskSelection(){
  timelineTrackSelection=new Set();setSelection([]);paintSelection();
@@ -3374,7 +3413,11 @@ for(const type of ['touchstart','touchmove'])deskScroll.addEventListener(type,e=
  captureDeskSweep(t.clientX,t.clientY,'touch',t.identifier);
 },{passive:false});
 for(const type of ['touchend','touchcancel'])deskScroll.addEventListener(type,e=>{
- if(!e.touches.length)finishDeskCableGrab('touch');
+ if(!e.touches.length){
+  const t=e.changedTouches[0];
+  if(type==='touchend'&&t)selectDeskCableTap(t.clientX,t.clientY,'touch',t.identifier);
+  finishDeskCableGrab('touch');
+ }
  deskSweepPrevious=null;
 },{passive:true});
 let deskScrollMovedAt=-Infinity,deskMeterPaintAt=-Infinity;
@@ -3516,13 +3559,16 @@ function wireConsolePatch(plug,t,index=null){
  let held=null,swallow=false;
  plug.addEventListener('pointerdown',e=>{
   if(e.button!==0||!e.isPrimary)return;
-  swallow=false;held={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false,slop:e.pointerType==='touch'?4:7};
+  swallow=false;held={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false,slop:e.pointerType==='touch'?4:7,
+    existing:index===null?deskOutletConnection(t,index):null};
   plug.setPointerCapture(e.pointerId);
  });
  plug.addEventListener('pointermove',e=>{
   if(held?.id!==e.pointerId)return;
   if(!held.drag&&Math.hypot(e.clientX-held.x,e.clientY-held.y)>=held.slop){
-   held.drag=true;consolePatchSource=t;consolePatchIndex=index;paintConsolePatch();
+   held.drag=true;consolePatchSource=t;consolePatchIndex=index;
+   if(held.existing){held.svg=committedDeskCords.get(t.id+(index===null?':out':':send:'+index))?.group;if(held.svg)held.svg.style.visibility='hidden';}
+   paintConsolePatch();
   }
   if(held.drag){
    const points=e.getCoalescedEvents?.(),p=points?.at(-1)??e;
@@ -3533,10 +3579,16 @@ function wireConsolePatch(plug,t,index=null){
   if(held?.id!==e.pointerId)return;
   if(held.drag){
    const lastPoint=consoleDragPoint;
+   if(held.svg)held.svg.style.visibility='';
    swallow=true;consoleDragPoint=null;drawMovingDeskCord();
    const point=(e.clientX||e.clientY||!lastPoint)?{x:e.clientX,y:e.clientY}:lastPoint;
    const destination=commit?locateConsoleDrop(point.x,point.y,e.pointerType):null;
    if(destination==null||!patchArmedConsoleInput(t,destination,index)){
+    const hit=commit?document.elementFromPoint(point.x,point.y):null;
+    const loose=destination==null&&hit&&deskScroll.contains(hit)&&
+     !hit.closest('button,input,select,textarea,a,[role=slider],[data-console-input],[data-console-input-label],#consoleTransport');
+    const end=held.existing;
+    if(loose&&end&&Math.hypot(point.x-held.x,point.y-held.y)>=18)unplugDeskEnd(end,end.destination);
     consolePatchSource=null;consolePatchIndex=null;paintConsolePatch();
    }
   }
@@ -3601,7 +3653,10 @@ function wireDeskInputUnplug(plug,destination){
   if(e.button!==0||!e.isPrimary)return;
   swallow=false;
   if(consolePatchSource||!editOK())return;
-  const connections=deskInputConnections(destination);
+  let connections=deskInputConnections(destination);
+  if(destination.id==='main'&&connections.length>1)return;
+  const selected=connections.find(c=>c.id===deskSelectedCableId);
+  if(selected)connections=[selected];
   if(!connections.length)return;
   held={id:e.pointerId,x:e.clientX,y:e.clientY,connections,drag:false};
   plug.setPointerCapture(e.pointerId);
@@ -4376,6 +4431,7 @@ function linkDubViewer(){
 }
 function pauseViewer(){} // a passive visualizer, never an independent transport
 function hideViewer(){
+ selectDeskCable(null);
  stopBandAuditionIn(viewerDock);stripKey='';$('viewerStripEffects').replaceChildren();
  viewerFrame.hidden=true;viewerApi()?.detach();viewerLinked=false;viewerSyncKey='';viewerDock.hidden=true;syncViewerWorkspace();orbit.hide();$('dubViewBtn').setAttribute('aria-expanded','false');
  requestAnimationFrame(frame=>{if(viewerDock.hidden){paintMetroMotion(frame);if(running||metroPractice!==null)paintTransport(frame);if(viewerOverviewPending)queueMasterOverview();paint();}});
@@ -6959,7 +7015,7 @@ function viewerTransportKeys(e){
 // once on Window so focus changes and individual view handlers cannot steal it.
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&stripReorder){e.preventDefault();e.stopPropagation();clearStripReorder();return;}
- if(handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e))return;
+ if(handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e))return;
  if(!viewerDock.hidden&&viewMode==='mixer-console')handleMixShortcuts(e);
 },true);
 

@@ -1505,3 +1505,5 @@
  color:#52616b;
  text-shadow:0 -1px 0 #23334252,0 1px 0 #fffd;
 }
+
+.desk-cords g[data-selected=true] path:first-child{stroke-width:6;filter:drop-shadow(0 0 2px #baeaff)}
