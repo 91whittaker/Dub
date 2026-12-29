@@ -1455,28 +1455,48 @@ function stepEditCursor(direction){
  revealEditCursorIfNeeded(setEditCursor(beatAt(next)));
 }
 let clipEdgeSelection=null;
+function selectNextWholeClip(direction){
+ const previous=clipEdgeSelection;
+ const selected=previous?.tracks.filter(t=>tracks.includes(t))??tracks.filter(t=>stripIsSelected(t.id));
+ if(!selected.length){status('Select an audio track to select clips.');return;}
+ const entries=selected.flatMap(t=>t.clips.map(c=>({t,c}))).sort((a,b)=>a.c.at-b.c.at);
+ const run=previous??{tracks:selected,anchor:editCursor??audiblePosition(),direction,clips:[]};
+ const last=run.clips.at(-1);
+ if(last&&direction!==run.direction){
+  run.clips.pop();
+ }else{
+  let next;
+  if(last){
+   const i=entries.findIndex(({c})=>c===last);
+   if(i>=0)next=entries[i+direction]?.c;
+  }else{
+   run.direction=direction;
+   const epsilon=1e-7,ordered=direction>0?entries:[...entries].reverse();
+   next=ordered.find(({c})=>direction>0?c.at+clipTime(c)>run.anchor+epsilon:c.at<run.anchor-epsilon)?.c;
+  }
+  if(!next){status('No '+(direction<0?'earlier':'later')+' clip.');return;}
+  run.clips.push(next);
+ }
+ const edge=run.clips.at(-1),to=edge?(run.direction>0?edge.at+clipTime(edge):edge.at):run.anchor;
+ revealEditCursorIfNeeded(setEditCursor(to,false,false));
+ timelineTrackSelection=null;if(!selected.some(t=>t.id===active))active=selected[0].id;
+ stripOverride=null;setSelection(run.clips.map(clipId));clipEdgeSelection=run;paintSelection();
+ const n=run.clips.length;status(n?n+' '+(n===1?'clip':'clips')+' selected':'Clip selection cleared');
+}
 function jumpToClipEdge(direction,extend=false){
- const selected=extend&&clipEdgeSelection?clipEdgeSelection.tracks.filter(t=>tracks.includes(t)):tracks.filter(t=>stripIsSelected(t.id));
- if(!selected.length||(!extend&&selected.length!==1)){status('Select '+(extend?'an audio track':'one track')+' to use clip edges.');return;}
- const from=editCursor??audiblePosition(),clips=selected.flatMap(t=>t.clips);
- const run=extend?(clipEdgeSelection??{tracks:selected,anchor:from}):null;
+ if(extend){selectNextWholeClip(direction);return;}
+ const selected=tracks.filter(t=>stripIsSelected(t.id));
+ if(selected.length!==1){status('Select one track to use clip edges.');return;}
+ const from=editCursor??audiblePosition();
  let next=direction<0?-Infinity:Infinity;
  const consider=edge=>{
   if(direction<0&&edge<from-1e-7)next=Math.max(next,edge);
   if(direction>0&&edge>from+1e-7)next=Math.min(next,edge);
  };
- for(const c of clips){consider(c.at);consider(c.at+clipTime(c));}
- // When reversing, stop at the original cursor even if it was between edges.
- if(run)consider(run.anchor);
+ for(const c of selected[0].clips){consider(c.at);consider(c.at+clipTime(c));}
  if(!Number.isFinite(next)){status('No '+(direction<0?'earlier':'later')+' clip edge.');return;}
  revealEditCursorIfNeeded(setEditCursor(next,false,false));
- if(run){
-  const lo=Math.min(next,run.anchor),hi=Math.max(next,run.anchor);
-  const hits=hi-lo>1e-7?clips.filter(c=>c.at<hi-1e-7&&c.at+clipTime(c)>lo+1e-7):[];
-  timelineTrackSelection=null;if(!selected.some(t=>t.id===active))active=selected[0].id;stripOverride=null;setSelection(hits.map(clipId));clipEdgeSelection=run;
-  paintSelection();
-  status(hits.length?hits.length+' '+(hits.length===1?'clip':'clips')+' selected':'Clip selection cleared');
- }else status('Clip edge · edit cursor at '+clockTime(next,3));
+ status('Clip edge · edit cursor at '+clockTime(next,3));
 }
 function alignEditAndPlay(at){
  const here=setEditCursor(at,false);stopTouchCoast();loc(here);scheduleLocalRecovery();
