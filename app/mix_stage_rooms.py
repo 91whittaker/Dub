@@ -20,6 +20,8 @@ MAX_ROOMS = 4
 ORIGIN_DEFAULT = "https://dub-mo3f.onrender.com"
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{24}$")
 SAFE_KEY = re.compile(r"^[A-Za-z0-9_-]{43}$")
+CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+SAFE_CODE = re.compile(r"^[" + CODE_ALPHABET + r"]{5}$")
 
 class Host(BaseModel):
     key: str = Field(max_length=128)
@@ -31,12 +33,24 @@ class Join(BaseModel):
 class Room:
     engineer: str
     artist: str
+    code: str
     expires: float
     sessions: dict[str, str] = field(default_factory=dict)
     sockets: dict[str, Any] = field(default_factory=dict)
 
 def mount_rooms(app: FastAPI) -> None:
     rooms: dict[str, Room] = {}
+    code_quota: dict[str, tuple[int,int]] = {}
+    def allow_code_attempt(req: Request) -> bool:
+        minute=int(time.monotonic()//60)
+        for k,(m,n) in list(code_quota.items()):
+            if m!=minute: del code_quota[k]
+        client=req.client.host if req.client else "unknown"
+        _,total=code_quota.get("*",(minute,0))
+        _,count=code_quota.get(client,(minute,0))
+        if total>=24 or count>=5: return False
+        code_quota["*"]=(minute,total+1);code_quota[client]=(minute,count+1)
+        return True
     def origin() -> str:
         return os.environ.get("DUB_ROOM_ORIGIN", ORIGIN_DEFAULT).rstrip("/")
     def owner_key() -> str:
@@ -75,16 +89,27 @@ def mount_rooms(app: FastAPI) -> None:
             if r.expires<=now: del rooms[id]
         if len(rooms)>=MAX_ROOMS: raise HTTPException(429,"The test room limit is reached.")
         id=secrets.token_urlsafe(18);engineer=secrets.token_urlsafe(32);artist=secrets.token_urlsafe(32)
-        rooms[id]=Room(secrets.token_urlsafe(32),artist,now+TTL,{"engineer":engineer})
-        out=json({"role":"engineer","artistLink":origin()+"/mix-stage/#dub-room="+id+"."+artist,"validForSeconds":TTL},201)
+        while True:
+            code="".join(secrets.choice(CODE_ALPHABET) for _ in range(5))
+            if all(r.code!=code for r in rooms.values()): break
+        rooms[id]=Room(secrets.token_urlsafe(32),artist,code,now+TTL,{"engineer":engineer})
+        out=json({"role":"engineer","artistLink":origin()+"/mix-stage/#dub-room="+code,"artistCode":code,"validForSeconds":TTL},201)
         set_seat(out,id,engineer);return out
 
     @app.post(P + "/join", include_in_schema=False)
     async def join(req: Request, value: Join):
         require_origin(req)
         id,dot,token=value.token.partition(".")
-        r=rooms.get(id) if SAFE_ID.fullmatch(id) else None
-        if not dot or not SAFE_KEY.fullmatch(token) or not r or r.expires<=time.monotonic() or not secrets.compare_digest(token,r.artist):
+        manual=value.token.strip().upper()
+        if not dot and SAFE_CODE.fullmatch(manual):
+            if not allow_code_attempt(req):raise HTTPException(429,"Too many code attempts. Wait a minute before retrying.")
+            match=next(((key,room) for key,room in rooms.items() if room.code==manual),None)
+            id,r=match if match else ("",None)
+            valid=r is not None
+        else:
+            r=rooms.get(id) if SAFE_ID.fullmatch(id) else None
+            valid=bool(dot and SAFE_KEY.fullmatch(token) and r and secrets.compare_digest(token,r.artist))
+        if not valid or not r or r.expires<=time.monotonic():
             raise HTTPException(403,"Room invite is invalid or expired.")
         previous=resolve(req.cookies.get(COOKIE))
         if "artist" in r.sessions:

@@ -27,6 +27,8 @@ class TestStockRooms(unittest.TestCase):
         self.assertIn("Secure",res.headers["set-cookie"])
         u=urlsplit(res.json()["artistLink"])
         self.assertEqual(u.netloc,"dub-mo3f.onrender.com")
+        self.assertEqual(u.fragment,"dub-room="+res.json()["artistCode"])
+        self.artist_code=res.json().get("artistCode")
         token=u.fragment.split("=",1)[1]
         return token
     def join(self,token):
@@ -64,6 +66,17 @@ class TestStockRooms(unittest.TestCase):
             with self.ws(self.guest) as g:
                 self.assertTrue(g.receive_json()["peer"])
                 self.assertTrue(h.receive_json()["present"])
+    def test_short_code_and_guess_limit(self):
+        self.create()
+        self.assertRegex(self.artist_code,r"^[2-9A-HJ-NP-Z]{5}$")
+        wrong=("ZZZZZ" if self.artist_code!="ZZZZZ" else "YYYYY")
+        for _ in range(5):
+            self.assertEqual(self.join(wrong).status_code,403)
+        self.assertEqual(self.join(self.artist_code).status_code,429)
+    def test_short_code_can_join(self):
+        self.create()
+        self.assertEqual(self.join(self.artist_code.lower()).status_code,200)
+
     def test_anonymous_voice_rejected(self):
         with self.assertRaises(WebSocketDisconnect):
             with self.guest.websocket_connect(P+"/voice",headers=GOOD):pass

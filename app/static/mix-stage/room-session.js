@@ -1,7 +1,9 @@
 const ROOT='/mix-stage/api/room',HASH='#dub-room=';
 function tokenFromLink(value){
+ const code=value.trim().toUpperCase();
+ if(/^[2-9A-HJ-NP-Z]{5}$/.test(code))return code;
  const u=new URL(value,location.href);
- if(u.origin!==location.origin||u.pathname!=='/mix-stage/'||!/^#dub-room=[\w-]{24}\.[\w-]{43}$/.test(u.hash))throw Error('Use a Mix Stage invite from the engineer.');
+ if(u.origin!==location.origin||u.pathname!=='/mix-stage/'||!/^#dub-room=(?:[\w-]{24}\.[\w-]{43}|[2-9A-HJ-NP-Z]{5})$/i.test(u.hash))throw Error('Use a Mix Stage invite from the engineer.');
  return u.hash.slice(HASH.length);
 }
 const api=async (name,body)=>{
@@ -18,8 +20,8 @@ export async function installRoomSession(getArmedMic){
  const q=s=>dlg.querySelector(s),status=q('[role=status]'), form=q('form'),input=q('input'),copy=q('[data-copy]'),v=q('[data-voice]'),mic=q('[data-mic]'),listen=q('[data-listen]');
  let artistLink='';
  function visible(m){mode=m;form.hidden=m==='Voice';v.hidden=m!=='Voice';copy.hidden=true;input.readOnly=false;
-  input.value='';input.type=m==='Host Session'?'password':'url';input.autocomplete='off';input.maxLength=240;
-  q('label span').textContent=m==='Host Session'?'Host access key':'Artist session link';q('[type=submit]').textContent=m;
+  input.value='';input.type=m==='Host Session'?'password':'text';input.autocomplete='off';input.maxLength=240;
+  q('label span').textContent=m==='Host Session'?'Host access key':'Artist invite link or five-character code';q('[type=submit]').textContent=m;
   status.textContent=m==='Voice'?(peer?'Other side connected':role+' · join voice when ready'):'Save any open take before switching rooms.';
   if(!dlg.open)dlg.showModal();}
  function add(name){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>visible(name);menu.append(b);}
@@ -35,7 +37,7 @@ export async function installRoomSession(getArmedMic){
   try{
    if(mode==='Host Session'){
     const data=await api('host',{key:input.value});input.value='';artistLink=data.artistLink;
-    leave();role=data.role;vb.hidden=false;visible('Voice');copy.hidden=false;status.textContent='Room hosted. Copy the artist link, then join voice.';
+    leave();role=data.role;vb.hidden=false;visible('Voice');copy.hidden=false;status.textContent=data.artistCode?'Room code: '+data.artistCode+' · copy the artist link, then join voice.':'Room hosted. Copy the artist link, then join voice.';
    }else{
     const data=await api('join',{token:tokenFromLink(input.value)});
     leave();role=data.role;vb.hidden=false;visible('Voice');status.textContent='Joined as artist. Arm your recording track in Dub when ready.';
