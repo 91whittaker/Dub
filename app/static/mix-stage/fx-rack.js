@@ -149,10 +149,14 @@ function readout(type,q,bpm){
 const scopes=new Set(),histories=new WeakMap(),buffer=new Float32Array(4096);
 const waveL=new Float32Array(4096),waveR=new Float32Array(4096),inL=new Float32Array(4096),inR=new Float32Array(4096);
 let scopeFrame=0,lastScopeTick=0;
-function stereoTap(audio,node,size=1024){
+function stereoTap(audio,node,size=1024,matchSpeakerChannels=false){
  const split=audio.createChannelSplitter(2),meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=size;split.connect(a,i);return a});
- node.connect(split);
- return {meters,remove(){try{node.disconnect(split)}catch{}split.disconnect();for(const m of meters)m.disconnect()}};
+ const up=matchSpeakerChannels?audio.createGain():null;
+ // Match the phase history's speaker-channel measurement. Without this, a
+ // mono insert is read as left-only by ChannelSplitter and correlation is undefined.
+ if(up){up.channelCount=2;up.channelCountMode='explicit';up.channelInterpretation='speakers';up.connect(split);}
+ node.connect(up||split);
+ return {meters,remove(){try{node.disconnect(up||split)}catch{}up?.disconnect();split.disconnect();for(const m of meters)m.disconnect()}};
 }
 function peakDb(meters,floor=-72){
  let peak=0;for(const m of meters){m.getFloatTimeDomainData(buffer);for(const x of buffer)peak=Math.max(peak,Math.abs(x))}
@@ -387,7 +391,7 @@ function tickStereoImages(now){
  if(now-lastImagePaint<40)return;lastImagePaint=now;
  for(const view of imageViews){
   const current=view.getSource(),rest=current?.effect??null;
-  if(view.effect!==rest){view.tap?.remove();view.effect=rest;view.tap=current?stereoTap(current.audio,current.effect.output):null;view.trails.length=0;}
+  if(view.effect!==rest){view.tap?.remove();view.effect=rest;view.tap=current?stereoTap(current.audio,current.effect.output,1024,true):null;view.trails.length=0;}
   let m={correlation:null,sideDb:null,mono:false};
   if(view.tap){
    view.tap.meters.forEach((meter,i)=>meter.getFloatTimeDomainData(imageInputs[i]));
@@ -401,6 +405,8 @@ function tickStereoImages(now){
   const side=m.sideDb===null?'—':m.mono?'Mono':m.sideDb===Infinity?'Side only':m.sideDb.toFixed(1)+' dB';
   if(view.phase.textContent!==phase)view.phase.textContent=phase;
   if(view.side.textContent!==side)view.side.textContent=side;
+  view.side.title=m.mono?'The signal has no left/right difference for Width to boost.':'Measured side level relative to mid.';
+  view.side.dataset.signal=m.mono?'mono':m.sideDb===null?'idle':'stereo';
   view.phase.dataset.polarity=m.correlation===null?'idle':m.correlation<0?'negative':m.correlation<.15?'near-zero':'positive';
   view.canvas.dataset.correlation=m.correlation===null?'':String(m.correlation);
   view.canvas.dataset.sideDb=m.sideDb===null?'':String(m.sideDb);
