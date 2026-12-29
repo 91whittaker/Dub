@@ -6664,7 +6664,14 @@ function handleMixShortcuts(e){
  if(target?.closest?.(protectedTransportInput+', .plugin-window')||target?.ownerDocument?.querySelector('dialog[open]'))return false;
  e.preventDefault();e.stopPropagation();
  if(e.repeat)return true;
- if(key==='r'){void startTake();return true;}
+ if(key==='r'){
+  const ids=timelineTrackSelection??(groupSelection.size?new Set(selectedClips().map(({t})=>String(t.id))):null);
+  if(ids&&ids.size!==1)return true;
+  const id=ids?[...ids][0]:String(stripOverride?.id??active);
+  const selected=tracks.find(t=>String(t.id)===id);
+  if(selected&&selected.format!=='midi'&&!selected.arm&&editOK())toggleTrackRecordArm(selected);
+  return true;
+ }
  const k=key==='m'?'mute':'solo';
  const ids=timelineTrackSelection??(groupSelection.size?new Set(selectedClips().map(({t})=>String(t.id))):null);
  if(ids?.size){
