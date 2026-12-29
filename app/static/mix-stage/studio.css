@@ -931,3 +931,45 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
   overflow-wrap: anywhere;
  }
 }
+
+/* Phone Stage: place tempo controls below the clock, not beside its text. */
+@media (max-width: 540px) {
+ .top .glass-transport {
+  grid-template-columns: minmax(0, 1fr) minmax(167px, 1.22fr);
+  grid-template-areas: "read transport" "sync output";
+  align-items: center;
+ }
+ .top .glass-transport .transport-readout {
+  padding-inline: 5px;
+  overflow: hidden;
+ }
+ .top .glass-transport #clock {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+ }
+ .top .glass-transport .group { justify-content: end; gap: 3px }
+ .top .glass-transport .transport-key { min-width: 29px; width: clamp(29px, 9vw, 39px) }
+ .top .glass-transport .glass-sync { min-inline-size: 0 }
+ .top .glass-transport .glass-sync select { max-width: 100%; min-width: 0 }
+ .top .glass-transport .glass-sync #bpm { width: 100%; min-width: 0 }
+ .studio .mic-help:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 4px;
+  max-block-size: 35dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+ }
+ .studio .mic-help :is(strong, span) { white-space: normal; overflow-wrap: anywhere }
+ .studio .mic-help div { flex-wrap: wrap }
+}
+
+/* Preserve the desktop controls and keep long PRE/time text inside its tablet rail. */
+@media (min-width: 761px) and (max-width: 1060px) {
+ .top .glass-transport .transport-readout { min-inline-size: 0; padding-inline: 5px }
+ .top .glass-transport #clock { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.15 }
+}
