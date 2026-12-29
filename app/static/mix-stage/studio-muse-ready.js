@@ -2570,7 +2570,8 @@ function requestLatestRecovery(){
  needProjectLeave(next,'Recovering the last saved session replaces the one on screen.');
 }
 let recoveryDraftId=localDraftId(),recoveryStamp=null,recoveryTimer=0,recoveryWrite=null,recoveryEpoch=0,recoveryWarned=false,recoveryRepairNotice='';
-let durableRecoveryMedia=new WeakSet();
+let durableRecoveryMedia=new WeakSet(),durableRecoveryHadClips=false;
+const pendingQuickCuts=new Set();
 const recoveryMediaOf=snapshot=>new WeakSet(snapshot.flatMap(t=>t.clips.filter(c=>!c.buffer.midiNotesOnly).map(c=>c.buffer)));
 function hasPendingRecoveryMedia(){return tracks.some(t=>t.clips.some(c=>!c.buffer.midiNotesOnly&&!durableRecoveryMedia.has(c.buffer)));}
 const sessionJournal=createSessionRecoveryLog(),sessionLogDialog=$('sessionRecoveryLog');
@@ -2654,6 +2655,7 @@ initializeSessionJournal(null);
 function recoveryUi(text){const node=$('recoveryState'),message=text??recoveryRepairNotice;node.hidden=!message;node.textContent=message;}
 function resetRecoveryWorkspace(row=null,{durable=!!row}={}){
  durableRecoveryMedia=durable?recoveryMediaOf(tracks):new WeakSet();
+ durableRecoveryHadClips=durable&&tracks.some(t=>t.clips.length);
  recoveryEpoch++;clearTimeout(recoveryTimer);recoveryWarned=false;recoveryRepairNotice='';
  recoveryDraftId=row?.draft?row.id:resetLocalDraftId();recoveryStamp=row?.draft?projectStamp():null;
  initializeSessionJournal(row??currentProject);
@@ -2664,23 +2666,23 @@ function scheduleLocalRecovery(ms=450){
  if(activePrecisionDismiss){precisionRecoveryPending=true;return;}
  clearTimeout(recoveryTimer);recoveryTimer=setTimeout(()=>{recoveryTimer=0;void saveLocalRecovery();},ms);
 }
-async function saveLocalRecovery({duringOpen=false,duringImport=false}={}){
+async function saveLocalRecovery({duringOpen=false,duringImport=false,duringTake=false}={}){
  if(activePrecisionDismiss){precisionRecoveryPending=true;return;}
- if(duringOpen||duringImport)while(recoveryWrite)await recoveryWrite.catch(()=>{});
- if(projectLeaving||recoveryWrite||projectBusy&&!duringOpen&&!duringImport||recording||recStarting||importing&&!duringImport||saving||dragging||timelineTouchPair)return;
+ if(duringOpen||duringImport||duringTake)while(recoveryWrite)await recoveryWrite.catch(()=>{});
+ if(projectLeaving||recoveryWrite||projectBusy&&!duringOpen&&!duringImport||(recording||recStarting)&&!duringTake||importing&&!duringImport||saving||dragging||timelineTouchPair)return;
  const stamp=projectStamp();
  if(!stamp||stamp===projectSavedStamp||stamp===recoveryStamp||!currentProject&&!tracks.some(t=>t.clips.length)&&stamp===projectFreshStamp)return;
  const draftId=recoveryDraftId,epoch=recoveryEpoch;
  const snapshot=tracks.map(t=>({...t,clips:t.clips.map(c=>({...c}))})),logCheckpoint=currentLogSnapshot();
  sessionJournal.observe(logCheckpoint);
- recoveryUi(duringImport?'Saving imported audio in this browser…':null);
+ recoveryUi(duringImport?'Saving imported audio in this browser…':duringTake?'Saving recorded audio in this browser…':null);
  try{
   const first=!recoveryStamp;
   if(!currentProject?.id&&!recoveryStamp)rememberDraftIntent(draftId);
   recoveryWrite=writeLocalDraft(draftId,currentProject?.name||'Unsaved Session',projectSetup(),snapshot,projectTiming(),sessionDetails(projectDetails,snapshot.length));
   const row=await recoveryWrite;
   if(epoch!==recoveryEpoch)return;
-  recoveryStamp=stamp;durableRecoveryMedia=recoveryMediaOf(snapshot);rememberProjectTab(row);recoveryWarned=false;recoveryUi(null);
+  recoveryStamp=stamp;durableRecoveryMedia=recoveryMediaOf(snapshot);durableRecoveryHadClips=snapshot.some(t=>t.clips.length);rememberProjectTab(row);recoveryWarned=false;recoveryUi(duringTake?'Recorded audio saved in this browser.':null);
   sessionJournal.note('Autosaved','Browser recovery copy committed',logCheckpoint);sessionJournal.link(row.id);
   if(first&&!duringOpen&&!running&&!beatBusy&&!recoveryRepairNotice)status((currentProject?.name||'Unsaved Session')+' saved in this browser.');
   return true;
@@ -2882,7 +2884,8 @@ $('projectBackup').onclick=()=>{
 };
 addEventListener('beforeunload',e=>{
  if(projectLeaving)return;
- if(hasPendingRecoveryMedia()||(tracks.some(t=>t.clips.length)||recording)&&projectIsDirty()&&(!recoveryStamp||recoveryStamp!==projectStamp())){
+ const stamp=projectStamp(),hasClipEdits=(durableRecoveryHadClips||tracks.some(t=>t.clips.length))&&(!stamp||stamp!==recoveryStamp&&stamp!==projectSavedStamp);
+ if(recording||pendingQuickCuts.size||hasPendingRecoveryMedia()||hasClipEdits){
   void saveLocalRecovery();e.preventDefault();e.returnValue=true;
  }
 });
@@ -5869,12 +5872,14 @@ function finishTake(data){
    status('Previous take kept on a muted track · running it back…');
   }else{
    r.track.clips.push(clip);
-   status(r.retryRequested?'Take saved, but the mic was interrupted. Tap Record to try again.':'Take added to '+r.track.name+(pre?' · drag the left edge to reveal mic pre-roll':' · export before closing'));
+   status(r.retryRequested?'Take added, but the mic was interrupted. Tap Record to try again.':'Take added to '+r.track.name+(pre?' · drag the left edge to reveal mic pre-roll':' · export before closing'));
   }
   undoStack=[];redoStack=[];
  }else if(canRetry){retry={track:r.track,archive:r.retryArchive,at:r.retryAt??r.at};}
  else status(r.emptyHint||(r.capture?'No samples reached the routed input.':'No microphone samples captured.'));
- if(retry)void startTake(retry);draw();
+ draw();
+ if(n)void saveLocalRecovery({duringTake:true});
+ if(retry)void startTake(retry);
 }
 function ensureMic(){
  if(!hasMicArm())return Promise.resolve(false);
@@ -5992,11 +5997,12 @@ function saveMultitrack(take){
  if(saved){
   const finishedAt=take.finishedAt??Date.now();
   projectDetails=sessionDetails({...projectDetails,recordedAt:projectDetails.recordedAt??take.recordedAt??finishedAt,finishedAt});
-  undoStack=[];redoStack=[];scheduleLocalRecovery();
+  undoStack=[];redoStack=[];
  }
  if(pendingBeat)applyBeatResult(pendingBeat);
  status(saved?('Takes added to '+saved+' tracks'+(failed?' · '+failed+' inputs did not record':'')):'No tracks captured audio. Check the inputs and try again.');
  draw();
+ if(saved)void saveLocalRecovery({duringTake:true});
 }
 function stopMultitrack(take){
  // An identical frame limit crops every branch, even if a port sees Stop late.
@@ -6127,8 +6133,8 @@ function receiveQuickFrames(pass,source,data){
  }
  if(data.done)source.done=true;
  const activeChanged=showPunchedRegions(pass,source,pass.stopFrame!==null&&source.done);
- if(pass.stopFrame!==null&&pass.sources.every(s=>s.done)){closeQuickPass(pass);return;}
- if(activeChanged){draw();scheduleLocalRecovery();}
+ if(pass.stopFrame!==null&&pass.sources.every(s=>s.done)){closeQuickPass(pass,activeChanged);return;}
+ if(activeChanged){draw();void saveLocalRecovery({duringTake:true});}
 }
 function showPunchedRegions(pass,source,force=false){
  let changed=false;
@@ -6137,25 +6143,25 @@ function showPunchedRegions(pass,source,force=false){
   if(cut.clip||cut.discarded||source.startFrame===null||source.endFrame===null)continue;
   if(!force&&source.endFrame<cut.end)continue;
   const first=Math.max(source.startFrame,cut.begin),last=Math.min(source.endFrame,cut.end,pass.stopFrame??Infinity);
-  if(last-first<1||!tracks.includes(cut.track)){cut.discarded=true;continue;}
-  const buffer=punchBuffer(pass.ctx,source,first,last);if(!buffer){cut.discarded=true;continue;}
+  if(last-first<1||!tracks.includes(cut.track)){cut.discarded=true;pendingQuickCuts.delete(cut);continue;}
+  const buffer=punchBuffer(pass.ctx,source,first,last);if(!buffer){cut.discarded=true;pendingQuickCuts.delete(cut);continue;}
   source.buffers.set(buffer,first);
   cut.clip={at:Math.max(0,first/rate-pass.origin),buffer,from:0,length:(last-first)/rate,name:source.input.kind==='mic'?'Vocal take':'Routed print'};
-  cut.track.clips.push(cut.clip);
+  cut.track.clips.push(cut.clip);pendingQuickCuts.delete(cut);
   const finishedAt=Date.now();
   projectDetails=sessionDetails({...projectDetails,recordedAt:projectDetails.recordedAt??cut.recordedAt,finishedAt});
   undoStack=[];redoStack=[];changed=true;
  }
  return changed;
 }
-function closeQuickPass(pass){
+function closeQuickPass(pass,changed=false){
  if(pass.closed)return;
  pass.closed=true;clearTimeout(pass.timer);
- let changed=false;
  for(const source of pass.sources){
   source.node.onprocessorerror=null;source.node.port.onmessage=null;
   try{source.release();source.node.port.close();}catch{}
   changed=showPunchedRegions(pass,source,true)||changed;
+  for(const cut of source.cuts)pendingQuickCuts.delete(cut);
   if(!source.buffers.size)continue;
   const first=source.startFrame,last=Math.min(source.endFrame,pass.stopFrame??Infinity);
   if(last<=first)continue;
@@ -6173,8 +6179,8 @@ function closeQuickPass(pass){
   for(const row of clipboard??[])replace(row.clip);
   for(const frame of [...undoStack,...redoStack])for(const list of frame.tracks?.values()??[])for(const clip of list)replace(clip);
  }
- if(audio===pass.ctx&&changed){draw();scheduleLocalRecovery(0);}
- if(audio===pass.ctx&&(pass.notice||changed))status(pass.notice||'Quick Punch pass saved · drag a clip edge to reveal more audio.');
+ if(audio===pass.ctx&&changed){draw();void saveLocalRecovery({duringTake:true});}
+ if(audio===pass.ctx&&(pass.notice||changed))status(pass.notice||'Quick Punch pass added · drag a clip edge to reveal more audio.');
 }
 function quickInputMatches(track,source){
  if(!track?.arm||!source)return false;
@@ -6198,7 +6204,10 @@ function startQuickPunch(track){
 function closeQuickRegion(record,endFrame){
  if(recording!==record)return;
  recording=null;
- if(endFrame>record.begin)record.source.cuts.push({track:record.track,begin:record.begin,end:endFrame,recordedAt:record.recordedAt});
+ if(endFrame>record.begin){
+  const cut={track:record.track,begin:record.begin,end:endFrame,recordedAt:record.recordedAt};
+  record.source.cuts.push(cut);pendingQuickCuts.add(cut);
+ }
  record.source.node.port.postMessage({type:'flush'});
 }
 function endQuickPass(notice=''){
@@ -6239,7 +6248,7 @@ async function startTake(retry=null,quickTrack=null){
  try{
   if(routed){micPending?.cancel();micHelp(null);releaseMic();await init();await preparePrintModule(audio);}
   const ready=routed?audio?.state==='running':retry?!!worklet&&micActive()&&audio?.state==='running':await ensureMic();
-  if(!ready){if(retry)status('Take saved, but the mic was interrupted. Tap Record to try again.');return;}
+  if(!ready){if(retry)status('Take added, but the mic was interrupted. Tap Record to try again.');return;}
   if(ticket!==recWanted||recording||saving||!tracks.includes(track)||(request&&micArmRequest!==request)||(retry&&!track.arm)||(quickTrack&&(!running||quickOrigin!==origin)))return;
   const liveInput=printInput(track);
   if(liveInput.kind!==input.kind||liveInput.sources.map(t=>t.id).join('|')!==input.sources.map(t=>t.id).join('|'))throw Error('The input patch changed. Tap Record again.');
