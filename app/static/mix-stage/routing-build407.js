@@ -22,7 +22,7 @@ export function factoryFxParams(type,edition){
   case 'gate':out.threshold=-90;break;
   case 'limiter':out.ceiling=0;break;
   case 'reverb':case 'proSaturation':out.mix=0;break;
-  case 'dubdelay':Object.assign(out,{dryLevel:100,wetLevel:0});break;
+  case 'dubdelay':Object.assign(out,{dryLevel:100,wetLevel:0,tone:DELAY_TONE_OFF});break;
   case 'dubpitch':out.amount=0;break;
   case 'widener':out.width=100;break;
   case 'proDeEsser':out.range=0;break;
@@ -52,6 +52,8 @@ export function isNeutralInsert(type,q){
 }
 export const DELAY_DIVISIONS=Object.freeze([['Free (ms)',0],['1/16',.25],['1/8 triplet',1/3],['1/8',.5],['Dotted 1/8',.75],['1/4',1],['Dotted 1/4',1.5],['1/2',2]].map(Object.freeze));
 export const DELAY_DEFAULT_DIVISION=4;
+// Existing cutoffs top out at 12 kHz; the extended endpoint means true bypass.
+export const DELAY_TONE_OFF=20000;
 export function delayTempoMs(params,bpm=120){
  const note=DELAY_DIVISIONS[Math.round(params.division??0)]?.[1]??0;
  return note?60000*note/(Number.isFinite(bpm)?Math.min(320,Math.max(30,bpm)):120):params.time;
@@ -60,7 +62,7 @@ export const REVERB_PRE_DIVISIONS=Object.freeze([['Free (ms)',0],['1/64',1/16],[
 export const REVERB_DECAY_DIVISIONS=Object.freeze([['Free (s)',0],['1/8',1/2],['1/4',1],['1/2',2],['1/1',4],['½ bar','half-bar'],['1 bar','bar']].map(Object.freeze));
 export function reverbGridTiming(params,bpm=120,meter=[4,4]){
  const quarter=60/(Number.isFinite(bpm)?Math.max(30,Math.min(320,bpm)):120);
- const n=Math.max(1,Math.min(7,Number(meter?.[0])||4)),den=[4,8].includes(Number(meter?.[1]))?Number(meter[1]):4,bar=n*quarter*4/den;
+ const n=Math.max(1,Math.min(9,Number(meter?.[0])||4)),den=[2,4,8,16].includes(Number(meter?.[1]))?Number(meter[1]):4,bar=n*quarter*4/den;
  const pre=REVERB_PRE_DIVISIONS[Math.round(params.preDivision??0)]?.[1];
  const tail=REVERB_DECAY_DIVISIONS[Math.round(params.decayDivision??0)]?.[1];
  return {predelay:pre?1000*quarter*pre:params.predelay,decay:tail==='bar'?bar:tail==='half-bar'?bar/2:tail?quarter*tail:params.decay};
@@ -369,7 +371,10 @@ export const INSERTS={
    return {nodes:[c,g],preMakeupTap:c,readPreMakeupScale:()=>manual?1:linear(-compressorAutoMakeupDb(c.threshold.value,c.knee.value,c.ratio.value)),readReduction:()=>Math.max(0,-c.reduction),update:p=>{writeParam(ctx,c.knee,p.knee??18);writeParam(ctx,c.threshold,p.threshold);writeParam(ctx,c.ratio,p.ratio);writeParam(ctx,c.attack,p.attack/1000);writeParam(ctx,c.release,p.release/1000);writeParam(ctx,g.gain,net(p))}}})},
  reverb:{title:'Reverb',param:'Mix',min:0,max:100,step:1,init:28,unit:'%',
   params:[P('mix','Mix',0,100,1,28,'%'),P('decay','Decay',.3,8,.1,2.4,'s'),P('roomSize','Room Size',0,100,1,0,''),P('predelay','Pre-delay',0,200,1,12,'ms'),P('lowDamp','Low damp',-24,0,1,0,'dB'),P('highDamp','High damp',-24,0,1,0,'dB'),P('wetTrim','Wet trim',-24,6,1,0,'dB'),P('preDivision','Pre-delay division',0,REVERB_PRE_DIVISIONS.length-1,1,0,''),P('decayDivision','Decay division',0,REVERB_DECAY_DIVISIONS.length-1,1,0,'')],
-  make:(ctx,v,q)=>composite(ctx,(input,output)=>{const dry=ctx.createGain(),wet=ctx.createGain(),pre=ctx.createDelay(4.01),conv=ctx.createConvolver(),calibrated=ctx.createGain();
+  make:(ctx,v,q,channels=2)=>composite(ctx,(input,output)=>{const dry=ctx.createGain(),wet=ctx.createGain(),pre=ctx.createDelay(4.01),conv=ctx.createConvolver(),calibrated=ctx.createGain();
+   // Keep a short stereo source stereo while existing samples leave the
+   // delay line; without this, an ended source may be downmixed to mono.
+   setChannelMode(pre,channels);
    conv.normalize=false;
    const live=typeof ctx.startRendering!=='function'&&typeof ctx.state==='string';
    let decay=q.decay,targetDecay=decay,room=roomSizeInt(q.roomSize),targetRoom=room,responseTimer=null;
@@ -387,11 +392,14 @@ export const INSERTS={
      if(decay!==targetDecay||room!==targetRoom){if(live)responseTimer=setTimeout(commitResponse,100);else commitResponse();}
     }
    }}})},
- delay:{title:'Delay (wet)',param:'Time',min:0,max:1000,step:5,init:250,unit:'ms',make:(ctx,v)=>{const n=ctx.createDelay(2);n.delayTime.value=v/1000;return simpleEffect(ctx,n,p=>writeParam(ctx,n.delayTime,p.value/1000))}},
+ delay:{title:'Delay (wet)',param:'Time',min:0,max:1000,step:5,init:250,unit:'ms',make:(ctx,v,q,channels=2)=>{const n=ctx.createDelay(2);setChannelMode(n,channels);n.delayTime.value=v/1000;return simpleEffect(ctx,n,p=>writeParam(ctx,n.delayTime,p.value/1000))}},
  dubdelay:{title:'Dub Delay',param:'Time',min:30,max:1500,step:5,init:375,unit:'ms',
-  params:[P('time','Time',30,1500,5,375,'ms'),P('feedback','Feedback',0,85,1,42,'%'),P('dryLevel','Dry level',0,100,1,70,'%'),P('wetLevel','Wet level',0,200,1,30,'%'),P('tone','High cut',500,12000,50,4200,'Hz'),P('lowDamp','Low damp',-24,0,1,0,'dB'),P('division','Tempo division',0,DELAY_DIVISIONS.length-1,1,0,'')],
-  make:(ctx,v,q)=>composite(ctx,(input,output)=>{
+  params:[P('time','Time',30,1500,5,375,'ms'),P('feedback','Feedback',0,85,1,42,'%'),P('dryLevel','Dry level',0,100,1,70,'%'),P('wetLevel','Wet level',0,200,1,30,'%'),P('tone','High cut',500,DELAY_TONE_OFF,50,4200,'Hz'),P('lowDamp','Low damp',-24,0,1,0,'dB'),P('division','Tempo division',0,DELAY_DIVISIONS.length-1,1,0,'')],
+  make:(ctx,v,q,channels=2)=>composite(ctx,(input,output)=>{
    const dry=ctx.createGain(),wet=ctx.createGain(),first=ctx.createDelay(4.01),repeat=ctx.createDelay(4.01),fb=ctx.createGain(),lp=ctx.createBiquadFilter();
+   // Native DelayNode histories otherwise collapse from stereo to mono
+   // when a short source ends before the delayed audio has left the FIFO.
+   setChannelMode(first,channels);setChannelMode(repeat,channels);
    // A native feedback cycle adds a rendering block. Keep the first echo on
    // an acyclic path and subtract that block only from the return delay.
    const block=(Number.isInteger(ctx.renderQuantumSize)&&ctx.renderQuantumSize>0?ctx.renderQuantumSize:128)/ctx.sampleRate;
@@ -404,11 +412,19 @@ export const INSERTS={
    lp.type='lowpass';
    // Butterworth damping keeps the loop's filter response at or below unity.
    // The default resonant Q can make feedback below 100% grow at the cutoff.
-   lp.Q.value=-3.01029995664;lp.frequency.value=Math.min(q.tone,ctx.sampleRate*.49);
-   input.connect(dry);dry.connect(output);input.connect(first);first.connect(lp);
-   lp.connect(lo);lo.connect(wet);wet.connect(output);lo.connect(fb);fb.connect(repeat);repeat.connect(lp);
-   return {nodes:[dry,wet,first,repeat,fb,lp,lo],wetTap:wet,dryTap:dry,update:p=>{
-    setDelayLevels(ctx,dry,wet,p,false);times(p);writeParam(ctx,lo.gain,p.lowDamp??0);writeParam(ctx,fb.gain,feedback(p));writeParam(ctx,lp.frequency,Math.min(p.tone,ctx.sampleRate*.49));
+   lp.Q.value=-3.01029995664;
+   const toneIn=ctx.createGain(),color=ctx.createGain(),flat=ctx.createGain();
+   function tone(p,initial=false){
+    const enabled=p.tone<DELAY_TONE_OFF;
+    writeParam(ctx,lp.frequency,Math.min(p.tone,ctx.sampleRate*.49),initial);
+    writeParam(ctx,color.gain,enabled?1:0,initial);writeParam(ctx,flat.gain,enabled?0:1,initial);
+   }
+   input.connect(dry);dry.connect(output);input.connect(first);first.connect(toneIn);
+   toneIn.connect(lp);lp.connect(color).connect(lo);toneIn.connect(flat).connect(lo);
+   lo.connect(wet);wet.connect(output);lo.connect(fb);fb.connect(repeat);repeat.connect(toneIn);
+   tone(q,true);
+   return {nodes:[dry,wet,first,repeat,fb,lp,lo,toneIn,color,flat],wetTap:wet,dryTap:dry,update:p=>{
+    setDelayLevels(ctx,dry,wet,p,false);times(p);writeParam(ctx,lo.gain,p.lowDamp??0);writeParam(ctx,fb.gain,feedback(p));tone(p);
    }}})}
 };
 export function stockFilterNode(ctx,type,value){

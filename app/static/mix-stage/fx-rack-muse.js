@@ -6,7 +6,7 @@ import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=gate-snap-verified1';
 import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=actual-frequency-ink';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=gate-snap-verified1';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=exact-timefx1';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a
@@ -1430,11 +1430,12 @@ export function renderPremiumFxRack(ctx){
    const label=f.type==='limiter'&&p.key==='inputGain'?'Gain':deess?(p.key==='range'?'Amount':p.key==='frequency'?'Focus':p.param):p.param;
    const wrap=E('div','fx-knob-wrap'),lab=E('span','fx-knob-label');wrap.dataset.param=p.key;lab.textContent=label;
    let paintDragRing=null;
-   const knobValue=(v)=>p.key==='roomSize'&&v===0?'Legacy':fmt(v,p.unit);
+   const knobValue=(v)=>p.key==='roomSize'&&v===0?'Legacy':f.type==='dubdelay'&&p.key==='tone'&&v===DELAY_TONE_OFF?'Off':fmt(v,p.unit);
    const val=E('output','fx-knob-value');val.textContent=knobValue(q[p.key]??f.value);
    const knob=E('button','fx-knob');knob.type='button';
    if(f.type==='dubcomp'&&['attack','release'].includes(p.key))
     knob.title=(p.key==='attack'?'Attack':'Release')+': time to reach 90% of a sustained gain change.';
+   if(f.type==='dubdelay'&&p.key==='tone')knob.title='High Cut affects the wet echoes only. Turn fully clockwise for Off.';
    if(f.type==='reverb'&&p.key==='decay')knob.title='Decay: time for wet energy to fall by 60 dB, independent of Room Size.';
    if(f.type==='dubpitch'&&p.key==='amount')knob.title='Amount 0 passes audio through with no added delay. Active correction uses about 25 ms of buffering.';
    const indicator=E('span','fx-knob-indicator'),scale=E('span','fx-knob-scale');indicator.setAttribute('aria-hidden','true');scale.setAttribute('aria-hidden','true');knob.append(scale,indicator);
