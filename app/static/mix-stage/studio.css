@@ -491,7 +491,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.file:focus-within
 .track-kinds button{text-align:left;display:grid;gap:4px;padding:8px 10px;min-height:50px}
 .track-kinds span,.track-kind-note{color:var(--muted);font-size:12px;font-weight:400}
 .track-format-tag{align-self:center;font:9px ui-monospace,monospace;color:var(--muted);letter-spacing:.025em}
-.aux-return-lane{display:flex;align-items:center;padding:0 12px;color:var(--muted);font-size:12px;background:var(--sub)}
+.track[data-track-strip].aux-track-header{cursor:default;touch-action:pan-y}
 
 #scroll[data-playhead-offscreen] .head{visibility:hidden}
 

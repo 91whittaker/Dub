@@ -1743,7 +1743,7 @@ function relayoutTimelineZoom(transient=false){
   svg.setAttribute('width',w);
   for(const k of ['minor','major'])svg.querySelector('path.'+k)?.setAttribute('d',values[k].map(x=>'M'+x+' 0v200').join(' '));
  }
- for(const lane of $('tracks').querySelectorAll('.lane[data-track]')){
+ for(const lane of $('tracks').querySelectorAll('.lane:is([data-track],.aux-return-lane)')){
   lane.style.cssText='width:'+w+'px;--beat:'+step*grid.minor+'px;--bar:'+barW+'px;--origin:'+grid.origin*step+'px';
   gridPaths(lane,lines,false);gridPaths(lane,preview,true);
  }
@@ -1967,10 +1967,10 @@ function draw(){
   const line=E('div','head');lane.append(line);headBars.push(line);appendEditMarker(lane);row.append(left,lane);wrap.append(row);
  }
  for(const aux of auxes){
-  const row=E('div','row aux-track-row'),left=E('div','track masterrow'),strip=E('div','chstrip'),label=E('strong'),knobs=E('div','knobs'),db=trackDisplay(aux,true),lane=E('div','masterLane aux-return-lane');
+  const row=E('div','row aux-track-row'),left=E('div','track aux-track-header'),strip=E('div','chstrip'),label=E('span','track-name-label'),knobs=E('div','knobs'),db=trackDisplay(aux,true),lane=E('div','lane aux-return-lane'+(tracing?' mapped':''));
   const chooseAux=()=>chooseRoutingStrip(aux);
   wireTimelineRowSelection(row,left,aux,chooseAux);
-  left.tabIndex=0;left.setAttribute('aria-label','Select '+aux.name);
+  left.dataset.trackStrip=aux.id;left.tabIndex=0;left.setAttribute('aria-label','Select '+aux.name);
   left.onkeydown=e=>{
    if(e.target!==left||e.altKey||e.metaKey||!['Enter',' '].includes(e.key))return;
    e.preventDefault();if(timelineGroupModifier(e))toggleTimelineTrack(aux);else chooseAux();
@@ -1986,7 +1986,9 @@ function draw(){
   row.id=aux.id;label.textContent=aux.name;const auxMix=E('div','mix');auxMix.append(mixSwitch(aux,'mute'),mixSwitch(aux,'solo'));strip.append(label,auxMix);
   const fader=verticalFader(aux,12,()=>aux.level,v=>{aux.level=v;router?.syncTrackGains(routingData());queueMasterOverview();refreshChannelFaders(aux.id)},false,()=>0,()=>'AUX RETURN');
   wireMeterFaderReset(db.u,fader);left.append(strip,knobs,inlineSlots(aux),timelineHardwareDeck(aux,fader,db.u,left));outlines.push([aux.id,db]);
-  lane.style.width=w+'px';const hint=E('span');hint.textContent='Aux return · receives post-fader sends';lane.append(hint);row.append(left,lane);wrap.append(row);
+  lane.style.cssText='width:'+w+'px;--beat:'+px()*grid.minor+'px;--bar:'+majorWidth+'px;--origin:'+grid.origin*px()+'px';
+  if(tracing)appendGrid(lane,w,lines);if(previewLines)appendGrid(lane,w,previewLines,true);
+  lane.setAttribute('aria-label',aux.name+' · routes audio from sends');row.append(left,lane);wrap.append(row);
  }
  const mainRow=E('div','row master-track-row'), mast=E('div','track masterrow'), group=E('div','chstrip'), lab=E('strong'), controls=E('div','knobs'), db=trackDisplay(mainStrip,true), area=E('div','masterLane');
  const chooseMaster=()=>chooseRoutingStrip(mainStrip);
