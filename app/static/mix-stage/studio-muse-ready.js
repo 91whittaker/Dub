@@ -1386,14 +1386,20 @@ function stepEditCursor(direction){
  const next=direction>0?Math.floor(current+1e-7)+1:Math.ceil(current-1e-7)-1;
  revealEditCursorIfNeeded(setEditCursor(beatAt(next)));
 }
-function jumpEditCursorToNextClip(){
+function jumpToClipEdge(direction){
  const selected=tracks.filter(t=>stripIsSelected(t.id));
- if(selected.length!==1){status('Select one track to find its next clip.');return;}
- const from=editCursor??audiblePosition();
- const next=selected[0].clips.reduce((at,c)=>c.at>from+1e-7?Math.min(at,c.at):at,Infinity);
- if(!Number.isFinite(next)){status('No later clip on '+selected[0].name+'.');return;}
+ if(selected.length!==1){status('Select one track to jump to its clip edges.');return;}
+ const track=selected[0],from=editCursor??audiblePosition();
+ let next=direction<0?-Infinity:Infinity;
+ for(const c of track.clips){
+  for(const edge of [c.at,c.at+clipTime(c)]){
+   if(direction<0&&edge<from-1e-7)next=Math.max(next,edge);
+   if(direction>0&&edge>from+1e-7)next=Math.min(next,edge);
+  }
+ }
+ if(!Number.isFinite(next)){status('No '+(direction<0?'earlier':'later')+' clip edge on '+track.name+'.');return;}
  revealEditCursorIfNeeded(setEditCursor(next,false,false));
- status('Next clip · edit cursor at '+clockTime(next,3));
+ status('Clip edge · edit cursor at '+clockTime(next,3));
 }
 function alignEditAndPlay(at){
  const here=setEditCursor(at,false);stopTouchCoast();loc(here);scheduleLocalRecovery();
@@ -7294,6 +7300,14 @@ function selectDeskStrip(next){
  if(rect.left<inset.left)deskScroll.scrollLeft+=rect.left-inset.left;
  else if(rect.right>inset.right)deskScroll.scrollLeft+=rect.right-inset.right;
 }
+function handleClipEdgeShortcut(e){
+ if(!viewerDock.hidden||!e.metaKey||e.shiftKey||e.altKey||e.ctrlKey||e.isComposing||e.defaultPrevented||
+    activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
+ const direction=e.key==='['||e.code==='BracketLeft'?-1:e.key===']'||e.code==='BracketRight'?1:0;
+ const target=e.composedPath?.()[0]??e.target;
+ if(!direction||target?.closest?.(protectedTransportInput+', .plugin-window'))return false;
+ e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)jumpToClipEdge(direction);return true;
+}
 function handleTrackMixArrow(e){
  if(!viewerDock.hidden||!e.metaKey||e.ctrlKey||e.altKey||e.defaultPrevented||
     e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
@@ -7490,7 +7504,7 @@ function viewerTransportKeys(e){
 // once on Window so focus changes and individual view handlers cannot steal it.
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&stripReorder){e.preventDefault();e.stopPropagation();clearStripReorder();return;}
- if(handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTrackMixArrow(e))return;
+ if(handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
  if(!viewerDock.hidden&&viewMode==='mixer-console')handleMixShortcuts(e);
 },true);
 
@@ -7515,9 +7529,6 @@ document.addEventListener('keydown',e=>{
   return;
  }
  if(!mod&&!e.altKey&&!e.shiftKey){
-  if(key.toLowerCase()==='p'&&viewerDock.hidden&&editOK()){
-   e.preventDefault();e.stopPropagation();if(!e.repeat)jumpEditCursorToNextClip();return;
-  }
   if(key.toLowerCase()==='w'&&viewerDock.hidden&&editOK()){
    e.preventDefault();e.stopPropagation();
    if(!e.repeat){
