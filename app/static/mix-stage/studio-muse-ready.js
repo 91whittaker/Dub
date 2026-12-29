@@ -3583,6 +3583,36 @@ function chooseOutgoingDeskCable(source,connections,focus){
  d.addEventListener('close',()=>{d.remove();if(focus?.isConnected)focus.focus({preventScroll:true});else if(deskScroll.isConnected)deskScroll.focus({preventScroll:true});},{once:true});
  document.body.append(d);d.showModal();cancel.focus({preventScroll:true});
 }
+let deskSendDeleteTarget=null;
+document.addEventListener('pointerdown',()=>{deskSendDeleteTarget=null;},true);
+window.addEventListener('blur',()=>{deskSendDeleteTarget=null;});
+function handleDeskSendDeleteKey(e){
+ const pending=deskSendDeleteTarget;
+ if(!(e.repeat&&(e.key==='Delete'||e.key==='Backspace')))deskSendDeleteTarget=null;
+ const match=/^[a-e]$/i.exec(e.key??''),deleting=e.key==='Delete'||e.key==='Backspace',cancel=e.key==='Escape';
+ if(!match&&!(pending&&(deleting||cancel)))return false;
+ if(e.defaultPrevented||e.isComposing||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!deskArrowAvailable()||
+    (e.composedPath?.()[0]??e.target)?.closest?.('input,textarea,select,[contenteditable],[role=slider],[role=combobox],.plugin-window,[data-desk-color-popover]'))return false;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(e.repeat){if(match)deskSendDeleteTarget=pending;return true;}
+ if(cancel){status('Send selection canceled');return true;}
+ const selected=routingData().filter(t=>['track','aux'].includes(t.kind)&&stripIsSelected(t.id));
+ const source=selected.length===1?selected[0]:null;
+ if(match){
+  const index=match[0].toUpperCase().charCodeAt(0)-65;
+  if(!source||index>=source.sends.length){status('Select one mixer strip with sends.');return true;}
+  selectDeskCable(null);
+  const connection=deskOutletConnection(source,index);
+  deskSendDeleteTarget={source,index,destination:connection?.destination??null};
+  selectedDeskSend.set(source.id,index);renderMixerConsole();
+  status(source.name+' Send '+match[0].toUpperCase()+(connection?' selected · Delete to disconnect.':' has no connection.'));
+  return true;
+ }
+ const c=source===pending.source?deskOutletConnection(source,pending.index):null;
+ if(c&&c.destination===pending.destination)unplugDeskEnd(c,c.destination);
+ else status('No send disconnected.');
+ return true;
+}
 function handleDeskCableKey(e){
  if(!['Delete','Backspace','Escape'].includes(e.key)||e.defaultPrevented||e.isComposing||
     e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!deskArrowAvailable()||
@@ -7696,7 +7726,7 @@ function viewerTransportKeys(e){
 // once on Window so focus changes and individual view handlers cannot steal it.
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&stripReorder){e.preventDefault();e.stopPropagation();clearStripReorder();return;}
- if(handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTimelineReorderKeys(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
+ if(handleDeskSendDeleteKey(e)||handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTimelineReorderKeys(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
  if(!viewerDock.hidden&&viewMode==='mixer-console')handleMixShortcuts(e);
 },true);
 
