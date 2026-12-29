@@ -23,6 +23,7 @@ export class DubPitch {
   this.down=Math.max(2,Math.round(rate/12000));this.dm=1023;this.dec=new Float32Array(1024);
   this.yin=new Float32Array(352);this.n=0;this.d=0;this.lp=0;this.pitchChannel=0;this.inputPower=[0,0];this.phase=0;this.ratio=1;this.blend=0;this.target=null;this.center=null;this.gap=0;
   this.halfPeriods=null;this.periodWarm=0;this.span=rate*.032;this.dry=rate*.025;this.guard=rate*.009;this.tick=0;
+  this.transientUntil=0;this.smoothTransient=1-Math.exp(-1/(rate*.0025));
   this.smoothSpan=1-Math.exp(-1/(rate*.025));this.smoothBlend=1-Math.exp(-1/(rate*.010));
   this.detectEvery=Math.max(1,Math.round(rate*.012));this.set({});
  }
@@ -38,9 +39,16 @@ export class DubPitch {
   this.humanize=clip(p.humanize,0,100,100)/100;
   this.tolerance=clip(p.tolerance,0,35,0);
   this.noteMask=Math.round(clip(p.noteMask,0,4095,0));
+  this.fastSnap=this.amount>0&&this.speed<=12&&this.humanize<=.25;
+  if(!this.fastSnap)this.transientUntil=0;
   this.strength=1-Math.exp(-1000/(this.rate*this.speed));
  }
- clearPitch(){this.detected=null;this.confidence=0;if(++this.gap>=5){this.center=null;this.target=null;this.highLast=null;this.highJump=null;this.highCount=0;}}
+ protectTransition(){
+  // The two wet read heads can straddle a break in voicing or a large note
+  // jump. Use the time-aligned dry head until both wet heads have cleared it.
+  this.transientUntil=Math.max(this.transientUntil,Math.ceil(this.n+this.guard+Math.max(this.span,this.targetSpan??this.span)));
+ }
+ clearPitch(){if(this.fastSnap&&this.detected!=null)this.protectTransition();this.detected=null;this.confidence=0;if(++this.gap>=5){this.center=null;this.target=null;this.highLast=null;this.highJump=null;this.highCount=0;}}
  detect(){
   // Check short periods first; otherwise an out-of-range note can masquerade as its lower octave.
   const high=this.pitchRange===1,r=this.rate/this.down,[lo,hi]=PITCH_LIMITS[this.pitchRange];
@@ -99,6 +107,7 @@ export class DubPitch {
   const base=midi+this.humanize*(this.center-midi);
   const dest=allowedNote(base,this.root,this.scale,this.target,this.noteMask);
   if(this.target!==null&&dest!==this.target)this.periodWarm=3;
+  if(this.fastSnap&&this.target!==null&&Math.abs(dest-this.target)>=2)this.protectTransition();
   this.target=dest;this.detected=midi;
   const error=dest-base,correction=Math.sign(error)*Math.max(0,Math.abs(error)-this.tolerance/100);
   const conf=this.confidence;
@@ -127,8 +136,9 @@ export class DubPitch {
    this.span+=((this.targetSpan??this.rate*.032)-this.span)*this.smoothSpan;
    const ratio=this.detected===null||this.detected===undefined?1:this.targetRatio;
    this.ratio+=(ratio-this.ratio)*this.strength;
-   const wet=this.detected!=null&&this.amount>0&&Math.abs(this.ratio-1)>.0004?1:0;
-   this.blend+=(wet-this.blend)*this.smoothBlend;
+   const transient=this.fastSnap&&this.n<this.transientUntil;
+   const wet=!transient&&this.detected!=null&&this.amount>0&&Math.abs(this.ratio-1)>.0004?1:0;
+   this.blend+=(wet-this.blend)*(transient?this.smoothTransient:this.smoothBlend);
    // Preserve the live analysis at Amount 0, but do not delay unchanged audio.
    // Crossfade only across the zero/nonzero boundary; static zero is bit exact.
    const directTarget=this.amount===0?1:0;
