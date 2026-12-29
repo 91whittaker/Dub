@@ -568,22 +568,41 @@ function clipTrimDraft(c,side,time){
 }
 function clipTrimSideAt(clip,e){
  const rect=clip.getBoundingClientRect(),x=e.clientX-rect.left;
- const edge=Math.min(isDirectTimelinePointer(e)?25:13,rect.width*.28);
- if(x<0||x>rect.width||!edge)return null;
- return x<=edge?'start':rect.width-x<=edge?'end':null;
+ const touch=isDirectTimelinePointer(e),inside=Math.min(touch?23:12,rect.width*.28),outside=touch?18:8;
+ if(!inside)return null;
+ if(x>=-outside&&x<=inside)return 'start';
+ if(x>=rect.width-inside&&x<=rect.width+outside)return 'end';
+ return null;
+}
+function timelineTrimTarget(lane,hit,e){
+ const direct=hit?.closest('.clip');
+ if(direct){
+  const side=clipTrimSideAt(direct,e);
+  return side?{clip:direct,side}:null;
+ }
+ if(hit?.closest('button,input,select,textarea,.gain-node,.clip-fade-handle'))return null;
+ let best=null,distance=Infinity;
+ for(const clip of lane.querySelectorAll('.clip[data-clip-id]')){
+  const rect=clip.getBoundingClientRect();
+  if(e.clientY<rect.top||e.clientY>rect.bottom)continue;
+  const side=clipTrimSideAt(clip,e);
+  if(!side)continue;
+  const d=Math.abs(e.clientX-(side==='start'?rect.left:rect.right));
+  if(d<distance){best={clip,side};distance=d;}
+ }
+ return best;
 }
 function addClipTrimHandles(clip,c,track,wave){
  const resize=(draft)=>{clip.style.left=draft.at*px()+'px';clip.style.width=Math.max(2,clipTime(draft)*px())+'px';};
  for(const side of ['start','end']){
   const handle=E('i','clip-trim-edge '+side);handle.setAttribute('aria-hidden','true');
   handle.title=side==='start'?'Drag to trim the clip start':'Drag to trim the clip end';
-  if(side==='start'&&Math.abs(c.at)<1/c.buffer.sampleRate)clip.classList.add('clip-at-track-start');
   clip.append(handle);
   handle.onpointerdown=e=>{
    if(e.button!==0||!e.isPrimary||!editOK()||timelineTouchPair)return;
    if(e.shiftKey||timelineGroupModifier(e)||groupedClipGrab(c,e)||clipTrimSideAt(clip,e)!==side)return;
    const touch=isDirectTimelinePointer(e);
-   stopTouchCoast();e.preventDefault();e.stopPropagation();
+   stopTouchCoast();e.preventDefault();e.stopPropagation();clip.dataset.trimActive=side;
    const id=e.pointerId,base=e.clientX,y=e.clientY,sc=$('scroll'),left=sc.scrollLeft,top=sc.scrollTop,scale=px(),at=side==='start'?c.at:c.at+clipTime(c),pan=beginTouchPan(e);
    let draft=null,finished=false,panning=false;
    const cancel=()=>finish(null,false);
@@ -594,7 +613,7 @@ function addClipTrimHandles(clip,c,track,wave){
     handle.onpointermove=handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=null;
     if(cancelTouchClipDrag===cancel)cancelTouchClipDrag=null;
     if(handle.hasPointerCapture(id))handle.releasePointerCapture(id);
-    wave.preview=null;resize(c);clip.classList.remove('trimming');invalidateFullWaves();
+    wave.preview=null;resize(c);delete clip.dataset.trimActive;clip.classList.remove('trimming');invalidateFullWaves();
     if(apply&&draft&&editOK()&&(Math.abs(draft.at-c.at)>1e-8||Math.abs(draft.length-clipTime(c))>1e-8)){
      edit(()=>{Object.assign(c,{at:draft.at,from:draft.from,length:draft.length,fade:draft.fade});active=track.id;setSelection([clipId(c)]);},'Clip '+side+' trimmed');
     }
@@ -6283,6 +6302,27 @@ function drawMarquee(e){
  Object.assign(v.box.style,{left:r.left+'px',top:r.top+'px',width:(r.right-r.left)+'px',height:(r.bottom-r.top)+'px'});
  return r;
 }
+let trimHover=null;
+function clearTrimHover(){
+ if(!trimHover)return;
+ delete trimHover.clip.dataset.trimHover;
+ trimHover.clip.closest('.lane')?.removeAttribute('data-trim-near');
+ trimHover=null;
+}
+boxScroll.addEventListener('pointerleave',clearTrimHover);
+boxScroll.addEventListener('pointerdown',clearTrimHover,true);
+boxScroll.addEventListener('pointermove',e=>{
+ if(e.buttons||e.pointerType!=='mouse'||!editOK()||e.shiftKey||timelineGroupModifier(e)||timelineTouchPair){clearTrimHover();return;}
+ const hit=document.elementFromPoint(e.clientX,e.clientY),lane=hit?.closest('.lane[data-track]');
+ const bound=lane?.previousElementSibling?.getBoundingClientRect().right;
+ const target=lane&&e.clientX>=(bound??0)?timelineTrimTarget(lane,hit,e):null;
+ if(target?.clip===trimHover?.clip&&target?.side===trimHover?.side)return;
+ clearTrimHover();
+ if(target){
+  trimHover=target;target.clip.dataset.trimHover=target.side;
+  lane.setAttribute('data-trim-near','');
+ }
+});
 let recordPan=null;
 function endRecordPan(){
  const p=recordPan;if(!p)return;recordPan=null;
@@ -6314,14 +6354,14 @@ boxScroll.addEventListener('pointerdown',e=>{
  if(e.clientX<edge||e.clientX>=pane.left+boxScroll.clientWidth){
   if(e.target.closest('.lane')){e.preventDefault();e.stopPropagation();}return;
  }
+ const trim=!e.shiftKey&&!timelineGroupModifier(e)&&timelineTrimTarget(lane,hit,e);
+ if(trim){
+  const selectedEdge=isSelected(Number(trim.clip.dataset.clipId))&&groupSelection.size>0&&!e.altKey;
+  const handle=!selectedEdge&&trim.clip.querySelector('.clip-trim-edge.'+trim.side);
+  if(handle?.onpointerdown){handle.onpointerdown(e);return;}
+ }
  const actualClip=hit.closest('.clip');
  if(actualClip){
-  // Resolve by pointer coordinates before the body can start a clip move,
-  // including when iPad retargets a touch or a clip is narrow at this zoom.
-  const selectedEdge=isSelected(Number(actualClip.dataset.clipId))&&groupSelection.size>0&&!e.altKey;
-  const side=!e.shiftKey&&!timelineGroupModifier(e)&&!selectedEdge&&clipTrimSideAt(actualClip,e);
-  const handle=side&&actualClip.querySelector('.clip-trim-edge.'+side);
-  if(handle?.onpointerdown){handle.onpointerdown(e);return;}
   if(isDirectTimelinePointer(e)&&e.target.closest('.clip')!==actualClip){
    // iPad hit slop can hand a fresh touch to a neighboring control after
    // momentum stops. Use the clip at the actual finger coordinates.

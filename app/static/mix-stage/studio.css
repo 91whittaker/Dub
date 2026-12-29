@@ -711,12 +711,14 @@ main{padding-bottom:0}
 /* Clip center moves; the small edge zones trim in place. */
 .clip-trim-edge{position:absolute;top:0;bottom:0;width:min(13px,28%);z-index:3;cursor:ew-resize;touch-action:pan-y}
 .clip-trim-edge.start{left:0}.clip-trim-edge.end{right:0}
-.clip-trim-edge::after{content:"";position:absolute;inset-block:28%;background:currentColor;width:2px;opacity:0}
-.clip-at-track-start .clip-trim-edge.start::after{left:min(6px,35%);opacity:.65}
-.clip-trim-edge.start::after{left:3px}.clip-trim-edge.end::after{right:3px}
-.clip:hover .clip-trim-edge::after,.clip.selected .clip-trim-edge::after,.clip.trimming .clip-trim-edge::after{opacity:.65}
-.clip-trim-edge:hover::after{opacity:1!important}
-@media(pointer:coarse){.clip-trim-edge{width:min(25px,28%)}.clip-trim-edge::after{opacity:.45}}
+.clip-trim-edge::after{content:"";position:absolute;inset-block:20%;background:currentColor;width:2px;opacity:0;pointer-events:none}
+.clip-trim-edge.start::after{left:0}.clip-trim-edge.end::after{right:0}
+.clip[data-trim-hover="start"] .clip-trim-edge.start::after,
+.clip[data-trim-hover="end"] .clip-trim-edge.end::after,
+.clip[data-trim-active="start"] .clip-trim-edge.start::after,
+.clip[data-trim-active="end"] .clip-trim-edge.end::after{opacity:.9}
+.lane[data-trim-near]{cursor:ew-resize}
+@media(pointer:coarse){.clip-trim-edge{width:min(23px,28%)}}
 .studio:has(.has-recording) .clip-trim-edge{cursor:inherit}
 
 /* Deliberate touch hold acknowledges the grab before the clip moves. */
