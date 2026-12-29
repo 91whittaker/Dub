@@ -4754,7 +4754,9 @@ function classifyScopeClip(e){
   const surfaceWallFront=surfaceConePreview&&requestedSurfaceFront!=="taper";
   // The measured face is visible; the decorative apron and bevel are not.
   const surfaceFrontPanels=surfacePreviewQuery.get("front-panels")==="1";
-  const surfaceFloorColor=()=>'rgb('+selectedSpectrumRGB()[0]+')';
+  // Use the lowest clearly chromatic part of each measured ramp as the
+  // visible ground, instead of the near-black underflow swatch at index 0.
+  const surfaceFloorColor=()=>'rgb('+selectedSpectrumRGB()[hostedPlotBackdrop()?(rainbow3D?3:heat3D?22:12):0]+')';
   const surfaceConeProfile=[.33,.66,1].map(u=>[u,1-u*u*(3-2*u),6*u*(1-u)*.37/.028]);
   function taperBands(heights){
     const bands=[];
