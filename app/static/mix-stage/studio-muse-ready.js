@@ -7738,7 +7738,7 @@ document.addEventListener('keydown',e=>{
    e.preventDefault();e.stopPropagation();stepEditCursor(bracket);return;
   }
   const pickDirection=trackNavigationDirection(e);
-  if(pickDirection&&viewerDock.hidden&&!target?.closest('#masterSpecSeek,button')){
+  if(pickDirection&&viewerDock.hidden&&!target?.closest('#masterSpecSeek,.menu-trigger,[aria-haspopup=menu],button[aria-expanded=true]')){
    e.preventDefault();e.stopPropagation();
    stepTimelineTrackSelection(pickDirection);
    return;
