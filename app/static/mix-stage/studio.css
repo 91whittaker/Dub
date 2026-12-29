@@ -511,7 +511,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,.file:focus-within
 .track-fader-control,.track-fader-control:hover:not(:disabled),.track-fader-control:active:not(:disabled){
  position:relative;width:36px;height:60px;min-height:60px;padding:0;background:transparent;box-shadow:none;border:1px solid transparent;touch-action:none;cursor:ns-resize;
 }
-.track-fader-control:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.track-fader-control{-webkit-tap-highlight-color:transparent}
+.track-fader-control:focus,.track-fader-control:focus-visible{outline:none}
+/* Keyboard focus remains on the cap, never around the whole fader. */
+.track-fader-control:focus-visible:not([data-fader-pointer-focus]) .track-fader-cap{filter:brightness(1.24)}
 .track-fader-slot{position:absolute;top:6px;bottom:6px;left:50%;width:4px;transform:translateX(-50%);background:var(--bed);border:1px solid var(--track-edge);border-radius:3px}
 .track-fader-unity{position:absolute;top:25%;left:4px;width:8px;height:1px;background:var(--muted)}
 .track-fader-cap{position:absolute;left:50%;width:17px;height:12px;transform:translate(-50%,-50%);border:1px solid #657289;border-radius:3px;background:linear-gradient(#d1d9e6,#718197 42%,#394860 48%,#7789a1 56%,#a5b5c9);box-shadow:0 1px 3px #0006;pointer-events:none}

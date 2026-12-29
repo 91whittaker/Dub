@@ -910,6 +910,8 @@
  background:transparent;border-color:transparent;box-shadow:none;
 }
 
+:root[data-finish=glass] #tracks .track>.timeline-hardware-deck{background:transparent;border-color:transparent;box-shadow:none}
+
 /* Timeline meter bars are slimmer; preserve the scale and fader geometry. */
 #tracks .track .trackdb .dbrails{width:83%;min-width:0;justify-self:center}
 
@@ -1335,10 +1337,10 @@
 .desk-precision-rail{position:relative;width:9px;height:clamp(128px,56dvh,460px);margin:9px 0;border-radius:8px;background:#070c0f;box-shadow:inset 0 1px 4px #000}
 .desk-precision-rail i{position:absolute;left:50%;width:38px;height:21px;transform:translate(-50%,-50%);border:1px solid #687384;border-radius:5px;background:linear-gradient(#f5f7fa,#8894a0);box-shadow:0 2px 4px #0007}
 .desk-precision-rail i::after{content:'';position:absolute;inset:9px 5px auto;height:2px;background:var(--precision-accent)}
-.desk-precision-fader>output{font:800 12px/1.1 ui-monospace,monospace;color:#bafcef;white-space:nowrap}
+.desk-precision-fader>output{font:800 12px/1.1 ui-monospace,monospace;color:#bafcef;white-space:nowrap;padding:3px;border-radius:3px}
 :root[data-finish=pearl] .desk-precision-fader{background:linear-gradient(155deg,#f1f5f8,#abb6c1);color:#202c36}
 :root[data-finish=pearl] .desk-precision-fader>span{color:#364452}
-:root[data-finish=pearl] .desk-precision-fader>output{padding:3px;border-radius:3px;background:#151c21}
+:root[data-finish=pearl] .desk-precision-fader>output{background:#151c21}
 
 /* Distribute the old legend space between the three control rows. */
 .muse-console #consoleBank :is(.console-switches,.console-switches.desk-return-switches){
@@ -1491,4 +1493,15 @@
 }
 .command-bar #dubViewBtn.dub-launch[aria-expanded=true]{
  background:radial-gradient(circle 2.5px at 50% 6px,#48d79d 98%,transparent),linear-gradient(#eef1f5,#c3cad2 55%,#9aa3ae);
+}
+
+/* Recess the existing fader legend into the face; add no badge or markings. */
+:is(#consoleBank .desk-large-fader-label,.desk-precision-fader>span){
+ font-weight:550;
+ color:#c3cbd2;
+ text-shadow:0 -1px 1px #000b,0 1px 0 #ffffff36;
+}
+:root[data-finish=pearl] :is(#consoleBank .desk-large-fader-label,.desk-precision-fader>span){
+ color:#52616b;
+ text-shadow:0 -1px 0 #23334252,0 1px 0 #fffd;
 }
