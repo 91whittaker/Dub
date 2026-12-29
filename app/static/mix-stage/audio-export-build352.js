@@ -79,7 +79,10 @@ async function changeSpeed(buffer,speed){
  return offline.startRendering();
 }
 
-export async function exportSession(strips,{mode,format,speed,rate},progress){
+const safeStemName=(name,fallback)=>String(name??'').normalize('NFC').trim().replace(/[^\p{L}\p{N} _-]/gu,'_').slice(0,70).trim()||fallback;
+const localExportDate=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+export async function exportSession(strips,{mode,format,speed,rate,sessionName},progress){
+ const date=localExportDate(new Date());
  if(!['mix','stems'].includes(mode)||!['wav','mp3'].includes(format))throw Error('Choose an export type and format.');
  if(!Number.isFinite(speed)||speed<.5||speed>2)throw Error('Enter a speed between 0.50× and 2.00×.');
  // Fixed supported rate for MP3, including when the audio device runs at 96 kHz.
@@ -100,14 +103,18 @@ export async function exportSession(strips,{mode,format,speed,rate},progress){
  const frames=Math.ceil(end*rate/speed);
  if(!Number.isSafeInteger(frames)||frames<=0||tracks.reduce((n,t)=>n+44+stemChannels(t)*frames*4,0)>MAX_STEM_BYTES)
   throw Error('This stem export would exceed 240 MB of audio. Try fewer or shorter tracks.');
- const files=[];
+ const files=[],used=new Set();
  for(const [i,t] of tracks.entries()){
   const label='Stem '+(i+1)+' of '+tracks.length;
   progress?.('Rendering '+label.toLowerCase()+'…');
   const buffer=await makeStem(t,frames,rate,speed);
-  const name=String(i+1).padStart(2,'0')+'-'+t.name.replace(/[^\p{L}\p{N} _-]/gu,'_').slice(0,70)+'.'+format;
+  const base=safeStemName(t.name,'Track '+(i+1));
+  let candidate=base,serial=2;
+  while(used.has(candidate.toLocaleLowerCase('en-US')))candidate=base+'-'+serial++;
+  used.add(candidate.toLocaleLowerCase('en-US'));
+  const name='DUB-'+candidate+'-'+date+'.'+format;
   files.push([name,new Uint8Array(await (await encode(buffer,label)).arrayBuffer())]);
  }
  progress?.('Packing aligned stems…');
- return {name:'mix-stage-stems'+tag+'-'+format+'.zip',blob:zip(files),count:files.length};
+ return {name:'DUB-'+safeStemName(sessionName,'Stems')+'-'+date+'.zip',blob:zip(files),count:files.length};
 }

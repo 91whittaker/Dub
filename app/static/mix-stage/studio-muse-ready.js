@@ -18,7 +18,7 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export-build352.js?v=dry-defaults2-aux-monitor2';
+import {exportSession} from './audio-export-build352.js?v=dry-defaults2-aux-monitor2-stemnames1';
 import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1-canonical-recovery2-aux-monitor2-laneorder1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
@@ -6188,7 +6188,7 @@ exportForm.onsubmit=async event=>{
  const rate=audio?.sampleRate||decoder?.sampleRate||48000;
  saving=true;buttons();$('exportFields').disabled=$('exportClose').disabled=$('projectBackup').disabled=true;
  try{
-  const result=await exportSession(snapshot,{mode,format,speed,rate},message=>{exportProgress.textContent=message;status(message);});
+  const result=await exportSession(snapshot,{mode,format,speed,rate,sessionName:projectDetails.song||currentProject?.name},message=>{exportProgress.textContent=message;status(message);});
   const link=E('a');link.href=URL.createObjectURL(result.blob);link.download=result.name;document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(link.href),60000);
   exportDialog.close();
