@@ -578,7 +578,7 @@
 .plugin-window [data-fx=widener] .fx-live-image .fx-readout{text-align:center}
 .plugin-window [data-fx=widener] .fx-image-readouts{
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;
- block-size:16px;font-variant-numeric:tabular-nums;
+ block-size:auto;min-block-size:24px;line-height:1.15;font-variant-numeric:tabular-nums;
 }
 .plugin-window [data-fx=widener] .fx-image-readouts>span:last-child{text-align:end}
 .plugin-window .fx-effect-history .fx-history-note{min-block-size:9px}
