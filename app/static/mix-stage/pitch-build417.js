@@ -22,7 +22,7 @@ export class DubPitch {
   this.rate=rate;this.mask=16383;this.rings=[new Float32Array(16384),new Float32Array(16384)];
   this.down=Math.max(2,Math.round(rate/12000));this.dm=1023;this.dec=new Float32Array(1024);
   this.yin=new Float32Array(352);this.n=0;this.d=0;this.lp=0;this.pitchChannel=0;this.inputPower=[0,0];this.phase=0;this.ratio=1;this.blend=0;this.target=null;this.center=null;this.gap=0;
-  this.halfPeriods=null;this.periodWarm=0;this.span=rate*.032;this.dry=rate*.025;this.guard=rate*.009;this.tick=0;
+  this.halfPeriods=null;this.periodWarm=0;this.span=rate*.032;const nominalDelay=rate*.025;this.dry=Math.round(nominalDelay);this.guard=rate*.009+(this.dry-nominalDelay);this.tick=0;
   this.transientUntil=0;this.smoothTransient=1-Math.exp(-1/(rate*.0025));
   this.smoothSpan=1-Math.exp(-1/(rate*.025));this.smoothBlend=1-Math.exp(-1/(rate*.010));
   this.snapOffset=0;this.snapPeriod=rate/180;this.snapJump=0;this.snapFade=0;this.snapInputAt=null;
@@ -119,7 +119,14 @@ export class DubPitch {
   if(this.hardSnap&&this.target!==null&&dest!==this.target&&
     allowedNote(this.target,this.root,this.scale,null,this.noteMask)===this.target&&
     Math.abs(base-this.target)-Math.abs(base-dest)<.14)dest=this.target;
-  if(this.target!==null&&dest!==this.target)this.periodWarm=3;
+  if(this.target!==null&&dest!==this.target){
+   this.periodWarm=3;
+   // Protect abrupt target changes without disturbing slow glides and vibrato
+   // around a note boundary. The detector updates every 12 ms in these modes.
+   const abrupt=this.detected!=null&&Math.abs(midi-this.detected)>.24;
+   // Let substantially detuned arrivals keep correcting instead of holding an off-target dry note.
+   if(!this.fastSnap&&this.humanize>=.75&&abrupt&&Math.abs(midi-dest)<.22)this.protectTransition();
+  }
   if(this.fastSnap&&!this.hardSnap&&this.target!==null&&Math.abs(dest-this.target)>=2)this.protectTransition();
   this.target=dest;this.detected=midi;
   const error=dest-base,correction=Math.sign(error)*Math.max(0,Math.abs(error)-this.tolerance/100);
@@ -157,7 +164,7 @@ export class DubPitch {
    this.span+=((this.targetSpan??this.rate*.032)-this.span)*this.smoothSpan;
    const ratio=this.detected===null||this.detected===undefined?1:this.targetRatio;
    this.ratio+=(ratio-this.ratio)*this.strength;
-   const transient=this.fastSnap&&!this.hardSnap&&this.n<this.transientUntil;
+   const transient=!this.hardSnap&&this.n<this.transientUntil;
    const voiced=this.detected!=null&&this.amount>0;
    const wet=!transient&&voiced&&(this.hardSnap||Math.abs(this.ratio-1)>.0004)?1:0;
    this.blend+=(wet-this.blend)*(transient||this.hardSnap?this.smoothTransient:this.smoothBlend);

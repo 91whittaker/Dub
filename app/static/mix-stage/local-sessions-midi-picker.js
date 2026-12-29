@@ -2,7 +2,7 @@ import {midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {clipFade} from './clip-fade.js';
 import {clipGainDb} from './clip-gain.js';
 import {normalizeSessionMarkers} from './session-markers.js';
-import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=graphic-unified1';
+import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=graphic-unified1-pdc-edge1';
 const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 let dbPromise,draftId;

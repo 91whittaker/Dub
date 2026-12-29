@@ -1,6 +1,6 @@
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds} from './routing-build407.js?v=graphic-unified1';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds,prepareMixerAlignment,planMixerAlignment} from './routing-build407.js?v=graphic-unified1-pdc-edge1';
 
 export const MAX_MIX_BYTES=128*1024**2;
 const amount=(v,min,max,fallback)=>Number.isFinite(v)?Math.max(min,Math.min(max,v)):fallback;
@@ -68,10 +68,12 @@ export function previewMixWindow(strips,start,end,maxSeconds=60){
 export async function renderSessionMix(strips,rate){
  const {end,tailEnd}=sessionMixBounds(strips);
  if(!end)throw Error('Import audio before exporting a mix.');
- const frames=Math.ceil(tailEnd*rate);
- if(!Number.isSafeInteger(frames)||frames*8+44>MAX_MIX_BYTES)
+ await prepareMixerAlignment(strips,rate);
+ const frames=Math.ceil(tailEnd*rate),alignment=planMixerAlignment(strips,rate);
+ const paddedFrames=frames+alignment.outputSamples;
+ if(!Number.isSafeInteger(paddedFrames)||paddedFrames*8+44>MAX_MIX_BYTES)
   throw Error('This stereo mix would exceed 128 MiB. Use a shorter session or export the raw track-outs.');
- const context=new OfflineAudioContext(2,frames,rate);await prepareStockDynamics(context,strips);const router=createRouter(context,context.destination);
+ const context=new OfflineAudioContext(2,paddedFrames,rate);await prepareStockDynamics(context,strips);const router=createRouter(context,context.destination);
  router.rebuild(strips);const audible=trackSoloPlan(strips);
  for(const strip of strips){
   const n=router.node(strip);
@@ -85,5 +87,12 @@ export async function renderSessionMix(strips,rate){
    source.start(clip.at,clip.from??0,length);
   }
  }
- return context.startRendering();
+ const rendered=await context.startRendering(), latency=router.alignment().outputSamples;
+ if(!latency)return rendered;
+ // Input is laid down at the original session times. Render enough extra
+ // samples to drain the technical alignment delay, then discard only that
+ // lead-in. Musical pre-delay, echoes, tails and output duration are preserved.
+ const aligned=new AudioBuffer({numberOfChannels:2,length:frames,sampleRate:rate});
+ for(let ch=0;ch<2;ch++)aligned.copyToChannel(rendered.getChannelData(ch).subarray(latency,latency+frames),ch);
+ return aligned;
 }

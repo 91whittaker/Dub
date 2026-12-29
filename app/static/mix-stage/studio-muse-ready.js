@@ -4,13 +4,13 @@ import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simpl
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
-import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=gate-snap-verified1';
+import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=gate-snap-verified1-pdc-edge1';
 import {PRO_SUITE,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {readSessionPreview,writeSessionPreview} from './session-hd-preview.js?v=2';
 import {eqComparisonTap} from './eq-overlap.js';
 import {meterEnvelope,meterWindowSamples,METER_CLIP_HOLD_MS,formatMeterPeak} from './meter-ballistics.js?v=clear-clip-peak';
 import {quickPunchMemoryLimit,captureFrame,keepPunchFrames,punchBuffer} from './quick-punch-pass.js';
-import {resolvedPrintInput,attachPrintInput} from './printed-input.js';
+import {resolvedPrintInput,attachPrintInput} from './printed-input.js?v=pdc1';
 import {clipFade,fadeForRange,resizeClipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainDb,clipGainAmplitude,clipGainLabel} from './clip-gain.js';
 import {DEFAULT_CLOCK_FORMAT,validClockFormat,displayClockTime,CLOCK_FORMATS} from './clock-formats-build297.js';
@@ -20,14 +20,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession,floatWav} from './audio-export-build352.js?v=graphic-unified1';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=record-repair1';
+import {exportSession,floatWav} from './audio-export-build352.js?v=graphic-unified1-pdc-edge1';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=record-repair1-pdc-edge1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=graphic-unified1';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=graphic-unified1';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=graphic-unified1-pdc-edge1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=graphic-unified1-pdc-edge1';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=listen-hd2';
 import {mountOrbit} from './dub-orbit-build378.js?v=selected-depth';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=live-center-full-width';
@@ -36,8 +36,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke-reload1';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=graphic-unified1';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=graphic-unified1';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=graphic-unified1-pdc-edge1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=graphic-unified1-pdc-edge1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -480,7 +480,7 @@ function queueAutomaticSongKey(){
 const instrumentalIndex=()=>Math.max(0,tracks.indexOf(instrumentalTrack()));
 function editPosition(){return running?audiblePosition():offset}
 function nextLiveEditBoundary(){
- const play=loopLocalTime(Math.max(0,audio.currentTime+.085-origin));
+ const play=loopLocalTime(Math.max(0,audio.currentTime+.085-origin+playbackAlignment));
  return Math.max(play,beatAt(Math.ceil(indexAt(play)-1e-7)));
 }
 function liveEditPoint(){
@@ -1252,7 +1252,8 @@ let micTap=null,micSource=null,micMute=null,micLoading=null,micPending=null,micM
 function makeMonoCheck(ctx){const input=ctx.createGain(),output=ctx.createGain(),split=ctx.createChannelSplitter(2),merge=ctx.createChannelMerger(2),g=[];
  input.connect(split);for(let i=0;i<4;i++){const n=ctx.createGain();n.gain.value=i===0||i===3?1:0;split.connect(n,i%2);n.connect(merge,0,i>>1);g.push(n)}
  merge.connect(output);return{input,output,set(on){g.forEach((n,i)=>n.gain.setTargetAtTime(on?.5:(i===0||i===3?1:0),ctx.currentTime,.01))}}}
-let audioSetup=null,quickPass=null,quickPassBlocked='';
+let audioSetup=null,quickPass=null,quickPassBlocked='',playbackAlignment=0,playbackAlignmentKey='';
+const mixerAlignmentSeconds=()=>router?.alignment?.().outputSeconds??0;
 async function init(forMic=false){
  setAudioMode(forMic||micLoading||micActive()?'play-and-record':'playback');
  if(!audio){
@@ -1271,7 +1272,7 @@ async function init(forMic=false){
    catch{await prepareStockDynamics(ctx,routingData());}
    if(audio!==ctx)throw Error('Session changed before audio started.');
    master=ctx.createGain();monoNode=makeMonoCheck(ctx);master.connect(monoNode.input);compareMonitor=ctx.createGain();monoNode.output.connect(compareMonitor);compareMonitor.connect(ctx.destination);
-   router=createRouter(ctx,master,bpm,sig);router.rebuild(routingData());if(auxes.some(a=>a.solo))router.setAuxMonitorExclusions(routingData(),auxMonitorExcluded);
+   router=createRouter(ctx,master,bpm,sig,{canReconfigure:()=>!recording&&!saving});router.rebuild(routingData());if(auxes.some(a=>a.solo))router.setAuxMonitorExclusions(routingData(),auxMonitorExcluded);
    const s=ctx.createChannelSplitter(2);monoNode.output.connect(s);analyserL=ctx.createAnalyser();analyserR=ctx.createAnalyser();analyserL.fftSize=analyserR.fftSize=8192;s.connect(analyserL,0);s.connect(analyserR,1);
   })().catch(err=>{if(audio===ctx){audio=null;router=null;audioSetup=null;}void ctx.close().catch(()=>{});throw err;});
  }
@@ -1362,12 +1363,13 @@ function tickLiveEdit(){
  const pending=pendingLiveEdit;
  if(!pending||!running||audio.state!=='running')return;
  if(loopPlayback){engine(audiblePosition());return;}
- if(origin+pending.at>audio.currentTime+.070)return;
- pendingLiveEdit=null;reconcileLiveEdit(pending.prior,Math.max(audio.currentTime+.005,origin+pending.at));
+ const sourceOrigin=origin-playbackAlignment;
+ if(sourceOrigin+pending.at>audio.currentTime+.070)return;
+ pendingLiveEdit=null;reconcileLiveEdit(pending.prior,Math.max(audio.currentTime+.005,sourceOrigin+pending.at));
 }
 // Leave unaffected voices (and transport/metronome clocks) untouched during edits.
 function reconcileLiveEdit(previous,when){
- const playhead=Math.max(0,when-origin),prior=new Map();
+ const playhead=Math.max(0,when-origin+playbackAlignment),prior=new Map();
  for(const [id,clips] of previous.tracks)for(const c of clips)prior.set(c.cid,{id,c});
  const unchanged=(old,t,c)=>old.id===t.id&&old.c.at===c.at&&old.c.buffer===c.buffer&&sourceTime(old.c)===sourceTime(c)&&clipTime(old.c)===clipTime(c)&&old.c.fade===c.fade;
  const retire=id=>{const voice=scheduled.get(id);if(voice){scheduled.delete(id);disposeVoice(voice,when,.008)}};
@@ -1417,6 +1419,7 @@ const playedAudioContexts=new WeakSet();
 function engine(t,onSchedule=null){
  endQuickPass();
  timelineEnded=false;homeViewPending=false;metroPractice=null;stopSources();ringingTail=false;tailUntil=0;
+ router?.flushPendingRouting?.(routingData());
  if(playedAudioContexts.has(audio))router?.resetTimeEffects?.(routingData());
  const looping=loopEnabled&&validLoop()&&!recording&&!recStarting;
  if(looping&&(t<loopStart||t>=loopEnd))t=loopStart;
@@ -1427,13 +1430,18 @@ function engine(t,onSchedule=null){
  // A fractional live start smears an impulse the offline mix renders on one sample.
  // Round the scheduling lead-in up; keep the session position and relative clip timing.
  const readyForPunch=!looping&&!recording&&!recStarting&&quickPrintReady.has(audio)&&playableQuickInputs();
- const when=Math.ceil((now+Math.max(onSchedule||readyForPunch ? .08 : .008,2*block/rate))*rate-1e-7)/rate;origin=when-t;
+ const sourceWhen=Math.ceil((now+Math.max(onSchedule||readyForPunch ? .08 : .008,2*block/rate))*rate-1e-7)/rate;
+ playbackAlignment=mixerAlignmentSeconds();
+ playbackAlignmentKey=router?.alignment?.().key??'';
+ // Disk clips can enter the mixer early; audible cues, the playhead and
+ // recording still follow the common arrival time at Master.
+ const when=sourceWhen+playbackAlignment;origin=when-t;
  quickPassBlocked='';
  if(readyForPunch)startQuickPass(when,origin);
  onSchedule?.(when,origin);
  master.gain.cancelScheduledValues(now);master.gain.setValueAtTime(0,now);master.gain.setValueAtTime(1,when);
- for(const start of voices)start(when);
- if(looping)loopPlayback={start:loopStart,end:loopEnd,span:loopEnd-loopStart,next:when+loopEnd-t};
+ for(const start of voices)start(sourceWhen);
+ if(looping)loopPlayback={start:loopStart,end:loopEnd,span:loopEnd-loopStart,next:sourceWhen+loopEnd-t};
  playedAudioContexts.add(audio);running=true;if(!recording&&!recStarting&&!looping)restartMicLeadIn();maintainLoopPlayback();tickMetro();buttons();paintTransport();}
 // Rows stay sorted vertically. Resolve the current pointer in the actual
 // scrolled layout without measuring every track on every touch frame.
@@ -1463,7 +1471,7 @@ function trackDropTarget(x,y){
 function choose(t){timelineTrackSelection=null;if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
 let homeViewPending=false,specCue=false,timelineEnded=false;
 function loc(t,fromSpec=false){releaseShiftEdit();timelineEnded=false;viewerEpoch++;homeViewPending=false;specCue=fromSpec;offset=limit(t,0,end());specSeekAt=offset;specWheelUntil=0;if(running){engine(offset);paintTransport();}paint()}
-function stop(){if(arrowScrub){closeScrubGrains(arrowScrub);clearTimeout(arrowScrub.timer);cancelAnimationFrame(arrowScrub.frame);arrowScrub=null;}endQuickPass();endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;playAfterImport=false;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;if(recording.batch)stopMultitrack(recording);else (recording.capture?.worklet??worklet)?.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
+function stop(){if(arrowScrub){closeScrubGrains(arrowScrub);clearTimeout(arrowScrub.timer);cancelAnimationFrame(arrowScrub.frame);arrowScrub=null;}endQuickPass();endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;playAfterImport=false;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;if(recording.batch)stopMultitrack(recording);else stopSingleCapture(recording);status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
 }
@@ -6033,7 +6041,7 @@ function saveMultitrack(take){
 function stopMultitrack(take){
  // An identical frame limit crops every branch, even if a port sees Stop late.
  take.stopFrame=Math.floor(audio.currentTime*audio.sampleRate);
- for(const source of take.sources)if(!source.done)source.node.port.postMessage({type:'stop',frame:take.stopFrame});
+ for(const source of take.sources)if(!source.done)source.node.port.postMessage({type:'stop',frame:take.stopFrame+(source.extraSamples??0)});
  take.stopTimer=setTimeout(()=>saveMultitrack(take),1500);
 }
 async function startMultitrack(armed){
@@ -6064,7 +6072,7 @@ async function startMultitrack(armed){
     source.release=()=>{micSource?.disconnect(node);node.disconnect();};
    }else{
     const branch=attachPrintInput(audio,router,input.sources,node,channels);
-    source.release=()=>branch.disconnect();
+    source.extraSamples=branch.extraSamples;source.release=()=>branch.disconnect();
    }
   }
   discardMicLeadIn();
@@ -6074,6 +6082,7 @@ async function startMultitrack(armed){
   for(const source of sources){
    source.node.port.onmessage=({data})=>{
     if(recording!==take||source.done)return;
+    if(source.extraSamples&&Number.isSafeInteger(data.frame))data.frame-=source.extraSamples;
     if(data.started){
      source.start=data.frame;source.lane.at=Math.max(0,data.frame/audio.sampleRate-take.playOrigin);
      source.lane.confirmed=true;
@@ -6097,7 +6106,7 @@ async function startMultitrack(armed){
   const start=(when,playOrigin)=>{
    take.playOrigin=playOrigin;
    const frame=Math.round(when*audio.sampleRate);
-   for(const source of sources)source.node.port.postMessage({type:'start',frame});
+   for(const source of sources)source.node.port.postMessage({type:'start',frame:frame+(source.extraSamples??0)});
   };
   take.timer=setTimeout(()=>{if(recording===take&&!saving&&!sources.every(s=>s.lane.confirmed))stop();},2500);
   if(!running)engine(at,start);
@@ -6122,7 +6131,7 @@ function startQuickPass(when,playOrigin){
   if(isMic&&(!micSource||!micActive()))continue;
   if(isMic&&sharedMic){pass.byTrack.set(track.id,sharedMic);continue;}
   const channels=isMic?1:input.channels;
-  let node,release;
+  let node,release,extraSamples=0;
   try{
    node=new AudioWorkletNode(ctx,'routed-print-capture',{numberOfInputs:1,numberOfOutputs:1,channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[1],processorOptions:{channels}});
    if(isMic){
@@ -6130,13 +6139,13 @@ function startQuickPass(when,playOrigin){
     release=()=>{try{source.disconnect(node);}catch{}node.disconnect();};
    }else{
     const branch=attachPrintInput(ctx,router,input.sources,node,channels);
-    release=()=>branch.disconnect();
+    extraSamples=branch.extraSamples;release=()=>branch.disconnect();
    }
-   const source={node,release,input,channels,startFrame:null,endFrame:null,parts:[],cuts:[],buffers:new Map(),done:false};
+   const source={node,release,input,channels,extraSamples,startFrame:null,endFrame:null,parts:[],cuts:[],buffers:new Map(),done:false};
    pass.sources.push(source);pass.byTrack.set(track.id,source);if(isMic)sharedMic=source;
    node.port.onmessage=({data})=>receiveQuickFrames(pass,source,data);
    node.onprocessorerror=()=>{if(pass===quickPass)endQuickPass('Quick Punch input interrupted.');else closeQuickPass(pass);};
-   node.port.postMessage({type:'start',frame:pass.first});
+   node.port.postMessage({type:'start',frame:pass.first+extraSamples});
   }catch{
    try{release?.();node?.disconnect();node?.port.close();}catch{}
   }
@@ -6145,6 +6154,7 @@ function startQuickPass(when,playOrigin){
 }
 function receiveQuickFrames(pass,source,data){
  if(pass.closed)return;
+ if(source.extraSamples&&Number.isSafeInteger(data.frame))data.frame-=source.extraSamples;
  if(data.started)source.startFrame=data.frame;
  if(data.channels?.length){
   const n=keepPunchFrames(source,data.frame,data.channels);
@@ -6240,16 +6250,21 @@ function endQuickPass(notice=''){
  const pass=quickPass;if(!pass)return;
  quickPass=null;pass.notice=notice;pass.stopFrame=captureFrame(pass.ctx);
  if(recording?.continuous===pass)closeQuickRegion(recording,pass.stopFrame);
- for(const source of pass.sources)source.node.port.postMessage({type:'stop',frame:pass.stopFrame});
+ for(const source of pass.sources)source.node.port.postMessage({type:'stop',frame:pass.stopFrame+source.extraSamples});
  pass.timer=setTimeout(()=>closeQuickPass(pass),1000);
  // The last chunk may still be in flight; remove the live regions immediately.
  buttons();
+}
+function stopSingleCapture(take){
+ if(take.capture?.extraSamples)
+  take.capture.worklet.port.postMessage({type:'stop',frame:captureFrame(audio)+take.capture.extraSamples});
+ else (take.capture?.worklet??worklet)?.port.postMessage('stop');
 }
 function finishPunch(){
  if(!recording?.quickPunch||saving)return;
  if(recording.continuous){closeQuickRegion(recording,captureFrame(audio));status('Punch out · playback continues.');draw();return;}
  recording.finishedAt=Date.now();saving=true;
- (recording.capture?.worklet??worklet)?.port.postMessage('stop');
+ stopSingleCapture(recording);
  status('Punch out · finishing the take…');buttons();
 }
 async function startTake(retry=null,quickTrack=null){
@@ -6283,10 +6298,10 @@ async function startTake(retry=null,quickTrack=null){
   if(routed){
    const worklet=new AudioWorkletNode(audio,'routed-print-capture',{numberOfInputs:1,numberOfOutputs:1,channelCount:input.channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[1],processorOptions:{channels:input.channels}});
    const branch=attachPrintInput(audio,router,input.sources,worklet,input.channels);
-   capture={worklet,channels:input.channels,release(){worklet.port.onmessage=null;branch.disconnect();worklet.port.close();}};
+   capture={worklet,channels:input.channels,extraSamples:branch.extraSamples,release(){worklet.port.onmessage=null;branch.disconnect();worklet.port.close();}};
    worklet.port.onmessage=({data})=>{
     if(recording?.capture!==capture)return;
-    if(data.started&&recording.playOrigin!==null)recording.at=Math.max(0,data.frame/audio.sampleRate-recording.playOrigin);
+    if(data.started&&recording.playOrigin!==null)recording.at=Math.max(0,(data.frame-capture.extraSamples)/audio.sampleRate-recording.playOrigin);
     finishTake(data);
    };
   }
@@ -6297,15 +6312,19 @@ async function startTake(retry=null,quickTrack=null){
   if(fitView){fitView=false;$('zoom').value=(oldPx*bar()).toFixed(3);}
   const take=recording={track,at,playOrigin,capture,lead:[],parts:[],peaks:newCapturePeaks(),rightPeaks:capture?.channels===2?newCapturePeaks():null,gridEnd,confirmed:false,quickPunch:!!quickTrack,timer:null,retryAt:retry?.at,retryArchive:retry?.archive};
   if(routed){
-   const request=when=>capture.worklet.port.postMessage({type:'start',frame:Math.ceil(when*audio.sampleRate)});
+   const request=when=>capture.worklet.port.postMessage({type:'start',frame:Math.ceil(when*audio.sampleRate)+capture.extraSamples});
    if(!running)engine(at,(when,startOrigin)=>{take.playOrigin=startOrigin;request(when);});
    else request(Math.max(audio.currentTime+.008,playOrigin+at));
   }else if(retry&&!running){
    engine(at);take.playOrigin=origin;
    worklet.port.postMessage({type:'start',frame:Math.ceil((origin+at)*audio.sampleRate)});
+  }else if(!running){
+   engine(at,(when,startOrigin)=>{
+    take.playOrigin=startOrigin;
+    worklet.port.postMessage({type:'start',frame:Math.ceil(when*audio.sampleRate)});
+   });
   }else{
    worklet.port.postMessage({type:'start',frame:startFrame,epoch:micLeadIn?.epoch});
-   if(!running)engine(at);
   }
   status('Starting recording on '+track.name+'…');buttons();
   take.timer=setTimeout(()=>{if(recording===take&&!take.confirmed&&!saving){take.emptyHint=routed?'No audio reached the routed recorder. Check the patch.':'No microphone input reached the recorder. Check mic permission or select another input in your device settings.';if(take.quickPunch&&running)finishPunch();else stop();}},2500);
@@ -6410,7 +6429,13 @@ function valueField(label,value,min,max,step,unit,write){
  const wrap=E('label','mixfield'), text=E('span'), d=E('input');text.textContent=label+(unit?' ('+unit+')':'');d.type='number';d.min=min;d.max=max;d.step=step;d.value=value;d.setAttribute('aria-label',text.textContent);
  d.onchange=()=>{d.value=limit(Number.isFinite(d.valueAsNumber)?d.valueAsNumber:value,min,max);write(+d.value);};wrap.append(text,d);return wrap;
 }
-function syncRouting(){if(!sweepPanel.hidden)refreshSweepOutputs();if(router)router.rebuild(routingData());if(auxes.some(a=>a.solo)||auxMonitorExcluded.size)syncAuxMonitorUI();if(!hasMicArm()&&(mic||micPending)){micPending?.cancel();micHelp(null);releaseMic();}renderViewerStrip();queueMasterOverview()}
+function followMixerAlignment(){
+ const alignment=router?.alignment?.();
+ const captureNeedsRefresh=quickPass&&alignment&&alignment.key!==playbackAlignmentKey;
+ if(running&&!recording&&!saving&&!recStarting&&(captureNeedsRefresh||Math.abs(mixerAlignmentSeconds()-playbackAlignment)>1e-9))
+  engine(audiblePosition());
+}
+function syncRouting(){if(!sweepPanel.hidden)refreshSweepOutputs();if(router)router.rebuild(routingData());if(auxes.some(a=>a.solo)||auxMonitorExcluded.size)syncAuxMonitorUI();followMixerAlignment();if(!hasMicArm()&&(mic||micPending)){micPending?.cancel();micHelp(null);releaseMic();}renderViewerStrip();queueMasterOverview()}
 const NEW_AUX='__new-aux';
 let auxSerial=0;
 function nextAuxNumber(){return Math.max(auxSerial,0,...auxes.map(a=>Number(a.id.split('-').at(-1))||0))+1;}
@@ -6616,7 +6641,7 @@ function syncRackRouting(channel,slot){
   const full=pendingRackStructure;pendingRackStructure=false;
   if(full||router&&changes.some(({channel,slot})=>!router.setInsertParams(channel,slot)))syncRouting();
   else{
-   clearTimeout(fxOverviewTimer);fxOverviewTimer=setTimeout(queueMasterOverview,160);
+   followMixerAlignment();clearTimeout(fxOverviewTimer);fxOverviewTimer=setTimeout(queueMasterOverview,160);
    scheduleLocalRecovery();
   }
  });
@@ -7019,7 +7044,7 @@ function closeInsertMenu(restoreFocus=true){
 async function applyFlyout(type,action,edition){
  if(!fly)return;const {track,i,anchor}=fly, name=track.name, inMixer=!!anchor.closest('#mixerDialog'), f=track.fx[i];
  const requested=action==='bypass'&&!f.on?f.type:type;
- if(audio&&['dubpitch','gate','limiter','proDeEsser','dubcomp','comp'].includes(requested)){
+ if(audio&&['dubpitch','gate','limiter','proDeEsser','dubcomp','comp','proSaturation'].includes(requested)){
   const pending=fly;
   try{await prepareStockDynamics(audio,[{fx:[{on:true,type:requested}]}]);}catch(error){status(error.message);return;}
   if(fly!==pending)return;
@@ -8335,7 +8360,9 @@ if(new URLSearchParams(location.search).get('view')==='mixer-console'){
 }
 
 function serviceSessionClock(){
- sessionClockTimer=0;maintainLoopPlayback();tickLiveEdit();
+ sessionClockTimer=0;
+ if(!recording&&!saving&&!recStarting){router?.flushPendingRouting?.(routingData());followMixerAlignment();}
+ maintainLoopPlayback();tickLiveEdit();
  // WebKit may stall animation frames while audio still runs. Keep an explicitly
  // locked timeline moving on the existing session tick in that case only.
  if(shiftEditAnchor!==null&&(running||recording)&&viewerDock.hidden&&!document.hidden&&!timelineTouchPair

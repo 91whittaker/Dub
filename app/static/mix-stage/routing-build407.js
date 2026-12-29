@@ -1,5 +1,5 @@
 import {graphicSectionQ,solveGraphicGains} from './graphic-eq-compensation.js?v=1';
-import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1';
+import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1-pdc-edge1';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
 const paramValue=(value,{min,max,init})=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):init;
@@ -269,7 +269,8 @@ const needsPitch=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type
 const needsDynamics=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&['gate','limiter','dubcomp','comp'].includes(slot.type)));
 export async function prepareStockDynamics(ctx,data){
  const pitch=!data||needsPitch(data),dynamics=!data||needsDynamics(data),pro=!data||!!data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='proDeEsser'));
- if(!pitch&&!dynamics&&!pro)return false;
+ const align=prepareMixerAlignment(data,ctx.sampleRate);
+ if(!pitch&&!dynamics&&!pro){await align;return false;}
  if(!ctx.audioWorklet||!globalThis.AudioWorkletNode){if(data)throw Error('This insert needs browser AudioWorklet support.');return false;}
  const state=ctx[stockKey]??(ctx[stockKey]={});
  const load=(key,url,label)=>{
@@ -277,12 +278,12 @@ export async function prepareStockDynamics(ctx,data){
   state[key+'Loading']??=ctx.audioWorklet.addModule(url).then(()=>{state[key+'Ready']=true;return true;}).catch(()=>{state[key+'Loading']=null;throw Error(label+' could not load in this browser.');});
   return state[key+'Loading'];
  };
- const jobs=[];
+ const jobs=[align];
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
  if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=gate-snap-verified1','Mixer Dynamics'));
- if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=gate-snap-verified1','Dub Tune'));
+ if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=gate-snap-verified1-pdc-edge1','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
- return (await Promise.allSettled(jobs)).some(r=>r.status==='fulfilled');
+ return (await Promise.allSettled(jobs.slice(1))).some(r=>r.status==='fulfilled');
 }
 function pitchEffect(ctx,controls,channels){
  const node=new AudioWorkletNode(ctx,'dub-pitch',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls}});
@@ -301,7 +302,7 @@ function stockEffect(ctx,type,controls,channels){
  disconnect(){input.disconnect();node.port.close();node.disconnect();}};
 }
 export const INSERTS={
- proSaturation:{title:'Dub Saturation Pro',params:[P('drive','Drive',0,24,.5,6,'dB'),P('mix','Mix',0,100,1,65,'%'),P('output','Output',-24,12,.5,0,'dB')],make:(ctx,v,q)=>makeProSaturation(ctx,q)},
+ proSaturation:{title:'Dub Saturation Pro',params:[P('drive','Drive',0,24,.5,6,'dB'),P('mix','Mix',0,100,1,65,'%'),P('output','Output',-24,12,.5,0,'dB')],make:(ctx,v,q,channels)=>makeProSaturation(ctx,q,channels)},
  proDeEsser:{title:'Dub De-Esser Pro',params:[P('frequency','Frequency',2500,12500,50,6400,'Hz'),P('threshold','Threshold',-60,0,1,-31,'dBFS'),P('range','Max reduction',0,18,.5,9,'dB'),P('release','Release',20,400,1,94,'ms'),P('adaptive','Automatic threshold',0,1,1,0,'')],make:(ctx,v,q,channels)=>makeProDeEsser(ctx,q,channels)},
  dubpitch:{title:'Dub Tune',param:'Amount',min:0,max:100,step:1,init:85,unit:'%',params:[P('amount','Amount',0,100,1,85,'%'),P('speed','Retune',1,200,1,40,'ms'),P('root','Key',0,11,1,0,''),P('scale','Scale',0,4,1,0,''),P('humanize','Humanize',0,100,1,100,'%'),P('tolerance','Tolerance',0,35,1,0,'¢'),P('noteMask','Custom Notes',0,4095,1,0,''),P('pitchRange','Voice Range',0,1,1,0,'')],
   make:(ctx,v,q,channels=2)=>pitchEffect(ctx,q,channels)},
@@ -579,9 +580,114 @@ export function auxMonitorPlan(data,outputs=resolveStripOutputs(data),excluded=n
  }
  return {returns,feeders,outputs:carrying,sources,direct};
 }
-export function createRouter(ctx,destination,readTempo,readMeter){
+// WaveShaper's 2x native oversampler has a browser-specific impulse center.
+// Probe it once per sample rate, with the same mode used by Saturation.
+const saturationLag=new Map(),saturationLagPending=new Map();
+function needsSaturationAlignment(data){
+ return data?.some(strip=>strip.fx?.some(slot=>slot.type==='proSaturation'));
+}
+export async function prepareMixerAlignment(data,rate){
+ if(!needsSaturationAlignment(data)||saturationLag.has(rate))return;
+ const Offline=globalThis.OfflineAudioContext||globalThis.webkitOfflineAudioContext;
+ if(!Offline)return;
+ if(!saturationLagPending.has(rate)){
+  const job=(async()=>{
+   try{
+    const length=4096,at=640,c=new Offline(1,length,rate),shape=c.createWaveShaper(),s=c.createBufferSource();
+    shape.curve=new Float32Array([-1,0,1]);shape.oversample='2x';
+    s.buffer=c.createBuffer(1,length,rate);s.buffer.getChannelData(0)[at]=.25;
+    s.connect(shape).connect(c.destination);s.start();
+    const x=(await c.startRendering()).getChannelData(0);let peak=at;
+    for(let i=0;i<x.length;i++)if(Math.abs(x[i])>Math.abs(x[peak]))peak=i;
+    if(Math.abs(x[peak])>.01&&peak-at>=0&&peak-at<=2048)saturationLag.set(rate,peak-at);
+   }catch(_){/* Keep the validated Chromium default if probing is unavailable. */}
+  })().finally(()=>saturationLagPending.delete(rate));
+  saturationLagPending.set(rate,job);
+ }
+ await saturationLagPending.get(rate);
+}
+export function insertAlgorithmicLatencySamples(rate,slot){
+ if(!slot?.on||!Object.hasOwn(INSERTS,slot.type))return 0;
+ const q=fxParams(slot.type,slot);
+ if(isNeutralInsert(slot.type,q))return 0;
+ if(slot.type==='dubpitch')return Math.round(rate*.025);
+ if(slot.type==='dubcomp'||slot.type==='comp')return Math.floor(rate*.006);
+ if(slot.type==='proSaturation'&&q.mix>0)return saturationLag.get(rate)??128;
+ // Delay/Reverb predelay, filter phase, and tails are artistic, not PDC.
+ return 0;
+}
+// Topological longest-path layout. Every fan-in waits for its latest input;
+// the faster branches receive only their difference, never the whole latency.
+export function planMixerAlignment(strips,rate){
+ const ids=strips instanceof Map?strips:new Map(strips.filter(Boolean).map(d=>[d.id,d]));
+ const outputs=resolveStripOutputs(ids),sends=resolveStripSends(ids),byStrip=new Map(),indegree=new Map(),edges=new Map(),dest=[];
+ for(const d of ids.values()){
+  const insertSamples=(d.fx??[]).reduce((sum,s)=>sum+insertAlgorithmicLatencySamples(rate,s),0);
+  byStrip.set(d.id,{inputSamples:0,insertSamples,postSamples:0,clipDelaySamples:0,routeDelaySamples:0,sendDelaySamples:[]});
+  indegree.set(d.id,0);
+ }
+ for(const d of ids.values()){
+  const children=[],out=outputs.get(d.id);
+  if(out===null)dest.push(d.id);else if(ids.has(out))children.push({target:out,index:null});
+  (sends.get(d.id)??[]).forEach((send,index)=>{if(send)children.push({target:send.target,index});});
+  edges.set(d.id,children);
+  for(const {target} of children)indegree.set(target,indegree.get(target)+1);
+ }
+ const work=[...byStrip.keys()].filter(id=>indegree.get(id)===0);
+ for(let j=0;j<work.length;j++){
+  const id=work[j],row=byStrip.get(id);
+  row.postSamples=row.inputSamples+row.insertSamples;
+  row.clipDelaySamples=ids.get(id)?.kind==='track'?row.inputSamples:0;
+  for(const {target} of edges.get(id)){
+   const child=byStrip.get(target);
+   child.inputSamples=Math.max(child.inputSamples,row.postSamples);
+   if(indegree.set(target,indegree.get(target)-1).get(target)===0)work.push(target);
+  }
+ }
+ if(work.length!==byStrip.size)throw Error('Cannot align a feedback routing loop.');
+ const outputSamples=Math.max(0,...dest.map(id=>byStrip.get(id).postSamples));
+ for(const [id,children] of edges){
+  const row=byStrip.get(id);
+  for(const {target,index} of children){
+   const samples=byStrip.get(target).inputSamples-row.postSamples;
+   if(index==null)row.routeDelaySamples=samples;else row.sendDelaySamples[index]=samples;
+  }
+ }
+ for(const id of dest){const row=byStrip.get(id);row.routeDelaySamples=outputSamples-row.postSamples;}
+ const stableIds=[...ids.keys()].sort((a,b)=>String(typeof a+a).localeCompare(String(typeof b+b)));
+ const key=JSON.stringify([rate,outputSamples,stableIds.map(id=>[
+  id,outputs.get(id),edges.get(id).map(e=>[e.target,e.index]),byStrip.get(id)
+ ])]);
+ return {key,sampleRate:rate,outputSamples,outputSeconds:outputSamples/rate,byStrip};
+}
+
+export function createRouter(ctx,destination,readTempo,readMeter,options={}){
  const strips=new Map();
- let auxMonitorExcluded=new Set();
+ let auxMonitorExcluded=new Set(),lastRouting=[],pendingRouting=null;
+ let activeAlignment=planMixerAlignment([],ctx.sampleRate);
+ const frozen=()=>typeof options.canReconfigure==='function'&&options.canReconfigure()===false;
+ const copyStrip=d=>({...d,fx:d.fx?.map(x=>({...x,params:x.params?{...x.params}:undefined})),sends:d.sends?.map(x=>({...x}))});
+ function disposePath(path){
+  if(!path||path.samples===undefined)return;
+  path.from.disconnect(path.delay??path.to);
+  path.delay?.disconnect();
+  path.delay=null;path.samples=undefined;
+ }
+ function alignPath(path,samples){
+  if(path.samples===samples)return;
+  const seconds=samples/ctx.sampleRate;
+  if(path.delay&&samples&&seconds<=path.maxDelay){
+   path.delay.delayTime.value=seconds;path.samples=samples;return;
+  }
+  disposePath(path);
+  if(samples){
+   path.maxDelay=Math.max(.05,seconds+.025);
+   const delay=ctx.createDelay(path.maxDelay);
+   delay.delayTime.value=seconds;
+   path.delay=delay;path.from.connect(delay);delay.connect(path.to);
+  }else path.from.connect(path.to);
+  path.samples=samples;
+ }
  function node(d){
   if(strips.has(d.id))return strips.get(d.id);
   const input=ctx.createGain(), output=ctx.createGain(), pan=d.kind==='track'?ctx.createStereoPanner():null;
@@ -605,8 +711,9 @@ export function createRouter(ctx,destination,readTempo,readMeter){
    balance={split,pair};
   }
   const preFx=ctx.createGain(),clipInput=d.kind==='track'?ctx.createGain():input;input.connect(preFx);
-  if(clipInput!==input)clipInput.connect(input);
-  const n={stripId:d.id,input,clipInput,preFx,output,pan,panSum,post,space,balance,chain:[],fxKey:null,patches:[],patchKey:null};
+  const clipPath=clipInput!==input?{from:clipInput,to:input}:null;
+  if(clipPath)alignPath(clipPath,0);
+  const n={clipPath,routePath:null,sendPaths:[],stripId:d.id,input,clipInput,preFx,output,pan,panSum,post,space,balance,chain:[],fxKey:null,patches:[],patchKey:null};
   strips.set(d.id,n);setSpace(d,true);if(balance)setPan(d.id,d.pan||0,true);return n;
  }
  function setSpace(d,initial=false){
@@ -675,11 +782,11 @@ export function createRouter(ctx,destination,readTempo,readMeter){
    // samples through without algorithmic delay; offline unity still skips it.
    const monitorDryPitch=s.type==='dubpitch'&&typeof ctx.startRendering!=='function';
    const neutral=!monitorDryPitch&&isNeutralInsert(s.type,params);
-   return [{id:i+':'+s.type,s,params,neutral}];
+   return [{id:i+':'+s.type,s,params,neutral,delay:insertAlgorithmicLatencySamples(ctx.sampleRate,s)}];
   });
-  const sig=enabled.map(x=>[x.id,JSON.stringify(x.params),x.neutral]);
+  const sig=enabled.map(x=>[x.id,JSON.stringify(x.params),x.neutral,x.delay]);
   const prior=n.fxSignature;
-  if(n.stockChannels===stockChannels&&prior?.length===sig.length&&sig.every(([id,p],i)=>prior[i][0]===id&&prior[i][2]===sig[i][2]&&(prior[i][1]===p||typeof n.chain[i].update==='function'))){
+  if(n.stockChannels===stockChannels&&prior?.length===sig.length&&sig.every(([id,p,neutral,delay],i)=>prior[i][0]===id&&prior[i][2]===neutral&&prior[i][3]===delay&&(prior[i][1]===p||typeof n.chain[i].update==='function'))){
    enabled.forEach((x,i)=>{if(prior[i][1]!==sig[i][1])n.chain[i].update(x.params)});
   }else{
    n.preFx.disconnect();for(const part of n.chain)part.disconnect();n.chain=[];
@@ -695,8 +802,8 @@ export function createRouter(ctx,destination,readTempo,readMeter){
   n.fxSignature=sig;n.fxKey=key;n.stockChannels=stockChannels;
  }
  function detachPatches(n){
-  for(const [path,g] of n.patches){n.post.disconnect(g||path);if(g)g.disconnect();}
-  n.patches=[];n.patchMonitor=null;n.sendGains?.clear();
+  for(const path of n.patches){disposePath(path);if(path.gain){n.post.disconnect(path.gain);path.gain.disconnect();}}
+  n.patches=[];n.routePath=null;n.sendPaths=[];n.patchMonitor=null;n.sendGains?.clear();
  }
  function setSendLevel(id,index,db){
   const send=strips.get(id)?.sendGains?.get(index);
@@ -711,18 +818,38 @@ export function createRouter(ctx,destination,readTempo,readMeter){
   if(n.patchKey===key){for(const s of sends)setSendLevel(d.id,s.index,s.db);return null;}
   return {d,n,key,route,sends};
  }
- function connectPatches({n,key,route,sends},ids){
+ function connectPatches({n,key,route,sends},ids,align){
+  const connect=(to,gain,samples)=>{
+   if(gain)n.post.connect(gain);
+   const path={from:gain??n.post,to,gain};
+   alignPath(path,samples);n.patches.push(path);return path;
+  };
   if(route!=='none'){
    const out=route===null?destination:node(ids.get(route)).input;
-   // Isolate the audible return without cutting the post-fader sends
-   // feeding it, or interrupting track-to-track signal paths upstream.
-   if((ids.get(route)?.kind==='main'||ids.get(route)?.kind==='bus')&&(ids.get(n.stripId)?.kind==='track'||ids.get(n.stripId)?.kind==='aux')){
-    const gate=ctx.createGain();n.post.connect(gate);gate.connect(out);n.patches.push([out,gate]);n.patchMonitor={gate,last:undefined};
-   }else{n.post.connect(out);n.patches.push([out,null]);}
+   // Isolate the audible return without cutting post-fader sends.
+   const mutedDirect=(ids.get(route)?.kind==='main'||ids.get(route)?.kind==='bus')&&(ids.get(n.stripId)?.kind==='track'||ids.get(n.stripId)?.kind==='aux');
+   const gate=mutedDirect?ctx.createGain():null;
+   n.routePath=connect(out,gate,align.routeDelaySamples);
+   if(gate)n.patchMonitor={gate,last:undefined};
   }
   n.sendGains??=new Map();
-  for(const s of sends){const g=ctx.createGain(),aux=node(ids.get(s.target)).input;g.gain.value=linear(s.db);n.post.connect(g);g.connect(aux);n.patches.push([aux,g]);n.sendGains.set(s.index,{node:g,db:s.db});}
+  for(const s of sends){
+   const g=ctx.createGain(),aux=node(ids.get(s.target)).input;
+   g.gain.value=linear(s.db);n.sendPaths[s.index]=connect(aux,g,align.sendDelaySamples[s.index]??0);
+   n.sendGains.set(s.index,{node:g,db:s.db});
+  }
   n.patchKey=key;
+ }
+ function applyAlignment(next){
+  const prior=activeAlignment;if(prior.key===next.key)return;
+  for(const [id,{clipDelaySamples,routeDelaySamples,sendDelaySamples}] of next.byStrip){
+   const n=strips.get(id);
+   if(n?.clipPath)alignPath(n.clipPath,clipDelaySamples);
+   if(n?.routePath)alignPath(n.routePath,routeDelaySamples);
+   n?.sendPaths?.forEach((path,i)=>alignPath(path,sendDelaySamples[i]??0));
+  }
+  activeAlignment=next;
+  options.onAlignmentChange?.(next,prior);
  }
  function setGainParam(param,prior,value){
   if(prior===undefined||ctx.state!=='running'||typeof ctx.startRendering==='function'){param.value=value;return;}
@@ -750,9 +877,12 @@ export function createRouter(ctx,destination,readTempo,readMeter){
    setStripGain(d);
   }
  }
- function rebuild(data){if(needsDynamics(data)&&!ctx[stockKey]?.dynamicsReady)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');if(needsPitch(data)&&!ctx[stockKey]?.pitchReady)throw Error('Dub Tune is not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d])),outputs=resolveStripOutputs(ids),sendPlan=resolveStripSends(ids);
+ function rebuild(data){
+  if(frozen()){pendingRouting=data.map(copyStrip);return false;}
+  if(needsDynamics(data)&&!ctx[stockKey]?.dynamicsReady)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');if(needsPitch(data)&&!ctx[stockKey]?.pitchReady)throw Error('Dub Tune is not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d])),outputs=resolveStripOutputs(ids),sendPlan=resolveStripSends(ids);
+  const plan=planMixerAlignment(ids,ctx.sampleRate);
   for(const [id,n] of strips)if(!ids.has(id)){
-   for(const effect of n.chain)effect.disconnect();for(const [,g] of n.patches)g?.disconnect();
+   for(const effect of n.chain)effect.disconnect();detachPatches(n);disposePath(n.clipPath);
    routeTrackPan(null,n,false);
    for(const band of n.eq||[])band.disconnect();
    for(const a of new Set([n.input,n.clipInput,n.preFx,n.output,n.pan,n.panSum,n.post,n.balance?.split,...(n.balance?.pair??[])]))a?.disconnect();strips.delete(id);
@@ -764,23 +894,33 @@ export function createRouter(ctx,destination,readTempo,readMeter){
   // Remove all stale edges before connecting replacements, so a reroute
   // cannot briefly create a feedback loop on the live audio thread.
   for(const {n} of changed)detachPatches(n);
-  for(const p of changed)connectPatches(p,ids);
-  syncTrackGains(data,outputs);
+  for(const p of changed)connectPatches(p,ids,plan.byStrip.get(p.d.id));
+  lastRouting=data.map(copyStrip);pendingRouting=null;
+  applyAlignment(plan);syncTrackGains(data,outputs);return true;
  }
  function setInsertParams(d,slot){
   if(!d?.fx?.[slot])return false;
-  if(!d.fx[slot].on)return true;
-  const n=strips.get(d.id);if(!n)return false;
-  updateChain(d,n);return true;
+  const n=strips.get(d.id),prior=(pendingRouting??lastRouting).find(s=>s.id===d.id);
+  if(!n||!prior)return false;
+  const merged=copyStrip({...prior,...d,fx:prior.fx.map((s,i)=>i===slot?d.fx[slot]:s)});
+  const data=(pendingRouting??lastRouting).map(s=>s.id===d.id?merged:s);
+  if(frozen()){pendingRouting=data;return false;}
+  if(pendingRouting)return rebuild(data);
+  updateChain(merged,n);lastRouting=data;applyAlignment(planMixerAlignment(data,ctx.sampleRate));return true;
+ }
+ function flushPendingRouting(data){
+  if(frozen())return false;
+  return pendingRouting?rebuild(data??pendingRouting):true;
  }
  function insertEffect(id,slot,type='dubcomp'){
   const n=strips.get(id),i=n?.fxSignature?.findIndex(([key])=>key===slot+':'+type)??-1;
   return i<0?null:n.chain[i];
  }
  function resetTimeEffects(data){
+  if(frozen())return;
   for(const d of data){const n=strips.get(d.id);if(!n||!d.fx.some(s=>s.on&&(s.type==='delay'||s.type==='dubdelay'||s.type==='reverb'||s.type==='dubpitch')))continue;
    n.fxKey=null;n.fxSignature=null;updateChain(d,n);
   }
  }
- return {node,rebuild,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects,syncTrackGains,setStripGain,setSendLevel,setInsertParams,setAuxMonitorExclusions(data,entries){auxMonitorExcluded=new Set(entries);syncTrackGains(data);}};
+ return {node,rebuild,alignment:()=>activeAlignment,latencySamples:()=>activeAlignment.outputSamples,flushPendingRouting,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects,syncTrackGains,setStripGain,setSendLevel,setInsertParams,setAuxMonitorExclusions(data,entries){auxMonitorExcluded=new Set(entries);syncTrackGains(data);}};
 }
