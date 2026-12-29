@@ -4701,7 +4701,7 @@ viewerView.onchange=()=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };

@@ -213,6 +213,11 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-band-axis small{font:500 .58rem system-ui,sans-serif;color:#a5bfd4}
 .dub-viewer .dv-band-axis button.dv-band-hidden small{color:inherit}
 .dub-viewer .dv-band-axis button.dv-soloed{background:#18485a;color:#e3fbff}
+.dub-viewer .dv-band-axis button:not(.dv-band-hidden,.dv-soloed),.dub-viewer .dl-scale{color:#e2efff;font-family:system-ui;font-weight:650}
+.dub-viewer .dv-band-axis button:not(.dv-band-hidden,.dv-soloed) small{color:inherit;font-weight:650}
+html[data-mix-finish=pearl] .dub-viewer .dv-band-axis button:not(.dv-band-hidden,.dv-soloed),html[data-mix-finish=pearl] .dub-viewer .dl-scale{color:#172d4b}
+#dubListen .dl-scale{font-family:system-ui;font-weight:650;color:#e2efff}
+:root[data-mix-finish=pearl] #audioViewer[data-fit-hosted] #dubListen .dl-scale{color:#172d4b}
 .dub-viewer .dv-band-axis button:focus-visible{outline:2px solid #62cfe7;outline-offset:-2px}
 @media(max-width:480px){.dub-viewer .dv-band-axis button{font-size:.60rem}}
 .dub-viewer .dv-region-tools [aria-pressed=true]{background:#18485a;border-color:#62cfe7}
@@ -299,6 +304,9 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 .dub-viewer .dv-scope-ruler span{position:absolute;display:flex;align-items:center;gap:4px;transform:translate(-100%,-50%);color:#edf7ff;white-space:nowrap;font:600 11px ui-monospace,monospace}
 .dub-viewer .dv-scope-ruler b{padding:2px 3px;border-radius:3px;background:#0c1827;border:1px solid #476887}
 .dub-viewer .dv-scope-ruler i{display:inline-block;width:7px;border-top:1px solid #a0c5e5}
+.dub-viewer .dv-scope-ruler span{color:#e2efff;font:650 11px system-ui}
+html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler span{color:#172d4b}
+html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;border-color:#7694ad}
 .dub-viewer .dv-scope-ruler span[data-flip="true"]{flex-direction:row-reverse;transform:translate(0,-50%)}
 .dub-viewer .dv-scope-ruler span:nth-child(2) b{border-color:#699ba9}
 .dub-viewer .dv-view-label{font-size:.77rem;font-weight:650;color:#b7cbe1}
@@ -1741,6 +1749,7 @@ $("#fileForm").addEventListener("submit", async (event) => {
 <script>
 (() => {
   'use strict';
+  const wireframeLabelFont='650 11px system-ui';
   const byId = id => document.getElementById(id);
   const audio = byId('dubViewerAudio'), views = byId('dubViewerView');
   const waterfallMode=byId('dubWaterfallMode'),waterfallModeText=byId('dubWaterfallModeText');
@@ -2099,14 +2108,14 @@ function classifyScopeClip(e){
     let scale=1;for(let i=e.validStart;i<=(e.validEnd??v.length-1);i++)scale=Math.max(scale,Math.abs(v[i]));
     const marker=proof?.at??e.center,ink=proof?'#ff5873':'#ffd282';
     const X=i=>L+i*(R-L)/(v.length-1),Y=a=>(T+B)/2-a/scale*(B-T)/2;
-    g.font='10px system-ui';g.lineWidth=1;
-    for(const a of [1,0,-1]){g.strokeStyle='#48607b';g.beginPath();g.moveTo(L,Y(a));g.lineTo(R,Y(a));g.stroke();g.fillStyle='#bad2ef';g.fillText(a>0?'+1':String(a),5,Y(a)+3);}
+    g.font=wireframeLabelFont;g.lineWidth=1;
+    for(const a of [1,0,-1]){g.strokeStyle='#48607b';g.beginPath();g.moveTo(L,Y(a));g.lineTo(R,Y(a));g.stroke();g.fillStyle=wireframeLabelInk();g.fillText(a>0?'+1':String(a),5,Y(a)+3);}
     g.strokeStyle=ink;g.beginPath();g.moveTo(X(marker),T);g.lineTo(X(marker),B);g.stroke();
     g.beginPath();g.strokeStyle='#67ccff';let first=true;
     for(let i=e.validStart;i<=(e.validEnd??v.length-1);i++){if(first)g.moveTo(X(i),Y(v[i]));else g.lineTo(X(i),Y(v[i]));first=false;}g.stroke();
     if(proof){g.strokeStyle=ink;g.lineWidth=4;g.beginPath();g.moveTo(X(proof.lo),Y(v[proof.lo]));g.lineTo(X(proof.hi),Y(v[proof.hi]));g.stroke();}
     g.fillStyle=ink;g.beginPath();g.arc(X(marker),Y(v[marker]),4,0,2*Math.PI);g.fill();
-    g.fillStyle='#bad2ef';g.fillText('−20 ms',L,B+14);g.fillText(proof?'Clip':'Hit',X(marker)-7,B+14);g.fillText('+20 ms',R-34,B+14);
+    g.fillStyle=wireframeLabelInk();g.fillText('−20 ms',L,B+14);g.fillText(proof?'Clip':'Hit',X(marker)-7,B+14);g.fillText('+20 ms',R-34,B+14);
   }
   byId('dubScopeHitClose').addEventListener('click',()=>{
     const back=scopeHitFocus?.b;scopeHitFocus=null;scopeDetail.hidden=true;
@@ -2268,7 +2277,7 @@ function classifyScopeClip(e){
       }
       c.strokeStyle='#78fff0';c.lineWidth=1.25;c.stroke();
     }
-    c.font='10px ui-monospace, monospace';c.fillStyle=pearlPlot()?'#263f59':'#c2daee';
+    c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();
     const label=(txt,p)=>c.fillText(txt,Math.max(3,Math.min(w-c.measureText(txt).width-3,p[0])),Math.max(11,Math.min(h-4,p[1])));
     for(const [x,txt] of [[0,'0 ms'],[.5,String(ms/2)],[1,ms+' ms']]){
       const p=proj(x,edgeZ,0);label(txt,[p[0]+(x===0?5:0),p[1]+16]);
@@ -2286,7 +2295,7 @@ function classifyScopeClip(e){
       tick.style.left=x+'px';tick.style.top=y+'px';
     }
     if(!tip){
-      c.font='13px system-ui,sans-serif';c.textAlign='center';
+      c.font=wireframeLabelFont;c.textAlign='center';
       c.fillText('Play audio, a test signal, or mic to see a waveform.',w/2,h*.36,w-18);c.textAlign='left';
     }
     const reading=tip?(scopeHeld?'Frozen · ':'')+'Mono peak '+(tipPeak?(20*Math.log10(tipPeak)).toFixed(1):'−∞')+' dBFS · '+(tip.rate/1000).toLocaleString('en-US')+' kHz · +1 / 0 / −1 · '+(scopeTraceOnly?'Waveform':'6 s history'):'+1 / 0 / −1 · waiting for input';
@@ -2931,7 +2940,7 @@ function classifyScopeClip(e){
   function paintFlatAxes(p,h,t,hasDetail,axis,from,endTime){
     c.save();
     const Y=f=>regionY(p,f,axis),X=time=>regionX(p,t,time,from,endTime);
-    c.font='10px ui-monospace, monospace';c.fillStyle=pearlPlot()?'#263f59':'#d3e5f5';c.strokeStyle=pearlPlot()?'rgba(43,70,101,.26)':'rgba(153,188,223,.24)';
+    c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();c.strokeStyle=pearlPlot()?'rgba(43,70,101,.26)':'rgba(153,188,223,.24)';
     c.lineWidth=1;c.textAlign='right';
     for(const [freq,label] of frequencyTicks(axis)){
       const y=Y(freq);
@@ -2956,7 +2965,7 @@ function classifyScopeClip(e){
     c.strokeRect(p.x,p.y,p.w,p.h);
     c.textAlign='right';c.fillText(endLabel,p.x+p.w,p.y+p.h+15);
     if(!hasDetail){
-      c.fillStyle=pearlPlot()?'#263f59':'#d6e5f2';c.textAlign='center';c.font='13px system-ui,sans-serif';
+      c.fillStyle=wireframeLabelInk();c.textAlign='center';c.font=wireframeLabelFont;
       c.fillText('Play to measure detail here',p.x+p.w/2,p.y+p.h*.54);
     }
     c.restore();
@@ -3687,14 +3696,14 @@ function classifyScopeClip(e){
     mc.clearRect(0,0,w,h);
     const left=34,right=w-12,top=9,bottom=h-17;
     const at=(x,v)=>[left+(x-(t-span))/span*(right-left),bottom-clip((v+60)/60)*(bottom-top)];
-    mc.font='9px ui-monospace,monospace';mc.lineWidth=1;mc.textAlign='left';
+    mc.font=wireframeLabelFont;mc.lineWidth=1;mc.textAlign='left';
     for(const val of [-60,-40,-20,0]){
       const [x,y]=at(t-span,val);mc.strokeStyle='#263b54';mc.beginPath();mc.moveTo(x,y);mc.lineTo(right,y);mc.stroke();
-      mc.fillStyle='#99afca';mc.fillText(String(val),2,y+3);
+      mc.fillStyle=wireframeLabelInk();mc.fillText(String(val),2,y+3);
     }
     for(const age of [6,4,2,0]){
       const [x]=at(t-age,0);
-      mc.fillStyle='#99afca';mc.fillText(age?'−'+age+'s':'now',Math.min(x,w-18),h-4);
+      mc.fillStyle=wireframeLabelInk();mc.fillText(age?'−'+age+'s':'now',Math.min(x,w-18),h-4);
     }
     let lastPoint=null,latest=null,peak=-Infinity;
     visiblePeakMarks=marks.map(mark=>({...mark,x:at(mark.t,0)[0]}));
@@ -6094,7 +6103,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       }
       if(!palette)paintWireDust(c,t,latestWaterfallCapture.frame,raw,axis,project,w,h,spans);
     }
-    c.font='650 11px system-ui';c.fillStyle=(hostedPlotBackdrop()?pearlPlot():showCloudBackdrop())?'#172d4b':'#e2efff';
+    c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();
     if(!frames.length&&!ended){c.textAlign='center';c.fillText('Play audio to build the wireframe',w/2,h*.56);}
     c.restore();if(!viewerRunning())paintLevel(t,frames);
   }
@@ -6206,12 +6215,12 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     const cloudFloor=cloud&&useSurface;
     if(cloudFloor)paintCloudSurfaceFloor(project,visibleRuns.map(([a,b])=>[spectrumEdges[a],spectrumEdges[b]]));
-    c.lineWidth=1;c.font='10px ui-monospace, monospace';
+    c.lineWidth=1;c.font=wireframeLabelFont;
     for(const age of [6,4,2,0]){
       const A=project(0,age,0),B=project(1,age,0);
       const end=useSurface&&age>0&&age<span?project(.04,age,0):B;
       c.strokeStyle=useSurface?'rgba(140,170,205,.27)':'#29435d';path([A,end]);c.stroke();
-      if(!useSideways3D){c.fillStyle=cloud?'#1c3e61':'#9cb2ca';c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);}
+      if(!useSideways3D){c.fillStyle=wireframeLabelInk();c.fillText(age?'-'+age+'s':'Now',Math.max(4,A[0]-27),A[1]+3);}
     }
     const axis=spectrumAxis();
     const ticks=frequencyTicks(axis).map(([hz,label])=>[frequencyPosition(hz,axis),label]);
@@ -6456,14 +6465,14 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(wgbWire)paintWireDust(c,t,latestWaterfallCapture.frame,latestWaterfallCapture.raw,axis,project,w,h,section);
     }
     if(useSideways3D){
-      c.font='10px ui-monospace, monospace';c.textAlign='center';
-      c.fillStyle=cloud?'#273f5e':'#caddef';
+      c.font=wireframeLabelFont;c.textAlign='center';
+      c.fillStyle=wireframeLabelInk();
       for(const age of [6,4,2,0]){
         const [px,py]=project(0,age,0);
         c.fillText(age?'−'+age+'s':'Now',px,py+14);
       }
     }
-    c.font=useSurface?'10px ui-monospace, monospace':'9px ui-monospace, monospace';c.fillStyle=cloud?'#273f5e':useSurface?'#deebf8':'#caddef';
+    c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();
     if(useSideways3D){
       c.textAlign='left';
       for(const [f,label] of ticks){
@@ -6480,7 +6489,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     c.textAlign='left';
     if(!frames.length){
-      c.fillStyle=cloud?'#273f5e':'#a6bcda';c.textAlign='center';c.font='13px system-ui,sans-serif';
+      c.fillStyle=wireframeLabelInk();c.textAlign='center';c.font=wireframeLabelFont;
       c.fillText(micActive()?'Waiting for microphone input…':!audio.getAttribute('src')?'Choose audio to begin':seekPreview!==null||played.size?'Play this part to see its trail':'Press Play to see frequency trails',w/2,h*.51);
       c.textAlign='left';
     }
@@ -6544,7 +6553,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const g=canvas.getContext('2d');if(!g)continue;
       const left=33,right=w-8,yTop=8,yBottom=h-21,xx=f=>left+pos(f)*(right-left),yy=db=>yTop+(-Math.max(-100,Math.min(0,db))/100)*(yBottom-yTop);
       g.setTransform(scale,0,0,scale,0,0);g.clearRect(0,0,w,h);
-      g.font='11px system-ui';g.lineWidth=1;g.strokeStyle='#304259';g.fillStyle='#aeBED4';
+      g.font=wireframeLabelFont;g.lineWidth=1;g.strokeStyle='#304259';g.fillStyle=wireframeLabelInk();
       for(const d of [0,-25,-50,-75,-100]){const y=yy(d);g.beginPath();g.moveTo(left,y);g.lineTo(right,y);g.stroke();g.fillText(String(d),0,y+3);}
       for(const [f,l] of [[20,'20 Hz'],[200,'200'],[2000,'2k'],[20000,'20k']]){
         if(f>top)continue;const x=xx(f);g.beginPath();g.moveTo(x,yTop);g.lineTo(x,yBottom);g.stroke();
@@ -6703,7 +6712,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       for(let i=first;i<end;i++){const a=f.db[i];if(Number.isFinite(a)){mn=Math.min(mn,a);mx=Math.max(mx,a);}}
     }
     mn=Math.floor(mn/20)*20;mx=Math.ceil(mx/20)*20;const yy=a=>top+(mx-a)/(mx-mn)*(bottom-top);
-    g.strokeStyle='#30445c';g.fillStyle='#b8cadf';g.font='11px system-ui';g.lineWidth=1;
+    g.strokeStyle='#30445c';g.fillStyle=wireframeLabelInk();g.font=wireframeLabelFont;g.lineWidth=1;
     for(let j=0;j<=4;j++){const value=mx-j*(mx-mn)/4,y=yy(value);g.beginPath();g.moveTo(left,y);g.lineTo(right,y);g.stroke();g.fillText(String(Math.round(value)),1,y+3);}
     for(let j=0;j<=4;j++){
       const freq=Math.exp(lo+j*(hi-lo)/4),x=xx(freq),l=freq>=1000?(freq/1000).toPrecision(3)+'k':freq.toPrecision(3);
@@ -6936,10 +6945,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     p.fillStyle='#c4efff';p.beginPath();p.arc(a,b,3,0,2*Math.PI);p.fill();
     p.fillStyle='#102637';p.beginPath();p.arc(m,n,4,0,2*Math.PI);p.fill();p.stroke();
     const label=splitPeakHz(hz)+' Hz';
-    p.font='600 11px system-ui';const tw=p.measureText(label).width+12;
+    p.font=wireframeLabelFont;const tw=p.measureText(label).width+12;
     const tx=Math.max(3,Math.min(w-tw-3,m+8)),ty=Math.max(3,Math.min(h-22,n-24));
     p.fillStyle='#102637';p.fillRect(tx,ty,tw,19);
-    p.fillStyle='#e0f6ff';p.fillText(label,tx+6,ty+13);
+    p.fillStyle='#e2efff';p.fillText(label,tx+6,ty+13);
   }
   function exactSplitTicks(axis,w){
     if(axis===spectrumAxis())return frequencyTicks(axis);
@@ -6948,7 +6957,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     return [[axis.lo,'≥'+label(axis.lo)+' Hz'],...mids.filter(f=>f>axis.lo*1.35&&f<axis.hi*.79).map(f=>[f,label(f)]),[axis.hi,label(axis.hi)]];
   }
   function drawSplitTicks(w,base,axis){
-    c.font='10px ui-monospace, monospace';c.fillStyle='#bfd5ed';
+    c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();
     const splitTicks=exactSplitTicks(axis,w);
     for(const [hz,label] of splitTicks){
       const [x,y]=base(frequencyPosition(hz,axis),0),tx=Math.max(2,Math.min(w-c.measureText(label).width-3,x-(hz===axis.lo?c.measureText(label).width+2:8)));
@@ -7021,7 +7030,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(presented){
         paintLevel(t,frames);
         // Keep the original Now/age/frequency ruler behind the mesh, just as in mono.
-        c.font='10px ui-monospace, monospace';c.fillStyle='#9cb2ca';
+        c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();
         for(const age of [6,4,2,0]){const [x,y]=base(0,age);c.fillText(age?'-'+age+'s':'Now',Math.max(3,x-26),y+3);}
         drawSplitTicks(w,base,axis);
         return;
@@ -7117,7 +7126,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       }
     }
     drawSplitTicks(w,base,axis);
-    if(!front){c.font='13px system-ui';c.textAlign='center';c.fillText('Play audio to build both sides',w/2,baseH*.80);c.textAlign='left';}
+    if(!front){c.font=wireframeLabelFont;c.textAlign='center';c.fillText('Play audio to build both sides',w/2,baseH*.80);c.textAlign='left';}
     paintLevel(t,frames);
   }
 
@@ -7331,11 +7340,11 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(w<70)return;
     trackWaveCanvas.width=Math.round(w*d);trackWaveCanvas.height=Math.round(h*d);waveCtx.setTransform(d,0,0,d,0,0);
     const {peaks,count}=trackWaveData,lane=h/count,inner=w-62;
-    waveCtx.font='10px ui-monospace, monospace';waveCtx.lineWidth=1;
+    waveCtx.font=wireframeLabelFont;waveCtx.lineWidth=1;
     for(let ch=0;ch<count;ch++){
       const center=(ch+.5)*lane,scale=lane*.43,vals=peaks[ch],buckets=vals.length/2;
       waveCtx.strokeStyle='#6d8aa8';waveCtx.beginPath();waveCtx.moveTo(26,center);waveCtx.lineTo(w-36,center);waveCtx.stroke();
-      waveCtx.fillStyle='#cce6fc';waveCtx.fillText(count===1?'M':ch===0?'L':'R',8,center+4);
+      waveCtx.fillStyle=wireframeLabelInk();waveCtx.fillText(count===1?'M':ch===0?'L':'R',8,center+4);
       waveCtx.strokeStyle=ch===0?'#79dbff':'#559bd5';waveCtx.beginPath();
       for(let x=0;x<inner;x++){
         const a=Math.floor(x/inner*buckets),b=Math.max(a+1,Math.floor((x+1)/inner*buckets));
@@ -7741,7 +7750,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const box=listenCanvas(listenMeshEl);if(!box)return;
     const {g,w,h}=box;
     if(!listenMeshData){
-      g.fillStyle=pearlPlot()?'#263f59':'#a9bcd4';g.font='12px system-ui';g.textAlign='center';g.fillText('Full-track shape appears here',w/2,h/2);return;
+      g.fillStyle=wireframeLabelInk();g.font=wireframeLabelFont;g.textAlign='center';g.fillText('Full-track shape appears here',w/2,h/2);return;
     }
     const [yaw,pitch]=listenMeshAngles,c=Math.cos(yaw),s=Math.sin(yaw),p=Math.sin(pitch),q=Math.cos(pitch);
     const project=(x,z,height)=>{const d=-x*s+z*c;return [x*c+z*s,d*p-height*q,d*q+height*p];};
@@ -7779,8 +7788,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         // Match the tile pigment to hide subpixel seams without moving vertices.
         g.lineWidth=.38;g.stroke();
       }
-      g.fillStyle=pearlPlot()?'#263f59':'#e3effd';g.font='700 12px system-ui';g.textAlign='left';g.fillText(m.side,xoff+9,18);
-      g.font='10px system-ui';g.fillStyle=pearlPlot()?'#38576d':'#9eb8d2';g.textAlign='left';g.fillText('20 Hz–20 kHz',xoff+8,h-9);
+      g.fillStyle='#e2efff';g.font=wireframeLabelFont;g.textAlign='left';g.fillText(m.side,xoff+9,18);
+      g.font=wireframeLabelFont;g.fillStyle='#e2efff';g.textAlign='left';g.fillText('20 Hz–20 kHz',xoff+8,h-9);
       g.textAlign='right';g.fillText('0:00–'+lastTime(m.total),xoff+width-8,h-9);
       g.restore();
     }
@@ -7806,13 +7815,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const base=(side+1)*h/rs.length-9,amplitude=h/rs.length-22,color=side?'#beadff':'#8be7f2';
       if(amplitude<=0)return;
       const ticks=[0,-20,-40,-60,-80];
-      g.font='9px ui-monospace';g.textBaseline='middle';g.strokeStyle='#2a385080';g.beginPath();
+      g.font=wireframeLabelFont;g.textBaseline='middle';g.strokeStyle='#2a385080';g.beginPath();
       for(const db of ticks){
         const y=base-amplitude*(1-db/listenDbFloor);
         g.moveTo(0,y);g.lineTo(w-27,y);
       }
       g.stroke();
-      if(stereo){g.fillStyle=color;g.font='11px system-ui';g.fillText(side?'RIGHT':'LEFT',10,side*h/2+7);}
+      if(stereo){g.fillStyle=wireframeLabelInk();g.font=wireframeLabelFont;g.fillText(side?'RIGHT':'LEFT',10,side*h/2+7);}
       if(!raw?.length)return;
       // Plot the measured bins directly, in Hz order. Multiple bins
       // sharing a display pixel no longer discard its measured troughs.
@@ -7833,7 +7842,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         for(let i=0;i<=6;i++)traceColor.addColorStop(i/6,listenInk(.52+i*.48/6));
       }
       g.strokeStyle=traceColor;g.lineWidth=1.15;g.lineJoin='round';g.stroke();
-      g.font='9px ui-monospace';g.textBaseline='middle';g.fillStyle=pearlPlot()?'#263f59':'#c2d2e8';g.strokeStyle=pearlPlot()?'#edf4fa':'#0a1120';g.lineWidth=3;
+      g.font=wireframeLabelFont;g.textBaseline='middle';g.fillStyle=wireframeLabelInk();g.strokeStyle=pearlPlot()?'#edf4fa':'#0a1120';g.lineWidth=3;
       for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.strokeText(String(db),w-24,y);g.fillText(String(db),w-24,y);}
     });
   }
@@ -8003,6 +8012,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
 
   const surfaceTop=byId('dubSurfaceTop');
+  function wireframeLabelInk(){
+    return (hostedPlotBackdrop()?pearlPlot():showCloudBackdrop())?'#172d4b':'#e2efff';
+  }
   function hostedPlotBackdrop(){return window.parent!==window;}
   function pearlPlot(){return hostedPlotBackdrop()&&document.documentElement.dataset.mixFinish==='pearl';}
   function showCloudBackdrop(){
