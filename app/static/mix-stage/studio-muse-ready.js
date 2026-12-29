@@ -622,11 +622,17 @@ function addClipTrimHandles(clip,c,track,wave){
 
 function splitClip(){
  if(!editOK())return;
- const time=liveEditPoint(),jobs=selectedClips().flatMap(({t,c})=>{
+ // The renderer gives even sub-pixel audio a two-pixel clip target.
+ // Near an edge, leave the take intact rather than manufacture that sliver.
+ const time=liveEditPoint(),edgeTolerance=Math.min(.05,2/Math.max(1,px()));
+ let nearEdge=false;
+ const jobs=selectedClips().flatMap(({t,c})=>{
   const point=time-c.at,at=Math.round(point*c.buffer.sampleRate)/c.buffer.sampleRate,length=clipTime(c);
-  return at>0&&at<length?[{t,c,at,length}]:[];
+  if(at<=0||at>=length)return [];
+  if(Math.min(at,length-at)<=edgeTolerance){nearEdge=true;return [];}
+  return [{t,c,at,length}];
  });
- if(!jobs.length){status('Put the edit cursor inside a selected clip first.');return}
+ if(!jobs.length){status(nearEdge?'Too close to the clip edge. Zoom in or move the cursor to split.':'Put the edit cursor inside a selected clip first.');return}
  edit(()=>{const ids=[];for(const {t,c,at,length} of jobs){
   const first={...c,length:at},second={...c,cid:++clipSequence,at:c.at+at,from:sourceTime(c)+at,length:length-at};
   t.clips.splice(t.clips.indexOf(c),1,first,second);ids.push(second.cid);
