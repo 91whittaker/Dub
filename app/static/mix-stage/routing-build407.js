@@ -523,7 +523,18 @@ export function auxMonitorPlan(data,outputs=resolveStripOutputs(data),excluded=n
  while(stack.length){const id=stack.pop();if(chain.has(id))continue;chain.add(id);for(const from of reverse.get(id)??[])stack.push(from);}
  const feeders=new Set(data.filter(d=>d.kind==='track'&&chain.has(d.id)).map(d=>d.id));
  const carrying=new Set(data.filter(d=>feeders.has(d.id)&&!d.mute).map(d=>d.id));
- return {returns,feeders,outputs:carrying,sources:new Set([...carrying].filter(id=>!excluded.has(id)))};
+ const sources=new Set([...carrying].filter(id=>!excluded.has(id))),direct=new Set(returns);
+ // Explicit track solos continue to use their ordinary dry paths and FX
+ // returns. Automatic aux feeders remain monitor-only unless soloed by hand.
+ if(data.some(d=>d.kind==='track'&&d.solo)){
+  const manual=trackSoloPlan(data,outputs),fx=[...manual.outputs],seen=new Set(fx);
+  for(const id of manual.sources)sources.add(id);
+  for(const id of manual.outputs){carrying.add(id);direct.add(id);}
+  while(fx.length)for(const s of sendPlan.get(fx.pop())??[]){
+   if(!s||seen.has(s.target))continue;seen.add(s.target);direct.add(s.target);fx.push(s.target);
+  }
+ }
+ return {returns,feeders,outputs:carrying,sources,direct};
 }
 export function createRouter(ctx,destination,readTempo,readMeter){
  const strips=new Map();
@@ -687,7 +698,7 @@ export function createRouter(ctx,destination,readTempo,readMeter){
     setGainParam(n.clipInput.gain,n.lastClipGain,clip);n.lastClipGain=clip;
    }
    if(n.patchMonitor){
-    const m=n.patchMonitor,value=!aux||aux.returns.has(d.id)?1:0;
+    const m=n.patchMonitor,value=!aux||aux.direct.has(d.id)?1:0;
     setGainParam(m.gate.gain,m.last,value);m.last=value;
    }
    setStripGain(d);

@@ -18,14 +18,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export-build352.js?v=dry-defaults2-aux-monitor1';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1-canonical-recovery2-aux-monitor1';
+import {exportSession} from './audio-export-build352.js?v=dry-defaults2-aux-monitor2';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1-canonical-recovery2-aux-monitor2';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dry-defaults2-aux-monitor1';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dry-defaults2-aux-monitor1';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dry-defaults2-aux-monitor2';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dry-defaults2-aux-monitor2';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=listen-hd';
 import {mountOrbit} from './dub-orbit-build378.js?v=selected-depth';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=live-center-full-width';
@@ -34,8 +34,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dry-defaults2-aux-monitor1';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1-drydefaults2-aux-monitor1';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dry-defaults2-aux-monitor2';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1-drydefaults2-aux-monitor2';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -71,13 +71,18 @@ document.addEventListener('dragstart',e=>{
  if(target instanceof Element&&target.closest('.studio,#insertFlyout')&&!target.closest('input,textarea,[contenteditable]:not([contenteditable="false"])'))e.preventDefault();
 });
 const $=id=>document.getElementById(id), E=(tag,cl)=>{const n=document.createElement(tag);if(cl)n.className=cl;return n};
-// Keep the original first six, then alternate distinct hues and neutrals.
+// Cycle the full hue range before moving to another shade in each family.
 const palette=[
- '#83b7ff','#88e2cc','#ceabff','#f3ad89','#f3d878','#95d69b',
- '#bd5365','#55d7ed','#ed9dd2','#171a20','#e8edf1','#db884e',
- '#8d84f8','#54784d','#bcc8d3','#a94753','#3c879f','#766026',
- '#895981','#a0ad81','#42587a','#4f5660','#e5c0a4','#347e91',
+ '#ad95f4','#83b7ff','#55d7ed','#76d68b','#f2d257','#ffad61','#f25659',
+ '#9170e7','#4189ed','#32c0ca','#43b766','#d9b82d','#f47d39','#df3e50',
+ '#6849bc','#2d6bc8','#139eac','#30954f','#ae881f','#cc5d21','#ad293c',
 ];
+function nextTrackColor(existing){
+ const counts=new Map(palette.map(color=>[color,0]));
+ for(const {color} of existing){const key=color?.toLowerCase();if(counts.has(key))counts.set(key,counts.get(key)+1);}
+ const start=existing.length%palette.length,min=Math.min(...counts.values());
+ return Array.from({length:palette.length},(_,i)=>palette[(start+i)%palette.length]).find(color=>counts.get(color)===min);
+}
 let importing=false, playAfterImport=false, decoder, router, analysisWorker, analysisTicket=0, tempoEdit=0, meterEdit=0, originEdit=0, gridOrigin=0, barOneEstablished=false, pendingBeat=null, beatMap=null, beatMapZero=0, followBeat=true, gridPinned=false, gridPinAt=null, userMeterSet=false, gridOffer=null, gridPreview=null, beatBusy=false, analysisRun=0;
 const mainStrip=stripData('main','Master','main'), auxes=[], buses=[];
 const routingData=()=>[mainStrip,...buses,...auxes,...tracks];
@@ -1212,12 +1217,12 @@ async function init(forMic=false){
   return audio;
  }finally{clearTimeout(timeout);}
 }
-function newTrack(name,format='auto'){const t={format,...(format==='midi'?{midiInstrument:'piano'}:{}),...stripData(++id,name||'Track '+(tracks.length+1),'track'),color:palette[tracks.length%palette.length],clips:[],gain:1,pan:0,mute:false,solo:false,arm:false};tracks.push(t);if(router&&!importing)router.rebuild(routingData());return t}
+function newTrack(name,format='auto'){const t={format,...(format==='midi'?{midiInstrument:'piano'}:{}),...stripData(++id,name||'Track '+(tracks.length+1),'track'),color:nextTrackColor(tracks),clips:[],gain:1,pan:0,mute:false,solo:false,arm:false};tracks.push(t);if(router&&!importing)router.rebuild(routingData());return t}
 function trackNode(t){if(nodes.has(t.id))return nodes.get(t.id);const route=router.node(t),gain=route.output,tap=audio.createGain(),splitter=audio.createChannelSplitter(2);tap.channelCount=2;tap.channelCountMode='explicit';route.post.connect(tap);tap.connect(splitter);const meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=8192;splitter.connect(a,i);return a});const n={gain,meters,pan:route.pan,input:route.clipInput};nodes.set(t.id,n);return n}
 const auxMonitorExcluded=new Set();
 function auxMonitorUI(){return auxes.some(a=>a.solo)?auxMonitorPlan(routingData(),undefined,auxMonitorExcluded):null;}
 function mixValue(t,k,monitor=auxMonitorUI()){
- return k==='solo'&&t.kind==='track'&&monitor?monitor.feeders.has(t.id)&&!auxMonitorExcluded.has(t.id):Boolean(t[k]);
+ return Boolean(t[k])||Boolean(k==='solo'&&t.kind==='track'&&monitor?.feeders.has(t.id)&&!auxMonitorExcluded.has(t.id));
 }
 function syncAuxMonitorUI(){
  const monitor=auxMonitorUI(),channels=new Map(routingData().map(t=>[String(t.id),t]));
@@ -1234,14 +1239,21 @@ function mixSwitch(t,k){
  if(t.kind==='track')button.title+=(k==='solo'?' · Ctrl-click to solo all tracks':' · Ctrl-click to mute all tracks');
  return button;
 }
+function toggleMonitorTrackSolos(tracksToChange,monitor){
+ const enable=tracksToChange.some(t=>!mixValue(t,'solo',monitor));
+ for(const t of tracksToChange){
+  if(monitor.feeders.has(t.id)){
+   if(enable)auxMonitorExcluded.delete(t.id);
+   else{auxMonitorExcluded.add(t.id);t.solo=false;}
+  }else t.solo=enable;
+ }
+ syncAuxMonitorUI();queueMasterOverview();scheduleLocalRecovery();
+}
 function toggleMix(t,k,all=false){
  if(k==='solo'&&t.kind==='aux'){t.solo=!t.solo;syncAuxMonitorUI();return;}
  const monitor=k==='solo'?auxMonitorUI():null;
  if(monitor&&t.kind==='track'){
-  if(!monitor.feeders.has(t.id)&&!all)return;
-  const targets=all?[...monitor.feeders]:[t.id],enable=targets.some(id=>auxMonitorExcluded.has(id));
-  for(const id of targets)if(enable)auxMonitorExcluded.delete(id);else auxMonitorExcluded.add(id);
-  syncAuxMonitorUI();return;
+  toggleMonitorTrackSolos(all?tracks:[t],monitor);return;
  }
  applyMixTargets(all?tracks:[t],k,!t[k],all);
 }
@@ -7458,12 +7470,8 @@ function handleMixShortcuts(e){
  if(ids?.size){
   if(k==='solo'&&ids.size===1){const strip=routingData().find(t=>ids.has(String(t.id)));if(strip&&(strip.kind==='aux'||strip.kind==='track'&&auxMonitorUI())){toggleMix(strip,k);return true;}}
   const targets=routingData().filter(t=>ids.has(String(t.id))&&(t.kind==='track'||k==='mute'&&(t.kind==='aux'||t.id==='main')));
-  if(k==='solo'&&auxMonitorUI()){
-   const monitor=auxMonitorUI(),feeders=targets.filter(t=>monitor.feeders.has(t.id));
-   const on=feeders.some(t=>auxMonitorExcluded.has(t.id));
-   for(const t of feeders)if(on)auxMonitorExcluded.delete(t.id);else auxMonitorExcluded.add(t.id);
-   syncAuxMonitorUI();return true;
-  }
+  const monitor=k==='solo'?auxMonitorUI():null;
+  if(monitor){toggleMonitorTrackSolos(targets,monitor);return true;}
   applyMixTargets(targets,k,undefined,true);
   return true;
  }
