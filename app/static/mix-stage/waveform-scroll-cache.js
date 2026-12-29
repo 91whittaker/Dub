@@ -34,8 +34,11 @@ export function paintWave(canvas,buffer,from,duration,totalWidth,left,right,colo
  const cssWidth=right-left;if(!(cssWidth>0&&totalWidth>0&&duration>0))return;
  const dpr=Math.min(3,window.devicePixelRatio||1), w=Math.max(1,Math.min(maxPixels,Math.ceil(cssWidth*dpr*horizontalScale))),h=Math.round(cssHeight*dpr);
  canvas.dataset.wavePixels=String(w);canvas.dataset.waveScale=String(horizontalScale);
- canvas.style.left=left+'px';canvas.style.width=cssWidth+'px';canvas.width=w;canvas.height=h;
- const g=canvas.getContext('2d'),planes=quick?Array.from({length:Math.min(2,buffer.numberOfChannels)},(_,i)=>({samples:buffer.getChannelData(i)})):indexes(buffer), rate=buffer.sampleRate;g.clearRect(0,0,w,h);g.strokeStyle=color;g.lineWidth=1;
+ canvas.style.left=left+'px';canvas.style.width=cssWidth+'px';
+ if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;
+ let g;try{g=canvas.getContext('2d');}catch{return false;}
+ if(!g)return false;
+ const planes=quick?Array.from({length:Math.min(2,buffer.numberOfChannels)},(_,i)=>({samples:buffer.getChannelData(i)})):indexes(buffer), rate=buffer.sampleRate;g.clearRect(0,0,w,h);g.strokeStyle=color;g.lineWidth=1;
  canvas.dataset.channels=String(planes.length);
  // Fill only the measured waveform envelope; leave gaps and background untouched.
  const rgb=/^#[0-9a-f]{6}$/i.test(color)?color.slice(1).match(/../g).map(v=>parseInt(v,16)):null;
@@ -109,6 +112,29 @@ export function paintWave(canvas,buffer,from,duration,totalWidth,left,right,colo
    g.fill();
   }
  }
+ return true;
+}
+// A compact vector overview doesn't consume a canvas backing store. Use it
+// when a browser refuses a 2D context, without inventing any waveform data.
+export function paintWaveFallback(svg,buffer,from,duration,width,color,gain,cssHeight){
+ const planes=indexes(buffer),count=Math.max(2,Math.min(384,Math.ceil(width)));
+ const rate=buffer.sampleRate,first=Math.max(0,Math.ceil(from*rate-1e-7)),end=Math.min(buffer.length,Math.ceil((from+duration)*rate-1e-7));
+ svg.setAttribute('viewBox','0 0 '+count+' '+cssHeight);
+ svg.setAttribute('preserveAspectRatio','none');svg.style.width=width+'px';svg.style.height=cssHeight+'px';
+ const path=svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg','path');
+ const d=[];
+ for(let ch=0;ch<planes.length;ch++){
+  const mid=(ch+.5)*cssHeight/planes.length,span=cssHeight*.465/planes.length;
+  for(let i=0;i<count;i++){
+   const a=first+Math.floor((end-first)*i/count),b=Math.min(end,Math.max(a+1,first+Math.floor((end-first)*(i+1)/count)));
+   if(b<=a)continue;
+   const [lo,hi]=extrema(planes[ch],a,b);if(!lo&&!hi)continue;
+   const low=mid-waveformScreenAmplitude(Math.min(0,lo),gain)*span,high=mid-waveformScreenAmplitude(Math.max(0,hi),gain)*span;
+   d.push('M'+(i+.5)+' '+low.toFixed(2)+'V'+high.toFixed(2));
+  }
+ }
+ path.setAttribute('d',d.join(''));path.setAttribute('stroke',color);path.setAttribute('fill','none');
+ svg.replaceChildren(path);
 }
 
 const yieldWavePaint=()=>new Promise(resolve=>setTimeout(resolve,0));
