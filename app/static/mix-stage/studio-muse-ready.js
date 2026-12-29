@@ -5300,7 +5300,7 @@ function finishTake(data){
  r.capture?.release();
  const canRetry=r.retryRequested&&r.track.arm&&audio?.state==='running'&&(r.capture?printInput(r.track).kind==='route':!!worklet&&micActive());
  let retry=null;
- if(pendingBeat)applyBeatResult(pendingBeat);
+ if(pendingBeat&&(!r.quickPunch||!running))applyBeatResult(pendingBeat);
  micLeadIn=null;
  if(n){
   const pre=r.lead.reduce((sum,c)=>sum+c.length,0);
@@ -5399,14 +5399,24 @@ async function armTrack(t,force=false){
  }catch(e){if(micArmRequest===request){releaseMic();status('Microphone unavailable. Use Record or Retry mic.');}}
  finally{if(micArmRequest===request){micArmRequest=null;buttons();}}
 }
-async function startTake(retry=null){
- if(!retry){$('previewAudio').pause();pauseViewer();}if(recording){stop();revealScrubTime(offset);return}if(saving||recStarting)return;
+function finishPunch(){
+ if(!recording?.quickPunch||saving)return;
+ recording.finishedAt=Date.now();saving=true;
+ (recording.capture?.worklet??worklet)?.port.postMessage('stop');
+ status('Punch out · finishing the take…');buttons();
+}
+async function startTake(retry=null,quickTrack=null){
+ if(!retry&&!quickTrack){$('previewAudio').pause();pauseViewer();}if(recording){
+  if(recording.quickPunch&&running){finishPunch();return;}
+  stop();revealScrubTime(offset);return;
+ }
+ if(saving||recStarting||(quickTrack&&!running))return;
  if(loopPlayback){status('Pause the loop before recording. Recording does not loop.');return;}
  if(micArmRequest||micLoading){status('Finish or cancel the current microphone request first.');return;}
- let track=retry?.track??tracks.find(t=>t.arm);
+ let track=quickTrack??retry?.track??tracks.find(t=>t.arm);
  if(!track){status('Arm an audio track with its R button before recording.');return;}
  if(track.format==='midi'){track.arm=false;buttons();status('Select an audio track before recording.');return;}
- const ticket=++recWanted;recStarting=true;buttons();
+ const ticket=++recWanted,quickOrigin=quickTrack?origin:null;recStarting=true;buttons();
  const input=printInput(track),routed=input.kind==='route';let capture=null;
  const request=!routed&&!retry?{track}:null;
  if(request){if(track.arm&&!micActive()){track.arm=false;draw();}micArmRequest=request;micRetryTrack=track;}
@@ -5414,7 +5424,7 @@ async function startTake(retry=null){
   if(routed){micPending?.cancel();micHelp(null);releaseMic();await init();await preparePrintModule(audio);}
   const ready=routed?audio?.state==='running':retry?!!worklet&&micActive()&&audio?.state==='running':await ensureMic();
   if(!ready){if(retry)status('Take saved, but the mic was interrupted. Tap Record to try again.');return;}
-  if(ticket!==recWanted||recording||saving||!tracks.includes(track)||(request&&micArmRequest!==request)||(retry&&!track.arm))return;
+  if(ticket!==recWanted||recording||saving||!tracks.includes(track)||(request&&micArmRequest!==request)||(retry&&!track.arm)||(quickTrack&&(!running||quickOrigin!==origin)))return;
   const liveInput=printInput(track);
   if(liveInput.kind!==input.kind||liveInput.sources.map(t=>t.id).join('|')!==input.sources.map(t=>t.id).join('|'))throw Error('The input patch changed. Tap Record again.');
   if(!track.arm){commitArmedTrack(track);draw();}
@@ -5434,7 +5444,7 @@ async function startTake(retry=null){
   // pull the current viewport away while the take is rolling.
   const oldPx=px(),gridEnd=Math.max(end(),at+8*bar());
   if(fitView){fitView=false;$('zoom').value=(oldPx*bar()).toFixed(3);}
-  const take=recording={track,at,playOrigin,capture,lead:[],parts:[],peaks:newCapturePeaks(),rightPeaks:capture?.channels===2?newCapturePeaks():null,gridEnd,confirmed:false,timer:null,retryAt:retry?.at,retryArchive:retry?.archive};
+  const take=recording={track,at,playOrigin,capture,lead:[],parts:[],peaks:newCapturePeaks(),rightPeaks:capture?.channels===2?newCapturePeaks():null,gridEnd,confirmed:false,quickPunch:!!quickTrack,timer:null,retryAt:retry?.at,retryArchive:retry?.archive};
   if(routed){
    const request=when=>capture.worklet.port.postMessage({type:'start',frame:Math.ceil(when*audio.sampleRate)});
    if(!running)engine(at,(when,startOrigin)=>{take.playOrigin=startOrigin;request(when);});
@@ -5447,7 +5457,7 @@ async function startTake(retry=null){
    if(!running)engine(at);
   }
   status('Starting recording on '+track.name+'…');buttons();
-  take.timer=setTimeout(()=>{if(recording===take&&!take.confirmed&&!saving){take.emptyHint=routed?'No audio reached the routed recorder. Check the patch.':'No microphone input reached the recorder. Check mic permission or select another input in your device settings.';stop();}},2500);
+  take.timer=setTimeout(()=>{if(recording===take&&!take.confirmed&&!saving){take.emptyHint=routed?'No audio reached the routed recorder. Check the patch.':'No microphone input reached the recorder. Check mic permission or select another input in your device settings.';if(take.quickPunch&&running)finishPunch();else stop();}},2500);
  }catch(e){if(capture){capture.release();if(recording?.capture===capture)recording=null;}status('Could not start recording: '+(e?.message||(routed?'routed input not ready':'microphone not ready')));}
  finally{if(request&&micArmRequest===request)micArmRequest=null;if(ticket===recWanted){recStarting=false;buttons();}}
 }
@@ -6926,7 +6936,11 @@ function handleMixShortcuts(e){
   if(ids&&ids.size!==1)return true;
   const id=ids?[...ids][0]:String(stripOverride?.id??active);
   const selected=tracks.find(t=>String(t.id)===id);
-  if(selected&&selected.format!=='midi'&&!selected.arm&&editOK())toggleTrackRecordArm(selected);
+  if(running&&recording?.quickPunch){finishPunch();return true;}
+  if(selected&&selected.format!=='midi'&&editOK()){
+   if(running)void startTake(null,selected);
+   else if(!selected.arm)toggleTrackRecordArm(selected);
+  }
   return true;
  }
  const k=key==='m'?'mute':'solo';
