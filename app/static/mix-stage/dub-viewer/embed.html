@@ -3578,7 +3578,7 @@ function classifyScopeClip(e){
     const label=micActive()?'LIVE · '+fmt(t):fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {clearSplit();monoReset();resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;wireTrail.length=0;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {clearSplit();monoReset();resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;wireTrail.length=0;lastWireLinkSample=null;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -5856,33 +5856,43 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   // Lightweight WGB projection for the Blue Wireframe only. Measured front
   // spectra and real timestamps are retained; no coarse 165 ms row picks.
-  const wireProfiles=new WeakMap(),wireSpan=6,wireBands=32;
+  const wireProfiles=new WeakMap(),wireSpan=6;
+  let lastWireLinkSample=null;
   let wireSequence=0;
   let lastWirePresentation=-Infinity,wireRidgeMemo=null,waterfallDrawMs=0;
-  const wireProjectedRows=[new Float64Array(wireBands*2),new Float64Array(wireBands*2)];
-  const wireCenters=Float64Array.from({length:wireBands},(_,i)=>(i+.5)/wireBands);
   let wireFrequencyLayout=null;
   function saveWireProfile(frame,raw,axis){
-    if(!raw?.length)return;
+    if(!raw?.length){lastWireLinkSample=null;return;}
     const n=raw.length;
     const key=[n,raw[0],raw[2],raw[n-2],axis.lo,axis.hi,axis.mode,axis.extended].join(':');
     let layout=wireFrequencyLayout;
     if(layout?.key!==key){
-      const positions=new Float64Array(n/2),nearest=new Int32Array(wireBands).fill(-1);
-      const distance=new Float64Array(wireBands).fill(Infinity);
+      const positions=new Float64Array(n/2);
       for(let i=0;i<n;i+=2){
-        const hz=raw[i],x=hz<axis.lo||hz>axis.hi?NaN:frequencyPosition(hz,axis);
-        positions[i/2]=x;
-        if(!Number.isFinite(x))continue;
-        const k=Math.max(0,Math.min(wireBands-1,Math.floor(x*wireBands)));
-        const d=Math.abs(x-wireCenters[k]);
-        if(d<distance[k]){distance[k]=d;nearest[k]=i+1;}
+        const hz=raw[i];
+        positions[i/2]=hz<axis.lo||hz>axis.hi?NaN:frequencyPosition(hz,axis);
       }
-      wireFrequencyLayout=layout={key,positions,nearest};
+      wireFrequencyLayout=layout={key,positions};
     }
-    const levels=new Float32Array(wireBands);
-    for(let j=0;j<wireBands;j++)levels[j]=raw[layout.nearest[j]]||0;
-    wireProfiles.set(frame,{levels,layout,raw,key:null,seq:wireSequence++});
+    const previous=lastWireLinkSample;
+    const sample={t:frame.t,layout,raw,buckets:0,peaks:null};
+    lastWireLinkSample=sample;
+    const gap=previous?frame.t-previous.t:Infinity;
+    wireProfiles.set(frame,{layout,raw,key:null,seq:wireSequence++,sample,
+      previous:gap>0&&gap<=frameGap*3.2&&previous.layout===layout?previous:null});
+  }
+  // One actual FFT peak per bounded screen column, never an invented band
+  // center. Negative/zero or missing measurements have no geometry.
+  function measuredWireLinkPeaks(sample,columns){
+    if(sample.buckets===columns)return sample.peaks;
+    const peaks=new Int32Array(columns).fill(-1),{raw,layout}=sample;
+    for(let i=0;i<layout.positions.length;i++){
+      const x=layout.positions[i],level=raw[i*2+1];
+      if(!Number.isFinite(x)||!Number.isFinite(level)||level<=0)continue;
+      const column=Math.min(columns-1,Math.max(0,Math.floor(x*columns))),prior=peaks[column];
+      if(prior<0||level>raw[prior*2+1])peaks[column]=i;
+    }
+    sample.buckets=columns;sample.peaks=peaks;return peaks;
   }
   // The front and receding rows use the same ordered measured points.
   // Only the screen projection and opacity change as a row moves away.
@@ -6072,43 +6082,45 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       c=wireHistoryContext(w,h,Math.min(1.25,main.getTransform().a));
       c.save();
     }
-    const bands=wireCenters,valid=bands.map(isVisible);
+    const linkColumns=Math.min(240,Math.max(32,Math.ceil(w/5)));
     const links=Array.from({length:7},()=>new Path2D());
-    let prev=null,last=-Infinity,slot=0,drawnSlot=-1;
+    let drawnSlot=-1;
     for(const frame of frames){
       if(frame===frames.at(-1)||frame.t<t-wireSpan||frame.t>t+.001)continue;
       const stored=wireProfiles.get(frame);if(!stored)continue;
-      const row=stored.levels;
       const age=Math.max(0,t-frame.t),a=clip(age/wireSpan);
       // WGB-style depth spacing: give the recent contours more definition.
       // Older time buckets still draw an actual recorded contour, never an average.
       const take=Math.floor(frame.t/(age>2.05?.10:.047)+1e-6)+(age>2.05?0:1e9);
       if(take===drawnSlot)continue;
       drawnSlot=take;
-      if(frame.t-last>.22)prev=null;
       // Now is drawn separately at full strength. Each measured history
       // layer behind it gets progressively lighter; no age-based rebound.
       const alpha=Math.min(1,a*13)*(1-a)**1.4;
       const bucket=alpha>.015?Math.max(1,Math.round(alpha*6)):0;
-      const P=wireProjectedRows[slot];slot=1-slot;
       const [left,zY]=project(0,age,0),[right]=project(1,age,0);
       const zoom=(right-left)/w,zScale=(zY-project(0,age,1)[1])/rise;
-      for(let i=0;i<wireBands;i++){P[2*i]=left+(right-left)*bands[i];P[2*i+1]=zY-rise*zScale*row[i];}
       if(bucket){
         const p=links[bucket],shape=contourOf(stored);
         c.globalAlpha=alpha*.49;
         c.drawImage(shape.strip,left,zY-(rise+shape.pad)*zScale,w*zoom,shape.stripH*zScale);
-        for(let i=0;i<wireBands;i++){
-          if(!valid[i])continue;
-          const j=2*i;
-
-          if(prev&&i%2===0){
-            joinWireRows(p,prev[j],prev[j+1],P[j],P[j+1]);
-            if(i%4===0&&i+1<wireBands&&valid[i+1])joinWireRows(p,prev[j],prev[j+1],P[j+2],P[j+3]);
+        // Join only consecutive captures, even when history display is thinned.
+        // Do not bridge an intervening silent, skipped or incompatible row.
+        const previous=stored.previous,current=stored.sample;
+        if(previous&&previous.t>=t-wireSpan){
+          const from=measuredWireLinkPeaks(previous,linkColumns),to=measuredWireLinkPeaks(current,linkColumns);
+          const prevAge=Math.max(0,t-previous.t),[prevLeft,prevY]=project(0,prevAge,0);
+          const prevW=project(1,prevAge,0)[0]-prevLeft,prevRise=prevY-project(0,prevAge,1)[1];
+          const fullSpan=spans.length===1&&spans[0][0]<=0&&spans[0][1]>=1;
+          for(let column=0;column<linkColumns;column++){
+            const i=from[column],j=to[column];if(i<0||j<0)continue;
+            const x0=previous.layout.positions[i],x1=current.layout.positions[j];
+            if(!fullSpan&&(!isVisible(x0)||!isVisible(x1)))continue;
+            joinWireRows(p,prevLeft+prevW*x0,prevY-prevRise*previous.raw[i*2+1],
+              left+(right-left)*x1,zY-rise*zScale*current.raw[j*2+1]);
           }
         }
       }
-      prev=P;last=frame.t;
     }
     c.lineCap='round';c.lineJoin='round';
     for(let i=1;i<7;i++){
