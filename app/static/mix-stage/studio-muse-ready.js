@@ -1,3 +1,4 @@
+import {createSessionRecoveryLog,recoveryLogSnapshot} from './session-recovery-log.js?v=1';
 import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simple1-menu1-reopen2';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
@@ -2483,7 +2484,7 @@ function showProjectHub(which,title,caption){
  $('projectHubTitle').textContent=title;$('projectHubCaption').textContent=caption;
  $('projectHubLibrary').hidden=which!=='start'&&which!=='open';
  $('projectNameForm').hidden=which!=='name';$('projectLeaveActions').hidden=which!=='leave';
- $('projectHubClose').hidden=which==='start';
+ $('projectHubClose').hidden=which==='start';$('projectHubHistory').hidden=which==='name'||which==='leave';
  $('projectOpenActions').hidden=true;
  projectMessage.textContent='';
  if(!projectHub.open)projectHub.showModal();
@@ -2568,37 +2569,124 @@ function requestLatestRecovery(){
  needProjectLeave(next,'Recovering the last saved session replaces the one on screen.');
 }
 let recoveryDraftId=localDraftId(),recoveryStamp=null,recoveryTimer=0,recoveryWrite=null,recoveryEpoch=0,recoveryWarned=false,recoveryRepairNotice='';
+let durableRecoveryMedia=new WeakSet();
+const recoveryMediaOf=snapshot=>new WeakSet(snapshot.flatMap(t=>t.clips.filter(c=>!c.buffer.midiNotesOnly).map(c=>c.buffer)));
+function hasPendingRecoveryMedia(){return tracks.some(t=>t.clips.some(c=>!c.buffer.midiNotesOnly&&!durableRecoveryMedia.has(c.buffer)));}
+const sessionJournal=createSessionRecoveryLog(),sessionLogDialog=$('sessionRecoveryLog');
+let sessionJournalTimer=0;
+function currentLogSnapshot(){
+ return recoveryLogSnapshot(currentProject?.name||projectDetails.song,orderedTimelineRows(),{bpm:bpm(),meter:$('meter').value,barOne:beatAt(0),markers:timelineMarkers});
+}
+function observeSessionJournal(){
+ if(sessionJournalTimer)return;
+ sessionJournalTimer=setTimeout(()=>{sessionJournalTimer=0;if(!projectLeaving)sessionJournal.observe(currentLogSnapshot());},170);
+}
+function initializeSessionJournal(row){
+ clearTimeout(sessionJournalTimer);sessionJournalTimer=0;
+ sessionJournal.select(row?.id??recoveryDraftId,currentLogSnapshot());
+}
+function logDownload(blob,name){
+ const url=URL.createObjectURL(blob),a=E('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+const journalWhen=t=>new Date(t).toLocaleString();
+function drawSessionLogSnapshot(canvas,snap){
+ const w=960,h=snap?Math.max(118,65+24*snap.tracks.length):110;
+ canvas.width=w;canvas.height=h;const c=canvas.getContext('2d');if(!c)return;
+ c.fillStyle='#101924';c.fillRect(0,0,w,h);c.fillStyle='#eaf1fc';c.font='600 17px system-ui';
+ c.fillText(snap?.name??'No snapshot yet',16,25,900);
+ if(!snap)return;
+ c.font='12px system-ui';c.fillStyle='#afc1d7';
+ const shown=snap.tracks.reduce((n,t)=>n+t.clips.length,0);
+ c.fillText(snap.bpm+' BPM · '+snap.meter+' · '+snap.total+' clips · preview shows '+shown,16,47,900);
+ const left=172,span=Math.max(1,...snap.tracks.flatMap(t=>t.clips.map(x=>x.at+x.length))),width=w-left-12;
+ for(const [i,t] of snap.tracks.entries()){
+  const y=59+i*24;c.fillStyle=i%2===0?'#243140':'#1a2635';c.fillRect(12,y,w-24,21);
+  c.fillStyle=t.color;c.fillRect(12,y,4,21);c.fillStyle='#eef4fc';c.fillText(t.name,23,y+14,145);
+  for(const a of t.clips){
+   const start=left+a.at/span*width,x=Math.max(left,start),end=Math.min(left+width,start+a.length/span*width);
+   if(end<=x)continue;
+   c.fillStyle=t.color;c.fillRect(x,y+2,Math.max(1,end-x),17);
+  }
+ }
+ c.fillStyle='#f2ca7d';const anchor=left+snap.barOne/span*width;
+ if(anchor>=left&&anchor<=left+width)c.fillRect(anchor,56,1,Math.max(0,h-60));
+}
+const selectLogGroup=()=>$('sessionLogSessions').value;
+function viewSessionLogEntry(){
+ const items=sessionJournal.entries(selectLogGroup()),i=+$('sessionLogEntries').value,entry=items[i];
+ $('sessionLogDetails').textContent=entry?entry.state+' · '+entry.label+' · '+entry.snapshot.total+' clips':'No recovery history for this session yet.';
+ drawSessionLogSnapshot($('sessionLogPreview'),entry?.snapshot);
+ $('sessionLogPng').disabled=!entry;$('sessionLogText').disabled=!items.length;
+}
+function fillSessionLogEntries(){
+ const select=$('sessionLogEntries');select.replaceChildren();
+ for(const [i,entry] of sessionJournal.entries(selectLogGroup()).entries()){
+  const o=E('option');o.value=i;o.textContent=journalWhen(entry.time)+' · '+entry.state+' · '+entry.label;select.append(o);
+ }
+ select.disabled=!select.options.length;viewSessionLogEntry();
+}
+function openSessionJournal(){
+ if(!projectBusy&&!projectHub.open)sessionJournal.observe(currentLogSnapshot());
+ const select=$('sessionLogSessions'),items=sessionJournal.sessions();select.replaceChildren();
+ for(const item of items){const o=E('option');o.value=item.id;o.textContent=item.name+' · '+journalWhen(item.time);select.append(o);}
+ const selected=sessionJournal.selectedId();if(items.some(x=>x.id===selected))select.value=selected;
+ select.disabled=!items.length;
+ $('sessionLogStorage').textContent=sessionJournal.persisted()?'Kept locally in this browser.':'Browser storage is unavailable. Download the log before leaving.';
+ $('sessionLogBackup').disabled=projectHub.open;fillSessionLogEntries();closeCommands(false);sessionLogDialog.showModal();
+}
+$('projectHistory').onclick=$('projectHubHistory').onclick=openSessionJournal;
+$('sessionLogSessions').onchange=fillSessionLogEntries;$('sessionLogEntries').onchange=viewSessionLogEntry;
+$('sessionLogText').onclick=()=>{
+ const items=sessionJournal.entries(selectLogGroup());
+ const lines=['Dub Mix Stage · Session Recovery Log','Timeline snapshots and save receipts only. This log contains no recoverable audio.',''];
+ for(const e of items){
+  const x=e.snapshot;lines.push(journalWhen(e.time)+' · '+e.state+' · '+e.label,'  '+x.name+' · '+x.bpm+' BPM · '+x.meter+' · Bar 1 at '+x.barOne+' s · '+x.total+' clips');
+  for(const t of x.tracks)lines.push('  '+t.name+' ('+t.count+' clips)'+(t.clips.length?': '+t.clips.map(a=>a.name+' @ '+a.at+'s ('+a.length+'s)').join('; '):''));
+  lines.push('');
+ }
+ logDownload(new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}),'Dub Session Recovery Log.txt');
+};
+$('sessionLogPng').onclick=()=>$('sessionLogPreview').toBlob(blob=>{if(blob)logDownload(blob,'Dub Timeline Snapshot.png');},'image/png');
+$('sessionLogBackup').onclick=()=>{sessionLogDialog.close();$('projectBackup').click();};
+initializeSessionJournal(null);
+
 function recoveryUi(text){const node=$('recoveryState'),message=text??recoveryRepairNotice;node.hidden=!message;node.textContent=message;}
-function resetRecoveryWorkspace(row=null){
+function resetRecoveryWorkspace(row=null,{durable=!!row}={}){
+ durableRecoveryMedia=durable?recoveryMediaOf(tracks):new WeakSet();
  recoveryEpoch++;clearTimeout(recoveryTimer);recoveryWarned=false;recoveryRepairNotice='';
  recoveryDraftId=row?.draft?row.id:resetLocalDraftId();recoveryStamp=row?.draft?projectStamp():null;
+ initializeSessionJournal(row??currentProject);
  recoveryUi(null);
 }
 function scheduleLocalRecovery(ms=450){
+ observeSessionJournal();
  if(activePrecisionDismiss){precisionRecoveryPending=true;return;}
  clearTimeout(recoveryTimer);recoveryTimer=setTimeout(()=>{recoveryTimer=0;void saveLocalRecovery();},ms);
 }
-async function saveLocalRecovery({duringOpen=false}={}){
+async function saveLocalRecovery({duringOpen=false,duringImport=false}={}){
  if(activePrecisionDismiss){precisionRecoveryPending=true;return;}
- if(duringOpen&&recoveryWrite)await recoveryWrite.catch(()=>{});
- if(projectLeaving||recoveryWrite||projectBusy&&!duringOpen||recording||recStarting||importing||saving||dragging||timelineTouchPair)return;
+ if(duringOpen||duringImport)while(recoveryWrite)await recoveryWrite.catch(()=>{});
+ if(projectLeaving||recoveryWrite||projectBusy&&!duringOpen&&!duringImport||recording||recStarting||importing&&!duringImport||saving||dragging||timelineTouchPair)return;
  const stamp=projectStamp();
  if(!stamp||stamp===projectSavedStamp||stamp===recoveryStamp||!currentProject&&!tracks.some(t=>t.clips.length)&&stamp===projectFreshStamp)return;
  const draftId=recoveryDraftId,epoch=recoveryEpoch;
- const snapshot=tracks.map(t=>({...t,clips:t.clips.map(c=>({...c}))}));
- recoveryUi(null);
+ const snapshot=tracks.map(t=>({...t,clips:t.clips.map(c=>({...c}))})),logCheckpoint=currentLogSnapshot();
+ sessionJournal.observe(logCheckpoint);
+ recoveryUi(duringImport?'Saving imported audio in this browser…':null);
  try{
   const first=!recoveryStamp;
   if(!currentProject?.id&&!recoveryStamp)rememberDraftIntent(draftId);
   recoveryWrite=writeLocalDraft(draftId,currentProject?.name||'Unsaved Session',projectSetup(),snapshot,projectTiming(),sessionDetails(projectDetails,snapshot.length));
   const row=await recoveryWrite;
   if(epoch!==recoveryEpoch)return;
-  recoveryStamp=stamp;rememberProjectTab(row);recoveryWarned=false;recoveryUi(null);
+  recoveryStamp=stamp;durableRecoveryMedia=recoveryMediaOf(snapshot);rememberProjectTab(row);recoveryWarned=false;recoveryUi(null);
+  sessionJournal.note('Autosaved','Browser recovery copy committed',logCheckpoint);sessionJournal.link(row.id);
   if(first&&!duringOpen&&!running&&!beatBusy&&!recoveryRepairNotice)status((currentProject?.name||'Unsaved Session')+' saved in this browser.');
   return true;
  }catch(e){
   if(epoch!==recoveryEpoch)return;
   recoveryUi('Autosave failed');
+  sessionJournal.note('Not saved',e?.name==='QuotaExceededError'?'Browser storage full; this audio was not backed up':'Recovery write failed; this audio was not backed up',logCheckpoint);
   if(!recoveryWarned){recoveryWarned=true;status(e?.name==='QuotaExceededError'?'Draft not saved: browser storage is full.':'Draft not saved. Keep this tab open and try File → Save.');}
  }finally{recoveryWrite=null;}
 }
@@ -2615,11 +2703,14 @@ async function cloudProjectAction(action){
 async function saveProject(name,id,then){
  if(!quietProjectAction())return;projectBusy=true;
  try{
-  const stamp=projectStamp(),file=await packSessionCompact(name,projectSetup(),tracks.map(t=>({...t,clips:t.clips.map(c=>({...c}))})),projectTiming(),projectDetails,()=>{if(projectHub.open)projectMessage.textContent='Compressing stems losslessly…';else status('Compressing stems losslessly…');});
+  const stamp=projectStamp(),logCheckpoint={...currentLogSnapshot(),name},saveSnapshot=tracks.map(t=>({...t,clips:t.clips.map(c=>({...c}))}));
+  sessionJournal.observe(logCheckpoint);
+  const file=await packSessionCompact(name,projectSetup(),saveSnapshot,projectTiming(),projectDetails,()=>{if(projectHub.open)projectMessage.textContent='Compressing stems losslessly…';else status('Compressing stems losslessly…');});
   const row=await writeLocalSession(id,name,file,sessionDetails(projectDetails,tracks.length));
+  sessionJournal.note('Saved','Named browser save committed',logCheckpoint);sessionJournal.link(row.id);
   currentProject=row;projectSavedStamp=stamp;rememberProjectTab(row);
   if(latestHdFrame)saveHdFrame(latestHdFrame);
-  const oldDraft=recoveryDraftId,oldWrite=recoveryWrite;resetRecoveryWorkspace();recoveryStamp=stamp;
+  const oldDraft=recoveryDraftId,oldWrite=recoveryWrite;resetRecoveryWorkspace(null,{durable:true});durableRecoveryMedia=recoveryMediaOf(saveSnapshot);recoveryStamp=stamp;
   // A verified named save supersedes the recovery copy, never the reverse.
   void Promise.resolve(oldWrite).catch(()=>{}).then(()=>clearLocalDraft(oldDraft)).catch(()=>{});
   if(cloudProjectEndpoint){try{await cloudProjectAction('keep');}catch(e){throw Error('Saved locally, but cloud test could not be marked for keeping: '+e.message);}}
@@ -2653,6 +2744,7 @@ async function installProject(data,row,preview=null,{keepRecoveryPointer=false,c
  timelineOpenEnd=Math.min(86400,Math.max(offset,editCursor??0));
  offset=limit(offset,0,end());editCursor=editCursor===null?null:limit(editCursor,0,end());
  selectedDeskSend.clear();deskFadersFlipped.clear();currentProject=row??{id:null,name:data.name};projectSavedStamp=row&&!row.draft?projectStamp():null;resetRecoveryWorkspace(row);
+ if(row||checkpoint)sessionJournal.note(row?.draft?'Recovered':'Opened',row?.draft?'Opened the browser recovery copy':'Opened a session',currentLogSnapshot());
  if(checkpoint)rememberDraftIntent(recoveryDraftId);
  else if(!keepRecoveryPointer)rememberProjectTab(row);
  draw();$('scroll').scrollLeft=$('scroll').scrollTop=0;
@@ -2700,7 +2792,7 @@ async function loadProject(input){
    if(adjusted)warnings.push(adjusted+' '+(adjusted===1?'clip was':'clips were')+' shortened to the available audio');
    if(!warnings.length&&decoderChanges)warnings.push('stored audio was decoded again');
    const text='Recovered as a new copy'+(warnings.length?' · '+warnings.join(' · '):'')+'. The original was left untouched.';
-   recoveryRepairNotice=text;recoveryUi(text);status(text);
+   recoveryRepairNotice=text;recoveryUi(text);status(text);sessionJournal.note('Recovered',text,currentLogSnapshot());
   }
   return {opened:true,name:parsed.name,repaired:!!parsed.recovery};
  }catch(e){
@@ -2788,7 +2880,10 @@ $('projectBackup').onclick=()=>{
  }catch(e){const message=e?.message||'Could not prepare a session file.';status(message);if($('exportDialog').open)$('exportProgress').textContent=message;}
 };
 addEventListener('beforeunload',e=>{
- if(!projectLeaving&&(tracks.some(t=>t.clips.length)||recording)&&projectIsDirty()&&(!recoveryStamp||recoveryStamp!==projectStamp())){e.preventDefault();e.returnValue='';}
+ if(projectLeaving)return;
+ if(hasPendingRecoveryMedia()||(tracks.some(t=>t.clips.length)||recording)&&projectIsDirty()&&(!recoveryStamp||recoveryStamp!==projectStamp())){
+  void saveLocalRecovery();e.preventDefault();e.returnValue=true;
+ }
 });
 
 const homeButton=$('home');
@@ -5395,9 +5490,13 @@ async function importFiles(list,targetId,dropAt=null){
   }
   if(count){undoStack=[];redoStack=[];if(router)router.rebuild(routingData());}if(count&&running)engine(position());draw();
   if(count&&!currentProject?.id&&!recoveryStamp)rememberDraftIntent(recoveryDraftId);
-  if(count)await finishImportWaves();
+  if(count){
+   await finishImportWaves();
+   await saveLocalRecovery({duringImport:true});
+ }
   if(count){const sc=$('scroll');const row=document.getElementById('track-'+active);if(row){const top=sc.getBoundingClientRect(),box=row.getBoundingClientRect();if(box.bottom>top.bottom||box.top<top.top+28)sc.scrollTop+=box.top-top.top-32;}}
-  status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(notesOnly?' · '+notesOnly+' MIDI '+(notesOnly===1?'clip':'clips')+' kept as notes only (audio preview unavailable)':'')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.length+' not imported: '+fail[0].slice(0,140):''));
+  const visibleStamp=count?projectStamp():null,notSaved=count&&(hasPendingRecoveryMedia()||visibleStamp!==recoveryStamp&&visibleStamp!==projectSavedStamp);
+  status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(notesOnly?' · '+notesOnly+' MIDI '+(notesOnly===1?'clip':'clips')+' kept as notes only (audio preview unavailable)':'')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.length+' not imported: '+fail[0].slice(0,140):'')+(notSaved?' · Not saved in this browser; keep this tab open and use File → Save.':''));
  }finally{
   importing=false;$('importBtn').textContent='Import';buttons();renderStatus();queueMasterOverview();queueStemGridAudit();queueAutomaticSongKey();if(count)void saveLocalRecovery();
   if(incomingInstrumental||initialInstrumental)analyzeNewInstrumentalClip(incomingInstrumental??initialInstrumental);
