@@ -2227,13 +2227,22 @@ function classifyScopeClip(e){
   }
   // Scope 3D material shade only. Keep the leading slice and trace identical.
   const scopeShadeBegin=.10,scopeShadeFull=.93,scopeShadeDrop=.26,scopeShadeSteps=24;
-  const scopeAgePalette=Array.from({length:scopeShadeSteps+1},(_,u)=>{
-    const gain=1-scopeShadeDrop*u/scopeShadeSteps;
-    return Array.from({length:32},(_,j)=>{
-      const q=j/31,channel=v=>Math.round(Math.round(v)*gain);
-      return 'rgb('+channel(21+34*q)+','+channel(58+137*q)+','+channel(115+140*q)+')';
+  function makeScopeAgePalette(rgb){
+    return Array.from({length:scopeShadeSteps+1},(_,u)=>{
+      const gain=1-scopeShadeDrop*u/scopeShadeSteps;
+      return Array.from({length:32},(_,j)=>{
+        const q=j/31,channel=v=>Math.round(Math.round(v)*gain);
+        return 'rgb('+rgb(q).map(channel).join(',')+')';
+      });
     });
-  });
+  }
+  const scopeBlueAge=makeScopeAgePalette(q=>[21+34*q,58+137*q,115+140*q]);
+  let scopeHeatAge,scopeRainbowAge;
+  const scopeWaterfallAge=()=>rainbow3D
+    ? (scopeRainbowAge??=makeScopeAgePalette(q=>rainbowRGB[Math.round(q*64)].split(',').map(Number)))
+    : heat3D
+      ? (scopeHeatAge??=makeScopeAgePalette(q=>heatRGB[Math.round(q*64)].split(',').map(Number)))
+      : scopeBlueAge;
   function scopeAgeShadeIndex(age,edge){
     const q=clip((age-edge-scopeShadeBegin)/(scopeShadeFull-scopeShadeBegin));
     return Math.round(scopeShadeSteps*q*q*(3-2*q));
@@ -2261,6 +2270,7 @@ function classifyScopeClip(e){
     const edgeZ=tip?(flow<1?prev.z+(tip.z-prev.z)*flow:tip.z)+offset:0;
     const [tailStart,tailEnd]=scopeTailFrame(edgeZ,(rows[0]?.z??0)+offset);
     if(scopeTraceOnly&&surfaceGPU)surfaceGPU.el.hidden=true;
+    const agePalette=scopeWaterfallAge();
     const gpu=!scopeTraceOnly&&paintScopeGPU(w,h,runs,ms,vertical,cs,sn,worldW,worldZ,height,flow,offset,tailStart,tailEnd);
     c.lineWidth=1;
     const faces=[];
@@ -2283,7 +2293,7 @@ function classifyScopeClip(e){
           if(!scopeHasSamples(run[k-1],p.at,q.at)&&!scopeHasSamples(run[k],s.at,r.at))continue;
           const tone=Math.max(0,Math.min(31,Math.round(14+9*(p.v+q.v+r.v+s.v)/4+4*(q.v-p.v)+4*(r.v-q.v))));
           const age=(p.age+s.age)*.5,alpha=scopeTailOpacity(age,tailStart,tailEnd);
-          if(alpha>0)add(p.top,q.top,r.top,s.top,scopeAgePalette[scopeAgeShadeIndex(age,edgeZ)][tone],alpha);
+          if(alpha>0)add(p.top,q.top,r.top,s.top,agePalette[scopeAgeShadeIndex(age,edgeZ)][tone],alpha);
         }
       }
     }
@@ -4788,11 +4798,11 @@ function classifyScopeClip(e){
       const pairs=new Map();
       for(const run of runs)for(let k=1;k<run.length;k++)pairs.set(run[k].row,[run[k-1],run[k]]);
       if(!pairs.size){el.hidden=true;return false;}
-      const dirty=[];
-      for(const [row,slot] of used)if(!pairs.has(row)||ring.ms!==ms||ring.vertical!==vertical){
+      const dirty=[],palette=rainbow3D?surfaceRainbowPigment:heat3D?surfaceHeatPigment:surfaceRaisedBluePigment;
+      for(const [row,slot] of used)if(!pairs.has(row)||ring.ms!==ms||ring.vertical!==vertical||ring.palette!==palette){
         p.fill(0,slot*block*3,(slot+1)*block*3);mask.fill(0,slot*cells,(slot+1)*cells);dirty.push(slot);free.push(slot);used.delete(row);
       }
-      ring.ms=ms;ring.vertical=vertical;
+      ring.ms=ms;ring.vertical=vertical;ring.palette=palette;
       for(const [row,[prior,live]] of pairs){
         if(used.has(row))continue;
         const slot=free.pop();if(slot===undefined)break;
@@ -4808,7 +4818,7 @@ function classifyScopeClip(e){
           const x=i/(C-1),raw=q.row.v,source=q.start+Math.round(x*(q.n-1)),v=raw[source]/vertical;
           const left=q.start+Math.round(Math.max(0,i-1)*(q.n-1)/(C-1)),right=q.start+Math.round(Math.min(C-1,i+1)*(q.n-1)/(C-1));
           const slope=(raw[right]-raw[left])/vertical*C*.16,nn=Math.hypot(slope,1);
-          const color=surfaceRaisedBluePigment[Math.round(clip(.62+.23*v)*64)];
+          const color=palette[Math.round(clip(colorRampSelected() ? .50+.50*v : .62+.23*v)*64)];
           const k=(slot*block+j*C+i)*3;
           p[k]=x;p[k+1]=v;p[k+2]=q.row.z;
           n[k]=-slope/nn;n[k+1]=1/nn;n[k+2]=0;
@@ -6154,7 +6164,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       splitOverlay.style.width=w+'px';splitOverlay.style.height=h+'px';
     }
     if(scopeMode){
-      const rows=scopeHeld??scopeRows,stamp=[scopeTraceOnly,rows[0],rows.at(-1),scopeHeld,w,h,scopeTime.value,depthYaw,depthScale,depthX,depthY,surfaceGPU,surfaceUnavailable,scopeFlow(rows),scopeOffset()];
+      const rows=scopeHeld??scopeRows,stamp=[scopeTraceOnly,rows[0],rows.at(-1),scopeHeld,w,h,scopeTime.value,depthYaw,depthScale,depthX,depthY,palette3D.value,surfaceGPU,surfaceUnavailable,scopeFlow(rows),scopeOffset()];
       if(scopePaintStamp&&stamp.every((v,i)=>v===scopePaintStamp[i]))return;
       scopePaintStamp=stamp;
     }
@@ -8130,7 +8140,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const nextSideways=mode==='sideways';
     const modeChanged=nextFlat!==flatMode||nextSideways!==useSideways3D;
     flatMode=nextFlat;useSideways3D=nextSideways;
-    paletteGroup3D.hidden=scopeMode||listenMode;
+    paletteGroup3D.hidden=scopeTraceOnly||listenMode;
     useWireframe=inWaterfall&&waterfallStep===2;useHybrid=inWaterfall&&waterfallStep===0;
     loudnessDetails.hidden=useWireframe;
     useSurface=mode==='depth-surface';

@@ -4850,10 +4850,9 @@ function syncViewerControls(state,intent=false){
   viewMode=state.view;
   try{localStorage.setItem('dub-viewer-mode',viewMode);}catch{}
  }
- const scope=isScopeView(viewMode);
  viewerView.value=viewMode;
  $('dubChannelPicker').hidden=viewMode!=='channel-strip';
- const colorWrap=$('dubDockColorWrap');colorWrap.hidden=dockLocalView(viewMode)||scope||viewMode==='listen';
+ const colorWrap=$('dubDockColorWrap');colorWrap.hidden=dockLocalView(viewMode)||viewMode==='scope-trace'||viewMode==='listen';
  if(dockLocalView(viewMode)||!state)return;
  if(state.color&&!viewerSpectrumSelection)viewerColor.value=state.color;
 }
@@ -4902,7 +4901,7 @@ viewerView.onchange=()=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1-palettefloor1-flatanchor1-visiblefloor1-rampbase1-flooralpha1-cyan-toolbar1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1-palettefloor1-flatanchor1-visiblefloor1-rampbase1-flooralpha1-cyan-toolbar1-scope-palette1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
