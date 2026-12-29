@@ -16,20 +16,20 @@ const api=async (name,body)=>{
   throw e;
  }finally{clearTimeout(timeout);}
 };
-export async function installRoomSession(getArmedMic){
+export async function installRoomSession({prepareArtistTrack,acquireRoomMic}){
  const menu=document.querySelector('#commands-file'),bar=document.querySelector('.command-bar');if(!menu||!bar)return;
- let role=null,mode,ws,ctx,player,cap,source,media,ownsMic=false,peer=false,attempt=0,ping;
+ let role=null,mode,ws,ctx,player,cap,source,media,releaseRoomMic=null,peer=false,attempt=0,ping;
  const dlg=document.createElement('dialog');dlg.setAttribute('aria-label','Mix Stage session');
  dlg.innerHTML='<div class="mixhead"><h2>Mix Stage session</h2><button type="button" data-hide>Close</button></div><div class="outputbody"><p role="status"></p><form><label><span></span><input required></label><button type="submit"></button></form><p><button type="button" data-copy hidden>Copy artist link</button></p><div data-voice hidden><p>Talkback is separate from the recorded take. Use headphones. Each device keeps its own timeline and projects in this test.</p><button type="button" data-listen>Join voice</button> <button type="button" data-mic disabled>Enable microphone</button> <button type="button" data-leave>Leave voice</button></div></div>';
  document.body.append(dlg);
  const q=s=>dlg.querySelector(s),status=q('[role=status]'), form=q('form'),input=q('input'),copy=q('[data-copy]'),v=q('[data-voice]'),mic=q('[data-mic]'),listen=q('[data-listen]');
- let artistLink='',artistCode='',hosting=false;
+ let artistLink='',artistCode='',hosting=false,artistTrack='';
  function visible(m){
   mode=m;form.hidden=m!=='Join Session';v.hidden=m!=='Voice';copy.hidden=!(m==='Voice'&&role==='engineer'&&artistLink);
   input.readOnly=false;input.value='';input.type='text';input.autocomplete='off';input.maxLength=240;
   q('h2').textContent=m==='Voice'?(role==='engineer'?'Hosted session':'Room voice'):m==='Hosting'?'Host Session':m;
   q('label span').textContent='Artist invite link or five-character code';q('[type=submit]').hidden=false;q('[type=submit]').textContent='Join Session';
-  status.textContent=m==='Hosting'?'Creating your room…':m==='Voice'?(role==='engineer'&&artistCode?'Room code: '+artistCode:peer?'Other side connected':role+' · join voice when ready'):'Enter the code your host sent.';
+  status.textContent=m==='Hosting'?'Creating your room…':m==='Voice'?(role==='engineer'&&artistCode?'Room code: '+artistCode:peer?'Other side connected':role==='artist'&&artistTrack?artistTrack+' is armed. Record when ready, or join voice for talkback.':role+' · join voice when ready'):'Enter the code your host sent.';
   if(!dlg.open)dlg.showModal();
  }
  async function hostRoom(){
@@ -55,14 +55,18 @@ export async function installRoomSession(getArmedMic){
   e.preventDefault();const b=q('[type=submit]');if(mode!=='Join Session'||b.hidden||b.disabled)return;b.disabled=true;
   try{
    const data=await api('join',{token:tokenFromLink(input.value)});
-   leave();role=data.role;artistLink=artistCode='';vb.hidden=false;visible('Voice');status.textContent='Joined as artist. Arm your recording track in Dub when ready.';
+   joined(data);
   }catch(e){status.textContent=e.message;}finally{b.disabled=false;}
  };
 
+ function joined(data){
+  leave();role=data.role;artistLink=artistCode='';vb.hidden=false;
+  artistTrack=role==='artist'?prepareArtistTrack?.()||'':'';
+  visible('Voice');
+ }
  function mute(){
   attempt++;if(cap)cap.port.onmessage=null;cap?.disconnect();source?.disconnect();
-  if(ownsMic)media?.getTracks().forEach(track=>track.stop());
-  cap=source=media=null;ownsMic=false;mic.textContent='Enable microphone';mic.disabled=!peer;
+  const release=releaseRoomMic;releaseRoomMic=null;cap=source=media=null;release?.();mic.textContent='Enable microphone';mic.disabled=!peer;
  }
  function leave(){
   peer=false;mute();clearInterval(ping);ping=null;player?.port.postMessage('clear');
@@ -92,28 +96,36 @@ export async function installRoomSession(getArmedMic){
  };
  mic.onclick=async()=>{
   if(media){mute();return;}if(!peer||!ws)return;
-  const id=++attempt,socket=ws;let stream,owned=false;
+  const id=++attempt,socket=ws;let stream,release;
   mic.disabled=true;
   try{
-   const ready=ctx.resume();stream=getArmedMic();
-   if(!stream&&role==='artist')throw Error('Arm a track in Dub first. Then return here to enable your room mic.');
-   if(!stream){stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});owned=true;}
-   await ready;if(id!==attempt||socket!==ws||!peer){if(owned)stream.getTracks().forEach(t=>t.stop());return;}
-   media=stream;ownsMic=owned;
+   const ready=ctx.resume();
+   const local=acquireRoomMic?.();
+   if(local){({stream,release}=await local);}
+   else{
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
+    release=()=>stream.getTracks().forEach(t=>t.stop());
+   }
+   await ready;if(id!==attempt||socket!==ws||!peer){release?.();return;}
+   media=stream;releaseRoomMic=release;
    source=ctx.createMediaStreamSource(stream);cap=new AudioWorkletNode(ctx,'dub-room-send',{outputChannelCount:[1]});
    cap.port.onmessage=({data})=>{if(ws===socket&&peer&&socket.readyState===WebSocket.OPEN&&socket.bufferedAmount<2560)socket.send(data);};
    source.connect(cap).connect(ctx.destination);for(const t of stream.getAudioTracks())t.addEventListener('ended',()=>{if(media===stream)mute();},{once:true});
    mic.textContent='Mute microphone';status.textContent='Room mic on.';
-  }catch(e){if(owned&&!media)stream?.getTracks().forEach(t=>t.stop());if(media)mute();status.textContent=e.message;}
+  }catch(e){if(media===stream&&stream)mute();else release?.();if(id===attempt||socket===ws)status.textContent=e.message;}
   finally{mic.disabled=!peer;}
  };
  q('[data-leave]').onclick=()=>{leave();status.textContent='Left voice. Local recording is unchanged.';};
  addEventListener('pagehide',leave);
- if(location.hash.startsWith(HASH)){
+ async function joinFromHash(){
+  if(!location.hash.startsWith(HASH))return;
   const fragment=location.href;history.replaceState(null,'',location.pathname+location.search);
-  try{const data=await api('join',{token:tokenFromLink(fragment)});role=data.role;vb.hidden=false;visible('Voice');}
+  try{const data=await api('join',{token:tokenFromLink(fragment)});joined(data);}
   catch(e){visible('Join Session');status.textContent=e.message;}
- }else{
+ }
+ addEventListener('hashchange',()=>void joinFromHash());
+ if(location.hash.startsWith(HASH))await joinFromHash();
+ else{
   try{const state=await api('state');if(!role&&state.role){role=state.role;vb.hidden=false;}}catch{/* File commands remain available and retry on use. */}
  }
 }

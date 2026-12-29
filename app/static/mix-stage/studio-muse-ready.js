@@ -1,4 +1,4 @@
-import {installRoomSession} from './room-session.js?v=oneclick1';
+import {installRoomSession} from './room-session.js?v=oneclick1-joinready1';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
@@ -638,6 +638,24 @@ function addClipTrimHandles(clip,c,track,wave){
    handle.onpointercancel=handle.onlostpointercapture=v=>{v.stopPropagation();finish(v,false);};
   };
  }
+}
+
+function trimTrackAtCursor(side){
+ const selected=tracks.filter(t=>stripIsSelected(t.id));
+ if(selected.length!==1||editCursor===null){
+  status('Select one track and put the edit cursor inside a clip.');return;
+ }
+ const track=selected[0],time=editCursor,edge=Math.min(.05,2/Math.max(1,px())),clips=new Map();
+ for(const c of track.clips){
+  const start=c.at,end=start+clipTime(c);
+  if(!(time>start&&time<end))continue;
+  if((side==='start'?end-time:time-start)<=edge)continue;
+  const draft=clipTrimDraft(c,side,time);
+  if(draft.at!==c.at||draft.length!==clipTime(c))clips.set(c,draft);
+ }
+ if(!clips.size){status('Put the edit cursor inside a clip on the selected track.');return;}
+ edit(()=>{track.clips=track.clips.map(c=>clips.get(c)??c);},
+  (clips.size===1?'Clip':clips.size+' clips')+' trimmed to the edit cursor');
 }
 
 function splitClip(){
@@ -1320,6 +1338,13 @@ function setEditCursor(at,announce=true){
 function appendEditMarker(container){
  const marker=E('div','edit-cursor');marker.setAttribute('aria-hidden','true');container.append(marker);
 }
+function stepEditCursor(direction){
+ const current=indexAt(editCursor??audiblePosition());
+ const next=direction>0?Math.floor(current+1e-7)+1:Math.ceil(current-1e-7)-1;
+ const at=setEditCursor(beatAt(next));
+ const sc=$('scroll'),x=at*transportScale;
+ if(x<sc.scrollLeft||x>=sc.scrollLeft+sc.clientWidth-transportTrackWidth)revealScrubTime(at);
+}
 function alignEditAndPlay(at){
  const here=setEditCursor(at,false);stopTouchCoast();loc(here);scheduleLocalRecovery();
  status('Edit and playhead aligned at '+clockTime(here,3));return here;
@@ -1704,9 +1729,11 @@ function draw(){
   };
   name.onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();if(e.key==='Escape')name.value=t.name;name.blur();left.focus();}};
   const m=mixSwitch(t,'mute'),s=mixSwitch(t,'solo');
-  const a=control('R',(t.arm?'Disarm ':'Arm ')+t.name,()=>toggleTrackRecordArm(t));a.classList.add('record');
+  const pendingArtistArm=artistPrearm.has(t)&&!micActive();
+  const armLabel=pendingArtistArm?'Enable microphone for ':t.arm?'Disarm ':'Arm ';
+  const a=control('R',armLabel+t.name,()=>pressTrackArm(t));a.classList.add('record');
   if(t.format!=='midi'){
-   const input=printInput(t);a.title=(t.arm?'Disarm ':'Arm ')+t.name+' · '+(input.kind==='route'?input.sources.map(r=>r.name).join(' + '):'Mic');
+   const input=printInput(t);a.title=armLabel+t.name+' · '+(input.kind==='route'?input.sources.map(r=>r.name).join(' + '):'Mic');
   }
   for(const [btn,on] of [[m,t.mute],[s,t.solo],[a,t.arm]])btn.setAttribute('aria-pressed',on);
   const pan=rotary(t,'Pan',-100,100,1,()=>Math.round(t.pan*100),v=>v===0?'C':Math.abs(v)+(v<0?' L':' R'),v=>{t.pan=v/100;if(nodes.has(t.id))router.setPan(t.id,t.pan);queueMasterOverview()},0);
@@ -2556,9 +2583,9 @@ async function transportPlay(){
  const all=arranged(),clips=all.filter(c=>!c.buffer.midiNotesOnly),armed=tracks.find(t=>t.arm);
  if(!clips.length&&!metroEnabled&&!armed){status(all.length?'This session has MIDI notes but no rendered audio to play.':'Import audio to play, or press Record to capture a take.');return;}
  try{
-  const micReady=hasMicArm()?await ensureMic():false;
-  if(ticket!==playGeneration||running||recording||saving||recStarting)return;
-  if(!micReady){if(!clips.length&&!metroEnabled)return;await init();}
+  const micReady=!!worklet&&micActive()&&hasMicArm();
+  if(!micReady&&!clips.length&&!metroEnabled){status('Arm a microphone with R, or import audio to play.');return;}
+  await init(micReady);
   if(ticket!==playGeneration||running||recording||saving||recStarting)return;
   if(!clips.length){engine(offset);status(micReady?'Armed playback · mic buffering starts on Play.':'Playing metronome · not part of the mix.');return;}
   const head=Math.min(...clips.map(c=>c.at)),tail=Math.max(...clips.map(c=>c.at+clipTime(c)));
@@ -5422,18 +5449,28 @@ function ensureMic(){
   for(const source of mic.getAudioTracks())source.addEventListener('ended',()=>{if(recording)stop();else releaseMic();buttons();status('Microphone disconnected. Use Record to reconnect.');},{once:true});
   micHelp(null);return true;
  }).catch(e=>{
-  releaseMic();if(e?.name==='MicRequestCancelled'){micHelp(null);status('Microphone request canceled. Use Record or Play to try again.');return false;}
+  releaseMic();if(e?.name==='MicRequestCancelled'){micHelp(null);status('Microphone request canceled. Press R or Record to try again.');return false;}
   const blocked=['NotAllowedError','MicPromptTimeout','InvalidStateError','NotFoundError'].includes(e?.name);
   if(blocked)micHelp('blocked');else micHelp(null);
   status(e?.name==='MicPromptTimeout'?'No microphone prompt appeared. Open Mix Stage directly in your browser or retry.':e?.name==='NotAllowedError'?'Microphone permission not granted. Check the website’s microphone settings.':/AudioSession category/i.test(e?.message||'')?'This preview could not switch to recording. Open Mix Stage directly in your browser.':'Mic unavailable: '+(e?.message||'could not start input'));return false;
  }).finally(()=>{micLoading=null;buttons();paint()});
  buttons();return micLoading;
 }
+const artistPrearm=new WeakSet();
+function pressTrackArm(t,keyboard=false){
+ if(t.format==='midi'||recording||saving||recStarting)return;
+ const micTarget=printInput(t).kind==='mic';
+ if(micTarget&&!micActive()&&(!t.arm||keyboard||artistPrearm.has(t))){
+  void armTrack(t,true);
+  return;
+ }
+ if(keyboard&&t.arm)return;
+ artistPrearm.delete(t);toggleTrackRecordArm(t);
+}
 function toggleTrackRecordArm(t){
  if(t.format==='midi'||recording||saving||recStarting)return;
  const wanted=!t.arm;
- // Track R is a selector only. Opening/starting input belongs to the
- // transport or explicit microphone retry, not the record-arm click.
+ // This state-only path is also used for an artist's consent-free preparation.
  discardMicLeadIn();
  cancelMicArmRequest();micHelp(null);
  t.arm=wanted;trackHolds.delete(t.id);
@@ -5458,13 +5495,12 @@ async function armTrack(t,force=false){
  if(input.kind==='route'){
   cancelMicArmRequest();commitArmedTrack(t);choose(t);micHelp(null);releaseMic();status('Recording input: '+input.label);buttons();return;
  }
- // Keep the track visibly unarmed until the microphone and worklet are ready.
- if(t.arm&&!micActive())t.arm=false;
+ // Preserve a previously prepared (but not microphone-enabled) artist track.
  const request={track:t};micArmRequest=request;micRetryTrack=t;choose(t);
  try{
   const ready=await ensureMic();
   if(!ready||micArmRequest!==request||!tracks.includes(t)||printInput(t).kind!=='mic')return;
-  commitArmedTrack(t);micRetryTrack=null;draw();
+  commitArmedTrack(t);artistPrearm.delete(t);micRetryTrack=null;draw();
   status('Mic input on '+t.name+' · Play buffers locally; Record keeps the take.');
   if(running&&!recording)restartMicLeadIn();
  }catch(e){if(micArmRequest===request){releaseMic();status('Microphone unavailable. Use Record or Retry mic.');}}
@@ -7167,7 +7203,7 @@ function handleMixShortcuts(e){
   if(running&&recording?.quickPunch){finishPunch();return true;}
   if(selected&&selected.format!=='midi'&&editOK()){
    if(running)void startTake(null,selected);
-   else if(!selected.arm)toggleTrackRecordArm(selected);
+   else pressTrackArm(selected,true);
   }
   return true;
  }
@@ -7282,6 +7318,14 @@ document.addEventListener('keydown',e=>{
   return;
  }
  if(!mod&&!e.altKey&&!e.shiftKey){
+  const trimKey=key.toLowerCase()==='a'?'start':key.toLowerCase()==='d'?'end':'';
+  if(trimKey&&viewerDock.hidden&&editOK()){
+   e.preventDefault();e.stopPropagation();if(!e.repeat)trimTrackAtCursor(trimKey);return;
+  }
+  const bracket=key==='['?-1:key===']'?1:0;
+  if(bracket&&viewerDock.hidden&&editOK()){
+   e.preventDefault();e.stopPropagation();stepEditCursor(bracket);return;
+  }
   if((key==='ArrowUp'||key==='ArrowDown')&&viewerDock.hidden&&!target?.closest('#masterSpecSeek,button')){
    e.preventDefault();e.stopPropagation();
    const delta=key==='ArrowUp'?-1:1;
@@ -7486,14 +7530,15 @@ if(fxDemo){
  initFx(mainStrip.fx[0],'widener');
 }
 active=tracks[0].id;draw();if(fxDemo)setFxRack(true);
+let roomWorkspaceReady=Promise.resolve();
 try{
  const k='dub-session-handoff-v1',handoff=JSON.parse(sessionStorage.getItem(k)||'null');sessionStorage.removeItem(k);
- if(handoff?.session){showProjectHub('loading','Opening Session','Loading the session on this device.');void loadProject({id:handoff.session});}
+ if(handoff?.session){showProjectHub('loading','Opening Session','Loading the session on this device.');roomWorkspaceReady=loadProject({id:handoff.session});}
  else if(handoff?.template)loadNamedTemplate(handoff.template);
  else if(handoff?.newSession){rememberProjectTab(null);projectDetails=sessionDetails(handoff.details);projectFreshStamp=projectStamp();if(projectDetails.artist||projectDetails.song)status('New Session · details set');}
  else if(!fxDemo&&!/^[0-9a-f-]{36}$/i.test(cloudId??'')){
   // A new tab has no sessionStorage but can still restore this browser's latest commit.
-  void recoveryCandidates(performance.getEntriesByType('navigation')[0]?.type).then(ids=>{
+  roomWorkspaceReady=recoveryCandidates(performance.getEntriesByType('navigation')[0]?.type).then(ids=>{
    if(!ids.length||projectBusy||projectLeaving||currentProject||projectIsDirty())return;
    return tryRecoverProjects(ids);
   }).catch(()=>status('Could not check saved sessions on this browser.'));
@@ -7533,7 +7578,30 @@ function serviceSessionClock(){
 }
 addEventListener('pagehide',()=>{void saveLocalRecovery();micPending?.cancel();releaseMic()});
 
-void installRoomSession(()=>tracks.some(t=>t.arm)&&micActive()?mic:null).catch(()=>{});
+function prepareArtistTrack(){
+ if(!editOK()||projectBusy||importing||running||recStarting)return '';
+ const eligible=tracks.filter(t=>t.format!=='midi'&&printInput(t).kind==='mic');
+ const armed=eligible.find(t=>t.arm);
+ if(armed)return armed.name;
+ const empty=eligible.filter(t=>!t.clips.length);
+ const track=empty.find(t=>t.id!==instrumentalTrackId&&t.format==='mono')??empty.find(t=>t.id!==instrumentalTrackId)??empty[0];
+ if(!track)return '';
+ artistPrearm.add(track);toggleTrackRecordArm(track);
+ return track.arm?track.name:'';
+}
+function acquireRoomMic(){
+ if(!hasMicArm())return null;
+ if(micActive())return Promise.resolve({stream:mic});
+ const wasPending=!!micLoading;
+ return ensureMic().then(ready=>{
+  if(!ready||!micActive())throw Error('Microphone unavailable. Check permission and try Enable microphone again.');
+  const stream=mic;
+  return {stream,release:wasPending?null:()=>{
+   if(mic===stream&&!running&&!recording&&!recStarting&&!micLoading){releaseMic();buttons();}
+  }};
+ });
+}
+void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,acquireRoomMic})).catch(()=>{});
 
 // The existing authenticated intake stays on its own origin. No identity or file data is passed in this link.
 $('privateStemIntake').onclick=()=>{
