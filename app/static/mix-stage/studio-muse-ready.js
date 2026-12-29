@@ -1970,6 +1970,11 @@ function draw(){
   const row=E('div','row aux-track-row'),left=E('div','track masterrow'),strip=E('div','chstrip'),label=E('strong'),knobs=E('div','knobs'),db=trackDisplay(aux,true),lane=E('div','masterLane aux-return-lane');
   const chooseAux=()=>chooseRoutingStrip(aux);
   wireTimelineRowSelection(row,left,aux,chooseAux);
+  left.tabIndex=0;left.setAttribute('aria-label','Select '+aux.name);
+  left.onkeydown=e=>{
+   if(e.target!==left||e.altKey||e.metaKey||!['Enter',' '].includes(e.key))return;
+   e.preventDefault();if(timelineGroupModifier(e))toggleTimelineTrack(aux);else chooseAux();
+  };
   const auxControl='button,input,select,textarea,[role=slider]';
   for(const part of [left,lane])part.addEventListener('click',e=>{
    if(!timelineGroupModifier(e)&&!e.target.closest(auxControl))chooseAux();
@@ -1984,7 +1989,14 @@ function draw(){
   lane.style.width=w+'px';const hint=E('span');hint.textContent='Aux return · receives post-fader sends';lane.append(hint);row.append(left,lane);wrap.append(row);
  }
  const mainRow=E('div','row master-track-row'), mast=E('div','track masterrow'), group=E('div','chstrip'), lab=E('strong'), controls=E('div','knobs'), db=trackDisplay(mainStrip,true), area=E('div','masterLane');
- wireTimelineRowSelection(mainRow,mast,mainStrip,()=>{timelineTrackSelection=null;stripOverride={id:'main',track:active};paintTimelineRowSelection();});
+ const chooseMaster=()=>chooseRoutingStrip(mainStrip);
+ wireTimelineRowSelection(mainRow,mast,mainStrip,chooseMaster);
+ mast.tabIndex=0;mast.setAttribute('aria-label','Select '+outputChannelName(mainStrip));
+ mast.onclick=e=>{if(!timelineGroupModifier(e)&&!e.target.closest('button,input,select,textarea,[role=slider]'))chooseMaster();};
+ mast.onkeydown=e=>{
+  if(e.target!==mast||e.altKey||e.metaKey||!['Enter',' '].includes(e.key))return;
+  e.preventDefault();if(timelineGroupModifier(e))toggleTimelineTrack(mainStrip);else chooseMaster();
+ };
  lab.textContent=outputChannelName(mainStrip);const mainMix=E('div','mix');mainMix.append(mixSwitch(mainStrip,'mute'));group.append(lab,mainMix);
  const gain=verticalFader(mainStrip,3.5,()=>mainStrip.level,v=>{mainStrip.level=v;router?.syncTrackGains(routingData());queueMasterOverview();refreshChannelFaders(mainStrip.id)},false,()=>0,()=>'MASTER');
  wireMeterFaderReset(db.u,gain);mast.append(group,controls,inlineSlots(mainStrip),timelineHardwareDeck(mainStrip,gain,db.u,mast));outlines.push(['main',db]);
@@ -7456,7 +7468,7 @@ function handleMixShortcuts(e){
  const local=target?.closest?.('#consoleBank [data-channel]')?.dataset.channel;
  if(!local&&!viewerDock.hidden&&viewMode==='mixer-console'&&timelineTrackSelection?.size===0)return true;
  const stripId=!viewerDock.hidden&&viewMode==='channel-strip'?stripOverride?.id:null;
- const id=local??stripId??active;
+ const id=local??stripId??stripOverride?.id??active;
  const t=routingData().find(t=>String(t.id)===String(id));
  if(!t)return true;
  if(t.kind==='track'||t.kind==='aux'&&key==='s')toggleMix(t,k);
@@ -7578,11 +7590,12 @@ document.addEventListener('keydown',e=>{
   if((key==='ArrowUp'||key==='ArrowDown')&&viewerDock.hidden&&!target?.closest('#masterSpecSeek,button')){
    e.preventDefault();e.stopPropagation();
    const delta=key==='ArrowUp'?-1:1;
-   const current=timelineTrackSelection?.size===0?-1:tracks.findIndex(t=>!stripOverride&&t.id===active);
-   const picked=tracks[current<0?(delta>0?0:tracks.length-1):limit(current+delta,0,tracks.length-1)];
+   const rows=[...tracks,...auxes,mainStrip];
+   const current=timelineTrackSelection?.size===0?-1:rows.findIndex(t=>String(t.id)===String(stripOverride?.id??active));
+   const picked=rows[current<0?(delta>0?0:rows.length-1):limit(current+delta,0,rows.length-1)];
    if(picked){
     chooseRoutingStrip(picked);
-    const row=$('track-'+picked.id),sc=$('scroll');
+    const row=picked===mainStrip?$('tracks').querySelector('.master-track-row'):$(picked.kind==='aux'?picked.id:'track-'+picked.id),sc=$('scroll');
     row?.firstElementChild?.focus({preventScroll:true});
     if(row){
      const bounds=sc.getBoundingClientRect(),rect=row.getBoundingClientRect();
