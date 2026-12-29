@@ -7015,7 +7015,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     drawFrontFrequencyLabels(w,exactSplitTicks(axis,w),hz=>base(frequencyPosition(hz,axis),0));
   }
   function paintCloudSurfaceFloor(project,runs=[[0,1]]){
-    c.save();c.fillStyle=surfaceFloorColor();c.globalAlpha=hostedPlotBackdrop()?1:.58;
+    c.save();c.fillStyle=surfaceFloorColor();c.globalAlpha=hostedPlotBackdrop()?.86:.58;
     for(const [a,b] of runs){
       c.beginPath();c.moveTo(...project(a,span,0));c.lineTo(...project(b,span,0));
       c.lineTo(...project(b,0,0));c.lineTo(...project(a,0,0));c.closePath();c.fill();
