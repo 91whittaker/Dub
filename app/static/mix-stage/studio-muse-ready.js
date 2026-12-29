@@ -2005,7 +2005,7 @@ function draw(){
  const mainRow=E('div','row master-track-row'), mast=E('div','track masterrow'), group=E('div','chstrip'), lab=E('strong'), controls=E('div','knobs'), db=trackDisplay(mainStrip,true), area=E('div','masterLane');
  const chooseMaster=()=>chooseRoutingStrip(mainStrip);
  wireTimelineRowSelection(mainRow,mast,mainStrip,chooseMaster);
- mast.tabIndex=0;mast.setAttribute('aria-label','Select '+outputChannelName(mainStrip));
+ mast.dataset.trackStrip=mainStrip.id;mast.tabIndex=0;mast.setAttribute('aria-label','Select '+outputChannelName(mainStrip));
  mast.onclick=e=>{if(!timelineGroupModifier(e)&&!e.target.closest('button,input,select,textarea,[role=slider]'))chooseMaster();};
  mast.onkeydown=e=>{
   if(e.target!==mast||e.altKey||e.metaKey||!['Enter',' '].includes(e.key))return;
@@ -7355,12 +7355,42 @@ function handleClipEdgeShortcut(e){
  if(!direction||target?.closest?.(protectedTransportInput+', .plugin-window'))return false;
  e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)jumpToClipEdge(direction);return true;
 }
+function stepTimelineTrackSelection(delta){
+  const rows=[...tracks,...auxes,mainStrip];
+  const current=timelineTrackSelection?.size===0?-1:rows.findIndex(t=>String(t.id)===String(stripOverride?.id??active));
+  const next=current<0?(delta>0?0:rows.length-1):limit(current+delta,0,rows.length-1);
+  const sc=$('scroll');
+  if(next===0)sc.scrollTop=0;
+  if(next===current)return;
+  const picked=rows[next];
+  if(picked){
+   chooseRoutingStrip(picked);
+   const row=picked===mainStrip?$('tracks').querySelector('.master-track-row'):$(picked.kind==='aux'?picked.id:'track-'+picked.id);
+   row?.firstElementChild?.focus({preventScroll:true});
+   if(row&&next!==0){
+    const bounds=sc.getBoundingClientRect(),rect=row.getBoundingClientRect();
+    const rulerBottom=$('ticks').closest('.ruler')?.getBoundingClientRect().bottom??bounds.top;
+    const top=Math.max(bounds.top+sc.clientTop,rulerBottom);
+    const bottom=bounds.top+sc.clientTop+sc.clientHeight;
+    if(rect.top<top)sc.scrollTop+=rect.top-top;
+    else if(rect.bottom>bottom)sc.scrollTop+=rect.bottom-bottom;
+   }
+  }
+}
+function handleCommandTrackNavigation(e){
+ if(!viewerDock.hidden||!e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented||
+    e.isComposing||activeCommand||fly||document.querySelector('dialog[open]'))return false;
+ const delta=['ArrowUp','Up','UIKeyInputUpArrow'].includes(e.key)?-1:['ArrowDown','Down','UIKeyInputDownArrow'].includes(e.key)?1:0;
+ const target=e.composedPath?.()[0]??e.target;
+ if(!delta||target?.closest?.(protectedTransportInput+', .plugin-window, #masterSpecSeek'))return false;
+ if(arrowScrub)finishArrowScrub(false);
+ revealShift=null;e.preventDefault();e.stopPropagation();stepTimelineTrackSelection(delta);return true;
+}
 function handleTrackMixArrow(e){
  if(!viewerDock.hidden||!e.metaKey||e.ctrlKey||e.altKey||e.defaultPrevented||
     e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
- const pan=deskArrowDirection(e.key),level=['ArrowUp','Up','UIKeyInputUpArrow'].includes(e.key)?.5:
-  ['ArrowDown','Down','UIKeyInputDownArrow'].includes(e.key)?-.5:0;
- if(e.shiftKey?!pan:(!pan&&!level))return false;
+ const pan=deskArrowDirection(e.key);
+ if(!pan)return false;
  const target=e.composedPath?.()[0]??e.target;
  if(target?.closest?.(protectedTransportInput+', .plugin-window'))return false;
  const track=tracks.find(t=>stripIsSelected(t.id));
@@ -7374,8 +7404,7 @@ function handleTrackMixArrow(e){
    else row.querySelector('.track-fader')?.resetLevel?.();
   }
  }
- else if(pan)row.querySelector('[data-pan-reset]')?.closest('.knob')?.adjustPan?.(pan);
- else row.querySelector('.track-fader')?.adjustLevel?.(level);
+ else row.querySelector('[data-pan-reset]')?.closest('.knob')?.adjustPan?.(pan);
  return true;
 }
 function handleDeskArrow(e){
@@ -7554,7 +7583,7 @@ function viewerTransportKeys(e){
 // once on Window so focus changes and individual view handlers cannot steal it.
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&stripReorder){e.preventDefault();e.stopPropagation();clearStripReorder();return;}
- if(handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
+ if(handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleCommandTrackNavigation(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
  if(!viewerDock.hidden&&viewMode==='mixer-console')handleMixShortcuts(e);
 },true);
 
@@ -7600,19 +7629,7 @@ document.addEventListener('keydown',e=>{
   if((key==='ArrowUp'||key==='ArrowDown')&&viewerDock.hidden&&!target?.closest('#masterSpecSeek,button')){
    e.preventDefault();e.stopPropagation();
    const delta=key==='ArrowUp'?-1:1;
-   const rows=[...tracks,...auxes,mainStrip];
-   const current=timelineTrackSelection?.size===0?-1:rows.findIndex(t=>String(t.id)===String(stripOverride?.id??active));
-   const picked=rows[current<0?(delta>0?0:rows.length-1):limit(current+delta,0,rows.length-1)];
-   if(picked){
-    chooseRoutingStrip(picked);
-    const row=picked===mainStrip?$('tracks').querySelector('.master-track-row'):$(picked.kind==='aux'?picked.id:'track-'+picked.id),sc=$('scroll');
-    row?.firstElementChild?.focus({preventScroll:true});
-    if(row){
-     const bounds=sc.getBoundingClientRect(),rect=row.getBoundingClientRect();
-     if(rect.top<bounds.top)sc.scrollTop+=rect.top-bounds.top;
-     else if(rect.bottom>bounds.bottom)sc.scrollTop+=rect.bottom-bounds.bottom;
-    }
-   }
+   stepTimelineTrackSelection(delta);
    return;
   }
   if((key==='ArrowLeft'||key==='ArrowRight')&&editOK()){

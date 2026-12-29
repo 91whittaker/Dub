@@ -491,7 +491,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.file:focus-within
 .track-kinds button{text-align:left;display:grid;gap:4px;padding:8px 10px;min-height:50px}
 .track-kinds span,.track-kind-note{color:var(--muted);font-size:12px;font-weight:400}
 .track-format-tag{align-self:center;font:9px ui-monospace,monospace;color:var(--muted);letter-spacing:.025em}
-.track[data-track-strip].aux-track-header{cursor:default;touch-action:pan-y}
+.track[data-track-strip]:is(.aux-track-header,.masterrow){cursor:default;touch-action:pan-y}
 
 #scroll[data-playhead-offscreen] .head{visibility:hidden}
 
@@ -693,10 +693,11 @@ main{padding-bottom:0}
 }
 
 /* Master is an output strip, not a permanently selected audio track. */
-.master-track-row>.masterrow{
+.master-track-row>.masterrow:not(.sel){
  background:linear-gradient(170deg,var(--strip-top),var(--strip-bottom));
  border-left-color:transparent
 }
+.master-track-row>.masterrow.sel{background:var(--chosen);border-left-color:var(--accent-border)}
 
 /* Drag gestures operate clip objects, not the browser's page text. */
 .studio,#insertFlyout{
