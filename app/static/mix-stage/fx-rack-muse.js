@@ -6,7 +6,7 @@ import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=stable-spacing';
 import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=actual-frequency-ink';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=neutral-fx-defaults1';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=dry-defaults2';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a
@@ -1382,7 +1382,11 @@ export function renderPremiumFxRack(ctx){
      if(pro){secondary.textContent=hz+' · ';bandGain.textContent=gain;btn.title=EQ_BAND_NAMES[bands.findIndex(b=>b.key===key)]+' · '+hz+' · '+gain;}
      else val.textContent=hz+' · '+gain;
     }
-    for(const [suffix,[wrap,input,knob,range,norm,unit,paintDialArc]] of inputs){const p=params.find(p=>p.key===fieldKey(selected,suffix));wrap.hidden=!p||pro&&(suffix==='Q'&&!eqHasQ(mode)||suffix===''&&!eqHasGain(mode));
+    for(const [suffix,[wrap,input,knob,range,norm,unit,paintDialArc]] of inputs){const p=params.find(p=>p.key===fieldKey(selected,suffix));const unavailable=!p||pro&&(suffix==='Q'&&!eqHasQ(mode)||suffix===''&&!eqHasGain(mode));
+     wrap.hidden=unavailable&&!dialReadout;
+     wrap.toggleAttribute('data-unavailable',unavailable);
+     knob.disabled=unavailable;
+     if(unavailable&&dialReadout){input.textContent='—';knob.removeAttribute('aria-valuenow');knob.setAttribute('aria-valuetext','Not used by this filter shape');continue;}
      if(!p)continue;
      const [min,max]=range(p),value=Math.max(min,Math.min(max,q[p.key])),t=norm(value,min,max);
      if(dialReadout)input.textContent=String(q[p.key]);

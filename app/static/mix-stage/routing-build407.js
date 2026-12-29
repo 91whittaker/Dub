@@ -1,4 +1,3 @@
-import {PRO_TUNE_SNAP} from './mix-stage-pro-catalog.js?v=tune-console';
 import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
@@ -14,8 +13,42 @@ export function factoryFxParams(type,edition){
  if(type==='dubdelay')out.division=DELAY_DEFAULT_DIVISION;
  if(type==='reverb'){out.preDivision=1;out.decayDivision=6;}
  if(type==='proDeEsser'){out.adaptive=1;out.range=6;}
- if(type==='dubpitch'&&edition==='pro')Object.assign(out,PRO_TUNE_SNAP);
+ // Keep timing/shape controls usable, but start with zero audible processing.
+ switch(type){
+  case 'low':out.value=18000;break;
+  case 'high':out.value=20;break;
+  case 'comp':case 'delay':out.value=0;break;
+  case 'dubcomp':Object.assign(out,{threshold:0,knee:0,makeup:0});break;
+  case 'gate':out.threshold=-90;break;
+  case 'limiter':out.ceiling=0;break;
+  case 'reverb':case 'proSaturation':out.mix=0;break;
+  case 'dubdelay':Object.assign(out,{dryLevel:100,wetLevel:0});break;
+  case 'dubpitch':out.amount=0;break;
+  case 'widener':out.width=100;break;
+  case 'proDeEsser':out.range=0;break;
+ }
  return out;
+}
+// Audible unity state, independent of tempo, timing controls and visual settings.
+export function isNeutralInsert(type,q){
+ switch(type){
+  case 'low':return q.value===INSERTS.low.max;
+  case 'high':return q.value===INSERTS.high.min;
+  case 'comp':case 'delay':case 'trim':return q.value===0;
+  case 'dubcomp':return q.makeup===0&&(q.ratio===1||q.threshold===0&&q.knee===0);
+  case 'gate':return q.range===0||q.threshold===-90;
+  case 'limiter':return q.ceiling===0&&q.inputGain===0;
+  case 'reverb':return q.mix===0;
+  case 'proSaturation':return q.mix===0&&q.output===0;
+  case 'dubdelay':return q.dryLevel===100&&q.wetLevel===0;
+  case 'dubpitch':return q.amount===0;
+  case 'widener':return q.width===100;
+  case 'proDeEsser':return q.range===0;
+  case 'graphicEq':return GRAPHIC_BANDS.every((_,i)=>q['band'+i]===0);
+  case 'nodeEq':return NODE_BANDS.every(b=>q[b.key]===0);
+  case 'peq':return PRO_EQ_BANDS.every(b=>q[b.key+'Enabled']===0||eqHasGain(eqShape(b,q))&&q[b.key]===0);
+  default:return false;
+ }
 }
 export const DELAY_DIVISIONS=Object.freeze([['Free (ms)',0],['1/16',.25],['1/8 triplet',1/3],['1/8',.5],['Dotted 1/8',.75],['1/4',1],['Dotted 1/4',1.5],['1/2',2]].map(Object.freeze));
 export const DELAY_DEFAULT_DIVISION=4;
@@ -44,7 +77,7 @@ function setDelayLevels(ctx,dry,wet,params,initial){
  writeParam(ctx,dry.gain,levels.dryLevel/100,initial);
  writeParam(ctx,wet.gain,levels.wetLevel/100,initial);
 }
-export function fxTailSeconds(fx=[]){let t=0;for(const s of fx){if(!s.on)continue;const q=fxParams(s.type,s);if(s.type==='dubpitch'&&q.amount>0)t+=.07;
+export function fxTailSeconds(fx=[]){let t=0;for(const s of fx){if(!s.on)continue;const q=fxParams(s.type,s);if(isNeutralInsert(s.type,q))continue;if(s.type==='dubpitch'&&q.amount>0)t+=.07;
  if(s.type==='delay'||s.type==='dubdelay')t=Math.max(t,(q.time??s.value??250)/1000*8);
  if(s.type==='reverb')t=Math.max(t,reverbImpulseSeconds(q.decay??2.4)+(q.predelay??0)/1000);}return Math.min(12,t)}
 function composite(ctx,build){const input=ctx.createGain(),output=ctx.createGain();const {nodes,update,readReduction,wetTap,dryTap,preMakeupTap,readPreMakeupScale,dispose}=build(input,output);
@@ -340,7 +373,7 @@ export const INSERTS={
      if(decay!==targetDecay||room!==targetRoom){if(live)responseTimer=setTimeout(commitResponse,100);else commitResponse();}
     }
    }}})},
- delay:{title:'Delay (wet)',param:'Time',min:30,max:1000,step:5,init:250,unit:'ms',make:(ctx,v)=>{const n=ctx.createDelay(2);n.delayTime.value=v/1000;return simpleEffect(ctx,n,p=>writeParam(ctx,n.delayTime,p.value/1000))}},
+ delay:{title:'Delay (wet)',param:'Time',min:0,max:1000,step:5,init:250,unit:'ms',make:(ctx,v)=>{const n=ctx.createDelay(2);n.delayTime.value=v/1000;return simpleEffect(ctx,n,p=>writeParam(ctx,n.delayTime,p.value/1000))}},
  dubdelay:{title:'Dub Delay',param:'Time',min:30,max:1500,step:5,init:375,unit:'ms',
   params:[P('time','Time',30,1500,5,375,'ms'),P('feedback','Feedback',0,85,1,42,'%'),P('dryLevel','Dry level',0,100,1,70,'%'),P('wetLevel','Wet level',0,200,1,30,'%'),P('tone','High cut',500,12000,50,4200,'Hz'),P('lowDamp','Low damp',-24,0,1,0,'dB'),P('division','Tempo division',0,DELAY_DIVISIONS.length-1,1,0,'')],
   make:(ctx,v,q)=>composite(ctx,(input,output)=>{
@@ -568,20 +601,21 @@ export function createRouter(ctx,destination,readTempo,readMeter){
    const params=fxParams(s.type,s);
    if(s.type==='dubdelay')params.time=delayTempoMs(params,tempo);
    if(s.type==='reverb')Object.assign(params,reverbGridTiming(params,tempo,meter));
-   return [{id:i+':'+s.type,s,params}];
+   const neutral=isNeutralInsert(s.type,params);
+   return [{id:i+':'+s.type,s,params,neutral}];
   });
-  const sig=enabled.map(x=>[x.id,JSON.stringify(x.params)]);
+  const sig=enabled.map(x=>[x.id,JSON.stringify(x.params),x.neutral]);
   const prior=n.fxSignature;
-  if(n.stockChannels===stockChannels&&prior?.length===sig.length&&sig.every(([id,p],i)=>prior[i][0]===id&&(prior[i][1]===p||typeof n.chain[i].update==='function'))){
+  if(n.stockChannels===stockChannels&&prior?.length===sig.length&&sig.every(([id,p],i)=>prior[i][0]===id&&prior[i][2]===sig[i][2]&&(prior[i][1]===p||typeof n.chain[i].update==='function'))){
    enabled.forEach((x,i)=>{if(prior[i][1]!==sig[i][1])n.chain[i].update(x.params)});
   }else{
    n.preFx.disconnect();for(const part of n.chain)part.disconnect();n.chain=[];
    let tail=n.preFx;
    let currentChannels=channels;
-   for(const {s,params} of enabled){
-    const part=INSERTS[s.type].make(ctx,params.value??s.value,params,currentChannels);
+   for(const {s,params,neutral} of enabled){
+    const part=neutral?{...simpleEffect(ctx,ctx.createGain(),()=>{}),readReduction:()=>0}:INSERTS[s.type].make(ctx,params.value??s.value,params,currentChannels);
     tail.connect(part.input||part);n.chain.push(part);tail=part.output||part;
-    if(s.type==='reverb')currentChannels=2;
+    if(s.type==='reverb'&&!neutral)currentChannels=2;
    }
    tail.connect(n.output);routeTrackPan(d,n,channels===1&&currentChannels===2);
   }

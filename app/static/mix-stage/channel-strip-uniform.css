@@ -769,3 +769,7 @@
  text-overflow:ellipsis;overflow:hidden;background:none;text-align:right;
  font-size:8px;
 }
+
+/* Keep the docked Pro EQ control positions stable across filter shapes. */
+#viewerStripEffects [data-fx=peq] .fx-node-control[data-unavailable]{opacity:.48}
+#viewerStripEffects [data-fx=peq] .fx-node-control[data-unavailable] .fx-knob{cursor:default}
