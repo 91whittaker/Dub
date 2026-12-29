@@ -1120,7 +1120,11 @@ export function renderPremiumFxRack(ctx){
     for(const [kind,label,tip] of [['before','Input','Signal before EQ, in dBFS'],['curve','EQ curve','Boost or cut, read against the left dB scale'],['after','Output','Signal after EQ, in dBFS']]){
      const tag=E('span',kind);tag.textContent=label;tag.title=tip;caption.append(tag);
     }
-    if(plot){plot.append(caption,activity);effect.eqSignalState=state=>{
+    if(plot){
+     if(embeddedStrip){
+      const footer=E('div','dub-eq-strip-legend');footer.append(caption,activity);effect.append(footer);
+     }else plot.append(caption,activity);
+     effect.eqSignalState=state=>{
      const text=!f.on?'EQ bypassed':state==='signal'?'':state==='silent'?'No signal on this track':'Play audio on this track';
      if(activity.textContent!==text)activity.textContent=text;activity.hidden=!text;
     };}

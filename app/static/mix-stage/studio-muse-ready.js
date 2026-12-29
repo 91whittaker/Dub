@@ -34,7 +34,7 @@ import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationT
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,DELAY_DEFAULT_DIVISION} from './routing-build407.js?v=room-size-model';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-pro-clean2';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-pro-clean2-eqplot1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){

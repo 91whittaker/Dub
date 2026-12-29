@@ -746,3 +746,28 @@
 @media(max-height:475px) and (orientation:landscape){
  #viewerStripEffects .plugin-window-body.strip-insert-chassis{--strip-heading-start:21px}
 }
+
+
+/* Docked Pro EQ uses one bounded plot for the measured spectrum and response.
+   Keep the legend beside, rather than on top of, the measured data. */
+#viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]>.fx-effect-history.eq-live-spectrum>.fx-history-overlap{
+ inset:5px 7px 21px;
+ width:auto!important;height:auto!important;min-width:0!important;min-height:0!important;
+ overflow:hidden;
+}
+#viewerStripEffects .viewer-fit-pro-eq .fx-history-overlap .dub-eq-plot{
+ display:block;width:100%;height:100%;min-width:0;min-height:0;
+}
+#viewerStripEffects .dub-eq-strip-legend{
+ position:absolute;inset:auto 7px 3px;display:flex;align-items:center;gap:5px;
+ height:16px;min-width:0;overflow:hidden;white-space:nowrap;
+}
+#viewerStripEffects .dub-eq-strip-legend .dub-eq-spectrum-key{
+ position:static;width:auto;max-width:none;min-width:0;flex:0 1 auto;
+ text-overflow:ellipsis;overflow:hidden;padding:0;background:none;
+}
+#viewerStripEffects .dub-eq-strip-legend .dub-eq-signal-state:not([hidden]){
+ position:static;flex:1 1 auto;min-width:0;margin:0;padding:0;
+ text-overflow:ellipsis;overflow:hidden;background:none;text-align:right;
+ font-size:8px;
+}
