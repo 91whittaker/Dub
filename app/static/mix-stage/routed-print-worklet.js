@@ -11,6 +11,8 @@ class RoutedPrintCapture extends AudioWorkletProcessor {
     this.port.onmessage = ({data}) => {
       if (data?.type === 'start' && Number.isSafeInteger(data.frame) && !this.active && this.startFrame === null) {
         this.startFrame = data.frame;
+      } else if (data?.type === 'flush') {
+        if (this.active) this.flush();
       } else if (data === 'stop' || data?.type === 'stop') {
         if (Number.isSafeInteger(data?.frame) && (this.active || this.startFrame !== null)) this.stopFrame = data.frame;
         else this.finish();
