@@ -185,9 +185,8 @@ function setLoopEnabled(on){
  return true;
 }
 function resetSessionLoop(){loopStart=loopEnd=null;loopEnabled=false;loopPlayback=null;}
-let shiftEditAnchor=null,shiftEditHoldView=false,shiftEditLastPaint=0;
-function releaseShiftEdit(holdView=false){
- if(shiftEditAnchor!==null&&holdView)shiftEditHoldView=true;
+let shiftEditAnchor=null,shiftEditLastPaint=0;
+function releaseShiftEdit(){
  shiftEditAnchor=null;
 }
 let fitView=false, dragging=false, selection=null, groupSelection=new Set(), clipSequence=0, clipboard=null, undoStack=[], redoStack=[];
@@ -482,7 +481,7 @@ function syncEdit(){
  $('zoomFit').setAttribute('aria-pressed',fitView);$('zoomValue').textContent=fitView?'All':(+((+$('zoom').value/92).toFixed(1)))+'×';syncEditRail();
 }
 function editSnapshot(){return {tracks:new Map(tracks.map(t=>[t.id,t.clips.map(c=>({...c,cid:clipId(c)}))])),selection,groupSelection:[...groupSelection],trackSelection:timelineTrackSelection?[...timelineTrackSelection]:null,active,editCursor}}
-function restore(s){releaseShiftEdit(true);for(const t of tracks){const clips=s.tracks.get(t.id);if(clips)t.clips=clips.map(c=>({...c}))}selection=s.selection;groupSelection=new Set(s.groupSelection??[]);timelineTrackSelection=s.trackSelection?new Set(s.trackSelection):null;active=tracks.some(t=>t.id===s.active)?s.active:tracks[0]?.id;editCursor=s.editCursor??null;homeViewPending=false;}
+function restore(s){releaseShiftEdit();for(const t of tracks){const clips=s.tracks.get(t.id);if(clips)t.clips=clips.map(c=>({...c}))}selection=s.selection;groupSelection=new Set(s.groupSelection??[]);timelineTrackSelection=s.trackSelection?new Set(s.trackSelection):null;active=tracks.some(t=>t.id===s.active)?s.active:tracks[0]?.id;editCursor=s.editCursor??null;homeViewPending=false;}
 function pushEditHistory(prior){undoStack.push(prior);if(undoStack.length>40)undoStack.shift();redoStack=[];}
 const midiVoiceRequests=new WeakMap(),expandedMidiRows=new WeakSet();
 function midiVoiceHistory(t){return {midiVoice:{id:t.id,instrument:midiInstrument(t.midiInstrument),clips:t.clips.map(c=>({id:clipId(c),buffer:c.buffer}))}};}
@@ -624,7 +623,7 @@ function addClipTrimHandles(clip,c,track,wave){
     if(v.pointerId!==id||!editOK()||timelineTouchPair)return;
     const moveX=v.clientX-base,dy=v.clientY-y;
     if(touch&&(panning||(!draft&&Math.abs(dy)>=TOUCH_SCROLL_SLOP&&Math.abs(dy)>Math.abs(moveX)*1.15))){
-     panning=true;if(Math.abs(moveX)>1)releaseShiftEdit(true);sc.scrollTop=top-dy;sc.scrollLeft=left-moveX;sampleTouchPan(pan,v);suppressTimelineTapUntil=performance.now()+300;v.preventDefault();return;
+     panning=true;if(Math.abs(moveX)>1)releaseShiftEdit();sc.scrollTop=top-dy;sc.scrollLeft=left-moveX;sampleTouchPan(pan,v);suppressTimelineTapUntil=performance.now()+300;v.preventDefault();return;
     }
     const dx=moveX+sc.scrollLeft-left;
     if(!draft&&Math.abs(dx)<(touch?4:3))return;
@@ -1330,14 +1329,14 @@ function trackDropTarget(x,y){
  return null;
 }
 function choose(t){timelineTrackSelection=null;if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
-let homeViewPending=false,specCue=false,specFollow=false,timelineEnded=false;
-function loc(t,fromSpec=false){releaseShiftEdit();timelineEnded=false;viewerEpoch++;homeViewPending=false;specCue=specFollow=fromSpec;offset=limit(t,0,end());specSeekAt=offset;specWheelUntil=0;if(running){engine(offset);paintTransport();}paint()}
+let homeViewPending=false,specCue=false,timelineEnded=false;
+function loc(t,fromSpec=false){releaseShiftEdit();timelineEnded=false;viewerEpoch++;homeViewPending=false;specCue=fromSpec;offset=limit(t,0,end());specSeekAt=offset;specWheelUntil=0;if(running){engine(offset);paintTransport();}paint()}
 function stop(){endQuickPass();endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;playAfterImport=false;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;if(recording.batch)stopMultitrack(recording);else (recording.capture?.worklet??worklet)?.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
 }
 function setEditCursor(at,announce=true){
- releaseShiftEdit(true);
+ releaseShiftEdit();
  editCursor=limit(quantize(at),0,end());paintEditCursor();
  if(announce)status('Edit cursor at '+clockTime(editCursor,3));
  return editCursor;
@@ -1543,7 +1542,7 @@ function updateSessionMarker(id,change){
 function jumpToSessionMarker(m){
  if(!editOK())return;
  stopTouchCoast();
- loc(m.at,true);specFollow=false;
+ loc(m.at,true);
  revealScrubTime(m.at);
 }
 function stepSessionMarker(back){
@@ -1948,20 +1947,7 @@ function paintMasterSpecPlayhead(t){
  }
 }
 let specScrub=null,arrowScrub=null,specZoomSeconds=0,specPinch=null,specPin=null,specTouchBlocked=false,specGestureFrame=0;
-let specSeekAt=null,specWheelUntil=0,specFollowTime=null,followTimelineResumeAt=0;
-let followTimeline=true;
-try{followTimeline=localStorage.getItem('dub-follow-timeline')!=='off';}catch{}
-function syncTimelineFollowLabel(){
- $('followTimeline').textContent=followTimeline?'Follow playhead on':'Follow playhead off';
- $('followTimeline').setAttribute('aria-pressed',String(followTimeline));
-}
-$('followTimeline').onclick=()=>{
- releaseShiftEdit();shiftEditHoldView=false;
- followTimeline=!followTimeline;followTimelineResumeAt=0;
- try{localStorage.setItem('dub-follow-timeline',followTimeline?'on':'off');}catch{}
- syncTimelineFollowLabel();if(followTimeline&&running&&!fitView)revealScrubTime(audiblePosition());
-};
-syncTimelineFollowLabel();
+let specSeekAt=null,specWheelUntil=0,specFollowTime=null;
 const specTouches=new Map();
 function specPair(){
  const [a,b]=[...specTouches.values()];
@@ -2109,11 +2095,7 @@ function paintTransport(frame=performance.now(),now=performance.now()){
    const next=Math.round(limit(transportX-anchor,0,Math.max(0,sc.scrollWidth-sc.clientWidth)));
    if(Math.abs(next-sc.scrollLeft)>=1)sc.scrollLeft=next;
   }
- }else if(specScrub?.moved||arrowScrub?.position!==undefined||(running&&specFollow&&!specPinch))revealScrubTime(t);
- else if(running&&!shiftEditHoldView&&followTimeline&&performance.now()>=followTimelineResumeAt&&!fitView&&!specPinch&&!timelineTouchPair&&!trackHeaderDrag){
-  const width=sc.clientWidth-transportTrackWidth;
-  if(width>0&&(transportX<sc.scrollLeft||transportX>sc.scrollLeft+width*.92))revealScrubTime(t);
- }
+ }else if(specScrub?.moved||arrowScrub?.position!==undefined)revealScrubTime(t);
  clipPlayhead(sc);
  const transform='translate3d('+transportX.toFixed(3)+'px,0,0)';
  for(const line of headBars)if(line.style.transform!==transform)line.style.transform=transform;
@@ -2243,7 +2225,7 @@ function loadNamedTemplate(name){
   instrumentalTrackId=tracks[data.instrumentalIndex??0]?.id;
   auxes.splice(0,auxes.length,...data.auxes);buses.splice(0,buses.length,...data.buses);
   Object.assign(mainStrip,data.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;
-  resetSessionLoop();releaseShiftEdit();shiftEditHoldView=false;offset=0;specCue=specFollow=false;editCursor=null;timelineMarkers=[];markerSerial=0;markerColorSerial=0;instrumentalImportUsed=false;timelineTrackSelection=null;setSelection([]);gridOrigin=0;gridPinned=false;gridPinAt=null;barOneEstablished=false;gridOffer=null;gridPreview=null;beatMap=null;beatMapZero=0;
+  resetSessionLoop();releaseShiftEdit();offset=0;specCue=false;editCursor=null;timelineMarkers=[];markerSerial=0;markerColorSerial=0;instrumentalImportUsed=false;timelineTrackSelection=null;setSelection([]);gridOrigin=0;gridPinned=false;gridPinAt=null;barOneEstablished=false;gridOffer=null;gridPreview=null;beatMap=null;beatMapZero=0;
   $('bpm').value=data.bpm;committedTimelineBpm=bpm();$('meter').value=data.meter;lastMeterUnit=sig()[1];userMeterSet=true;
   draw();$('scroll').scrollLeft=$('scroll').scrollTop=0;templateDialog.close();status(item.name+' template loaded · no audio copied.');
  }catch(e){templateMessage.textContent=e.message||'Template could not be loaded.';if(!templateDialog.open)status(templateMessage.textContent);}
@@ -2424,7 +2406,7 @@ async function installProject(data,row,preview=null,{keepRecoveryPointer=false}=
  auxes.splice(0,auxes.length,...setup.auxes);buses.splice(0,buses.length,...setup.buses);
  Object.assign(mainStrip,setup.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;viewerMixerKey='';
  timelineMarkers=normalizeSessionMarkers(timing.markers);markerSerial=timelineMarkers.reduce((max,m)=>Math.max(max,m.id),0);markerColorSerial=Math.max(markerSerial,timing.markerColorSerial??0);
- releaseShiftEdit();shiftEditHoldView=false;offset=Math.max(0,timing.offset);specCue=specFollow=false;editCursor=timing.editCursor;timelineTrackSelection=null;setSelection([]);
+ releaseShiftEdit();offset=Math.max(0,timing.offset);specCue=false;editCursor=timing.editCursor;timelineTrackSelection=null;setSelection([]);
  instrumentalImportUsed=timing.instrumentalImportUsed??!!instrumentalTrack()?.clips.length;
  gridOrigin=timing.gridOrigin;gridPinned=timing.gridPinned;gridPinAt=timing.gridPinAt;
  beatMap=timing.beatMap;beatMapZero=timing.beatMapZero;barOneEstablished=timing.barOneEstablished??(!!beatMap||gridPinned||gridOrigin!==0||instrumentalImportUsed);followBeat=timing.followBeat;userMeterSet=timing.userMeterSet;
@@ -2585,7 +2567,7 @@ homeButton.addEventListener('keydown',e=>{
 });
 function transportPause(){if(!running||recording)return;stopTouchCoast();stop();status('Paused at '+clockTime(offset));}
 function transportStop(){
- releaseShiftEdit();shiftEditHoldView=false;
+ releaseShiftEdit();
  const take=recording,takeStart=take?.at;
  if(take&&saving)return;
  stopTouchCoast();stop();
@@ -2593,9 +2575,7 @@ function transportStop(){
  else{loc(0);$('scroll').scrollLeft=0;status('Stopped · returned to start.');}
 }
 async function transportPlay(){
- followTimelineResumeAt=0;
  if(running||recording||saving||recStarting)return;
- shiftEditHoldView=false;
  if(importing){status('Finish importing before playback starts.');return;}
  const ticket=++playGeneration;
  $('previewAudio').pause();pauseViewer();
@@ -6772,7 +6752,7 @@ function sampleTouchPan(p,e,x=e.clientX,y=e.clientY){
  while(p.samples.length>2&&p.samples[1].t<t-64)p.samples.shift();
 }
 function timelinePanTo(sc,x,y){
- if(Math.abs(x-sc.scrollLeft)>1)releaseShiftEdit(true);
+ if(Math.abs(x-sc.scrollLeft)>1)releaseShiftEdit();
  sc.scrollLeft=limit(x,0,Math.max(0,sc.scrollWidth-sc.clientWidth));
  sc.scrollTop=limit(y,0,Math.max(0,sc.scrollHeight-sc.clientHeight));
 }
@@ -7063,7 +7043,7 @@ document.addEventListener('keyup',e=>{
 },true);
 function shiftFollowEdit(){
  if(shiftEditAnchor!==null){
-  releaseShiftEdit(true);
+  releaseShiftEdit();
   stopTouchCoast();
   scheduleLocalRecovery();
   status('Edit cursor unlocked · playback unchanged');
@@ -7073,12 +7053,12 @@ function shiftFollowEdit(){
  const sc=$('scroll'),visible=Math.max(0,sc.clientWidth-trackWidth()),x=target*px(),left=sc.scrollLeft;
  if(visible<=0)return;
  const inView=x>=left-.25&&x<left+visible;
- stopTouchCoast();specFollow=false;shiftEditHoldView=false;
- shiftEditAnchor=inView?limit(x-left,0,visible-1):null;
+ stopTouchCoast();
  if(!inView)sc.scrollLeft=limit(x-visible*.5,0,Math.max(0,sc.scrollWidth-sc.clientWidth));
+ shiftEditAnchor=limit(x-sc.scrollLeft,0,visible-1);
  // Shift aligns exactly, even with Snap enabled, and never seeks playback.
  editCursor=target;paintEditCursor();scheduleLocalRecovery();
- status(inView?'Edit cursor locked to playhead':'Edit cursor aligned with playhead at '+clockTime(target,3));
+ status('Edit cursor locked to playhead · tap Shift to unlock');
 }
 for(const ev of ['pointerdown','wheel','blur'])window.addEventListener(ev,()=>{revealShift=null;},true);
 
@@ -7512,7 +7492,7 @@ timelineScroller.addEventListener('scroll',()=>{
  if(timelineScrollPaint||timelineTouchPair)return;
  timelineScrollPaint=requestAnimationFrame(()=>{timelineScrollPaint=0;clipPlayhead();queueWaves();if(recording)paint();});
 },{passive:true});
-timelineScroller.addEventListener('wheel',e=>{if(e.deltaX||e.shiftKey)releaseShiftEdit(true);specFollow=false;followTimelineResumeAt=performance.now()+3500;},{passive:true});
+timelineScroller.addEventListener('wheel',e=>{if(e.deltaX||e.shiftKey)releaseShiftEdit();},{passive:true});
 // The numbered ruler seeks the transport, while the lanes keep their edit
 // cursor. Handle a touch tap directly rather than relying on a synthetic click.
 let rulerTap=null;
@@ -7523,7 +7503,6 @@ function seekTimelineRuler(x,ticks,align=false){
 }
 timelineScroller.addEventListener('pointerdown',e=>{
  if(!e.isPrimary||e.button!==0)return;
- specFollow=false;followTimelineResumeAt=performance.now()+3500;
  const ticks=e.target.closest?.('#ticks');if(!ticks||e.target.closest('.session-marker'))return;
  if(e.pointerType==='mouse'){seekTimelineRuler(e.clientX,ticks,e.shiftKey);return;}
  rulerTap={id:e.pointerId,x:e.clientX,y:e.clientY,align:e.shiftKey};
@@ -7718,7 +7697,7 @@ function serviceSessionClock(){
   if(!ringingTail||now>=tailUntil){
    const clips=arranged(),endCue=specCue&&clips.length>0;stop();releaseShiftEdit();timelineEnded=clips.length>0&&tail>0;
    if(endCue){offset=tail;revealScrubTime(tail);paintTransport();status('End of audio. Scrub back to play from there.');}
-   else{offset=clips.length?Math.min(...clips.map(c=>c.at)):0;specCue=specFollow=false;status(clips.length?'End of audio. Play returns to the start.':'No audio on the timeline.');}
+   else{offset=clips.length?Math.min(...clips.map(c=>c.at)):0;specCue=false;status(clips.length?'End of audio. Play returns to the start.':'No audio on the timeline.');}
   }
  }else if(ringingTail){ringingTail=false;tailUntil=0;}
  }tickMetro();
