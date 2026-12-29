@@ -23,6 +23,9 @@ SAFE_KEY = re.compile(r"^[A-Za-z0-9_-]{43}$")
 CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 SAFE_CODE = re.compile(r"^[" + CODE_ALPHABET + r"]{5}$")
 
+class Host(BaseModel):
+    key: str | None = Field(default=None, max_length=128)
+
 class Join(BaseModel):
     token: str = Field(max_length=80)
 
@@ -85,11 +88,13 @@ def mount_rooms(app: FastAPI) -> None:
                 "artistCode":room.code,"validForSeconds":max(0,int(room.expires-time.monotonic()))}
 
     @app.post(P + "/host", include_in_schema=False)
-    async def host(req: Request):
+    async def host(req: Request, value: Host):
         require_origin(req)
         if not enabled(): raise HTTPException(503,"Session hosting has not been enabled.")
         if req.headers.get("content-type","").split(";",1)[0].strip().lower()!="application/json":
             raise HTTPException(415,"Use Host Session from Mix Stage.")
+        if value.key is not None and not secrets.compare_digest(value.key.encode(),owner_key().encode()):
+            raise HTTPException(403,"Host access required.")
         now=time.monotonic()
         previous=resolve(req.cookies.get(COOKIE))
         if previous and previous[2]=="engineer":

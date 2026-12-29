@@ -1161,10 +1161,10 @@ async function init(forMic=false){
 function newTrack(name,format='auto'){const t={format,...(format==='midi'?{midiInstrument:'piano'}:{}),...stripData(++id,name||'Track '+(tracks.length+1),'track'),color:palette[tracks.length%palette.length],clips:[],gain:1,pan:0,mute:false,solo:false,arm:false};tracks.push(t);if(router&&!importing)router.rebuild(routingData());return t}
 function trackNode(t){if(nodes.has(t.id))return nodes.get(t.id);const route=router.node(t),gain=route.output,tap=audio.createGain(),splitter=audio.createChannelSplitter(2);tap.channelCount=2;tap.channelCountMode='explicit';gain.gain.value=validGain(t);route.post.connect(tap);tap.connect(splitter);const meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=8192;splitter.connect(a,i);return a});const n={gain,meters,pan:route.pan,input:route.clipInput};nodes.set(t.id,n);return n}
 function mixSwitch(t,k){
- const button=control(k==='solo'?'S':'M',(k==='solo'?'Solo ':'Mute ')+t.name,e=>toggleMix(t,k,timelineGroupModifier(e)));
+ const button=control(k==='solo'?'S':'M',(k==='solo'?'Solo ':'Mute ')+t.name,e=>toggleMix(t,k,t.kind==='track'&&timelineGroupModifier(e)));
  button.dataset.mixTrack=t.id;button.dataset.mixAction=k;
  button.setAttribute('aria-pressed',String(t[k]));
- button.title+=(k==='solo'?' · Ctrl-click to solo all tracks':' · Ctrl-click to mute all tracks');
+ if(t.kind==='track')button.title+=(k==='solo'?' · Ctrl-click to solo all tracks':' · Ctrl-click to mute all tracks');
  return button;
 }
 function toggleMix(t,k,all=false){
@@ -1860,7 +1860,7 @@ function draw(){
  }
  const mainRow=E('div','row master-track-row'), mast=E('div','track masterrow'), group=E('div','chstrip'), lab=E('strong'), controls=E('div','knobs'), db=trackDisplay(mainStrip,true), area=E('div','masterLane');
  wireTimelineRowSelection(mainRow,mast,mainStrip,()=>{timelineTrackSelection=null;stripOverride={id:'main',track:active};paintTimelineRowSelection();});
- lab.textContent=outputChannelName(mainStrip);group.append(lab);
+ lab.textContent=outputChannelName(mainStrip);const mainMix=E('div','mix');mainMix.append(mixSwitch(mainStrip,'mute'));group.append(lab,mainMix);
  const gain=verticalFader(mainStrip,3.5,()=>mainStrip.level,v=>{mainStrip.level=v;router?.syncTrackGains(routingData());queueMasterOverview();refreshChannelFaders(mainStrip.id)},false,()=>0,()=>'MASTER');
  wireMeterFaderReset(db.u,gain);mast.append(group,controls,inlineSlots(mainStrip),timelineHardwareDeck(mainStrip,gain,db.u,mast));outlines.push(['main',db]);
  area.style.width=w+'px';area.setAttribute('aria-hidden','true');mainRow.append(mast,area);wrap.append(mainRow);paintTimelineRowSelection();
@@ -3830,8 +3830,7 @@ function renderMixerConsole(){
    }
    const mix=E('div','console-mix-switches');
    const mute=isTrack?mixSwitch(t,'mute'):isMaster||t.kind==='aux'?control('M','Mute '+t.name,()=>{
-    t.mute=!t.mute;router?.syncTrackGains(routingData());queueMasterOverview();scheduleLocalRecovery();
-    renderMixerConsole();status(t.name+(t.mute?' muted':' unmuted'));
+    applyMixTargets([t],'mute');status(t.name+(t.mute?' muted':' unmuted'));
    }):null;
    const solo=isTrack?mixSwitch(t,'solo'):null;
    if(mute){mute.classList.add('muse-mute');mix.append(mute);}
@@ -4572,9 +4571,9 @@ function rotary(track,label,min,max,step,read,format,update,reset,historyKey=lab
   const turns=Math.trunc(wheelRemainder/28);if(!turns)return;
   wheelRemainder-=turns*28;queue(limit((nextValue??read())-Math.max(-8,Math.min(8,turns))*step,min,max));
  },{passive:false});
- face.addEventListener('blur',()=>{wheelRemainder=0;commit();});
+ face.addEventListener('blur',()=>{wheelRemainder=0;delete face.dataset.panPointerFocus;commit();});
  face.onpointerdown=e=>{
-  if(e.button!==0||!e.isPrimary)return;e.preventDefault();face.focus({preventScroll:true});commit();
+  if(e.button!==0||!e.isPrimary)return;e.preventDefault();if(panReset)face.dataset.panPointerFocus='';face.focus({preventScroll:true});commit();
   if(resetModifier(e)){e.stopPropagation();lastTouch=0;set(reset);return;}
   const y=e.clientY,x=e.clientX,start=dialPosition(limit(read(),min,max),min,max,reset);let moved=false;
   pointerGesture={};face.setPointerCapture(e.pointerId);
@@ -4585,7 +4584,7 @@ function rotary(track,label,min,max,step,read,format,update,reset,historyKey=lab
  };
  face.oncontextmenu=e=>{if(resetModifier(e)){e.preventDefault();if(panReset){e.stopPropagation();commit();lastTouch=0;set(reset);}}};
  face.ondblclick=e=>{e.preventDefault();set(reset)};
- face.onkeydown=e=>{const add={ArrowUp:step,ArrowRight:step,ArrowDown:-step,ArrowLeft:-step,PageUp:step*10,PageDown:-step*10}[e.key];if(add!==undefined||['Home','End','0'].includes(e.key)){e.preventDefault();set(e.key==='0'?reset:e.key==='Home'?min:e.key==='End'?max:read()+add)}};
+ face.onkeydown=e=>{delete face.dataset.panPointerFocus;const add={ArrowUp:step,ArrowRight:step,ArrowDown:-step,ArrowLeft:-step,PageUp:step*10,PageDown:-step*10}[e.key];if(add!==undefined||['Home','End','0'].includes(e.key)){e.preventDefault();set(e.key==='0'?reset:e.key==='Home'?min:e.key==='End'?max:read()+add)}};
  wrap.refreshLevel=paint;if(panReset){wrap.adjustPan=delta=>{commit();set(delta===0?reset:read()+delta*step);};const views=panViews.get(track)??new Set();for(const v of views)if(!v.isConnected)views.delete(v);views.add(wrap);panViews.set(track,views);}paint();return wrap;
 }
 let cachedConsoleFader=null;
@@ -6958,8 +6957,7 @@ function handleMixShortcuts(e){
  if(!t)return true;
  if(t.kind==='track')toggleMix(t,key==='m'?'mute':'solo');
  else if(key==='m'&&(t.id==='main'||t.kind==='aux')){
-  t.mute=!t.mute;router?.syncTrackGains(routingData());queueMasterOverview();scheduleLocalRecovery();renderMixerConsole();
-  status(t.name+(t.mute?' muted':' unmuted'));
+  applyMixTargets([t],'mute');status(t.name+(t.mute?' muted':' unmuted'));
  }
  return true;
 }

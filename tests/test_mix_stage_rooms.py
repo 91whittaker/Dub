@@ -38,6 +38,24 @@ class TestStockRooms(unittest.TestCase):
         self.assertEqual(self.host.post(P+"/host",json={"key":"incorrect"},headers=GOOD).status_code,403)
         with patch.dict(os.environ,{"DUB_ROOM_HOST_KEY":""}):
             self.assertEqual(self.host.post(P+"/host",json={"key":KEY},headers=GOOD).status_code,503)
+    def test_one_click_host_and_join(self):
+        hosted=self.host.post(P+"/host",json={},headers=GOOD)
+        self.assertEqual(hosted.status_code,201)
+        self.assertIn("HttpOnly",hosted.headers["set-cookie"])
+        code=hosted.json()["artistCode"]
+        repeated=self.host.post(P+"/host",json={},headers=GOOD)
+        self.assertEqual(repeated.status_code,200)
+        self.assertEqual(repeated.json()["artistCode"],code)
+        self.assertEqual(self.join(code).status_code,200)
+
+    def test_one_click_host_retains_guards_and_quota(self):
+        self.assertEqual(self.host.post(P+"/host",json={},headers={"Origin":"https://example.invalid"}).status_code,403)
+        with patch.dict(os.environ,{"DUB_ROOM_HOST_KEY":""}):
+            self.assertEqual(self.host.post(P+"/host",json={},headers=GOOD).status_code,503)
+        for _ in range(2):
+            client=TestClient(self.app,base_url=ORIGIN)
+            self.assertEqual(client.post(P+"/host",json={},headers=GOOD).status_code,201)
+        self.assertEqual(self.host.post(P+"/host",json={},headers=GOOD).status_code,429)
     def test_stock_editor_still_loads(self):
         doc=self.host.get("/mix-stage/")
         self.assertEqual(doc.status_code,200)
