@@ -6,7 +6,7 @@ import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=gate-snap-verified1-pdc-edge1';
 import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=actual-frequency-ink';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=graphic-unified1-pdc-edge1';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=graphic-unified1-pdc-edge1-tail-deess1';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a

@@ -1,5 +1,5 @@
 import {graphicSectionQ,solveGraphicGains} from './graphic-eq-compensation.js?v=1';
-import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1-pdc-edge1';
+import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1-pdc-edge1-tail-deess1';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
 const paramValue=(value,{min,max,init})=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):init;

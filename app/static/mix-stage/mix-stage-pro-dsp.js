@@ -50,7 +50,7 @@ export class DeEsserCore{
   this.b=alpha/d;this.a1=-2*Math.cos(phase)/d;this.a2=(1-alpha)/d;
   this.threshold=linear(clamp(q.threshold,-60,0,-31));this.floor=linear(-clamp(q.range,0,18,9));
   this.adaptive=q.adaptive===1;
-  this.relative=linear(clamp(q.threshold,-54,0,-31)+17);
+  this.relative=linear(clamp(q.threshold,-60,0,-31)+17);
   this.release=Math.exp(-1/(this.rate*clamp(q.release,20,400,94)*.001));
   this.bodyRelease=Math.exp(-1/(this.rate*.065));
   this.detectorRelease=this.adaptive?Math.exp(-1/(this.rate*.022)):this.release;

@@ -1,6 +1,6 @@
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {MAX_MIX_BYTES,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=graphic-unified1-pdc-edge1';
+import {checkMixSize,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=graphic-unified1-pdc-edge1-tail-deess1';
 
 const MAX_STEM_BYTES=240e6;
 const clipLength=c=>c.length??c.buffer.duration;
@@ -89,12 +89,11 @@ export async function exportSession(strips,{mode,format,speed,rate,sessionName},
  if(format==='mp3')rate=48000;
  const tracks=strips.filter(t=>t.kind==='track'&&t.clips?.length);
  if(!tracks.length)throw Error('Add audio or MIDI notes before exporting.');
- const {end,tailEnd}=sessionMixBounds(strips),tag=speed===1?'':'-'+String(+speed.toFixed(3))+'x';
+ const bounds=sessionMixBounds(strips),{end,tailEnd}=bounds,tag=speed===1?'':'-'+String(+speed.toFixed(3))+'x';
  const encode=async (buffer,label)=>format==='wav'?new Blob([floatWav(buffer)],{type:'audio/wav'}):
   encodeMp3(buffer,pct=>progress?.(label+' · '+pct+'%'));
  if(mode==='mix'){
-  if(Math.ceil(tailEnd*rate/speed)*8+44>MAX_MIX_BYTES)
-   throw Error('The exported mix would exceed 128 MiB at this speed. Try fewer or shorter clips.');
+  checkMixSize(Math.ceil(Math.ceil(tailEnd*rate)/speed),rate,bounds,'speed');
   progress?.('Rendering stereo mix with effects…');
   const mix=await changeSpeed(await renderSessionMix(strips,rate),speed);
   progress?.(format==='mp3'?'Encoding mix MP3…':'Preparing mix WAV…');

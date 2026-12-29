@@ -1,8 +1,16 @@
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds,prepareMixerAlignment,planMixerAlignment} from './routing-build407.js?v=graphic-unified1-pdc-edge1';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds,prepareMixerAlignment,planMixerAlignment} from './routing-build407.js?v=graphic-unified1-pdc-edge1-tail-deess1';
 
 export const MAX_MIX_BYTES=128*1024**2;
+export function checkMixSize(frames,rate,{end,tailEnd},stage='render'){
+ if(Number.isSafeInteger(frames)&&frames>0&&frames*8+44<=MAX_MIX_BYTES)return;
+ const seconds=n=>Number.isFinite(n)?n.toFixed(1)+' seconds':'too long';
+ const where=stage==='speed'?' at the selected speed':' at '+(rate/1000)+' kHz';
+ if(tailEnd>end+1e-5)
+  throw Error('The full stereo mix'+where+' would exceed 128 MiB, including '+seconds(tailEnd-end)+' of effect tails. Nothing was exported or shortened. Shorten the effect tails, or export the raw stems.');
+ throw Error('The stereo mix'+where+' would exceed 128 MiB. Use a shorter session or export the raw stems.');
+}
 const amount=(v,min,max,fallback)=>Number.isFinite(v)?Math.max(min,Math.min(max,v)):fallback;
 function insertTail(slot,bpm,meter){
  if(!slot?.on)return 0;
@@ -48,7 +56,7 @@ export function sessionMixBounds(strips){
  for(const t of tracks){
   const stop=Math.max(0,...(t.clips??[]).map(c=>c.at+duration(c)));end=Math.max(end,stop);
   if(!stop||!audible.sources.has(t.id)||t.gain<=0)continue;
-  tailEnd=Math.max(tailEnd,stop+Math.min(90,trackTail(t.id)));
+  tailEnd=Math.max(tailEnd,stop+trackTail(t.id));
  }
  return {end,tailEnd:Math.max(end,tailEnd)};
 }
@@ -66,13 +74,12 @@ export function previewMixWindow(strips,start,end,maxSeconds=60){
  });
 }
 export async function renderSessionMix(strips,rate){
- const {end,tailEnd}=sessionMixBounds(strips);
+ const bounds=sessionMixBounds(strips),{end,tailEnd}=bounds;
  if(!end)throw Error('Import audio before exporting a mix.');
  await prepareMixerAlignment(strips,rate);
  const frames=Math.ceil(tailEnd*rate),alignment=planMixerAlignment(strips,rate);
  const paddedFrames=frames+alignment.outputSamples;
- if(!Number.isSafeInteger(paddedFrames)||paddedFrames*8+44>MAX_MIX_BYTES)
-  throw Error('This stereo mix would exceed 128 MiB. Use a shorter session or export the raw track-outs.');
+ checkMixSize(paddedFrames,rate,bounds);
  const context=new OfflineAudioContext(2,paddedFrames,rate);await prepareStockDynamics(context,strips);const router=createRouter(context,context.destination);
  router.rebuild(strips);const audible=trackSoloPlan(strips);
  for(const strip of strips){
