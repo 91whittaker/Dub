@@ -34,8 +34,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke-reload1';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dry-defaults2-aux-monitor2';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1-drydefaults2-aux-monitor2';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dry-defaults2-aux-monitor2-tune-dry-monitor1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1-drydefaults2-aux-monitor2-tune-dry-monitor1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){

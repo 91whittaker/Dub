@@ -6,7 +6,7 @@ import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=stable-spacing';
 import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=actual-frequency-ink';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=dry-defaults2-aux-monitor2';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=dry-defaults2-aux-monitor2-tune-dry-monitor1';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a
@@ -202,8 +202,8 @@ function dubPitchDisplay(E,source,q,set,enabled,compact=false){
   const live=source(),reported=enabled()?live?.effect.readPitch?.():null;
   const m=reported&&Number.isFinite(reported.cents)&&Number.isFinite(reported.applied)?reported:null;
   const scaleName=PITCH_SCALES[q.scale]??PITCH_SCALES[0];
-  const peak=live?.effect.readPitchSignal?.()??0,db=peak>0?20*Math.log10(peak):-Infinity;
-  const inputState=!enabled()?'Bypassed':!live?(compact?'Play audio through this insert':''):db<-72?'No input reaching this insert':'Input present · waiting for voice';
+  const peak=live?.effect?.readPitchSignal?.(),db=peak>0?20*Math.log10(peak):-Infinity;
+  const inputState=!enabled()?'Bypassed':!live||peak==null?'Play audio through this insert':db<-72?'No input reaching this insert':'Input present · waiting for voice';
   if(!compact&&(m||lastMeter||points.some(p=>p!==null))){
    const raw=m?-m.cents:0;
    // Actual smoothed pitch-shift ratio translated to cents by the worklet.
@@ -212,7 +212,7 @@ function dubPitchDisplay(E,source,q,set,enabled,compact=false){
    input.setAttribute('d',shape('raw'));const path=shape('after');corrected.setAttribute('d',path);glow.setAttribute('d',path);
   }
   lastMeter=m;
-  const sig=JSON.stringify([m,q.root,q.scale,q.noteMask,inputState]);
+  const sig=JSON.stringify([m,q.root,q.scale,q.noteMask,q.amount,inputState]);
   if(sig!==lastSig){
    lastSig=sig;
    const values=m?[m.inNote,m.targetNote,signed(m.applied)]:['—','—','—'];
@@ -230,7 +230,7 @@ function dubPitchDisplay(E,source,q,set,enabled,compact=false){
     key.title=help;key.setAttribute('aria-label',help);
     key.setAttribute('aria-pressed',String(isCustom()?inScale:q.root===i));
    }
-   status.textContent=(isCustom()?'Custom targets':PITCH_ROOTS[q.root]+' · '+scaleName)+'  /  '+(m?'Tracking '+(m.confidence??0)+'%':inputState);
+   status.textContent=(isCustom()?'Custom targets':PITCH_ROOTS[q.root]+' · '+scaleName)+'  /  '+(m?'Tracking '+(m.confidence??0)+'%':inputState)+(enabled()&&q.amount===0?' · Amount 0% (no correction)':'');
   }
   setTimeout(()=>requestAnimationFrame(paint),50);
  }

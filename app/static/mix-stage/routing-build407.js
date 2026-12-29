@@ -276,7 +276,7 @@ export async function prepareStockDynamics(ctx,data){
 function pitchEffect(ctx,controls,channels){
  const node=new AudioWorkletNode(ctx,'dub-pitch',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls}});
  let meter=null;node.port.onmessage=({data})=>{meter=data;};
- return {input:node,output:node,update:controls=>node.port.postMessage({type:'controls',controls}),readPitch:()=>meter?.voiced??null,readPitchSignal:()=>meter?.peak??0,disconnect(){node.port.close();node.disconnect();}};
+ return {input:node,output:node,update:controls=>node.port.postMessage({type:'controls',controls}),readPitch:()=>meter?.voiced??null,readPitchSignal:()=>meter?.peak??null,disconnect(){node.port.close();node.disconnect();}};
 }
 function stockEffect(ctx,type,controls,channels){
  const node=new AudioWorkletNode(ctx,'dub-stock-dynamics',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{type,controls}});
@@ -628,7 +628,10 @@ export function createRouter(ctx,destination,readTempo,readMeter){
    const params=fxParams(s.type,s);
    if(s.type==='dubdelay')params.time=delayTempoMs(params,tempo);
    if(s.type==='reverb')Object.assign(params,reverbGridTiming(params,tempo,meter));
-   const neutral=isNeutralInsert(s.type,params);
+   // Live Tune keeps detecting notes at Amount 0. Its worklet passes
+   // samples through without algorithmic delay; offline unity still skips it.
+   const monitorDryPitch=s.type==='dubpitch'&&typeof ctx.startRendering!=='function';
+   const neutral=!monitorDryPitch&&isNeutralInsert(s.type,params);
    return [{id:i+':'+s.type,s,params,neutral}];
   });
   const sig=enabled.map(x=>[x.id,JSON.stringify(x.params),x.neutral]);
