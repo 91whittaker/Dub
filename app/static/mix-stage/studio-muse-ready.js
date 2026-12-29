@@ -1492,7 +1492,7 @@ function reorderTrack(t,idx,focus){
  draw();
  if(focus){
   const head=Array.from($('tracks').children).find(r=>r.dataset.timelineStrip===String(t.id))?.firstElementChild;
-  head?.focus({preventScroll:true});head?.scrollIntoView({block:'nearest',inline:'nearest'});
+  head?.focus({preventScroll:true});if(head)revealTimelineRow(head.parentElement,next[0]===t);
  }
  status(group.length>1?group.length+' tracks moved together':t.name+' moved to row '+(next.indexOf(t)+1)+'.');
 }
@@ -1501,7 +1501,7 @@ function wireTrackReorder(left,row,t){
  const action='.clip,button,input,select,textarea,a,[role=slider],[contenteditable]';
  const sc=$('scroll');
  function begin(e,fromLane=false){
-  if(trackHeaderDrag||!e.isPrimary||e.button!==0||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||!editOK()||pageZoomed()||(!fromLane&&e.target.closest(action))||orderedTimelineRows().length<2)return;
+  if(trackHeaderDrag||!e.isPrimary||e.button!==0||e.shiftKey||e.altKey||e.ctrlKey||(e.metaKey&&fromLane)||!editOK()||pageZoomed()||(!fromLane&&e.target.closest(action))||orderedTimelineRows().length<2)return;
   const touch=isDirectTimelinePointer(e),pan=touch&&!fromLane?beginTouchPan(e):null,startLeft=sc.scrollLeft,startTop=sc.scrollTop;
   let started=false,marked=null,lift=null,targetIndex=-1,x=e.clientX,y=e.clientY,frame=0,lastScroll=0,armed=!touch,panning=false,holdTimer=0;
   if(touch)holdTimer=setTimeout(()=>{armed=true;row.setAttribute('data-touch-reorder-ready','');},e.pointerType==='pen'?PEN_EDIT_HOLD_MS:TOUCH_ROW_HOLD_MS);
@@ -1822,6 +1822,11 @@ function wireTimelineRowSelection(row,head,channel,choose){
  head.addEventListener('pointerdown',onControl,true);
  head.addEventListener('click',onControl,true);
 }
+function timelineReturnPan(channel){
+ return rotary(channel,'Pan',-100,100,1,()=>Math.round((channel.pan??0)*100),
+  v=>v===0?'C':Math.abs(v)+(v<0?' L':' R'),
+  v=>{channel.pan=v/100;router?.setPan(channel.id,channel.pan);queueMasterOverview();},0);
+}
 let lastRoutingTempo=120;
 let lastFxGrid='';
 function draw(){
@@ -2036,7 +2041,7 @@ function draw(){
   });
   row.id=aux.id;label.textContent=aux.name;const auxMix=E('div','mix');auxMix.append(mixSwitch(aux,'mute'),mixSwitch(aux,'solo'));strip.append(label,auxMix);
   const fader=verticalFader(aux,12,()=>aux.level,v=>{aux.level=v;router?.syncTrackGains(routingData());queueMasterOverview();refreshChannelFaders(aux.id)},false,()=>0,()=>'AUX RETURN');
-  wireMeterFaderReset(db.u,fader);left.append(strip,knobs,inlineSlots(aux),timelineHardwareDeck(aux,fader,db.u,left));outlines.push([aux.id,db]);
+  knobs.append(timelineReturnPan(aux));wireMeterFaderReset(db.u,fader);left.append(strip,knobs,inlineSlots(aux),timelineHardwareDeck(aux,fader,db.u,left));outlines.push([aux.id,db]);
   lane.style.width=w+'px';
   lane.setAttribute('aria-label',aux.name+' · routes audio from sends');appendTimelineHeads(lane);row.append(left,lane);wrap.append(row);
  }
@@ -2050,6 +2055,7 @@ function draw(){
   e.preventDefault();if(timelineGroupModifier(e))toggleTimelineTrack(mainStrip);else chooseMaster();
  };
  lab.textContent=outputChannelName(mainStrip);const mainMix=E('div','mix');mainMix.append(mixSwitch(mainStrip,'mute'));group.append(lab,mainMix);
+ controls.append(timelineReturnPan(mainStrip));
  const gain=verticalFader(mainStrip,3.5,()=>mainStrip.level,v=>{mainStrip.level=v;router?.syncTrackGains(routingData());queueMasterOverview();refreshChannelFaders(mainStrip.id)},false,()=>0,()=>'MASTER');
  wireMeterFaderReset(db.u,gain);mast.append(group,controls,inlineSlots(mainStrip),timelineHardwareDeck(mainStrip,gain,db.u,mast));outlines.push(['main',db]);
  area.style.width=w+'px';area.setAttribute('aria-label','Master timeline lane');area.onclick=e=>{if(!timelineGroupModifier(e)){chooseMaster();mast.focus({preventScroll:true});}};appendTimelineHeads(area);mainRow.append(mast,area);wrap.append(mainRow);
@@ -4089,10 +4095,10 @@ function renderMixerConsole(){
    const mute=isTrack?mixSwitch(t,'mute'):isMaster||t.kind==='aux'?control('M','Mute '+t.name,()=>{
     applyMixTargets([t],'mute');status(t.name+(t.mute?' muted':' unmuted'));
    }):null;
-   const solo=isTrack?mixSwitch(t,'solo'):null;
+   const solo=isTrack||t.kind==='aux'?mixSwitch(t,'solo'):null;
    if(mute){mute.classList.add('muse-mute');mix.append(mute);}
    if(solo){solo.classList.add('muse-solo');mix.append(solo);}
-   if(!isTrack){const tag=E('span');tag.textContent=isMaster?'MAIN OUT':t.kind==='aux'?'AUX RETURN':channelTag(t);if(mute){mix.classList.add('desk-single-mute');switches.classList.add('desk-return-switches');mix.prepend(tag);}else mix.append(tag);}
+   if(!isTrack&&t.kind!=='aux'){const tag=E('span');tag.textContent=isMaster?'MAIN OUT':channelTag(t);if(mute){mix.classList.add('desk-single-mute');switches.classList.add('desk-return-switches');mix.prepend(tag);}else mix.append(tag);}
    switches.append(mix);
    const hardware=E('div','console-hardware'),inserts=E('div','console-inserts'),patchBay=E('div','console-patch');
    const insLabel=E('div','desk-inserts-label');insLabel.textContent='INSERTS';
@@ -7394,6 +7400,14 @@ function handleClipEdgeShortcut(e){
  if(!direction||target?.closest?.(protectedTransportInput+', .plugin-window'))return false;
  e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)jumpToClipEdge(direction);return true;
 }
+function revealTimelineRow(row,first=false){
+ const sc=$('scroll');if(first){sc.scrollTop=0;return;}
+ const bounds=sc.getBoundingClientRect(),rect=row.getBoundingClientRect();
+ const rulerBottom=$('ticks').closest('.ruler')?.getBoundingClientRect().bottom??bounds.top;
+ const top=Math.max(bounds.top+sc.clientTop,rulerBottom),bottom=bounds.top+sc.clientTop+sc.clientHeight;
+ if(rect.top<top)sc.scrollTop+=rect.top-top;
+ else if(rect.bottom>bottom)sc.scrollTop+=rect.bottom-bottom;
+}
 function stepTimelineTrackSelection(delta){
   const rows=orderedTimelineRows();
   const current=timelineTrackSelection?.size===0?-1:rows.findIndex(t=>String(t.id)===String(stripOverride?.id??active));
@@ -7406,14 +7420,7 @@ function stepTimelineTrackSelection(delta){
    chooseRoutingStrip(picked);
    const row=picked===mainStrip?$('tracks').querySelector('.master-track-row'):$(picked.kind==='aux'?picked.id:'track-'+picked.id);
    row?.firstElementChild?.focus({preventScroll:true});
-   if(row&&next!==0){
-    const bounds=sc.getBoundingClientRect(),rect=row.getBoundingClientRect();
-    const rulerBottom=$('ticks').closest('.ruler')?.getBoundingClientRect().bottom??bounds.top;
-    const top=Math.max(bounds.top+sc.clientTop,rulerBottom);
-    const bottom=bounds.top+sc.clientTop+sc.clientHeight;
-    if(rect.top<top)sc.scrollTop+=rect.top-top;
-    else if(rect.bottom>bottom)sc.scrollTop+=rect.bottom-bottom;
-   }
+   if(row&&next!==0)revealTimelineRow(row);
   }
 }
 function trackNavigationDirection(e){
@@ -7422,21 +7429,14 @@ function trackNavigationDirection(e){
   down.includes(e.key)||e.code==='ArrowDown'||e.keyCode===40?1:0;
 }
 function handleTimelineReorderKeys(e){
- if(!viewerDock.hidden||!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented||e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
+ const command=e.metaKey||e.getModifierState?.('Meta');
+ if(!viewerDock.hidden||Boolean(e.altKey)===Boolean(command)||e.ctrlKey||e.shiftKey||e.defaultPrevented||e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
  const delta=trackNavigationDirection(e),target=e.composedPath?.()[0]??e.target;
  if(!delta||target?.closest?.(protectedTransportInput+', .plugin-window, #masterSpecSeek'))return false;
  const rows=orderedTimelineRows(),i=rows.findIndex(t=>stripIsSelected(t.id));
- e.preventDefault();e.stopPropagation();if(i>=0)reorderTrack(rows[i],i+delta,true);
- return true;
-}
-function handleCommandTrackNavigation(e){
- if(!viewerDock.hidden||!(e.metaKey||e.getModifierState?.('Meta'))||e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented||
-    e.isComposing||activeCommand||fly||document.querySelector('dialog[open]'))return false;
- const delta=trackNavigationDirection(e);
- const target=e.composedPath?.()[0]??e.target;
- if(!delta||target?.closest?.(protectedTransportInput+', .plugin-window, #masterSpecSeek'))return false;
  if(arrowScrub)finishArrowScrub(false);
- revealShift=null;e.preventDefault();e.stopPropagation();stepTimelineTrackSelection(delta);return true;
+ revealShift=null;e.preventDefault();e.stopPropagation();if(i>=0)reorderTrack(rows[i],i+delta,true);
+ return true;
 }
 function handleTrackMixArrow(e){
  if(!viewerDock.hidden||!e.metaKey||e.ctrlKey||e.altKey||e.defaultPrevented||
@@ -7445,9 +7445,10 @@ function handleTrackMixArrow(e){
  if(!pan)return false;
  const target=e.composedPath?.()[0]??e.target;
  if(target?.closest?.(protectedTransportInput+', .plugin-window'))return false;
- const track=tracks.find(t=>stripIsSelected(t.id));
- if(!track||tracks.some(t=>t!==track&&stripIsSelected(t.id)))return false;
- const row=$('track-'+track.id);
+ const selected=orderedTimelineRows().filter(t=>stripIsSelected(t.id));
+ if(selected.length!==1)return false;
+ const track=selected[0];
+ const row=track===mainStrip?$('tracks').querySelector('.master-track-row'):$(track.kind==='aux'?track.id:'track-'+track.id);
  if(!row)return false;
  revealShift=null;e.preventDefault();e.stopPropagation();
  if(e.shiftKey){
@@ -7693,7 +7694,7 @@ function viewerTransportKeys(e){
 // once on Window so focus changes and individual view handlers cannot steal it.
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&stripReorder){e.preventDefault();e.stopPropagation();clearStripReorder();return;}
- if(handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTimelineReorderKeys(e)||handleCommandTrackNavigation(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
+ if(handleDeskCableKey(e)||handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTimelineReorderKeys(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
  if(!viewerDock.hidden&&viewMode==='mixer-console')handleMixShortcuts(e);
 },true);
 
