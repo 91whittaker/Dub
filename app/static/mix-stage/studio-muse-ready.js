@@ -995,7 +995,6 @@ function trackMeterChannels(t){
  return (t.clips.length?t.clips.every(c=>c.buffer.numberOfChannels===1):t.arm)?1:2;
 }
 function timelineHardwareDeck(t,fader,meter,parent){
- fader.enableTimelineScale();
  if(document.documentElement.dataset.finish!=='pearl'){
   const original=document.createDocumentFragment();original.append(fader,meter);return original;
  }
@@ -1014,7 +1013,7 @@ function wireMeterFaderReset(meter,fader){
  meter.ondblclick=e=>{if(!e.target.closest('button')){e.preventDefault();e.stopPropagation();fader.resetLevel();}};
  meter.oncontextmenu=e=>{if(faderResetModifier(e)&&!e.target.closest('button')){e.preventDefault();e.stopPropagation();fader.resetLevel();}};
 }
-function trackDisplay(t,passive=false,consoleMeter=false,timelineMeter=false){
+function trackDisplay(t,passive=false,consoleMeter=false){
  const count=trackMeterChannels(t),u=E('div','trackdb'), rails=E('div','dbrails'), ticks=E('div','dbticks'), gr=E('output','track-gr'), parts=[];
  u.dataset.channels=String(count);u.setAttribute('role','group');u.setAttribute('aria-label',t.name+(count===1?' mono':' stereo')+' peak meter, dBFS');
  for(let i=0;i<count;i++){
@@ -1023,11 +1022,7 @@ function trackDisplay(t,passive=false,consoleMeter=false,timelineMeter=false){
   if(cover){rail.classList.add('console-db-layer');rail.append(fill,cover,hold);}else rail.append(fill,hold);
   rails.append(rail);parts.push({rail,fill,hold,cover});
  }
- const marks=timelineMeter?[0,-12,-24,-36,-48,-60]:[0,-12,-30,-60];
- for(const x of marks){const n=E('span');n.textContent=timelineMeter?String(x).replace('-','−'):String(x);n.style.top=(100-meterPct(x))+'%';ticks.append(n)}
- if(timelineMeter){
-  const graduation=E('i','timeline-meter-graduation');graduation.setAttribute('aria-hidden','true');ticks.prepend(graduation);
- }
+ for(const x of [0,-12,-30,-60]){const n=E('span');n.textContent=String(x);n.style.top=(100-meterPct(x))+'%';ticks.append(n)}
  const value=E('output','dbvalue');value.textContent='−∞';value.title='Smoothed peak level in dBFS; ticks hold raw recent peaks';
  const reset=control('PK','Reset held peak and clip indicator on '+t.name,()=>{trackHolds.delete(t.id);trackHolds.delete('input:'+t.id);paint()});reset.classList.add('dbreset');reset.setAttribute('aria-pressed','false');
  const footer=E('div','dbfooter');footer.append(value);if(!passive)footer.append(reset);else {u.classList.add('db-passive');u.onmousedown=e=>e.preventDefault();}u.append(rails,ticks,footer,gr);
@@ -1684,7 +1679,7 @@ function draw(){
   for(const [btn,on] of [[m,t.mute],[s,t.solo],[a,t.arm]])btn.setAttribute('aria-pressed',on);
   const pan=rotary(t,'Pan',-100,100,1,()=>Math.round(t.pan*100),v=>v===0?'C':Math.abs(v)+(v<0?' L':' R'),v=>{t.pan=v/100;if(nodes.has(t.id))router.setPan(t.id,t.pan);queueMasterOverview()},0);
   const vol=verticalFader(t,3.5,()=>Math.max(-60,20*Math.log10(t.gain)),v=>{t.gain=v<=-60?0:10**(v/20);router?.syncTrackGains(routingData());refreshChannelFaders(t.id);queueMasterOverview()},true,()=>0,()=>'CHANNEL '+(tracks.indexOf(t)+1));
-  const db=trackDisplay(t,document.documentElement.dataset.finish==='pearl',false,true), strip=E('div','chstrip'), knobs=E('div','knobs');wireMeterFaderReset(db.u,vol);outlines.push([t.id,db]);mix.append(m,s);if(t.format!=='midi')mix.append(a);knobs.append(pan);
+  const db=trackDisplay(t,document.documentElement.dataset.finish==='pearl'), strip=E('div','chstrip'), knobs=E('div','knobs');wireMeterFaderReset(db.u,vol);outlines.push([t.id,db]);mix.append(m,s);if(t.format!=='midi')mix.append(a);knobs.append(pan);
   strip.append(nameLabel,name,mix);
   if(t.format==='midi'){
    const picker=E('select','midi-instrument-picker');
@@ -1826,7 +1821,7 @@ function draw(){
   const line=E('div','head');lane.append(line);headBars.push(line);appendEditMarker(lane);row.append(left,lane);wrap.append(row);
  }
  for(const aux of auxes){
-  const row=E('div','row aux-track-row'),left=E('div','track masterrow'),strip=E('div','chstrip'),label=E('strong'),knobs=E('div','knobs'),db=trackDisplay(aux,document.documentElement.dataset.finish==='pearl',false,true),lane=E('div','masterLane aux-return-lane');
+  const row=E('div','row aux-track-row'),left=E('div','track masterrow'),strip=E('div','chstrip'),label=E('strong'),knobs=E('div','knobs'),db=trackDisplay(aux,document.documentElement.dataset.finish==='pearl'),lane=E('div','masterLane aux-return-lane');
   const chooseAux=()=>chooseRoutingStrip(aux);
   wireTimelineRowSelection(row,left,aux,chooseAux);
   const auxControl='button,input,select,textarea,[role=slider]';
@@ -1842,7 +1837,7 @@ function draw(){
   wireMeterFaderReset(db.u,fader);left.append(strip,knobs,inlineSlots(aux),timelineHardwareDeck(aux,fader,db.u,left));outlines.push([aux.id,db]);
   lane.style.width=w+'px';const hint=E('span');hint.textContent='Aux return · receives post-fader sends';lane.append(hint);row.append(left,lane);wrap.append(row);
  }
- const mainRow=E('div','row master-track-row'), mast=E('div','track masterrow'), group=E('div','chstrip'), lab=E('strong'), controls=E('div','knobs'), db=trackDisplay(mainStrip,document.documentElement.dataset.finish==='pearl',false,true), area=E('div','masterLane');
+ const mainRow=E('div','row master-track-row'), mast=E('div','track masterrow'), group=E('div','chstrip'), lab=E('strong'), controls=E('div','knobs'), db=trackDisplay(mainStrip,document.documentElement.dataset.finish==='pearl'), area=E('div','masterLane');
  wireTimelineRowSelection(mainRow,mast,mainStrip,()=>{timelineTrackSelection=null;stripOverride={id:'main',track:active};paintTimelineRowSelection();});
  lab.textContent=outputChannelName(mainStrip);group.append(lab);
  const gain=verticalFader(mainStrip,3.5,()=>mainStrip.level,v=>{mainStrip.level=v;router?.syncTrackGains(routingData());queueMasterOverview();refreshChannelFaders(mainStrip.id)},false,()=>0,()=>'MASTER');
@@ -4186,10 +4181,6 @@ function syncViewerWorkspace(){
   viewerInert=[];
  }
 }
-viewerDock.addEventListener('keydown',e=>{
- if(e.key!=='Escape'||!viewerDock.hasAttribute('data-expanded')||e.defaultPrevented||fly||document.querySelector('dialog[open]'))return;
- e.preventDefault();e.stopPropagation();hideViewer();$('dubViewBtn').focus();
-});
 viewerView.onchange=()=>{
  stopBandAuditionIn(viewerDock);viewMode=viewerView.value;
  try{localStorage.setItem('dub-viewer-mode',viewMode);}catch{}
@@ -4251,7 +4242,17 @@ function hideViewer(){
  viewerFrame.hidden=true;viewerApi()?.detach();viewerLinked=false;viewerSyncKey='';viewerDock.hidden=true;syncViewerWorkspace();orbit.hide();$('dubViewBtn').setAttribute('aria-expanded','false');
  requestAnimationFrame(frame=>{if(viewerDock.hidden){paintMetroMotion(frame);if(running||metroPractice!==null)paintTransport(frame);if(viewerOverviewPending)queueMasterOverview();paint();}});
 }
-$('dubViewClose').onclick=()=>{hideViewer();$('dubViewBtn').focus();};
+function closeViewerFromEscape(e){
+ if(e.key!=='Escape'||e.repeat||e.isComposing||e.defaultPrevented||viewerDock.hidden||
+    activeCommand||fly||document.querySelector('dialog[open]')||e.target?.ownerDocument?.querySelector('dialog[open]'))return;
+ const focused=e.composedPath?.()[0]??e.target;
+ if(focused?.closest?.('input:not([type=range]),textarea,[contenteditable]:not([contenteditable="false"])'))return;
+ try{if(focused?.matches?.('select:open'))return;}catch{}
+ e.preventDefault();hideViewer();$('dubViewBtn').focus({preventScroll:true});
+}
+$('dubViewClose').onclick=()=>{hideViewer();$('dubViewBtn').focus({preventScroll:true});};
+// Run after closer layers have had a chance to consume Escape.
+window.addEventListener('keydown',closeViewerFromEscape);
 let viewerReadyDocument=null;
 function readyViewerFrame(){
  const api=viewerApi();
@@ -4263,7 +4264,7 @@ function readyViewerFrame(){
  try{
  lockWorkspaceGestures(doc);
  doc.defaultView?.addEventListener('keydown',viewerTransportKeys,true);
- doc.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!viewerDock.hidden&&!doc.querySelector('dialog[open]')){e.preventDefault();hideViewer();$('dubViewBtn').focus();}});
+ doc.defaultView?.addEventListener('keydown',closeViewerFromEscape);
  }catch{}
  viewerLinked=false;viewerSyncKey='';
  // Restore the latest user choice before subscribing to the frame's
@@ -4565,16 +4566,6 @@ function verticalFader(track,max,read,update,hardMute=false,reset=()=>0,precisio
  ctl.onkeydown=e=>{
   const delta={ArrowUp:.5,ArrowRight:.5,ArrowDown:-.5,ArrowLeft:-.5,PageUp:3,PageDown:-3}[e.key];
   if(delta!==undefined||['0','Home','End'].includes(e.key)){e.preventDefault();e.stopPropagation();set(e.key==='0'?reset():e.key==='Home'?min:e.key==='End'?upper():read()+delta);}
- };
- wrap.enableTimelineScale=()=>{
-  const scale=E('i','timeline-fader-scale');scale.setAttribute('aria-hidden','true');
-  const levels=[upper(),0,-6,-12,-18,-24,-30,-36,-42,-48,-54,-60];
-  for(const db of new Set(levels)){
-   const mark=E('i','timeline-fader-tick');
-   mark.dataset.db=String(db);mark.toggleAttribute('data-major',db===upper()||db%12===0);
-   mark.style.top=(position(db)*100)+'%';scale.append(mark);
-  }
-  slot.append(scale);
  };
  wrap.refreshLevel=paint;wrap.resetLevel=()=>{endGesture();lastTap=null;set(reset());};wrap.control=ctl;paint();return wrap;
 }
