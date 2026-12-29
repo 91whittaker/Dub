@@ -6238,7 +6238,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const axis=spectrumAxis();
     const ticks=frequencyTicks(axis).map(([hz,label])=>[frequencyPosition(hz,axis),label]);
     const edges=spectrumEdges,centers=spectrumCenters;
-    if(hostedPlotBackdrop()&&!useSideways3D)paintSpectralGrid(w,project,ticks);
+    if(hostedPlotBackdrop()&&!useSideways3D)paintSpectralGrid(w,project,ticks,!useSurface);
     else{
     c.lineWidth=1;c.font=wireframeLabelFont;
     for(const age of [6,4,2,0]){
@@ -6973,18 +6973,21 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const mids=w<290?[20,200,2000]:[20,100,500,2000,10000];
     return [[axis.lo,'≥'+label(axis.lo)+' Hz'],...mids.filter(f=>f>axis.lo*1.35&&f<axis.hi*.79).map(f=>[f,label(f)]),[axis.hi,label(axis.hi)]];
   }
-  function paintSpectralGrid(w,project,ticks){
+  function paintSpectralGrid(w,project,ticks,showLines=true){
     c.save();
     c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();c.textAlign='left';c.textBaseline='alphabetic';
     c.strokeStyle=pearlPlot()?'#486783':'#526e89';c.lineWidth=1;
     const line=(a,b)=>{c.moveTo(...a);c.lineTo(...b);};
     c.beginPath();
     for(const age of [6,4,2,0]){
-      const a=project(0,age,0);line(a,project(1,age,0));
+      const a=project(0,age,0);if(showLines)line(a,project(1,age,0));
       c.fillText(age?'-'+age+'s':'Now',Math.max(4,a[0]-27),a[1]+3);
     }
-    for(const [f] of ticks)line(project(f,span,0),project(f,0,0));
-    c.stroke();c.restore();
+    if(showLines){
+      for(const [f] of ticks)line(project(f,span,0),project(f,0,0));
+      c.stroke();
+    }
+    c.restore();
   }
   function drawFrontFrequencyLabels(w,ticks,point){
     c.save();
@@ -7002,7 +7005,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     drawFrontFrequencyLabels(w,exactSplitTicks(axis,w),hz=>base(frequencyPosition(hz,axis),0));
   }
   function paintCloudSurfaceFloor(project,runs=[[0,1]]){
-    c.save();c.fillStyle=surfaceFloorColor();c.globalAlpha=.58;
+    c.save();c.fillStyle=surfaceFloorColor();c.globalAlpha=hostedPlotBackdrop()?1:.58;
     for(const [a,b] of runs){
       c.beginPath();c.moveTo(...project(a,span,0));c.lineTo(...project(b,span,0));
       c.lineTo(...project(b,0,0));c.lineTo(...project(a,0,0));c.closePath();c.fill();
@@ -7034,7 +7037,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       paintCloudSurfaceFloor(project);
       if(surfaceFrontPanels)paintCloudSplitApron(project);
     }
-    if(hostedPlotBackdrop())paintSpectralGrid(w,project,exactSplitTicks(axis,w).map(([hz,label])=>[frequencyPosition(hz,axis),label]));
+    if(hostedPlotBackdrop())paintSpectralGrid(w,project,exactSplitTicks(axis,w).map(([hz,label])=>[frequencyPosition(hz,axis),label]),false);
     else{
     // Sparse zero-plane reference for standalone Surface.
     c.beginPath();
