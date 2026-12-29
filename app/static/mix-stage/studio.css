@@ -679,6 +679,7 @@ main{padding-bottom:0}
 /* Stretch only the timeline preview during a pinch; keep its touch targets
    mounted and leave the track headers and browser viewport at their size. */
 #scroll[data-timeline-pinch] :is(#ticks,.lane[data-pinch-lane]){
+ width:var(--timeline-pinch-content-width)!important;
  transform-origin:left center;transform:scaleX(var(--timeline-pinch-scale,1))
 }
 
@@ -742,6 +743,7 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 
 /* Keep timeline labels at their normal text scale and SVG strokes readable during pinch. */
 #scroll[data-timeline-pinch] #ticks .mark{transform-origin:left center;transform:scaleX(var(--timeline-pinch-inverse,1))}
+#scroll[data-timeline-pinch] #ticks .pinch-label-hidden{visibility:hidden}
 #scroll[data-timeline-pinch] .trackedGrid path{vector-effect:non-scaling-stroke}
 .studio:has(#scroll[data-timeline-pinch]) #zoomValue{visibility:hidden}
 
