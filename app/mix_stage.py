@@ -8,6 +8,7 @@ from urllib.request import Request, urlopen
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from .mix_stage_rooms import mount_rooms
 
 
 PREFIX = "/mix-stage"
@@ -33,7 +34,8 @@ class BrowserLocalFiles(StaticFiles):
             policy = "connect-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self'; frame-src 'none'"
         else:
             frames = "'self'" if path in (".", "index.html") else "'none'"
-            policy = f"connect-src 'none'; frame-src {frames}; form-action 'none'; media-src 'self' blob:; worker-src 'self' blob:"
+            connect = "'self'" if path in (".", "index.html") else "'none'"
+            policy = f"connect-src {connect}; frame-src {frames}; form-action 'none'; media-src 'self' blob:; worker-src 'self' blob:"
         response.headers["Content-Security-Policy"] = policy
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-cache"
@@ -41,6 +43,7 @@ class BrowserLocalFiles(StaticFiles):
 
 
 def mount_mix_stage(app: FastAPI) -> None:
+    mount_rooms(app)
     @app.get(PREFIX + "/dub-runtime/{name}", include_in_schema=False)
     def runtime_asset(name: str):
         url = ASSETS.get(name)

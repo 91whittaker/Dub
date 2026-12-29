@@ -1,0 +1,136 @@
+"""Same-origin, two-seat stock Mix Stage sessions. No recordings are stored here."""
+from __future__ import annotations
+import asyncio
+import os
+import re
+import secrets
+import time
+from contextlib import suppress
+from dataclasses import dataclass, field
+from typing import Any
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+P = "/mix-stage/api/room"
+COOKIE = "__Host-dub-stage"
+TTL = 60 * 60
+FRAME = 640
+MAX_ROOMS = 4
+ORIGIN_DEFAULT = "https://dub-mo3f.onrender.com"
+SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{24}$")
+SAFE_KEY = re.compile(r"^[A-Za-z0-9_-]{43}$")
+
+class Host(BaseModel):
+    key: str = Field(max_length=128)
+
+class Join(BaseModel):
+    token: str = Field(max_length=80)
+
+@dataclass
+class Room:
+    engineer: str
+    artist: str
+    expires: float
+    sessions: dict[str, str] = field(default_factory=dict)
+    sockets: dict[str, Any] = field(default_factory=dict)
+
+def mount_rooms(app: FastAPI) -> None:
+    rooms: dict[str, Room] = {}
+    def origin() -> str:
+        return os.environ.get("DUB_ROOM_ORIGIN", ORIGIN_DEFAULT).rstrip("/")
+    def owner_key() -> str:
+        return os.environ.get("DUB_ROOM_HOST_KEY", "")
+    def enabled() -> bool:
+        return len(owner_key()) >= 32
+    def json(data, status=200):
+        return JSONResponse(data, status_code=status, headers={"Cache-Control":"private, no-store"})
+    def require_origin(req):
+        if req.headers.get("origin") != origin():
+            raise HTTPException(403,"Same-origin request required.")
+    def resolve(cookie: str | None):
+        if not cookie: return None
+        ident, dot, key = cookie.partition(".")
+        if not dot or not SAFE_ID.fullmatch(ident) or not SAFE_KEY.fullmatch(key): return None
+        room = rooms.get(ident)
+        if not room or room.expires <= time.monotonic(): return None
+        role = next((r for r,s in room.sessions.items() if secrets.compare_digest(s,key)),None)
+        return (ident,room,role) if role else None
+    def set_seat(response, ident, credential):
+        response.set_cookie(COOKIE,ident+"."+credential,secure=True,httponly=True,samesite="strict",path="/",max_age=TTL)
+
+    @app.get(P + "/state", include_in_schema=False)
+    async def state(req: Request):
+        ctx=resolve(req.cookies.get(COOKIE))
+        return json({"available":enabled(),"role":ctx[2] if ctx else None})
+
+    @app.post(P + "/host", include_in_schema=False)
+    async def host(req: Request, value: Host):
+        require_origin(req)
+        key=owner_key()
+        if not enabled(): raise HTTPException(503,"Session hosting has not been enabled.")
+        if not secrets.compare_digest(value.key.encode(),key.encode()): raise HTTPException(403,"Host access required.")
+        now=time.monotonic()
+        for id,r in list(rooms.items()):
+            if r.expires<=now: del rooms[id]
+        if len(rooms)>=MAX_ROOMS: raise HTTPException(429,"The test room limit is reached.")
+        id=secrets.token_urlsafe(18);engineer=secrets.token_urlsafe(32);artist=secrets.token_urlsafe(32)
+        rooms[id]=Room(secrets.token_urlsafe(32),artist,now+TTL,{"engineer":engineer})
+        out=json({"role":"engineer","artistLink":origin()+"/mix-stage/#dub-room="+id+"."+artist,"validForSeconds":TTL},201)
+        set_seat(out,id,engineer);return out
+
+    @app.post(P + "/join", include_in_schema=False)
+    async def join(req: Request, value: Join):
+        require_origin(req)
+        id,dot,token=value.token.partition(".")
+        r=rooms.get(id) if SAFE_ID.fullmatch(id) else None
+        if not dot or not SAFE_KEY.fullmatch(token) or not r or r.expires<=time.monotonic() or not secrets.compare_digest(token,r.artist):
+            raise HTTPException(403,"Room invite is invalid or expired.")
+        previous=resolve(req.cookies.get(COOKIE))
+        if "artist" in r.sessions:
+            if previous and previous[0]==id and previous[2]=="artist": return json({"role":"artist"})
+            raise HTTPException(409,"The artist seat is already taken.")
+        if previous and previous[0]==id and previous[2]=="engineer":
+            raise HTTPException(409,"Open the artist link on the second device.")
+        auth=secrets.token_urlsafe(32);r.sessions["artist"]=auth
+        out=json({"role":"artist"});set_seat(out,id,auth);return out
+
+    @app.websocket(P + "/voice")
+    async def voice(ws: WebSocket):
+        ctx=resolve(ws.cookies.get(COOKIE))
+        if ws.headers.get("origin")!=origin() or not ctx:
+            await ws.close(1008);return
+        _,room,role=ctx
+        other="artist" if role=="engineer" else "engineer"
+        if role in room.sockets:
+            await ws.close(1008);return
+        room.sockets[role]=ws
+        await ws.accept()
+        peer=room.sockets.get(other)
+        with suppress(Exception): await ws.send_json({"action":"relay-ready","peer":peer is not None,"role":role})
+        if peer:
+            with suppress(Exception): await asyncio.wait_for(peer.send_json({"action":"relay-peer","present":True}),.2)
+        quota=70.0;last=time.monotonic()
+        try:
+            while room.expires>time.monotonic():
+                try: msg=await asyncio.wait_for(ws.receive(),timeout=min(20,max(.01,room.expires-time.monotonic())))
+                except asyncio.TimeoutError: break
+                if msg["type"]=="websocket.disconnect": break
+                data=msg.get("bytes")
+                if data is None:
+                    if msg.get("text")=="ping": await ws.send_json({"action":"pong"});continue
+                    break
+                if len(data)!=FRAME: break
+                now=time.monotonic();quota=min(70.0,quota+(now-last)*55);last=now
+                if quota<1: continue
+                quota-=1
+                peer=room.sockets.get(other)
+                if peer:
+                    with suppress(Exception): await asyncio.wait_for(peer.send_bytes(data),.12)
+        except (WebSocketDisconnect,RuntimeError): pass
+        finally:
+            if room.sockets.get(role) is ws: del room.sockets[role]
+            peer=room.sockets.get(other)
+            if peer:
+                with suppress(Exception): await asyncio.wait_for(peer.send_json({"action":"relay-peer","present":False}),.2)
+            with suppress(Exception): await ws.close(1000)

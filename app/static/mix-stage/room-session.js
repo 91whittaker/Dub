@@ -1,0 +1,100 @@
+const ROOT='/mix-stage/api/room',HASH='#dub-room=';
+function tokenFromLink(value){
+ const u=new URL(value,location.href);
+ if(u.origin!==location.origin||u.pathname!=='/mix-stage/'||!/^#dub-room=[\w-]{24}\.[\w-]{43}$/.test(u.hash))throw Error('Use a Mix Stage invite from the engineer.');
+ return u.hash.slice(HASH.length);
+}
+const api=async (name,body)=>{
+ const r=await fetch(ROOT+'/'+name,{cache:'no-store',signal:AbortSignal.timeout(6000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+ const j=await r.json();if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Check your room access and try again.');return j;
+};
+export async function installRoomSession(getArmedMic){
+ const menu=document.querySelector('#commands-file'),bar=document.querySelector('.command-bar');if(!menu||!bar)return;
+ const state=await api('state');if(!state.available)return;
+ let role=state.role,mode,ws,ctx,player,cap,source,media,ownsMic=false,peer=false,attempt=0,ping;
+ const dlg=document.createElement('dialog');dlg.setAttribute('aria-label','Mix Stage session');
+ dlg.innerHTML='<div class="mixhead"><h2>Mix Stage session</h2><button type="button" data-hide>Close</button></div><div class="outputbody"><p role="status"></p><form><label><span></span><input required></label><button type="submit"></button></form><p><button type="button" data-copy hidden>Copy artist link</button></p><div data-voice hidden><p>Talkback is separate from the recorded take. Use headphones. Each device keeps its own timeline and projects in this test.</p><button type="button" data-listen>Join voice</button> <button type="button" data-mic disabled>Enable microphone</button> <button type="button" data-leave>Leave voice</button></div></div>';
+ document.body.append(dlg);
+ const q=s=>dlg.querySelector(s),status=q('[role=status]'), form=q('form'),input=q('input'),copy=q('[data-copy]'),v=q('[data-voice]'),mic=q('[data-mic]'),listen=q('[data-listen]');
+ let artistLink='';
+ function visible(m){mode=m;form.hidden=m==='Voice';v.hidden=m!=='Voice';copy.hidden=true;input.readOnly=false;
+  input.value='';input.type=m==='Host Session'?'password':'url';input.autocomplete='off';input.maxLength=240;
+  q('label span').textContent=m==='Host Session'?'Host access key':'Artist session link';q('[type=submit]').textContent=m;
+  status.textContent=m==='Voice'?(peer?'Other side connected':role+' · join voice when ready'):'Save any open take before switching rooms.';
+  if(!dlg.open)dlg.showModal();}
+ function add(name){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>visible(name);menu.append(b);}
+ add('Host Session');add('Join Session');
+ const vb=document.createElement('button');vb.type='button';vb.textContent='Room Voice';vb.className='menu-trigger';vb.hidden=!role;vb.onclick=()=>visible('Voice');bar.append(vb);
+ q('[data-hide]').onclick=()=>dlg.close();
+ copy.onclick=async()=>{
+  try{await navigator.clipboard.writeText(artistLink);status.textContent='Artist link copied.';}
+  catch{form.hidden=false;input.type='text';input.readOnly=true;input.value=artistLink;q('[type=submit]').hidden=true;input.select();status.textContent='Copy the selected artist link.';}
+ };
+ form.onsubmit=async e=>{
+  e.preventDefault();const b=q('[type=submit]');if(b.hidden||b.disabled)return;b.disabled=true;
+  try{
+   if(mode==='Host Session'){
+    const data=await api('host',{key:input.value});input.value='';artistLink=data.artistLink;
+    leave();role=data.role;vb.hidden=false;visible('Voice');copy.hidden=false;status.textContent='Room hosted. Copy the artist link, then join voice.';
+   }else{
+    const data=await api('join',{token:tokenFromLink(input.value)});
+    leave();role=data.role;vb.hidden=false;visible('Voice');status.textContent='Joined as artist. Arm your recording track in Dub when ready.';
+   }
+  }catch(e){status.textContent=e.message;}finally{b.disabled=false;}
+ };
+ function mute(){
+  attempt++;if(cap)cap.port.onmessage=null;cap?.disconnect();source?.disconnect();
+  if(ownsMic)media?.getTracks().forEach(track=>track.stop());
+  cap=source=media=null;ownsMic=false;mic.textContent='Enable microphone';mic.disabled=!peer;
+ }
+ function leave(){
+  peer=false;mute();clearInterval(ping);ping=null;player?.port.postMessage('clear');
+  const old=ws;ws=null;old?.close();listen.disabled=false;
+ }
+ listen.onclick=async()=>{
+  if(ws||!role)return;listen.disabled=true;
+  try{
+   ctx??=new AudioContext({latencyHint:'interactive'});await ctx.resume();
+   if(!player){await ctx.audioWorklet.addModule('./room-voice-worklet.js');player=new AudioWorkletNode(ctx,'dub-room-read',{numberOfInputs:0,outputChannelCount:[1]});player.connect(ctx.destination);}
+   const url=new URL(ROOT+'/voice',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';
+   const socket=ws=new WebSocket(url);socket.binaryType='arraybuffer';
+   socket.onopen=()=>{if(ws===socket)ping=setInterval(()=>{if(socket.readyState===WebSocket.OPEN)socket.send('ping');},6000);};
+   socket.onclose=()=>{if(ws===socket){leave();status.textContent='Voice disconnected. Rejoin voice to try again. Your local take is unchanged.';}};
+   socket.onmessage=({data})=>{
+    if(ws!==socket)return;
+    if(data instanceof ArrayBuffer){if(peer&&ctx.state==='running'&&data.byteLength===640)player.port.postMessage(data,[data]);return;}
+    const payload=JSON.parse(data);
+    if(payload.action==='relay-ready'||payload.action==='relay-peer'){
+     peer=payload.action==='relay-ready'?payload.peer:payload.present;
+     if(!peer){mute();player.port.postMessage('clear');}
+     mic.disabled=!peer;status.textContent=peer?'Other side connected.':'Waiting for the other side to join voice.';
+    }
+   };
+   status.textContent='Connecting voice…';
+  }catch(e){leave();status.textContent=e.message;}
+ };
+ mic.onclick=async()=>{
+  if(media){mute();return;}if(!peer||!ws)return;
+  const id=++attempt,socket=ws;let stream,owned=false;
+  mic.disabled=true;
+  try{
+   const ready=ctx.resume();stream=getArmedMic();
+   if(!stream&&role==='artist')throw Error('Arm a track in Dub first. Then return here to enable your room mic.');
+   if(!stream){stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});owned=true;}
+   await ready;if(id!==attempt||socket!==ws||!peer){if(owned)stream.getTracks().forEach(t=>t.stop());return;}
+   media=stream;ownsMic=owned;
+   source=ctx.createMediaStreamSource(stream);cap=new AudioWorkletNode(ctx,'dub-room-send',{outputChannelCount:[1]});
+   cap.port.onmessage=({data})=>{if(ws===socket&&peer&&socket.readyState===WebSocket.OPEN&&socket.bufferedAmount<2560)socket.send(data);};
+   source.connect(cap).connect(ctx.destination);for(const t of stream.getAudioTracks())t.addEventListener('ended',()=>{if(media===stream)mute();},{once:true});
+   mic.textContent='Mute microphone';status.textContent='Room mic on.';
+  }catch(e){if(owned&&!media)stream?.getTracks().forEach(t=>t.stop());if(media)mute();status.textContent=e.message;}
+  finally{mic.disabled=!peer;}
+ };
+ q('[data-leave]').onclick=()=>{leave();status.textContent='Left voice. Local recording is unchanged.';};
+ addEventListener('pagehide',leave);
+ if(location.hash.startsWith(HASH)){
+  const fragment=location.href;history.replaceState(null,'',location.pathname+location.search);
+  try{const data=await api('join',{token:tokenFromLink(fragment)});role=data.role;vb.hidden=false;visible('Voice');}
+  catch(e){visible('Join Session');status.textContent=e.message;}
+ }
+}

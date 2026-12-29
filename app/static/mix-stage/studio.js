@@ -1,3 +1,4 @@
+import {installRoomSession} from './room-session.js?v=1';
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
@@ -3731,3 +3732,5 @@ setInterval(()=>{tickLiveEdit();
  }else if(ringingTail){ringingTail=false;tailUntil=0;}
  }tickMetro();paint()},45);
 addEventListener('pagehide',()=>{micPending?.cancel();releaseMic()});
+
+void installRoomSession(()=>tracks.some(t=>t.arm)&&micActive()?mic:null).catch(()=>{});
