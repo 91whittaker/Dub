@@ -3361,7 +3361,7 @@ function pushDeskCord(e,dx,dy,elapsed,kind='mouse',coupling=1){
  e.vx=limit(e.vx+x*force*290,-750,750);e.vy=limit(e.vy+y*force*290,-750,750);
 }
 function beginDeskCableGrab(x,y,type,id,target){
- if(consoleDragPoint||activePrecisionDismiss||target?.closest?.('.desk-jack,.desk-send-jack,.track-fader-control'))return;
+ if(consoleDragPoint||activePrecisionDismiss||target?.closest?.('.desk-jack,.desk-send-jack,.track-fader-control,.console-label'))return;
  const box=deskSvg.getBoundingClientRect(),px=x-box.left,py=y-box.top,r=type==='touch'?20:type==='pen'?12:10,members=[];
  const area=[[px-r,py-r],[px+r,py-r],[px+r,py+r],[px-r,py+r]];
  const inside=(x,y)=>Math.abs(x-px)<=r&&Math.abs(y-py)<=r;
