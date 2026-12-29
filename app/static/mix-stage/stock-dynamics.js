@@ -7,6 +7,10 @@ export class LinkedDynamics {
    this.peakTime=new Float64Array(this.peakWindow+1);
    this.peakHead=this.peakTail=this.peakFrame=0;
   }
+  if(type==='gate'){
+   this.gateTime=0;this.bassHalfMin=Math.floor(rate*.004);this.bassHalfMax=Math.ceil(rate*.027);
+   this.bassTracks=Array.from({length:2},()=>({prev:0,step:0,last:-Infinity,half:0,high:0,peak:0,cycles:0,cos:1,invSin:0}));
+  }
   this.set(params);if(type==='gate')this.gain=this.floor;}
  set(p){
   const pole=ms=>Math.exp(-1000/(ms*this.rate));
@@ -15,6 +19,38 @@ export class LinkedDynamics {
   this.hold=Math.round(this.rate*clamp(p.hold,0,500,35)/1000);
   this.threshold=db(clamp(p.threshold,-90,0,-45));this.floor=db(-clamp(p.range,0,90,60));
   this.ceiling=db(clamp(p.ceiling,-24,0,-1));this.inputGain=db(clamp(p.inputGain,-24,24,0));
+ }
+ bassGatePeak(input,at,peak){
+  const n=this.gateTime++;
+  // The normal Hold is already long enough to cover a sub-bass zero crossing.
+  // Leave that detector path and its timing untouched.
+  if(this.hold>=this.bassHalfMax)return peak;
+  for(let ch=0;ch<Math.min(input.length,2);ch++){
+   const q=this.bassTracks[ch],x=input[ch][at],prev=q.prev;
+   const step=x-prev,priorStep=q.step;
+   q.prev=x;q.step=step;
+   if((x>0&&prev<=0)||(x<0&&prev>=0)){
+    const half=n-q.last;
+    if(half>=this.bassHalfMin&&half<=this.bassHalfMax&&q.high>0){
+     const steady=q.half&&Math.abs(q.half-half)<=Math.max(2,.18*half)&&q.peak&&Math.abs(q.high-q.peak)<=.4*q.high;
+     q.cycles=steady?q.cycles+1:1;
+     const w=Math.PI/half;q.cos=Math.cos(w);q.invSin=1/Math.sin(w);
+     q.half=half;q.peak=q.high;
+    }else{q.cycles=0;q.half=0;q.peak=0;}
+    q.high=0;q.last=n;
+   }
+   q.high=Math.max(q.high,Math.abs(x));
+   if(q.cycles<2||n-q.last>Math.min(this.bassHalfMax+1,1.4*q.half)||q.peak<this.threshold)continue;
+   // With a proven slow half-cycle, reconstruct its envelope from instantaneous
+   // amplitude plus slope. Clamp to a measured crest: a prediction cannot
+   // open the gate above an amplitude already observed on this channel.
+   const phase=(x-prev*q.cos)*q.invSin,e=x*x+phase*phase;
+   // Reject sudden jumps rather than treating the derivative of a transient
+   // as continued bass. We only need a threshold decision, not a new peak.
+   const steadySlope=step*priorStep>0&&Math.abs(step-priorStep)<=.35*Math.max(Math.abs(step),Math.abs(priorStep));
+   if(e>=this.threshold*this.threshold&&(e<=q.peak*q.peak*1.96||steadySlope))peak=Math.max(peak,this.threshold);
+  }
+  return peak;
  }
  limiterPeak(current){
   // Hold the detector's peak across a half-cycle at 20 Hz. Releasing
@@ -32,7 +68,7 @@ export class LinkedDynamics {
    let peak=0;
    for(let c=0;c<a.length;c++)peak=Math.max(peak,Math.abs(a[c][i]));
    if(this.type==='gate'){
-    if(peak>=this.threshold)this.clock=this.hold+1;
+    if(this.bassGatePeak(a,i,peak)>=this.threshold)this.clock=this.hold+1;
     else if(this.clock>0)this.clock--;
     const target=this.clock>0?1:this.floor,p=target>this.gain?this.attack:this.release;
     this.gain=target+(this.gain-target)*p;

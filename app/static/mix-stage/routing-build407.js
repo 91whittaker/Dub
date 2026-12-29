@@ -268,8 +268,8 @@ export async function prepareStockDynamics(ctx,data){
  };
  const jobs=[];
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
- if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=limiter-signed-accuracy1','Mixer Dynamics'));
- if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=stable-spacing','Dub Tune'));
+ if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=gate-snap-verified1','Mixer Dynamics'));
+ if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=gate-snap-verified1','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
  return (await Promise.allSettled(jobs)).some(r=>r.status==='fulfilled');
 }

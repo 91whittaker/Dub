@@ -25,11 +25,12 @@ export class DubPitch {
   this.halfPeriods=null;this.periodWarm=0;this.span=rate*.032;this.dry=rate*.025;this.guard=rate*.009;this.tick=0;
   this.transientUntil=0;this.smoothTransient=1-Math.exp(-1/(rate*.0025));
   this.smoothSpan=1-Math.exp(-1/(rate*.025));this.smoothBlend=1-Math.exp(-1/(rate*.010));
+  this.snapOffset=0;this.snapPeriod=rate/180;this.snapJump=0;this.snapFade=0;this.snapInputAt=null;
   this.detectEvery=Math.max(1,Math.round(rate*.012));this.set({});
  }
  set(p){
-  const range=p.pitchRange===1?1:0;
-  if(range!==this.pitchRange){
+  const range=p.pitchRange===1?1:0,rangeChanged=range!==this.pitchRange,wasHardSnap=this.hardSnap;
+  if(rangeChanged){
    this.pitchRange=range;this.down=range?Math.max(1,Math.round(this.rate/48000)):Math.max(2,Math.round(this.rate/12000));
    this.d=0;this.detected=null;this.center=null;this.target=null;this.gap=0;this.halfPeriods=null;this.periodWarm=0;this.highLast=null;this.highJump=null;this.highCount=0;
   }
@@ -40,6 +41,9 @@ export class DubPitch {
   this.tolerance=clip(p.tolerance,0,35,0);
   this.noteMask=Math.round(clip(p.noteMask,0,4095,0));
   this.fastSnap=this.amount>0&&this.speed<=12&&this.humanize<=.25;
+  this.hardSnap=this.fastSnap&&this.amount>=.999&&this.speed<=3&&this.humanize===0&&this.tolerance===0;
+  this.detectEvery=Math.max(1,Math.round(this.rate*(this.hardSnap?(range?.009:.006):.012)));
+  if(this.hardSnap&&(!wasHardSnap||rangeChanged))this.snapInputAt=null;
   if(!this.fastSnap)this.transientUntil=0;
   this.strength=1-Math.exp(-1000/(this.rate*this.speed));
  }
@@ -48,14 +52,18 @@ export class DubPitch {
   // jump. Use the time-aligned dry head until both wet heads have cleared it.
   this.transientUntil=Math.max(this.transientUntil,Math.ceil(this.n+this.guard+Math.max(this.span,this.targetSpan??this.span)));
  }
- clearPitch(){if(this.fastSnap&&this.detected!=null)this.protectTransition();this.detected=null;this.confidence=0;if(++this.gap>=5){this.center=null;this.target=null;this.highLast=null;this.highJump=null;this.highCount=0;}}
+ clearPitch(){if(this.fastSnap&&!this.hardSnap&&this.detected!=null)this.protectTransition();this.detected=null;this.confidence=0;if(++this.gap>=5){this.center=null;this.target=null;this.highLast=null;this.highJump=null;this.highCount=0;}}
  detect(){
   // Check short periods first; otherwise an out-of-range note can masquerade as its lower octave.
   const high=this.pitchRange===1,r=this.rate/this.down,[lo,hi]=PITCH_LIMITS[this.pitchRange];
   const min=Math.max(2,Math.floor(r/(high?11000:2400))),max=high?Math.min(340,Math.ceil(r/lo)+1):Math.min(244,Math.ceil(r/65)),win=high?Math.min(680,Math.round(r*.013)):Math.min(300,Math.max(144,Math.round(r*.019)));
   const stride=high?2:1;
-  if(this.d<win+max){this.clearPitch();return;}
-  const pos=this.d-win,buf=this.dec,mask=this.dm;let energy=0;
+  // Match the measurement to the voiced segment already in the delay
+  // buffer, not the newer input. Do not add delay to the output path.
+  // The High detector already uses almost the entire decimation ring.
+  const lookback=this.hardSnap&&!high?Math.round(r*.008):0;
+  if(this.d<win+max+lookback){this.clearPitch();return;}
+  const pos=this.d-win-lookback,buf=this.dec,mask=this.dm;let energy=0;
   for(let j=0;j<win;j++){const v=buf[(pos+j)&mask];energy+=v*v;}
   if(energy/win<.000006){this.clearPitch();return;}
   const y=this.yin;let total=0,tau=-1;
@@ -105,13 +113,20 @@ export class DubPitch {
   const k=Math.abs(delta)>.85?.7:1-Math.exp(-.012/.108);
   this.center=this.center===null?midi:this.center+delta*k;
   const base=midi+this.humanize*(this.center-midi);
-  const dest=allowedNote(base,this.root,this.scale,this.target,this.noteMask);
+  let dest=allowedNote(base,this.root,this.scale,this.target,this.noteMask);
+  // A small hysteresis band keeps vibrato near a note boundary from
+  // making the hard preset rapidly swap targets.
+  if(this.hardSnap&&this.target!==null&&dest!==this.target&&
+    allowedNote(this.target,this.root,this.scale,null,this.noteMask)===this.target&&
+    Math.abs(base-this.target)-Math.abs(base-dest)<.14)dest=this.target;
   if(this.target!==null&&dest!==this.target)this.periodWarm=3;
-  if(this.fastSnap&&this.target!==null&&Math.abs(dest-this.target)>=2)this.protectTransition();
+  if(this.fastSnap&&!this.hardSnap&&this.target!==null&&Math.abs(dest-this.target)>=2)this.protectTransition();
   this.target=dest;this.detected=midi;
   const error=dest-base,correction=Math.sign(error)*Math.max(0,Math.abs(error)-this.tolerance/100);
   const conf=this.confidence;
-  this.targetRatio=2**(correction*this.amount*(.30+.70*conf*conf*(3-2*conf))/12);
+  const confidenceWeight=this.hardSnap&&conf>=.55?1:.30+.70*conf*conf*(3-2*conf);
+  this.targetRatio=2**(correction*this.amount*confidenceWeight/12);
+  if(this.hardSnap){this.snapPeriodGoal=period;}
   // Keep the delay heads a whole number of periods apart. Vibrato can barely
   // cross a rounding boundary and repeatedly change the spacing by a full
   // period. Hold that count until the change is clear; allow fresh spacing
@@ -131,27 +146,55 @@ export class DubPitch {
    this.inputPower[0]+=.012*(l*l-this.inputPower[0]);this.inputPower[1]+=.012*(rr*rr-this.inputPower[1]);
    const other=this.pitchChannel^1;if(this.inputPower[other]>1.8*this.inputPower[this.pitchChannel]+1e-8)this.pitchChannel=other;
    this.lp+=.25*((this.pitchChannel?rr:l)-this.lp);
-   if(this.n%this.down===0)this.dec[this.d++&this.dm]=this.lp;
+   // Keep the hard analysis at the same source-relative phase in a live
+   // graph that idled before playback and a fresh offline export graph.
+   if(this.hardSnap&&this.snapInputAt===null&&(l!==0||rr!==0)){
+    this.snapInputAt=this.n;this.d=0;this.tick=0;
+   }
+   const measureAt=this.hardSnap?(this.snapInputAt===null?0:this.n-this.snapInputAt):this.n;
+   if((!this.hardSnap||this.snapInputAt!==null)&&measureAt%this.down===0)this.dec[this.d++&this.dm]=this.lp;
    if(++this.tick>=this.detectEvery){this.tick=0;this.detect();}
    this.span+=((this.targetSpan??this.rate*.032)-this.span)*this.smoothSpan;
    const ratio=this.detected===null||this.detected===undefined?1:this.targetRatio;
    this.ratio+=(ratio-this.ratio)*this.strength;
-   const transient=this.fastSnap&&this.n<this.transientUntil;
-   const wet=!transient&&this.detected!=null&&this.amount>0&&Math.abs(this.ratio-1)>.0004?1:0;
-   this.blend+=(wet-this.blend)*(transient?this.smoothTransient:this.smoothBlend);
+   const transient=this.fastSnap&&!this.hardSnap&&this.n<this.transientUntil;
+   const voiced=this.detected!=null&&this.amount>0;
+   const wet=!transient&&voiced&&(this.hardSnap||Math.abs(this.ratio-1)>.0004)?1:0;
+   this.blend+=(wet-this.blend)*(transient||this.hardSnap?this.smoothTransient:this.smoothBlend);
    // Preserve the live analysis at Amount 0, but do not delay unchanged audio.
    // Crossfade only across the zero/nonzero boundary; static zero is bit exact.
    const directTarget=this.amount===0?1:0;
    this.directMix+=(directTarget-this.directMix)*this.smoothBlend;
    if(Math.abs(this.directMix-directTarget)<1e-4)this.directMix=directTarget;
-   this.phase+=(1-this.ratio)/this.span;this.phase-=Math.floor(this.phase);
-   const phaseB=(this.phase+.5)%1,mix=.5-.5*Math.cos(2*Math.PI*this.phase);
-   const d0=this.guard+this.phase*this.span,d1=this.guard+phaseB*this.span;
+   let d0,d1,mix;
+   if(this.hardSnap){
+    // Shift one local voiced period at a time, not two long grains that
+    // can span different syllables. Only crossfade across a period wrap.
+    const goal=this.snapPeriodGoal??this.snapPeriod;
+    this.snapPeriod+=(goal-this.snapPeriod)*this.smoothTransient;
+    if(voiced)this.snapOffset+=1-this.ratio;
+    if(this.snapFade===0){
+     const p=this.snapPeriod,wrap=Math.round(this.snapOffset/p);
+     if(wrap){
+      this.snapJump=p*wrap;this.snapOffset-=this.snapJump;
+      this.snapFade=this.snapFadeLength=Math.max(2,Math.min(Math.round(p*.65),Math.round(this.rate*.003)));
+     }
+    }
+    const fade=this.snapFade>0?this.snapFade--/this.snapFadeLength:0;
+    mix=fade*fade*(3-2*fade);
+    d1=this.dry+this.snapOffset;d0=d1+this.snapJump;
+    if(!voiced&&this.blend<.002){this.snapOffset=0;this.snapFade=0;this.snapJump=0;}
+   }else{
+    this.phase+=(1-this.ratio)/this.span;this.phase-=Math.floor(this.phase);
+    const phaseB=(this.phase+.5)%1;
+    mix=.5-.5*Math.cos(2*Math.PI*this.phase);
+    d0=this.guard+this.phase*this.span;d1=this.guard+phaseB*this.span;
+   }
    for(let k=0;k<out.length;k++){
     const r=this.rings[Math.min(k,1)],dry=this.read(r,this.dry);
     const immediate=k===0?l:rr;
     if(this.directMix===1){out[k][i]=immediate;continue;}
-    const processed=dry+(this.read(r,d0)*mix+this.read(r,d1)*(1-mix)-dry)*this.blend;
+    const processed=dry+((mix===0?this.read(r,d1):this.read(r,d0)*mix+this.read(r,d1)*(1-mix))-dry)*this.blend;
     out[k][i]=processed+(immediate-processed)*this.directMix;
    }
    this.n++;

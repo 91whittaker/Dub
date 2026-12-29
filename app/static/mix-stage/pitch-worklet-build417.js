@@ -1,4 +1,4 @@
-import {DubPitch} from './pitch-build417.js?v=stable-spacing';
+import {DubPitch} from './pitch-build417.js?v=gate-snap-verified1';
 class PitchProcessor extends AudioWorkletProcessor{
  constructor({processorOptions={}}={}){
   super();this.engine=new DubPitch(sampleRate);this.engine.set(processorOptions.controls??{});this.frames=0;this.peak=0;

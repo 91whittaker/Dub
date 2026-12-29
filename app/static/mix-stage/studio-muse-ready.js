@@ -3,7 +3,7 @@ import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simpl
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
-import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=stable-spacing';
+import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=gate-snap-verified1';
 import {PRO_SUITE,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {readSessionPreview,writeSessionPreview} from './session-hd-preview.js?v=2';
 import {eqComparisonTap} from './eq-overlap.js';
@@ -19,14 +19,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export-build352.js?v=dry-defaults2-aux-monitor2-stemnames1-accuracy1';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1-canonical-recovery2-aux-monitor2-laneorder1-accuracy1';
+import {exportSession} from './audio-export-build352.js?v=gate-snap-verified1';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=gate-snap-verified1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dry-defaults2-aux-monitor2-accuracy1';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dry-defaults2-aux-monitor2-accuracy1';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=gate-snap-verified1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=gate-snap-verified1';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=listen-hd2';
 import {mountOrbit} from './dub-orbit-build378.js?v=selected-depth';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=live-center-full-width';
@@ -35,8 +35,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke-reload1';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dry-defaults2-aux-monitor2-tune-dry-monitor1-accuracy1';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1-drydefaults2-aux-monitor2-tune-dry-monitor1-accuracy1';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=gate-snap-verified1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=gate-snap-verified1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
