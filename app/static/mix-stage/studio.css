@@ -931,3 +931,13 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 #ticks .timeline-loop-range{position:absolute;bottom:0;height:3px;z-index:2;background:#69e1f2;opacity:.35;pointer-events:none;border-radius:1px}
 #ticks .timeline-loop-range[data-on=true]{opacity:.9}
 :root[data-finish=pearl] #ticks .timeline-loop-range{background:#076c87}
+
+/* Keep room invites and join confirmation light; no separate voice panel. */
+#dub-room-dialog .room-invite-body{display:grid;justify-items:stretch;gap:10px}
+#dub-room-dialog h2{margin:0;text-align:center;font-size:16px}
+#dub-room-dialog [hidden],.room-join-toast[hidden]{display:none}
+#dub-room-dialog .room-invite-code{display:block;text-align:center;font:800 26px ui-monospace,monospace;letter-spacing:.23em}
+#dub-room-dialog .room-invite-message{margin:0;text-align:center}
+#dub-room-dialog form{display:grid;gap:8px}
+#dub-room-dialog form label{display:grid;gap:4px}
+.room-join-toast{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 28px);z-index:3000;padding:9px 13px;border-radius:8px;color:var(--ink);background:var(--strip-bottom);border:1px solid var(--accent-border);box-shadow:0 3px 12px #0003;pointer-events:none}

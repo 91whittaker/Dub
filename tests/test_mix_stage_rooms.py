@@ -48,6 +48,18 @@ class TestStockRooms(unittest.TestCase):
         self.assertEqual(repeated.json()["artistCode"],code)
         self.assertEqual(self.join(code).status_code,200)
 
+    def test_artist_presence_is_private_to_host_and_updates_on_join(self):
+        token=self.create()
+        stranger=TestClient(self.app,base_url=ORIGIN)
+        self.assertFalse(self.host.get(P+"/state").json()["artistJoined"])
+        self.assertNotIn("artistJoined",stranger.get(P+"/state").json())
+        self.assertEqual(self.join(token).status_code,200)
+        state=self.host.get(P+"/state")
+        self.assertTrue(state.json()["artistJoined"])
+        self.assertIn("no-store",state.headers["cache-control"])
+        self.assertNotIn("artistJoined",self.guest.get(P+"/state").json())
+        self.assertNotIn("artistJoined",stranger.get(P+"/state").json())
+
     def test_one_click_host_retains_guards_and_quota(self):
         self.assertEqual(self.host.post(P+"/host",json={},headers={"Origin":"https://example.invalid"}).status_code,403)
         with patch.dict(os.environ,{"DUB_ROOM_HOST_KEY":""}):

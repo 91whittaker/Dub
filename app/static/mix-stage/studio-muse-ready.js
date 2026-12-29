@@ -1,4 +1,4 @@
-import {installRoomSession} from './room-session.js?v=oneclick1-joinready1';
+import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simple1';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
@@ -7733,19 +7733,7 @@ function prepareArtistTrack(){
  artistPrearm.add(track);toggleTrackRecordArm(track);
  return track.arm?track.name:'';
 }
-function acquireRoomMic(){
- if(!hasMicArm())return null;
- if(micActive())return Promise.resolve({stream:mic});
- const wasPending=!!micLoading;
- return ensureMic().then(ready=>{
-  if(!ready||!micActive())throw Error('Microphone unavailable. Check permission and try Enable microphone again.');
-  const stream=mic;
-  return {stream,release:wasPending?null:()=>{
-   if(mic===stream&&!running&&!recording&&!recStarting&&!micLoading){releaseMic();buttons();}
-  }};
- });
-}
-void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,acquireRoomMic})).catch(()=>{});
+void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,announce:status})).catch(()=>{});
 
 // The existing authenticated intake stays on its own origin. No identity or file data is passed in this link.
 $('privateStemIntake').onclick=()=>{

@@ -81,7 +81,10 @@ def mount_rooms(app: FastAPI) -> None:
     @app.get(P + "/state", include_in_schema=False)
     async def state(req: Request):
         ctx=resolve(req.cookies.get(COOKIE))
-        return json({"available":enabled(),"role":ctx[2] if ctx else None})
+        payload = {"available":enabled(),"role":ctx[2] if ctx else None}
+        if ctx and ctx[2] == "engineer":
+            payload["artistJoined"] = "artist" in ctx[1].sessions
+        return json(payload)
 
     def room_invite(room: Room) -> dict[str, Any]:
         return {"role":"engineer","artistLink":origin()+"/mix-stage/#dub-room="+room.code,
