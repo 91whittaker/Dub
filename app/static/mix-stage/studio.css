@@ -911,3 +911,23 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 .row[data-touch-reorder-ready]>.track,.row[data-touch-reorder-ready]>.lane{box-shadow:inset 0 -1px var(--accent-border)}
 
 #recoveryState{color:var(--muted);margin-inline-start:.4em;white-space:nowrap}#recoveryState[hidden]{display:none}
+
+/* Keep the desktop Viewer controls and their values available on phones. */
+@media (max-width: 520px) {
+ .dub-dock-select span,
+ .orbit-dials label span,
+ .orbit-dials output,
+ #dubOrbit .orbit-look span,
+ #masterDock .master-spec-controls label > span { display: revert }
+ .dub-dock-tools { flex-wrap: wrap }
+ .orbit-dials select { max-width: min(44vw, 180px) }
+ #masterDock .master-spec-label { flex-wrap: wrap }
+ #masterDock .master-spec-controls { flex-wrap: wrap; max-inline-size: 100% }
+}
+@media (max-width: 760px) and (max-height: 475px) {
+ /* Existing compact floating Compressor: do not hide its numeric status. */
+ .plugin-window [data-fx=dubcomp] .fx-scope-readout:not(:empty) {
+  display: block;
+  overflow-wrap: anywhere;
+ }
+}
