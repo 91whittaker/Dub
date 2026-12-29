@@ -1,3 +1,4 @@
+import {sourceTransients,nextClipTransient} from './transient-navigation.js?v=1';
 import {createSessionRecoveryLog,recoveryLogSnapshot} from './session-recovery-log.js?v=1';
 import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simple1-menu1-reopen2';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
@@ -1738,6 +1739,28 @@ function jumpToSessionMarker(m){
  stopTouchCoast();
  loc(m.at,true);
  revealScrubTime(m.at);
+}
+let transientTabTicket=0;
+function tabToNextTransient(){
+ if(!editOK()||stripOverride||recording||recStarting)return false;
+ const track=tracks.find(t=>t.id===active&&t.format!=='midi');
+ const clips=track?.clips.filter(c=>!c.midi&&typeof c.buffer?.getChannelData==='function');
+ if(!clips?.length)return false;
+ const ticket=++transientTabTicket,origin=editCursor,from=origin??audiblePosition(),focus=document.activeElement;
+ const parts=clips.filter(c=>c.at+clipTime(c)>from).map(c=>({clip:c,buffer:c.buffer,at:c.at,offset:sourceTime(c),length:clipTime(c)}));
+ Promise.all(parts.map(p=>sourceTransients(p.buffer))).then(points=>{
+  if(ticket!==transientTabTicket||document.activeElement!==focus||active!==track.id||stripOverride||editCursor!==origin||!editOK()||
+     recording||recStarting||!viewerDock.hidden||activeCommand||fly||document.querySelector('dialog[open]'))return;
+  let next=Infinity;
+  for(let i=0;i<parts.length;i++){
+   const {clip,buffer,at,offset,length}=parts[i];
+   if(!track.clips.includes(clip)||clip.buffer!==buffer||clip.at!==at||sourceTime(clip)!==offset||clipTime(clip)!==length)return;
+   next=Math.min(next,nextClipTransient(points[i],at,offset,length,from));
+  }
+  if(!Number.isFinite(next)){status('No later transient on this track.');return;}
+  revealEditCursorIfNeeded(setEditCursor(next,false,false));status('Next transient at '+clockTime(next,3));
+ });
+ return true;
 }
 function stepSessionMarker(back){
  if(!editOK()||!timelineMarkers.length)return false;
@@ -8054,7 +8077,9 @@ document.addEventListener('keydown',e=>{
  if(key==='Tab'&&!mod&&!e.altKey&&viewerDock.hidden&&
     (!target||target===document.body||target.closest('.session-marker,#ticks,#tracks .clip')||target===$('scroll'))&&
     !target?.closest('input,textarea,select,[contenteditable],.plugin-window,[role=slider]')){
-  if(stepSessionMarker(e.shiftKey))e.preventDefault();
+  const markerFocused=!!target?.closest('.session-marker');
+  if(e.shiftKey||markerFocused){if(stepSessionMarker(e.shiftKey))e.preventDefault();}
+  else if(tabToNextTransient()||(!stripOverride&&!target?.closest('#tracks .clip')&&stepSessionMarker(false)))e.preventDefault();
   return;
  }
  if(target?.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role=slider],#dubViewDock,#metroSound,.plugin-window'))return;
