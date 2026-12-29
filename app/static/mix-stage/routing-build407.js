@@ -11,7 +11,6 @@ export function fxParams(type,slot={}){if(!Object.hasOwn(INSERTS,type))return {}
 export function factoryFxParams(type,edition){
  const def=INSERTS[type];if(!def)return {};
  const out=def.params?Object.fromEntries(def.params.map(p=>[p.key,p.init])):{value:def.init};
- if(type==='graphicEq')out.responseMode=1;
  if(type==='dubdelay')out.division=DELAY_DEFAULT_DIVISION;
  if(type==='reverb'){out.preDivision=1;out.decayDivision=6;}
  if(type==='proDeEsser'){out.adaptive=1;out.range=6;}
@@ -205,7 +204,7 @@ export const NODE_BANDS=[
 ];
 export function graphicEqSections(q,rate){
  const commands=GRAPHIC_BANDS.map((_,i)=>q['band'+i]);
- return q.responseMode===1?{gains:solveGraphicGains(rate,GRAPHIC_BANDS,commands),quality:GRAPHIC_BANDS.map(f=>graphicSectionQ(rate,f))}:{gains:commands,quality:GRAPHIC_BANDS.map(()=>1.414)};
+ return {gains:solveGraphicGains(rate,GRAPHIC_BANDS,commands),quality:GRAPHIC_BANDS.map(f=>graphicSectionQ(rate,f))};
 }
 export function eqBandNodes(ctx,type,q){
  const graphic=type==='graphicEq'?graphicEqSections(q,ctx.sampleRate):null;
@@ -311,7 +310,7 @@ export const INSERTS={
  limiter:{title:'Peak Limiter',param:'Ceiling',min:-24,max:0,step:.1,init:-1,unit:'dBFS',params:[P('ceiling','Ceiling',-24,0,.1,-1,'dBFS'),P('release','Release',5,2000,5,80,'ms'),P('inputGain','Input Gain',-24,24,.1,0,'dB')],
   make:(ctx,v,q,channels=2)=>stockEffect(ctx,'limiter',q,channels)},
  graphicEq:{title:'Graphic EQ',param:'63 Hz',min:-15,max:15,step:.5,init:0,unit:'dB',
-  params:[...GRAPHIC_BANDS.map((f,i)=>bandGain('band'+i,f>=1000?f/1000+'k':String(f))),P('responseMode','Band response',0,1,1,0,'')],make:makeBandEq('graphicEq')},
+  params:GRAPHIC_BANDS.map((f,i)=>bandGain('band'+i,f>=1000?f/1000+'k':String(f))),make:makeBandEq('graphicEq')},
  nodeEq:{title:'Dub EQ',param:'Low shelf gain',min:-15,max:15,step:.5,init:0,unit:'dB',
   params:NODE_BANDS.flatMap(b=>[
    bandGain(b.key,b.key),P(b.key+'Hz','Frequency',20,20000,1,b.freq,'Hz'),
