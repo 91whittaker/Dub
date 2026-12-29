@@ -19,7 +19,7 @@ import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession} from './audio-export-build352.js?v=dry-defaults2';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1-canonical-recovery2';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
@@ -2331,7 +2331,7 @@ async function tryRecoverProjects(ids){
   if(result?.opened){
    if(index){
     const text='Recovered an earlier copy: '+result.name+'.';
-    recoveryUi(text);status(text+' The most recent session could not open.');
+    if(!result.repaired){recoveryUi(text);status(text+' The most recent session could not open.');}
    }
    return true;
   }
@@ -2351,10 +2351,10 @@ function requestLatestRecovery(){
  if(projectMode==='start'){next();return;}
  needProjectLeave(next,'Recovering the last saved session replaces the one on screen.');
 }
-let recoveryDraftId=localDraftId(),recoveryStamp=null,recoveryTimer=0,recoveryWrite=null,recoveryEpoch=0,recoveryWarned=false;
-function recoveryUi(text){const node=$('recoveryState');node.hidden=!text;node.textContent=text??'';}
+let recoveryDraftId=localDraftId(),recoveryStamp=null,recoveryTimer=0,recoveryWrite=null,recoveryEpoch=0,recoveryWarned=false,recoveryRepairNotice='';
+function recoveryUi(text){const node=$('recoveryState'),message=text??recoveryRepairNotice;node.hidden=!message;node.textContent=message;}
 function resetRecoveryWorkspace(row=null){
- recoveryEpoch++;clearTimeout(recoveryTimer);recoveryWarned=false;
+ recoveryEpoch++;clearTimeout(recoveryTimer);recoveryWarned=false;recoveryRepairNotice='';
  recoveryDraftId=row?.draft?row.id:resetLocalDraftId();recoveryStamp=row?.draft?projectStamp():null;
  recoveryUi(null);
 }
@@ -2376,7 +2376,7 @@ async function saveLocalRecovery(){
   const row=await recoveryWrite;
   if(epoch!==recoveryEpoch)return;
   recoveryStamp=stamp;rememberProjectTab(row);recoveryWarned=false;recoveryUi(null);
-  if(first&&!running&&!beatBusy)status('Unsaved Session saved in this browser.');
+  if(first&&!running&&!beatBusy&&!recoveryRepairNotice)status('Unsaved Session saved in this browser.');
  }catch(e){
   if(epoch!==recoveryEpoch)return;
   recoveryUi('Autosave failed');
@@ -2410,7 +2410,7 @@ async function saveProject(name,id,then){
   if(projectHub.open)projectMessage.textContent=why;else status(why);
  }finally{projectBusy=false;}
 }
-async function installProject(data,row,preview=null){
+async function installProject(data,row,preview=null,{keepRecoveryPointer=false}={}){
  resetHdPreview(preview);
  endSweep();stop();stopTouchCoast();analysisTicket++;clearTimeout(dubTimer);
  analysisWorker?.terminate();analysisWorker=null;pendingBeat=null;beatBusy=false;lastDub=null;
@@ -2432,7 +2432,7 @@ async function installProject(data,row,preview=null){
  $('bpm').value=setup.bpm;committedTimelineBpm=bpm();$('meter').value=setup.meter;lastMeterUnit=sig()[1];
  $('zoom').value=limit(timing.zoom,zoomStops[0],zoomStops.at(-1));fitView=timing.fitView;
  offset=limit(offset,0,end());editCursor=editCursor===null?null:limit(editCursor,0,end());
- selectedDeskSend.clear();deskFadersFlipped.clear();currentProject=row??{id:null,name:data.name};projectSavedStamp=row&&!row.draft?projectStamp():null;resetRecoveryWorkspace(row);rememberProjectTab(row);
+ selectedDeskSend.clear();deskFadersFlipped.clear();currentProject=row??{id:null,name:data.name};projectSavedStamp=row&&!row.draft?projectStamp():null;resetRecoveryWorkspace(row);if(!keepRecoveryPointer)rememberProjectTab(row);
  draw();closeProjectHub();$('scroll').scrollLeft=$('scroll').scrollTop=0;
  status(data.name+' opened'+(row?' · saved in this browser.':' · Save to keep a browser copy.'));
  if(arranged().length)prewarmPlayback();
@@ -2456,7 +2456,7 @@ function prepareZipRecovery(list){
 async function loadProject(input){
  if(projectBusy)return;projectBusy=true;projectMessage.textContent='Reading the session…';
  try{
-  const {row,blob,queuedZip}=input.file?{row:null,blob:input.file}:await readLocalSession(input.id);
+  const {row,blob,queuedZip}=input.file?{row:null,blob:input.file}:await readLocalSession(input.id,{recoverDraft:true});
   if(queuedZip){
    await installProject(blankDraftProject(),row);
    recoveryUi('Recovering saved archive…');
@@ -2466,8 +2466,19 @@ async function loadProject(input){
   const cached=row?.id?readSessionPreview(row.id,row.saved):Promise.resolve(null);
   const parsed=await unpackSession(blob,{decode:f=>decodeFile(f,{stem:true}),progress:(i,n)=>{projectMessage.textContent='Loading audio '+i+' of '+n+'…';}});
   const preview=await Promise.race([cached,new Promise(resolve=>setTimeout(()=>resolve(null),140))]);
-  await installProject(parsed,row,preview);
-  return {opened:true,name:parsed.name};
+  // A repaired draft opens as a new local copy rather than writing back
+  // into the incomplete row. Its original parts remain available to recover.
+  await installProject(parsed,parsed.recovery?null:row,preview,{keepRecoveryPointer:!!parsed.recovery});
+  if(parsed.recovery){
+   const {skipped,adjusted,decoderChanges}=parsed.recovery;
+   const warnings=[];
+   if(skipped)warnings.push(skipped+' '+(skipped===1?'clip could':'clips could')+' not be recovered');
+   if(adjusted)warnings.push(adjusted+' '+(adjusted===1?'clip was':'clips were')+' shortened to the available audio');
+   if(!warnings.length&&decoderChanges)warnings.push('stored audio was decoded again');
+   const text='Recovered as a new copy'+(warnings.length?' · '+warnings.join(' · '):'')+'. The original was left untouched.';
+   recoveryRepairNotice=text;recoveryUi(text);status(text);
+  }
+  return {opened:true,name:parsed.name,repaired:!!parsed.recovery};
  }catch(e){
   const error=e?.message||'Session could not be opened.';
   if(!input.quietFailure){
@@ -7225,11 +7236,11 @@ function selectDeskStrip(next){
  else if(rect.right>inset.right)deskScroll.scrollLeft+=rect.right-inset.right;
 }
 function handleTrackMixArrow(e){
- if(!viewerDock.hidden||!e.metaKey||e.shiftKey||e.ctrlKey||e.altKey||e.defaultPrevented||
+ if(!viewerDock.hidden||!e.metaKey||e.ctrlKey||e.altKey||e.defaultPrevented||
     e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
  const pan=deskArrowDirection(e.key),level=['ArrowUp','Up','UIKeyInputUpArrow'].includes(e.key)?.5:
   ['ArrowDown','Down','UIKeyInputDownArrow'].includes(e.key)?-.5:0;
- if(!pan&&!level)return false;
+ if(e.shiftKey?!pan:(!pan&&!level))return false;
  const target=e.composedPath?.()[0]??e.target;
  if(target?.closest?.(protectedTransportInput+', .plugin-window'))return false;
  const track=tracks.find(t=>stripIsSelected(t.id));
@@ -7237,7 +7248,13 @@ function handleTrackMixArrow(e){
  const row=$('track-'+track.id);
  if(!row)return false;
  revealShift=null;e.preventDefault();e.stopPropagation();
- if(pan)row.querySelector('[data-pan-reset]')?.closest('.knob')?.adjustPan?.(pan);
+ if(e.shiftKey){
+  if(!e.repeat){
+   if(pan<0)row.querySelector('[data-pan-reset]')?.closest('.knob')?.adjustPan?.(0);
+   else row.querySelector('.track-fader')?.resetLevel?.();
+  }
+ }
+ else if(pan)row.querySelector('[data-pan-reset]')?.closest('.knob')?.adjustPan?.(pan);
  else row.querySelector('.track-fader')?.adjustLevel?.(level);
  return true;
 }

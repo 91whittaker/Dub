@@ -7,7 +7,7 @@ const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 let dbPromise,draftId;
 const blobSupport=new WeakMap();
-const mediaIdentity=new WeakMap(),recoveredIdentity=new WeakMap();
+const mediaIdentity=new WeakMap(),recoveredIdentity=new WeakMap(),localDraftParts=new WeakMap();
 function db(){
  return dbPromise??=new Promise((resolve,reject)=>{
   let req;try{req=indexedDB.open('dub-local-projects-v1');}catch(e){reject(e);return;}
@@ -62,7 +62,7 @@ export async function writeLocalSession(id,name,blob,details=null){
   tx.objectStore('projects').put(row);tx.objectStore('media').put(payload,row.id);
  });
 }
-export async function readLocalSession(id){
+export async function readLocalSession(id,{recoverDraft=false}={}){
  const conn=await db();return new Promise((resolve,reject)=>{
   const tx=conn.transaction(['projects','media'],'readonly'),store=tx.objectStore('media'),meta=tx.objectStore('projects').get(id);
   let file,parts,source;
@@ -75,9 +75,11 @@ export async function readLocalSession(id){
   };
   tx.oncomplete=()=>{
    const row=meta.result;
-   if(row?.draft&&parts?.every(r=>restoredBlob(r.result))){
-    const blob=new Blob([restoredBlob(row.draftHeader),...parts.map(r=>restoredBlob(r.result))],{type:'application/octet-stream'});
+   if(row?.draft&&parts&&(recoverDraft||parts.every(r=>restoredBlob(r.result)))){
+    const header=restoredBlob(row.draftHeader),media=parts.map(r=>restoredBlob(r.result));
+    const blob=recoverDraft?header:new Blob([header,...media],{type:'application/octet-stream'});
     recoveredIdentity.set(blob,row.draftMedia);
+    if(recoverDraft)localDraftParts.set(blob,media);
     resolve({row,blob});
    }else if(row?.draft&&restoredBlob(source?.result)){
     const queuedZip=new File([restoredBlob(source.result)],row.queuedName??'Trackouts.zip',{type:'application/zip'});resolve({row,queuedZip});
@@ -98,7 +100,7 @@ const ok=n=>typeof n==='number'&&Number.isFinite(n);
 export function packSession(name,setup,tracks,timing,details=null,compressed=null){
  return sessionParts(name,setup,tracks,timing,details,compressed).blob();
 }
-function sessionParts(name,setup,tracks,timing,details,compressed){
+function sessionParts(name,setup,tracks,timing,details,compressed,checkpoint=false){
  const media=[],ref=new Map(),deferred=[];
  function mediaIndex(c){
   const buffer=c.buffer;
@@ -108,7 +110,7 @@ function sessionParts(name,setup,tracks,timing,details,compressed){
   const z=compressed?.get(buffer);
   if(z){
    media.push({length,channels,rate,encoded:z.encoded,bytes:z.blob.size,rawSize:z.rawSize,compression:'gzip',...(z.encoded?{filename:z.filename,mime:z.mime}:{})});deferred.push(()=>z.blob);
-  }else if(!c.midi&&c.original instanceof Blob&&c.original.size){
+  }else if(!checkpoint&&!c.midi&&c.original instanceof Blob&&c.original.size){
    const original=c.original;media.push({length,channels,rate,encoded:true,bytes:original.size,filename:String(original.name||c.name).slice(0,260),mime:String(original.type).slice(0,100)});deferred.push(()=>original);
   }else{media.push({length,channels,rate});deferred.push(()=>new Blob(Array.from({length:channels},(_,ch)=>buffer.getChannelData(ch))));}
   return i;
@@ -152,15 +154,15 @@ export async function stageLocalZipRecovery(id,file,details=null){
 }
 export async function writeLocalDraft(id,name,setup,tracks,timing,details=null){
  if(typeof id!=='string'||!id.startsWith('draft:'))throw Error('Invalid recovery draft ID.');
- const title=templateName(name)||'Untitled session',snapshot=sessionParts(title,setup,tracks,timing,details,null);
+ const title=templateName(name)||'Untitled session',snapshot=sessionParts(title,setup,tracks,timing,details,null,true);
  const now=Date.now(), prefix=id+'/',draftMedia=snapshot.buffers.map(buffer=>{
   let byDraft=mediaIdentity.get(buffer);
   if(!byDraft)mediaIdentity.set(buffer,byDraft=new Map());
-  if(!byDraft.has(id))byDraft.set(id,prefix+crypto.randomUUID());
+  if(!byDraft.has(id))byDraft.set(id,prefix+'pcm-'+crypto.randomUUID());
   return byDraft.get(id);
  });
  const conn=await db(),keep=new Set(draftMedia),native=await canStoreBlob(conn);
- const header=await storeBytes(snapshot.header,native),prepared=new Map();
+ const header=await snapshot.header.arrayBuffer(),prepared=new Map();
  if(!native){
   const existing=await existingMediaKeys(conn,prefix);
   // Convert only new media, not every reusable stem on each autosave.
@@ -259,17 +261,18 @@ export async function sessionCatalogEntry(id){
 export async function unpackSession(file,{decode=null,metadataOnly=false,progress=null}={}){
  const fail=()=>{throw Error('That file is not a valid Dub session.');};
  const {m,size}=await sessionMetadata(file);
+ const storedParts=localDraftParts.get(file);
  const setup=checkedTemplate(m.setup,{maxTracks:Infinity});
  if(m.clips.length!==setup.tracks.length)fail();
  let end=HEAD+size;
- for(const d of m.media){
-  if(!Number.isInteger(d.length)||d.length<1||!Number.isInteger(d.channels)||d.channels<1||d.channels>8||!ok(d.rate)||d.rate<8000||d.rate>192000)fail();
+ const mediaBytes=m.media.map(d=>{
+  if(!d||!Number.isInteger(d.length)||d.length<1||!Number.isInteger(d.channels)||d.channels<1||d.channels>8||!ok(d.rate)||d.rate<8000||d.rate>192000)fail();
   const raw=d.length*d.channels*4,packed=m.version===2&&d.compression==='gzip';
-  if(packed&&(!Number.isSafeInteger(d.rawSize)||d.rawSize<=0||(!d.encoded&&d.rawSize!==raw)))fail();
-  const bytes=m.version===2&&(d.encoded||packed)?d.bytes:raw;if(!Number.isSafeInteger(bytes)||bytes<=0||end+bytes>file.size)fail();
-  end+=bytes;
- }
- if(end!==file.size)fail();
+  if(!Number.isSafeInteger(raw)||packed&&(!Number.isSafeInteger(d.rawSize)||d.rawSize<=0||(!d.encoded&&d.rawSize!==raw)))fail();
+  const bytes=m.version===2&&(d.encoded||packed)?d.bytes:raw;if(!Number.isSafeInteger(bytes)||bytes<=0||!storedParts&&end+bytes>file.size)fail();
+  end+=bytes;return bytes;
+ });
+ if(storedParts?file.size!==HEAD+size||storedParts.length!==m.media.length:end!==file.size)fail();
 
  for(const [i,list] of m.clips.entries()){
   if(!Array.isArray(list))fail();
@@ -281,33 +284,65 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
   }
  }
  if(metadataOnly)return {name:templateName(m.name)||'Imported Session',details:sessionDetails(m.details,setup.tracks.length)};
- const buffers=[],originals=[];let p=HEAD+size;
+ const buffers=[],originals=[],issues=[],frameDrift=new Set();let p=HEAD+size;
  for(const [i,d] of m.media.entries()){
   progress?.(i+1,m.media.length);
   const {length,channels,rate}=d;
-  let inflated=null;
-  if(m.version===2&&d.compression==='gzip'){inflated=await inflateSessionEntry(file.slice(p,p+d.bytes),d.rawSize);p+=d.bytes;}
-  if(m.version===2&&d.encoded){
-   if(typeof decode!=='function'||typeof d.filename!=='string'||!d.filename)fail();
-   const original=new File([inflated??file.slice(p,p+d.bytes)],d.filename.slice(0,260),{type:String(d.mime??'').slice(0,100)});if(!inflated)p+=d.bytes;
-   const decoded=await decode(original);
-   if(decoded.length!==length||decoded.numberOfChannels!==channels||decoded.sampleRate!==rate)fail();
-   buffers.push(decoded);originals.push(original);
-  }else{
-   const buffer=new AudioBuffer({length,numberOfChannels:channels,sampleRate:rate});
-   for(let c=0;c<channels;c++){
-    const b=inflated?inflated.slice(c*length*4,(c+1)*length*4):file.slice(p,p+length*4);
-    buffer.copyToChannel(new Float32Array(await b.arrayBuffer()),c);if(!inflated)p+=length*4;
+  const bytes=mediaBytes[i],part=storedParts?storedParts[i]:file.slice(p,p+bytes);
+  p+=bytes;
+  try{
+   if(!part||part.size!==bytes)throw Error('Stored audio is missing or incomplete.');
+   const payload=m.version===2&&d.compression==='gzip'?await inflateSessionEntry(part,d.rawSize):part;
+   if(m.version===2&&d.encoded){
+    if(typeof decode!=='function'||typeof d.filename!=='string'||!d.filename)fail();
+    const original=new File([payload],d.filename.slice(0,260),{type:String(d.mime??'').slice(0,100)});
+    const decoded=await decode(original);
+    if(decoded.numberOfChannels!==channels||decoded.sampleRate!==rate)fail();
+    if(decoded.length!==length){
+     // Decode padding can differ across browser versions. Accept only a small
+     // discrepancy on our own stored data, never synthesize missing samples.
+     if(!storedParts||Math.abs(decoded.length-length)>Math.min(4096,Math.ceil(rate*.06)))fail();
+     frameDrift.add(i);
+    }
+    buffers.push(decoded);originals.push(original);
+   }else{
+    const buffer=new AudioBuffer({length,numberOfChannels:channels,sampleRate:rate});
+    for(let c=0;c<channels;c++){
+     const ch=await payload.slice(c*length*4,(c+1)*length*4).arrayBuffer();
+     if(ch.byteLength!==length*4)throw Error('Stored audio channel is incomplete.');
+     buffer.copyToChannel(new Float32Array(ch),c);
+    }
+    buffers.push(buffer);originals.push(null);
    }
-   buffers.push(buffer);originals.push(null);
+  }catch(error){
+   if(!storedParts)throw error;
+   buffers.push(null);originals.push(null);
+   issues.push({media:i,reason:error?.message||'This stored audio could not be read.'});
   }
  }
  const stored=recoveredIdentity.get(file);
- if(stored)buffers.forEach((buffer,i)=>{const key=stored[i];mediaIdentity.set(buffer,new Map([[key.slice(0,key.lastIndexOf('/')),key]]));});
+ if(stored)buffers.forEach((buffer,i)=>{
+  const key=stored[i];
+  // Reuse only canonical PCM checkpoint parts with the same encoding. Legacy
+  // compressed originals must get a fresh PCM key when saved again.
+  if(buffer&&!m.media[i].encoded&&typeof key==='string'&&key.slice(key.lastIndexOf('/')+1).startsWith('pcm-'))mediaIdentity.set(buffer,new Map([[key.slice(0,key.lastIndexOf('/')),key]]));
+ });
+ let skipped=0,adjusted=0;
+ const clips=m.clips.map(list=>list.flatMap(c=>{
+  const buffer=c.media===null?midiNotesBuffer(c.midi):buffers[c.media];
+  if(!buffer){skipped++;return [];}
+  let length=c.length;
+  if(frameDrift.has(c.media)){
+   const available=buffer.duration-c.from;
+   if(available<=0){skipped++;return [];}
+   if(length>available){length=available;adjusted++;}
+  }
+  return [{name:c.name.slice(0,260),at:c.at,from:c.from,length,buffer,gainDb:clipGainDb(c),...(clipFade(c)?{fade:clipFade(c)}:{}),...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})}];
+ }));
+ if(storedParts&&skipped&&!clips.some(list=>list.length))throw Error('This recovery copy has no readable clips. The saved data was left untouched.');
  const t=m.timing??{},beatMap=Array.isArray(t.beatMap)&&t.beatMap.length>=2&&t.beatMap.length<=32000&&t.beatMap.every((n,i)=>ok(n)&&Math.abs(n)<86400&&(!i||n>t.beatMap[i-1]))?t.beatMap:null;
- return {name:templateName(m.name)||'Imported Session',setup,details:sessionDetails(m.details,setup.tracks.length),clips:m.clips.map(list=>list.map(c=>({
-  name:c.name.slice(0,260),at:c.at,from:c.from,length:c.length,buffer:c.media===null?midiNotesBuffer(c.midi):buffers[c.media],gainDb:clipGainDb(c),...(clipFade(c)?{fade:clipFade(c)}:{}),...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})
- }))),timing:{
+ return {name:templateName(m.name)||'Imported Session',setup,details:sessionDetails(m.details,setup.tracks.length),clips,
+  recovery:storedParts&&(issues.length||frameDrift.size||skipped)?{issues,skipped,adjusted,decoderChanges:frameDrift.size}:null,timing:{
   markers:normalizeSessionMarkers(t.markers),markerColorSerial:Number.isSafeInteger(t.markerColorSerial)&&t.markerColorSerial>=0&&t.markerColorSerial<1e7?t.markerColorSerial:0,
   beatMap,beatMapZero:Number.isInteger(t.beatMapZero)&&Math.abs(t.beatMapZero)<32000?t.beatMapZero:0,
   instrumentalImportUsed:typeof t.instrumentalImportUsed==='boolean'?t.instrumentalImportUsed:null,
