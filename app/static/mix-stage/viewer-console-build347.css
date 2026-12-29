@@ -1468,8 +1468,11 @@
 /* Momentary transport buttons: no retained tap tint; keyboard focus still shows. */
 .glass-transport :is(#play,#stop){-webkit-tap-highlight-color:transparent}
 @media(hover:none){
- .glass-transport :is(#play,#stop).transport-key:hover:not(:active):not(:disabled){
+ :root:not([data-finish=pearl]) .glass-transport :is(#play,#stop).transport-key:hover:not(:active):not(:disabled):not([data-capture=true]){
   background:linear-gradient(166deg,#303842,#171c23 48%,#10141a);
+ }
+ :root[data-finish=pearl] .glass-transport :is(#play,#stop).transport-key:hover:not(:active):not(:disabled):not([data-capture=true]){
+  background:linear-gradient(#fff,#dce7f3);
  }
 }
 

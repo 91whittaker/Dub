@@ -73,7 +73,7 @@ button:disabled{box-shadow:none}
 .track.sel{background:var(--chosen);border-left-color:var(--accent-border)}
 .track input[type=text]{color:var(--ink)}
 .mix input{accent-color:var(--knob)}
-.lane{border-bottom-color:var(--border);background:repeating-linear-gradient(to right,var(--grid-bar) 0 1px,transparent 1px var(--bar)),repeating-linear-gradient(to right,var(--grid-beat) 0 1px,transparent 1px var(--beat)),var(--lane)}
+.lane{border-bottom-color:var(--border);background:repeating-linear-gradient(to right,var(--grid-bar) 0 var(--timeline-grid-rule,1px),transparent var(--timeline-grid-rule,1px) var(--bar)),repeating-linear-gradient(to right,var(--grid-beat) 0 var(--timeline-grid-rule,1px),transparent var(--timeline-grid-rule,1px) var(--beat)),var(--lane)}
 .clip{color:var(--clip-dark);background:var(--track-clip)}
 :root[data-finish=pearl] .clip{color:var(--clip-light)}
 .clip span{background:var(--clip-name);color:var(--clip-text)}
@@ -733,8 +733,9 @@ main{padding-bottom:0}
 .viewer-fit-empty .viewer-fit-open{border-style:dashed;background:transparent}
 body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 
-/* Scale the audio and grid while leaving oversized pinch numerals out of the way. */
-#scroll[data-timeline-pinch] #ticks .mark,
+/* Keep timeline labels at their normal text scale and SVG strokes readable during pinch. */
+#scroll[data-timeline-pinch] #ticks .mark{transform-origin:left center;transform:scaleX(var(--timeline-pinch-inverse,1))}
+#scroll[data-timeline-pinch] .trackedGrid path{vector-effect:non-scaling-stroke}
 .studio:has(#scroll[data-timeline-pinch]) #zoomValue{visibility:hidden}
 
 

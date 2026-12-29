@@ -1605,13 +1605,14 @@ function relayoutTimelineZoom(){
   const svg=lane.querySelector(alternate?'svg.candidateGrid':'svg.trackedGrid:not(.candidateGrid)');
   if(!svg||!values)return;
   svg.setAttribute('width',w);
-  for(const k of ['minor','major'])svg.querySelector('.'+k+' path')?.setAttribute('d',values[k].map(x=>'M'+x+' 0v200').join(' '));
+  for(const k of ['minor','major'])svg.querySelector('path.'+k)?.setAttribute('d',values[k].map(x=>'M'+x+' 0v200').join(' '));
  }
  for(const lane of $('tracks').querySelectorAll('.lane[data-track]')){
   lane.style.cssText='width:'+w+'px;--beat:'+step*grid.minor+'px;--bar:'+barW+'px;--origin:'+grid.origin*step+'px';
   gridPaths(lane,lines,false);gridPaths(lane,preview,true);
  }
  for(const wave of waveItems){
+  if(wave.detail)clearWaveDetail(wave);
   const w=Math.max(2,clipTime(wave.c)*step);wave.el.style.left=wave.c.at*step+'px';wave.el.style.width=w+'px';
   // Stretch the already rendered image immediately; refine in chunks later.
   if(!wave.c.midi&&wave.cv.dataset.fullWave)wave.cv.style.width=w+'px';
@@ -6354,7 +6355,10 @@ function paintPinchFrame(p){
   p.zoom=limit(p.first*gap/p.gap,Math.min(p.first,zoomStops[0]),zoomStops.at(-1));p.finalX=x;
   const scale=p.zoom/p.barSeconds,max=Math.max(0,p.header+Math.ceil(p.duration*scale)-p.width);
   setPinchLanes(p,top);
-  boxScroll.style.setProperty('--timeline-pinch-scale',scale/p.scale);
+  const ratio=scale/p.scale;
+  boxScroll.style.setProperty('--timeline-pinch-scale',ratio);
+  boxScroll.style.setProperty('--timeline-pinch-inverse',1/ratio);
+  boxScroll.style.setProperty('--timeline-grid-rule',Math.min(px()*gridSpec().minor/2,1/ratio)+'px');
   if(!boxScroll.hasAttribute('data-timeline-pinch'))boxScroll.setAttribute('data-timeline-pinch','');
   boxScroll.scrollLeft=limit(p.pivot*scale-p.relative(x),0,max);queueWaves();
  }else timelinePanTo(boxScroll,p.left+p.x-x,top);
@@ -6389,7 +6393,7 @@ for(const kind of ['touchend','touchcancel'])boxScroll.addEventListener(kind,e=>
  cancelAnimationFrame(p.frame);if(kind==='touchend')paintPinchFrame(p);
  const scrollY=boxScroll.scrollTop;timelineTouchPair=null;
  for(let i=p.visible?.[0]??0;i<(p.visible?.[1]??0);i++)p.lanes[i]?.removeAttribute('data-pinch-lane');
- boxScroll.removeAttribute('data-timeline-pinch');boxScroll.style.removeProperty('--timeline-pinch-scale');
+ boxScroll.removeAttribute('data-timeline-pinch');boxScroll.style.removeProperty('--timeline-pinch-scale');boxScroll.style.removeProperty('--timeline-pinch-inverse');boxScroll.style.removeProperty('--timeline-grid-rule');
  if(p.zoom!==null){
   if(kind==='touchend'){fitView=false;$('zoom').value=p.zoom.toFixed(3);relayoutTimelineZoom();boxScroll.scrollLeft=Math.max(0,p.pivot*px()-p.relative(p.finalX));boxScroll.scrollTop=scrollY;paint();}
   else{boxScroll.scrollLeft=p.left;invalidateFullWaves();}
