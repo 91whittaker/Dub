@@ -6,7 +6,7 @@ import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=stable-spacing';
 import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=actual-frequency-ink';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_DEFAULT_DIVISION,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=room-size-model';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=neutral-fx-defaults1';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a
@@ -761,8 +761,8 @@ function drawLimiterViews(now){
 function dynamicsDisplay(E,source,f,q,suppressIdle=false,pro=false){
  const box=E('section','fx-display fx-dynamics'),canvas=E('canvas','fx-dynamics-canvas'),legend=E('div','fx-dynamics-legend');
  const status=E('strong'),level=E('output'),reduction=E('output'),gate=f.type==='gate',oneSided=pro&&!gate;
- canvas.setAttribute('role','img');canvas.setAttribute('aria-label',gate?'Live gate input and output with threshold guide':oneSided?'One-sided limiter waveform before and after limiting, with output ceiling line':'Live limiter waveform before and after limiting');
- if(oneSided)canvas.dataset.waveformMode='one-sided';
+ canvas.setAttribute('role','img');canvas.setAttribute('aria-label',gate?'Live gate input and output with threshold guide':oneSided?'Fixed live input and output peak levels with limiter ceiling line':'Live limiter waveform before and after limiting');
+ if(oneSided)canvas.dataset.peakMode='fixed';
  level.setAttribute('aria-label',gate?'Gate output peak':'Limiter output peak');reduction.setAttribute('aria-label','Measured attenuation');
  const key=E('small','fx-dynamics-key');
  if(gate)key.textContent='Blue: input · Gold: output · Dashed: threshold';
@@ -842,7 +842,7 @@ function tickDynamics(){
    reductionMeter.setAttribute('aria-valuetext',gr===null?'Not measuring':dynDb(gr)+' dB reduction');
   }
   canvas.dataset.dynamics=f.type;canvas.dataset.attenuation=gr??'';canvas.dataset.input=input??'';canvas.dataset.output=output??'';canvas.dataset.guide=threshold;
-  if(!gate&&effect?.readLimiterFrames)for(const packet of effect.readLimiterFrames()){
+  if(!gate&&!v.oneSided&&effect?.readLimiterFrames)for(const packet of effect.readLimiterFrames()){
    if(v.waveTime!==null&&packet.time<=v.waveTime)continue;
    v.waveTime=packet.time;v.limiterReceivedAt=now;
    const bins=packet.limiterWave,end=packet.time*1000,span=packet.frameSpan*1000;
@@ -854,6 +854,16 @@ function tickDynamics(){
   while(history.length&&history[0][0]<now-4000)history.shift();
   const d=Math.min(2,devicePixelRatio||1),w=Math.round(canvas.clientWidth*d),h=Math.round(canvas.clientHeight*d);
   if(!w||!h)continue;
+  if(v.oneSided){
+   const frame={w,h,ink,pearl,left:10*d,right:w-7*d,top:11*d,bottom:h-9*d,d,ceiling:threshold,oneSided:true};
+   const key=[w,h,d,pearl,threshold,input,output].join('/');
+   canvas.dataset.limitingNow=String((gr??0)>.05);
+   if(v.fixedPeaksKey!==key){
+    v.fixedPeaksKey=key;
+    paintFixedLimiterPeaks(canvas,frame,input,output);
+   }
+   continue;
+  }
   if(!gate){
    v.limiterFrame={w,h,ink,pearl,left:10*d,right:w-7*d,top:11*d,bottom:h-9*d,d,ceiling:threshold,oneSided:v.oneSided,live:!!curr,gr:gr??0};
    queueLimiterDraw();
@@ -875,6 +885,23 @@ function tickDynamics(){
 
 // Smooth peak envelopes and translucent measured reduction, styled like the cutoff display.
 // Values come from paired signed samples; interpolation for display stays inside each measured pair.
+function paintFixedLimiterPeaks(canvas,frame,input,output){
+ const {w,h,ink,left,right,top,bottom,d}=frame;
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+ const c=canvas.getContext('2d');
+ c.clearRect(0,0,w,h);
+ if(right<=left||bottom<=top)return;
+ paintCutoffChartGrid(c,left,right,top,bottom,[],[],ink);
+ for(const [db,color,dashed] of [[input,ink.before,true],[output,ink.after,false]]){
+  if(!Number.isFinite(db)||db<=-60)continue;
+  const y=bottom-limiterHeight(10**(db/20),bottom-top);
+  c.save();
+  c.strokeStyle=color;c.lineWidth=(dashed?1:1.65)*d;c.globalAlpha=dashed?.56:1;
+  c.setLineDash(dashed?[4*d,3*d]:[]);
+  c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.restore();
+ }
+ paintLimiterCeiling(c,frame,false);
+}
 function paintLimiterGrid(c,ink,left,right,top,bottom,d){
  if(right<=left||bottom<=top)return;
  const xAt=age=>right-age*(right-left)/LIMITER_VIEW_MS;
@@ -1159,6 +1186,7 @@ export function renderPremiumFxRack(ctx){
   }
   const timing=f.type==='dubcomp'?E('div','fx-timing'):null;if(timing){renderTiming(timing,q,E);(card.querySelector('.fx-comp-plots')||card).append(timing)}
   const knobs=E('div',f.type==='limiter'?'fx-limiter-button-row':'fx-knobs');if(edition)knobs.classList.add('muse-v5-controls');
+  const defaults=factoryFxParams(f.type,f.edition);
   const params=def.params||[{key:'value',param:def.param,min:def.min,max:def.max,step:def.step,unit:def.unit,init:def.init}];
   const setParams=values=>{
    const before=priorFx();let changed=false;
@@ -1224,7 +1252,7 @@ export function renderPremiumFxRack(ctx){
      slider.value=value;val.textContent=String(value);slider.setAttribute('aria-valuetext',value+' dB');
      slider.style.setProperty('--band-start',Math.min(50,at)+'%');slider.style.setProperty('--band-end',Math.max(50,at)+'%');
      wrap.dataset.gain=value===0?'flat':value>0?'boost':'cut';};
-    slider.oninput=()=>setParams({[p.key]:+slider.value});bindFxReset(slider,()=>setParams({[p.key]:p.init}));
+    slider.oninput=()=>setParams({[p.key]:+slider.value});bindFxReset(slider,()=>setParams({[p.key]:defaults[p.key]}));
     knobPaints.push(paint);paint();wrap.append(val,slider,name);bank.append(wrap);
    }
    card.append(bank);
@@ -1292,7 +1320,7 @@ export function renderPremiumFxRack(ctx){
       e.preventDefault();set(p,e.key==='Home'?min:e.key==='End'?max:q[p.key]+delta*p.step);
      }
     };
-    bindFxReset(knob,()=>{const p=getParam();if(p)set(p,p.init);});
+    bindFxReset(knob,()=>{const p=getParam();if(p)set(p,defaults[p.key]);});
     const value=E(dialReadout?'div':'label','fx-node-value');value.append(input,unit);
     wrap.append(name,knob,value);fields.append(wrap);inputs.set(suffix,[wrap,input,knob,range,norm,unit,paintDialArc]);
    }
@@ -1389,7 +1417,7 @@ export function renderPremiumFxRack(ctx){
    knob.setAttribute('role','slider');knob.setAttribute('aria-label',displayTitle+' '+label);
    knob.setAttribute('aria-valuemin',p.min);knob.setAttribute('aria-valuemax',p.max);
    const set=v=>setParams({[p.key]:v});
-   const init=f.type==='dubpitch'&&edition?PRO_TUNE_SNAP[p.key]??p.init:p.init;
+   const init=defaults[p.key];
    bindFxReset(knob,()=>set(init));
    if(p.key==='roomSize')knob.title='Room Size adjusts modeled early reflections, not tail decay. Zero preserves the legacy room. Double-click or 0 to reset.';
    if(f.type==='dubcomp'&&p.key==='threshold'){
@@ -1501,8 +1529,8 @@ export function renderPremiumFxRack(ctx){
   const reset=control('Reset','Reset '+def.title+' to defaults',()=>{
    const before=priorFx();presetChoice.delete(f);refreshMenu();
    if(type==='dubpitch')f.followSongKey=false;
-   for(const p of params){if(def.params)q[p.key]=(type==='proDeEsser'&&p.key==='adaptive'?1:type==='proDeEsser'&&p.key==='range'?6:proTune?PRO_TUNE_SNAP[p.key]:type==='dubdelay'&&p.key==='division'?DELAY_DEFAULT_DIVISION:type==='reverb'&&p.key==='preDivision'?1:type==='reverb'&&p.key==='decayDivision'?6:undefined)??p.init;else q.value=f.value=p.init;}
-   if(def.params)f.value=q[def.params[0].key];stamp(before);refreshPremiumFx(f);sync(c,i);});
+   Object.assign(q,defaults);
+   f.value=def.params?q[def.params[0].key]:q.value;stamp(before);refreshPremiumFx(f);sync(c,i);});
   reset.className='fx-mini';
   const controls=control('Controls','Open all '+def.title+' controls on '+c.name,()=>showSlot(c,'insert',i));
   controls.className='fx-mini';

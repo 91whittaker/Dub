@@ -1,5 +1,5 @@
 import {midiInstrument} from './midi-instruments.js';
-import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs,resolveStripSends} from './routing-build407.js?v=reverb-grid';
+import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs,resolveStripSends} from './routing-build407.js?v=neutral-fx-defaults1';
 
 export const TEMPLATE_KEY='dub-session-templates-v1';
 export const templateName=value=>String(value??'').trim().replace(/\s+/g,' ').slice(0,56);

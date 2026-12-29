@@ -3,7 +3,7 @@ import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
 import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=stable-spacing';
-import {PRO_SUITE,PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
+import {PRO_SUITE,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {readSessionPreview,writeSessionPreview} from './session-hd-preview.js';
 import {eqComparisonTap} from './eq-overlap.js';
 import {meterEnvelope,meterWindowSamples,METER_CLIP_HOLD_MS,formatMeterPeak} from './meter-ballistics.js?v=clear-clip-peak';
@@ -17,14 +17,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export-build352.js?v=clip-fades';
+import {exportSession} from './audio-export-build352.js?v=neutral-fx-defaults1';
 import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=clip-fades';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,importMiB,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=clip-fades';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=reverb-grid';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=neutral-fx-defaults1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=neutral-fx-defaults1';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=listen-hd';
 import {mountOrbit} from './dub-orbit-build378.js?v=selected-depth';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=live-center-full-width';
@@ -33,8 +33,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,DELAY_DEFAULT_DIVISION} from './routing-build407.js?v=room-size-model';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-pro-clean2-eqplot1';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=neutral-fx-defaults1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-fixedpeak1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -5989,15 +5989,11 @@ function fxFields(f,write){const def=INSERTS[f.type];if(!def)return[];
  if(!def.params)return[valueField(def.param,f.value,def.min,def.max,def.step,def.unit,v=>{f.value=v;refreshPremiumFx(f);write()})];
  Object.assign(f.params??={},fxParams(f.type,f));
  return def.params.map(q=>valueField(q.param,f.params[q.key],q.min,q.max,q.step,q.unit,v=>{f.params[q.key]=v;if(f.type==='dubpitch'&&['root','scale','noteMask'].includes(q.key))f.followSongKey=false;f.value=f.params[def.params[0].key];refreshPremiumFx(f);write()}));}
-function initFx(f,type,edition){delete f.unavailable;delete f.edition;delete f.followSongKey;f.type=type;if(edition==='pro')f.edition='pro';f.value=INSERTS[type]?.init??0;f.on=true;
- f.params=INSERTS[type]?.params?Object.fromEntries(INSERTS[type].params.map(q=>[q.key,q.init])):undefined;
- if(type==='dubdelay')f.params.division=DELAY_DEFAULT_DIVISION;
- if(type==='reverb'){f.params.preDivision=1;f.params.decayDivision=6;}
- if(type==='proDeEsser'){f.params.adaptive=1;f.params.range=6;}
- if(type==='dubpitch'){
-  if(edition==='pro'){Object.assign(f.params,PRO_TUNE_SNAP);f.value=f.params.amount;}
-  f.followSongKey=true;applySongKeyToInsert(f);
- }
+function initFx(f,type,edition){delete f.unavailable;delete f.edition;delete f.followSongKey;f.type=type;if(edition==='pro')f.edition='pro';f.on=true;
+ const def=INSERTS[type],defaults=factoryFxParams(type,edition);
+ f.params=def?.params?defaults:undefined;
+ f.value=def?.params?defaults[def.params[0].key]:defaults.value??0;
+ if(type==='dubpitch'){f.followSongKey=true;applySongKeyToInsert(f);}
 }
 let fly=null;
 function closeInsertMenu(restoreFocus=true){

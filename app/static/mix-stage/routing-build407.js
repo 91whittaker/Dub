@@ -1,3 +1,4 @@
+import {PRO_TUNE_SNAP} from './mix-stage-pro-catalog.js?v=tune-console';
 import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
@@ -6,6 +7,16 @@ export function fxParams(type,slot={}){if(!Object.hasOwn(INSERTS,type))return {}
  if(!def.params)return {value:paramValue(slot.value,def)};
  const params=type==='dubdelay'?delayLevels(slot.params??{}):slot.params;
  const out={};for(const q of def.params)out[q.key]=paramValue(params?.[q.key],q);return out}
+// Factory values for both a new insert and its Reset action; saved params are separate.
+export function factoryFxParams(type,edition){
+ const def=INSERTS[type];if(!def)return {};
+ const out=def.params?Object.fromEntries(def.params.map(p=>[p.key,p.init])):{value:def.init};
+ if(type==='dubdelay')out.division=DELAY_DEFAULT_DIVISION;
+ if(type==='reverb'){out.preDivision=1;out.decayDivision=6;}
+ if(type==='proDeEsser'){out.adaptive=1;out.range=6;}
+ if(type==='dubpitch'&&edition==='pro')Object.assign(out,PRO_TUNE_SNAP);
+ return out;
+}
 export const DELAY_DIVISIONS=Object.freeze([['Free (ms)',0],['1/16',.25],['1/8 triplet',1/3],['1/8',.5],['Dotted 1/8',.75],['1/4',1],['Dotted 1/4',1.5],['1/2',2]].map(Object.freeze));
 export const DELAY_DEFAULT_DIVISION=4;
 export function delayTempoMs(params,bpm=120){
@@ -262,13 +273,13 @@ export const INSERTS={
    ...(b.type==='peaking'?[P(b.key+'Q','Q',.3,12,.1,1.4,'')]:[])
   ]),make:makeBandEq('nodeEq')},
  trim:{title:'Trim',param:'Gain',min:-24,max:12,step:.5,init:0,unit:'dB',make:(ctx,v)=>{const n=ctx.createGain();n.gain.value=linear(v);return simpleEffect(ctx,n,p=>writeParam(ctx,n.gain,linear(p.value)))}},
- low:{title:'Low-pass',param:'Cutoff',min:100,max:18000,step:20,init:8200,unit:'Hz',make:(ctx,v)=>simpleFilter(ctx,'lowpass',v)},
+ low:{title:'Low-pass',param:'Cutoff',min:100,max:18000,step:20,init:18000,unit:'Hz',make:(ctx,v)=>simpleFilter(ctx,'lowpass',v)},
  high:{title:'High-pass',param:'Cutoff',min:20,max:4000,step:5,init:80,unit:'Hz',make:(ctx,v)=>simpleFilter(ctx,'highpass',v)},
- peq:{title:'Dub Pro EQ',param:'Mid gain',min:-15,max:15,step:.1,init:3,unit:'dB',
+ peq:{title:'Dub Pro EQ',param:'Mid gain',min:-15,max:15,step:.1,init:0,unit:'dB',
   params:[
-   P('low','Low shelf',-15,15,.1,2,'dB'),P('mid','Mid gain',-15,15,.1,3,'dB'),
+   P('low','Low shelf',-15,15,.1,0,'dB'),P('mid','Mid gain',-15,15,.1,0,'dB'),
    P('midFreq','Mid frequency',20,20000,1,1000,'Hz'),P('midQ','Mid Q',.3,12,.05,1,''),
-   P('high','High shelf',-15,15,.1,2,'dB'),
+   P('high','High shelf',-15,15,.1,0,'dB'),
    ...PRO_EQ_BANDS.filter(b=>b.key!=='mid').flatMap(b=>[
     P(b.hz,'Frequency',20,20000,1,b.freq,'Hz'),
     ...(b.q?[P(b.key,'Gain',-15,15,.1,0,'dB'),P(b.q,'Q',.3,12,.05,1,'')]:[])
