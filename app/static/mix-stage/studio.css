@@ -973,3 +973,46 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
  .top .glass-transport .transport-readout { min-inline-size: 0; padding-inline: 5px }
  .top .glass-transport #clock { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.15 }
 }
+/* Touch targets and navigation only. No transport/clock or track menu overrides. */
+@media (max-width: 760px), (max-width: 1024px) and (pointer: coarse) {
+ #mixerDialog .mixhead { position:sticky; inset-block-start:0; z-index:2 }
+ #mixerDialog :is(.mixhead button,.mixbar button,#mixChannels button,.mixslot select,.mixslot button,.mixslot input,.mixsettings select) { min-block-size:44px }
+ #mixerDialog #mixChannels button { touch-action:manipulation }
+ #pluginWindows .plugin-window-head button { min-inline-size:44px;min-block-size:44px;touch-action:manipulation }
+ #pluginWindows .plugin-window-tools button { min-block-size:44px;touch-action:manipulation }
+}
+@media (max-width:540px) {
+ #mixerDialog #mixChannels { scroll-snap-type:x proximity;overscroll-behavior-inline:contain }
+ #mixerDialog #mixChannels button { scroll-snap-align:start }
+}
+/* Keep saved projects and narrow command menus inside the editor viewport. */
+@media (max-width: 820px) {
+ #projectRecent li { min-inline-size: 0 }
+ #projectRecent li button { min-inline-size: 0; overflow-wrap: anywhere }
+ #projectRecent li time { flex: 0 0 auto; white-space: nowrap }
+ #projectAll { flex: 1 1 10rem; min-inline-size: 0 }
+ #projectAllOpen { flex: 0 0 auto }
+}
+@media (max-width: 540px) {
+ .command-bar { flex-wrap: wrap }
+ .command-menu { grid-auto-rows: max-content }
+ .command-menu > button { min-block-size: 40px }
+}
+/* Short touch displays: make levels available at the top of the same desk.
+   Lower rows still scroll to the original routing, sends, inserts and EQ. */
+@media (max-width: 540px) and (pointer: coarse), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse) {
+ #dubMixerConsole .muse-desk-scroll { touch-action:pan-x pan-y; overscroll-behavior:contain }
+ #dubMixerConsole .muse-console { padding-top:28px }
+ #dubMixerConsole .muse-console #consoleBank .console-strip {
+  grid-template-rows:40px 104px 59px 78px 104px 116px 132px;
+ }
+ #dubMixerConsole #consoleBank .console-label { grid-row:1 }
+ #dubMixerConsole #consoleBank .console-deck { grid-row:2; padding-top:2px }
+ #dubMixerConsole #consoleBank .console-switches { grid-row:3 }
+ #dubMixerConsole #consoleBank .console-patch { grid-row:4 }
+ #dubMixerConsole #consoleBank .console-hardware { grid-row:5 }
+ #dubMixerConsole #consoleBank .desk-sends { grid-row:6 }
+ #dubMixerConsole #consoleBank .desk-eq { grid-row:7 }
+ /* Vertical gain drags own fader only; the surrounding panel remains a swipe surface. */
+ #dubMixerConsole #consoleBank .track-fader-control { touch-action:none !important }
+}

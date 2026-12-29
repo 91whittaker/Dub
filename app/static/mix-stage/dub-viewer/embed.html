@@ -746,6 +746,24 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 
 <style id="dub-embedded-viewport-fit">
 /* This is the DAW's fullscreen embedded viewer, not the standalone page. */
+/* Only the Stage's themed embed receives these host finish tokens. The plots
+   retain their signal palettes and any contrast/calibration they depend on. */
+:root[data-mix-stage-pearl] {color-scheme:light}
+:root[data-mix-stage-pearl] :is(body,main,#audioViewer) {
+ background:var(--mix-stage-bed);color:var(--mix-stage-ink);border-color:var(--mix-stage-track-edge)
+}
+:root[data-mix-stage-pearl] #audioViewer :is(#dubSurfaceTop,.dv-region-legend,.dl-panel,.dv-level,.dv-scope-hit) {
+ background:var(--mix-stage-sub);color:var(--mix-stage-ink);border-color:var(--mix-stage-track-edge)
+}
+:root[data-mix-stage-pearl] #audioViewer :is(.dl-panel>header,.dl-scale,.dv-level-head,.dv-view-label,.dv-scope-events) {color:var(--mix-stage-muted)}
+:root[data-mix-stage-pearl] #audioViewer :is(#dubSurfaceActions,#dubScopeTools,.dv-region-tools,#dubDepthTools) :is(button,select) {
+ background:linear-gradient(var(--mix-stage-btn-top),var(--mix-stage-btn-bottom));
+ color:var(--mix-stage-ink);border-color:var(--mix-stage-btn-border)
+}
+:root[data-mix-stage-pearl] #audioViewer :is(#dubSurfaceActions,#dubScopeTools,.dv-region-tools,#dubDepthTools) button[aria-pressed=true] {
+ background:var(--mix-stage-accent-bg);color:var(--mix-stage-accent)
+}
+
 #audioViewer{min-height:100dvh;box-sizing:border-box}
 #audioViewer .dv-stage-meter,#audioViewer .dv-stage-meter:has(.dv-region-legend:not([hidden])){
  --dub-spectrum-height:var(--mix-view-plot-height,clamp(128px,calc(100dvh - 160px),1100px));
