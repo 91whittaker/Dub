@@ -7810,7 +7810,7 @@ function handleTimelineReorderKeys(e){
  return true;
 }
 function handleTrackMixArrow(e){
- const command=e.metaKey||e.getModifierState?.('Meta'),reset=command&&e.shiftKey&&!e.altKey;
+ const command=e.metaKey||e.getModifierState?.('Meta'),reset=command&&e.altKey&&!e.shiftKey;
  if(!viewerDock.hidden||e.ctrlKey||!(reset||(e.altKey&&!command&&!e.shiftKey))||e.defaultPrevented||
     e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
  const pan=deskArrowDirection(e.key)||(e.code==='ArrowLeft'||e.keyCode===37?-1:e.code==='ArrowRight'||e.keyCode===39?1:0);
