@@ -3365,7 +3365,7 @@ $('analyzeBtn').onclick=()=>{
 };
 const viewerDock=$('dubViewDock'),viewerFrame=$('dubMixView');
 let viewerEpoch=0,viewerLinked=false,viewerSyncKey="",viewerControlsOff=null;
-const viewerView=$('dubDockView'),viewerCyan=$('dubDockCyan'),viewerColor=$('dubDockColor');
+const viewerView=$('dubDockView'),viewerColor=$('dubDockColor');
 const isScopeView=mode=>mode==='scope'||mode==='scope-trace';
 const orbitPanel=$('dubOrbit'),stripPanel=$('dubChannelStrip'),stripSelect=$('viewerStripSelect');
 let stripOverride=null,stripKey='';
@@ -4854,9 +4854,7 @@ function syncViewerControls(state,intent=false){
  viewerView.value=viewMode;
  $('dubChannelPicker').hidden=viewMode!=='channel-strip';
  const colorWrap=$('dubDockColorWrap');colorWrap.hidden=dockLocalView(viewMode)||scope||viewMode==='listen';
- if(dockLocalView(viewMode)||!state){viewerCyan.hidden=true;return;}
- viewerCyan.hidden=!state.cyanVisible;
- viewerCyan.setAttribute('aria-pressed',String(state.cyan));
+ if(dockLocalView(viewMode)||!state)return;
  if(state.color&&!viewerSpectrumSelection)viewerColor.value=state.color;
 }
 function commitViewerFrame(api=viewerApi()){
@@ -4904,7 +4902,7 @@ viewerView.onchange=()=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1-palettefloor1-flatanchor1-visiblefloor1-rampbase1-flooralpha1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1-palettefloor1-flatanchor1-visiblefloor1-rampbase1-flooralpha1-cyan-toolbar1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -4934,7 +4932,6 @@ viewerColor.onchange=()=>{
  try{localStorage.setItem('dub-viewer-spectrum-color',viewerSpectrumSelection);}catch{}
  viewerApi()?.setColor(viewerSpectrumSelection);
 };
-viewerCyan.onclick=()=>viewerApi()?.toggleCyan();
 
 function viewerApi(){try{return viewerFrame.contentWindow?.dubMixViewer;}catch{return null;}}
 function linkDubViewer(){

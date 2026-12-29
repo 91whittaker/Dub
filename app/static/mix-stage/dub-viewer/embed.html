@@ -679,7 +679,6 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
       </select>
       <button id="dubWaterfallMode" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden><span id="dubWaterfallModeText">Waterfall + Wireframe</span> <span aria-hidden="true">↻</span></button>
       <button id="dubFullMono" class="dv-surface-shape" type="button" aria-expanded="false" aria-controls="dubFullMonoPanel">Full Detail</button>
-      <button id="dubFrontCyanToggle" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" title="Trace the newest measured spectrum on the front of 3D Surface." hidden>Cyan trace</button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
           <option value="blue">Blue</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option>
@@ -994,6 +993,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
     <div id="dubSurfaceActions" class="dv-files" hidden>
       <button id="dubSurfaceSplit" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="true">Switch to mono sum</button>
       <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip channels</button>
+      <button id="dubFrontCyanToggle" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" title="Trace the newest measured spectrum on the front of 3D Surface." hidden>Cyan Trace</button>
       <select id="dubPeakGuide" class="dv-view" aria-label="Peak guide" hidden><option value="0">Peak guide off</option><option value="1">Guide: strongest peak</option><option value="2">Guide: second peak</option><option value="3">Guide: third peak</option></select>
       <output id="dubPeakGuideReadout" hidden aria-live="off" style="font-size:.85rem;color:#c4efff"></output>
     </div>
