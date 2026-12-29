@@ -405,7 +405,27 @@ let micTap=null,micSource=null,micMute=null,micLoading=null,micPending=null,micM
 function makeMonoCheck(ctx){const input=ctx.createGain(),output=ctx.createGain(),split=ctx.createChannelSplitter(2),merge=ctx.createChannelMerger(2),g=[];
  input.connect(split);for(let i=0;i<4;i++){const n=ctx.createGain();n.gain.value=i===0||i===3?1:0;split.connect(n,i%2);n.connect(merge,0,i>>1);g.push(n)}
  merge.connect(output);return{input,output,set(on){g.forEach((n,i)=>n.gain.setTargetAtTime(on?.5:(i===0||i===3?1:0),ctx.currentTime,.01))}}}
-let audioSetup=null;
+let audioSetup=null, playbackHeart=null, stalledPlaybackContext=null;
+function resetPlaybackGraphIfStalled(){
+ const ctx=stalledPlaybackContext;stalledPlaybackContext=null;
+ // Keep microphone worklets and active takes on their original audio graph.
+ if(!ctx||audio!==ctx||recording||saving||recStarting||micLoading||micActive())return;
+ audio=master=monoNode=analyserL=analyserR=router=audioSetup=null;
+ nodes.clear();auxMeterBank.clear();trackHolds.clear();
+ void ctx.close().catch(()=>{});
+}
+function checkPlaybackClock(now=performance.now()){
+ if(!running||!audio||recording||saving||recStarting||document.hidden){playbackHeart=null;return false;}
+ const ctx=audio,t=ctx.currentTime;
+ if(!Number.isFinite(t))return false;
+ if(!playbackHeart||playbackHeart.ctx!==ctx||t!==playbackHeart.t){
+  playbackHeart={ctx,t,now};return false;
+ }
+ if(now-playbackHeart.now<1500)return false;
+ stalledPlaybackContext=ctx;playbackHeart=null;stop();
+ status('Audio stopped advancing. Tap Play to restart playback.');return true;
+}
+
 async function init(forMic=false){
  setAudioMode(forMic||micLoading||micActive()?'play-and-record':'playback');
  if(!audio){
@@ -492,7 +512,7 @@ function engine(t){
  const voices=[];for(const tr of tracks)for(const c of tr.clips){const voice=prepareVoice(tr,c,t);if(voice)voices.push(voice);}
  // Build the graph before taking the clock stamp; give the audio worker
  // two render blocks without a device-independent 35 ms start penalty.
- offset=t;const now=audio.currentTime,block=audio.renderQuantumSize||128,when=now+Math.max(.008,2*block/audio.sampleRate);origin=when-t;
+ playbackHeart=null;offset=t;const now=audio.currentTime,block=audio.renderQuantumSize||128,when=now+Math.max(.008,2*block/audio.sampleRate);origin=when-t;
  master.gain.cancelScheduledValues(now);master.gain.setValueAtTime(0,now);master.gain.setValueAtTime(1,when);
  for(const start of voices)start(when);
  playedAudioContexts.add(audio);running=true;tickMetro();buttons();paintTransport();}
@@ -1289,6 +1309,7 @@ function transportStop(){
 async function transportPlay(){
  if(running||recording||saving||recStarting)return;
  if(importing){status('Finish importing before playback starts.');return;}
+ resetPlaybackGraphIfStalled();
  const ticket=++playGeneration;
  $('previewAudio').pause();pauseViewer();
  const clips=arranged();
@@ -2625,7 +2646,11 @@ function micHelp(state){
  $('micHelpText').textContent=pending?'If no prompt appears in this preview, open the same link directly in Safari.':'In Safari, open Website Settings and set Microphone to Allow. Then tap R or Retry mic.';
  $('micRetry').hidden=pending;$('micCancel').textContent=pending?'Cancel':'Dismiss';
 }
-$('micCancel').onclick=()=>{if(micPending)micPending.cancel();else micHelp(null)};
+$('micCancel').onclick=()=>{
+ if(micPending)micPending.cancel();else micHelp(null);
+ // Dismissing a permission request must not leave a red, unusable arm.
+ if(!micActive()&&!recording){for(const t of tracks){t.arm=false;trackHolds.delete(t.id);}draw();}
+};
 $('micRetry').onclick=()=>{const t=tracks.find(t=>t.arm)||tracks.find(t=>t.id===active)||tracks[0];if(t)void armTrack(t,true)};
 function releaseMic(){
  for(const n of [micSource,micTap,worklet,micMute])try{n?.disconnect()}catch{}
@@ -2688,7 +2713,7 @@ function ensureMic(){
 async function armTrack(t,force=false){
  if(t.format==='midi'){status('MIDI tracks import notes. Choose an audio track to record the microphone.');return;}
  if(recording||saving||recStarting)return;
- const wanted=force||!t.arm||!micActive();for(const x of tracks){x.arm=wanted&&x===t;trackHolds.delete(x.id);}
+ const wanted=force||!t.arm;for(const x of tracks){x.arm=wanted&&x===t;trackHolds.delete(x.id);}
  choose(t);
  if(!wanted){micPending?.cancel();micHelp(null);releaseMic();status('Track disarmed · microphone off.');buttons();return;}
  await ensureMic();
@@ -3713,7 +3738,7 @@ if(new URLSearchParams(location.search).get('view')==='mixer-console'){
  viewerView.value='mixer-console';viewerView.onchange();$('dubViewBtn').click();
 }
 
-setInterval(()=>{tickLiveEdit();
+setInterval(()=>{if(checkPlaybackClock())return;tickLiveEdit();
  if(recording?.confirmed&&!saving&&!fitView&&position()+2*bar()>=recording.gridEnd){
   recording.gridEnd=Math.max(recording.gridEnd,position())+8*bar();draw();
  }
