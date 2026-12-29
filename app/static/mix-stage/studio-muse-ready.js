@@ -2463,23 +2463,30 @@ function askProjectName(then){
  $('projectName').focus();$('projectName').select();
 }
 const TAB_SAVED_PROJECT='dub-tab-saved-project',LAST_SAVED_PROJECT='dub-last-saved-project-v1';
-const NO_SAVED_PROJECT='none';
+const NO_SAVED_PROJECT='none',TAB_DRAFT_INTENT='dub-tab-draft-intent-v1';
+function rememberDraftIntent(id){
+ try{if(id)sessionStorage.setItem(TAB_DRAFT_INTENT,id);else sessionStorage.removeItem(TAB_DRAFT_INTENT);}catch{}
+}
 function rememberProjectTab(row){
- try{if(row?.id)sessionStorage.setItem(TAB_SAVED_PROJECT,row.id);else sessionStorage.removeItem(TAB_SAVED_PROJECT);}catch{}
+ try{sessionStorage.setItem(TAB_SAVED_PROJECT,row?.id||NO_SAVED_PROJECT);}catch{}
+ rememberDraftIntent(null);
  try{localStorage.setItem(LAST_SAVED_PROJECT,row?.id||NO_SAVED_PROJECT);}catch{}
 }
 async function recoveryCandidates(navigation,explicit=false){
- let tab=null,last=null,local=null;
- try{tab=sessionStorage.getItem(TAB_SAVED_PROJECT);local=sessionStorage.getItem('dub-local-draft-id');}catch{}
+ let tab=null,last=null,local=null,intent=null;
+ try{tab=sessionStorage.getItem(TAB_SAVED_PROJECT);local=sessionStorage.getItem('dub-local-draft-id');intent=sessionStorage.getItem(TAB_DRAFT_INTENT);}catch{}
  try{last=localStorage.getItem(LAST_SAVED_PROJECT);}catch{}
- if(!explicit&&last===NO_SAVED_PROJECT&&(navigation!=='reload'||!tab))return [];
- const preferred=(navigation==='reload'||explicit)?[tab,last]:[last];
+ const distinct=ids=>[...new Set(ids.filter(id=>id&&id!==NO_SAVED_PROJECT))].slice(0,8);
+ if(!explicit&&intent)return distinct([intent]);
+ if(!explicit&&tab===NO_SAVED_PROJECT)return [];
  const rows=await listLocalSessions().catch(()=>[]);
  const eligible=rows.filter(row=>row.id&&(row.draftHeader||row.queuedZip||!row.draft));
- // The remembered ID may be missing or unreadable. Keep it first, then
- // try this tab's checkpoint and the newest actual saves, without deleting anything.
- const ids=[...preferred,eligible.find(row=>row.id===local)?.id,...eligible.map(row=>row.id)];
- return [...new Set(ids.filter(id=>id&&id!==NO_SAVED_PROJECT))].slice(0,8);
+ const checkpoint=eligible.find(row=>row.id===local)?.id;
+ // Reload sticks to this tab's saved session or newer checkpoint. Global
+ // recovery is only a deliberate choice, or the path for a genuinely new tab.
+ if(!explicit&&tab)return distinct([checkpoint,tab]);
+ if(!explicit&&last===NO_SAVED_PROJECT)return [];
+ return distinct([...(explicit?[checkpoint,tab]:[]),last,...eligible.map(row=>row.id)]);
 }
 async function tryRecoverProjects(ids){
  showProjectHub('loading','Recovering Last Session','Checking sessions saved in this browser.');
@@ -2496,7 +2503,7 @@ async function tryRecoverProjects(ids){
   firstError||=result?.error??'';
  }
  $('projectHubTitle').textContent='Could not recover a session';
- projectMessage.textContent=ids.length?(firstError+' No readable fallback was found. Your saved copies were left untouched.').trim():'This browser has no recovery copy. Open a .dub file from Files if you have one.';
+ projectMessage.textContent=ids.length?(firstError+' No readable fallback was found. Your saved copies were left untouched. Use Open Session to choose another saved copy.').trim():'This browser has no recovery copy. Open a .dub file from Files if you have one.';
  $('projectOpenActions').hidden=false;
  return false;
 }
@@ -2520,9 +2527,10 @@ function scheduleLocalRecovery(ms=450){
  if(activePrecisionDismiss){precisionRecoveryPending=true;return;}
  clearTimeout(recoveryTimer);recoveryTimer=setTimeout(()=>{recoveryTimer=0;void saveLocalRecovery();},ms);
 }
-async function saveLocalRecovery(){
+async function saveLocalRecovery({duringOpen=false}={}){
  if(activePrecisionDismiss){precisionRecoveryPending=true;return;}
- if(projectLeaving||recoveryWrite||projectBusy||recording||recStarting||importing||saving||dragging||timelineTouchPair)return;
+ if(duringOpen&&recoveryWrite)await recoveryWrite.catch(()=>{});
+ if(projectLeaving||recoveryWrite||projectBusy&&!duringOpen||recording||recStarting||importing||saving||dragging||timelineTouchPair)return;
  const stamp=projectStamp();
  if(!stamp||stamp===projectSavedStamp||stamp===recoveryStamp||!currentProject&&!tracks.some(t=>t.clips.length)&&stamp===projectFreshStamp)return;
  const draftId=recoveryDraftId,epoch=recoveryEpoch;
@@ -2530,11 +2538,13 @@ async function saveLocalRecovery(){
  recoveryUi(null);
  try{
   const first=!recoveryStamp;
-  recoveryWrite=writeLocalDraft(draftId,'Unsaved Session',projectSetup(),snapshot,projectTiming(),sessionDetails(projectDetails,snapshot.length));
+  if(!currentProject?.id&&!recoveryStamp)rememberDraftIntent(draftId);
+  recoveryWrite=writeLocalDraft(draftId,currentProject?.name||'Unsaved Session',projectSetup(),snapshot,projectTiming(),sessionDetails(projectDetails,snapshot.length));
   const row=await recoveryWrite;
   if(epoch!==recoveryEpoch)return;
   recoveryStamp=stamp;rememberProjectTab(row);recoveryWarned=false;recoveryUi(null);
-  if(first&&!running&&!beatBusy&&!recoveryRepairNotice)status('Unsaved Session saved in this browser.');
+  if(first&&!duringOpen&&!running&&!beatBusy&&!recoveryRepairNotice)status((currentProject?.name||'Unsaved Session')+' saved in this browser.');
+  return true;
  }catch(e){
   if(epoch!==recoveryEpoch)return;
   recoveryUi('Autosave failed');
@@ -2568,7 +2578,7 @@ async function saveProject(name,id,then){
   if(projectHub.open)projectMessage.textContent=why;else status(why);
  }finally{projectBusy=false;}
 }
-async function installProject(data,row,preview=null,{keepRecoveryPointer=false}={}){
+async function installProject(data,row,preview=null,{keepRecoveryPointer=false,checkpoint=false}={}){
  resetHdPreview(preview);
  endSweep();stop();stopTouchCoast();analysisTicket++;clearTimeout(dubTimer);
  analysisWorker?.terminate();analysisWorker=null;pendingBeat=null;beatBusy=false;lastDub=null;
@@ -2591,9 +2601,13 @@ async function installProject(data,row,preview=null,{keepRecoveryPointer=false}=
  $('zoom').value=limit(timing.zoom,zoomStops[0],zoomStops.at(-1));fitView=timing.fitView;
  timelineOpenEnd=Math.min(86400,Math.max(offset,editCursor??0));
  offset=limit(offset,0,end());editCursor=editCursor===null?null:limit(editCursor,0,end());
- selectedDeskSend.clear();deskFadersFlipped.clear();currentProject=row??{id:null,name:data.name};projectSavedStamp=row&&!row.draft?projectStamp():null;resetRecoveryWorkspace(row);if(!keepRecoveryPointer)rememberProjectTab(row);
- draw();closeProjectHub();$('scroll').scrollLeft=$('scroll').scrollTop=0;
- status(data.name+' opened'+(row?' · saved in this browser.':' · Save to keep a browser copy.'));
+ selectedDeskSend.clear();deskFadersFlipped.clear();currentProject=row??{id:null,name:data.name};projectSavedStamp=row&&!row.draft?projectStamp():null;resetRecoveryWorkspace(row);
+ if(checkpoint)rememberDraftIntent(recoveryDraftId);
+ else if(!keepRecoveryPointer)rememberProjectTab(row);
+ draw();$('scroll').scrollLeft=$('scroll').scrollTop=0;
+ const saved=checkpoint?(projectMessage.textContent='Saving a recovery copy in this browser…',await saveLocalRecovery({duringOpen:true})):false;
+ closeProjectHub();
+ status(data.name+' opened'+(row||saved?' · saved in this browser.':' · Draft not saved; use File → Save.'));
  if(arranged().length)prewarmPlayback();
  if(row)void markRecent(row).catch(()=>{});
  if(stemGridInput().tracks.length>=2){trackoutAnalysisPending=true;setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},1100);}
@@ -2627,7 +2641,7 @@ async function loadProject(input){
   const preview=await Promise.race([cached,new Promise(resolve=>setTimeout(()=>resolve(null),140))]);
   // A repaired draft opens as a new local copy rather than writing back
   // into the incomplete row. Its original parts remain available to recover.
-  await installProject(parsed,parsed.recovery?null:row,preview,{keepRecoveryPointer:!!parsed.recovery});
+  await installProject(parsed,parsed.recovery?null:row,preview,{keepRecoveryPointer:!!parsed.recovery,checkpoint:!!input.file});
   if(parsed.recovery){
    const {skipped,adjusted,decoderChanges}=parsed.recovery;
    const warnings=[];
@@ -5255,6 +5269,7 @@ async function importFiles(list,targetId,dropAt=null){
    }catch(e){const reason=e?.name==='EncodingError'?'unsupported or damaged audio; try a PCM WAV':(e?.message||'could not decode audio');fail.push(name+' ('+reason+')');}
   }
   if(count){undoStack=[];redoStack=[];if(router)router.rebuild(routingData());}if(count&&running)engine(position());draw();
+  if(count&&!currentProject?.id&&!recoveryStamp)rememberDraftIntent(recoveryDraftId);
   if(count)await finishImportWaves();
   if(count){const sc=$('scroll');sc.scrollLeft=0;const row=document.getElementById('track-'+active);if(row){const top=sc.getBoundingClientRect(),box=row.getBoundingClientRect();if(box.bottom>top.bottom||box.top<top.top+28)sc.scrollTop+=box.top-top.top-32;}}
   status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(notesOnly?' · '+notesOnly+' MIDI '+(notesOnly===1?'clip':'clips')+' kept as notes only (audio preview unavailable)':'')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.length+' not imported: '+fail[0].slice(0,140):''));
