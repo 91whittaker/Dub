@@ -3674,6 +3674,7 @@ function renderMixerConsole(){
   const counts={};
   for(const t of channels){
    const isTrack=t.kind==='track',isMaster=t.id==='main',strip=E('section','console-strip');
+   strip.tabIndex=-1;strip.setAttribute('aria-label',t.name+' channel strip');
    strip.dataset.channel=String(t.id);strip.toggleAttribute('data-group-selected',stripIsSelected(strip.dataset.channel));strip.dataset.bankKind=isMaster?'master':t.kind;
    const stripColor=/^#[0-9a-f]{6}$/i.test(t.color??'')?t.color:isMaster?'#cb641a':'#148974';
    strip.style.setProperty('--console-accent',stripColor);
@@ -6589,6 +6590,48 @@ function handleClipboardShortcuts(e){
  }
  return true;
 }
+const deskArrowDirection=key=>key==='ArrowLeft'||key==='Left'||key==='UIKeyInputLeftArrow'?-1:key==='ArrowRight'||key==='Right'||key==='UIKeyInputRightArrow'?1:0;
+let deskArrowHold=null;
+function stopDeskArrow(){
+ if(deskArrowHold)clearTimeout(deskArrowHold.timer);
+ deskArrowHold=null;
+}
+function deskArrowAvailable(){
+ return !viewerDock.hidden&&viewMode==='mixer-console'&&!consolePanel.hidden&&!activeCommand&&!fly&&!document.hidden&&!document.querySelector('dialog[open]');
+}
+function stepDeskArrow(direction){
+ const strips=[...consoleBank.querySelectorAll('.console-strip[data-channel]')];
+ if(!strips.length)return;
+ const index=strips.findIndex(strip=>strip.dataset.channel===String(stripOverride?.id??active));
+ const next=strips[index<0?(direction>0?0:strips.length-1):(index+direction+strips.length)%strips.length];
+ const {t}=consoleControls.get(next.dataset.channel)??[...consoleControls.values()].find(c=>String(c.t.id)===next.dataset.channel)??{};
+ if(!t)return;
+ chooseRoutingStrip(t);
+ next.focus({preventScroll:true});
+ const inset=deskScroll.getBoundingClientRect(),rect=next.getBoundingClientRect();
+ if(rect.left<inset.left)deskScroll.scrollLeft+=rect.left-inset.left;
+ else if(rect.right>inset.right)deskScroll.scrollLeft+=rect.right-inset.right;
+}
+function handleDeskArrow(e){
+ const direction=deskArrowDirection(e.key),target=e.composedPath?.()[0]??e.target;
+ if(!direction||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!deskArrowAvailable()||
+    target?.closest?.('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role=slider],[role=combobox],.plugin-window,[data-desk-color-popover]'))return false;
+ e.preventDefault();e.stopPropagation();
+ if(e.repeat)return true;
+ stopDeskArrow();stepDeskArrow(direction);
+ const hold={direction,timer:0};deskArrowHold=hold;
+ const repeat=()=>{
+  if(deskArrowHold!==hold||!deskArrowAvailable()){if(deskArrowHold===hold)stopDeskArrow();return;}
+  stepDeskArrow(direction);hold.timer=setTimeout(repeat,125);
+ };
+ hold.timer=setTimeout(repeat,275);
+ return true;
+}
+window.addEventListener('keyup',e=>{if(deskArrowHold?.direction===deskArrowDirection(e.key))stopDeskArrow();},true);
+window.addEventListener('blur',stopDeskArrow);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDeskArrow();});
+document.addEventListener('pointerdown',stopDeskArrow,true);
+
 function handleDeskFlipShortcut(e){
  if(viewerDock.hidden||viewMode!=='mixer-console'||consolePanel.hidden||
     (e.code!=='KeyF'&&e.key?.toLowerCase()!=='f')||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||
@@ -6702,7 +6745,7 @@ function viewerTransportKeys(e){
 // Transport takes priority over every non-modal workspace control. Register
 // once on Window so focus changes and individual view handlers cannot steal it.
 window.addEventListener('keydown',e=>{
- if(handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e))return;
+ if(handleTransportKeys(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleDeskArrow(e))return;
  if(!viewerDock.hidden&&viewMode==='mixer-console')handleMixShortcuts(e);
 },true);
 
