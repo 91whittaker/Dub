@@ -227,6 +227,20 @@ async function inflateSessionEntry(part,size){
  if(bytes!==size)throw Error('Compressed session entry is incomplete.');
  return new Blob(chunks);
 }
+// A portable session can arrive with a generic MIME type from Files or a cloud
+// provider. Check both the filename and the format header, not the MIME type.
+export async function checkDubSessionFile(file){
+ if(!/\.dub$/i.test(file?.name??''))throw Error('Open Session takes .dub files only. Use Import Audio for WAVs and other audio files.');
+ if(!file.size)throw Error('This .dub file is empty. If it is in a cloud drive, download it to this device and try again.');
+ if(file.size<HEAD)throw Error('This file is not a complete Dub session.');
+ let head;
+ try{head=await file.slice(0,HEAD).arrayBuffer();}
+ catch{throw Error('Could not read this .dub file. Download it from your drive and try again.');}
+ const bytes=new Uint8Array(head),magic=encoder.encode(MAGIC);
+ if(head.byteLength!==HEAD||magic.some((v,i)=>bytes[i]!==v))throw Error('This file is not a Dub session. Renaming an audio file to .dub does not convert it.');
+ const size=new DataView(head).getUint32(8,true);
+ if(!size||size>META_LIMIT||HEAD+size>file.size)throw Error('This file is not a complete Dub session.');
+}
 async function sessionMetadata(file){
  const fail=()=>{throw Error('That file is not a valid Dub session.');};
  if(file.size<HEAD)fail();

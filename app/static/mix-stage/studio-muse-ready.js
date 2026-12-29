@@ -18,7 +18,7 @@ import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession} from './audio-export-build352.js?v=dry-defaults2';
-import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=clip-fades';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
@@ -2413,7 +2413,20 @@ function newBlankProject(){
 $('projectNew').onclick=newBlankProject;
 $('projectAllOpen').onclick=()=>{if($('projectAll').value)requestProjectOpen({id:$('projectAll').value});};
 $('projectImportBtn').onclick=()=>$('projectImportFile').click();
-$('projectImportFile').onchange=e=>{const file=e.target.files?.[0];e.target.value='';if(file)requestProjectOpen({file});};
+let sessionFilePick=0;
+$('projectImportFile').onchange=async e=>{
+ const file=e.target.files?.[0],pick=++sessionFilePick;
+ e.target.value='';
+ if(!file)return;
+ try{
+  await checkDubSessionFile(file);
+  if(pick===sessionFilePick&&projectHub.open)requestProjectOpen({file});
+ }catch(error){
+  if(pick!==sessionFilePick)return;
+  if(projectHub.open)projectMessage.textContent=error.message;
+  else status(error.message);
+ }
+};
 $('projectHubClose').onclick=()=>{if(!projectBusy)closeProjectHub();};
 $('projectOpenBack').onclick=()=>{if(!projectBusy)void openProjectHub();};
 projectHub.addEventListener('cancel',e=>{if(projectMode==='start'||projectBusy)e.preventDefault();});
