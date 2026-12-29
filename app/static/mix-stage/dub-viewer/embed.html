@@ -672,7 +672,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas">
         <optgroup label="Spectrum">
           <option value="listen">Listening Mode</option>
-          <option value="depth" selected>3D Waterfall / Wireframe</option><option value="2d">2D Spectrogram</option><option value="sideways">3D Spectrogram</option>
+          <option value="depth" selected>3D Waterfall / Wireframe</option><option value="2d">2D Spectrogram</option><option value="sideways" hidden>3D Spectrogram</option>
           <option value="depth-surface">3D surface</option>
           <option value="scope">Oscilloscope Waterfall</option><option value="scope-trace">Oscilloscope Waveform</option>
         </optgroup>
@@ -8925,6 +8925,16 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       palette3D.value=value;palette3D.dispatchEvent(new Event('change'));reportStageControls();
     },
     toggleCyan(){if(!frontCyanToggle.hidden)frontCyanToggle.click();},
+    pivotCamera(direction,repeat=false){
+      if(![1,-1].includes(direction)||listenMode||scopeTraceOnly||!canOrbitDepth()||!canvas.clientHeight)return false;
+      engageDepth();
+      depthKeys.press({key:direction===1?'CommandArrowRight':'CommandArrowLeft',repeat},0,0,direction*5/360);
+      return true;
+    },
+    releaseCameraPivot(direction){
+      if(direction>=0)depthKeys.release('CommandArrowRight');
+      if(direction<=0)depthKeys.release('CommandArrowLeft');
+    },
     setView(mode){
       if(mode==='2d'){selectView('2d');queueHostedFit();return;}
       if(!['depth','depth-surface','sideways','scope','scope-trace','listen'].includes(mode))throw RangeError('Unknown Dub view');

@@ -4899,6 +4899,7 @@ function syncViewerWorkspace(){
  }
 }
 viewerView.onchange=()=>{
+ if(arrowScrub?.viewer)finishArrowScrub(false);
  stopBandAuditionIn(viewerDock);viewMode=viewerView.value;
  try{localStorage.setItem('dub-viewer-mode',viewMode);}catch{}
  syncViewerWorkspace();
@@ -4909,7 +4910,7 @@ viewerView.onchange=()=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1-palettefloor1-flatanchor1-visiblefloor1-rampbase1-flooralpha1-cyan-toolbar1-scope-palette1-hd-3d-tap1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1-palettefloor1-flatanchor1-visiblefloor1-rampbase1-flooralpha1-cyan-toolbar1-scope-palette1-hd-3d-tap1-camera-pivot1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -4946,7 +4947,7 @@ function linkDubViewer(){
  if(!viewerLinked){
   viewerApi().attach({tap:master,clock:()=>{
    const sweepOnly=sweepVoice&&!running;
-   return {seconds:sweepOnly?Math.max(0,audio.currentTime-sweepVoice.startedAt):audiblePosition(),duration:sessionTail(),running:!!(running||sweepVoice)&&audio.state==='running',epoch:sweepOnly?viewerEpoch+':sweep':viewerEpoch};
+   return {seconds:sweepOnly?Math.max(0,audio.currentTime-sweepVoice.startedAt):(arrowScrub?.viewer?arrowScrub.position:undefined)??audiblePosition(),duration:sessionTail(),running:!!(running||sweepVoice)&&audio.state==='running',epoch:sweepOnly?viewerEpoch+':sweep':viewerEpoch};
   }});viewerLinked=true;
  }
  const key=[viewerEpoch,running,!!sweepVoice,sessionTail(),audio.state,running?0:position()].join("|");
@@ -4954,6 +4955,7 @@ function linkDubViewer(){
 }
 function pauseViewer(){} // a passive visualizer, never an independent transport
 function hideViewer(){
+ if(arrowScrub?.viewer)finishArrowScrub(false);
  selectDeskCable(null);
  stopBandAuditionIn(viewerDock);stripKey='';$('viewerStripEffects').replaceChildren();
  viewerFrame.hidden=true;viewerApi()?.detach();viewerLinked=false;viewerSyncKey='';viewerDock.hidden=true;syncViewerWorkspace();orbit.hide();$('dubViewBtn').setAttribute('aria-expanded','false');
@@ -4981,6 +4983,9 @@ function readyViewerFrame(){
  try{
  lockWorkspaceGestures(doc);
  doc.defaultView?.addEventListener('keydown',viewerTransportKeys,true);
+ doc.defaultView?.addEventListener('keyup',releaseViewerHorizontalKeys,true);
+ doc.defaultView?.addEventListener('blur',()=>{viewerApi()?.releaseCameraPivot?.(0);if(arrowScrub?.viewer)finishArrowScrub(false);});
+ doc.addEventListener('pointerdown',()=>{if(arrowScrub?.viewer)finishArrowScrub(false);},true);
  doc.defaultView?.addEventListener('keydown',closeViewerFromEscape);
  }catch{}
  viewerLinked=false;viewerSyncKey='';
@@ -8053,13 +8058,14 @@ function finishArrowScrub(commit){
  if(running&&atEnd)stop();
  loc(time);timelineEnded=atEnd;revealScrubTime(time);paintTransport();
 }
-function startArrowScrub(e){
- if(e.repeat||arrowScrub?.key===e.key)return;
+function startArrowScrub(e,viewer=false){
+ const direction=deskArrowDirection(e.key)||deskArrowDirection(e.code);
+ if(!direction||e.repeat||arrowScrub?.direction===direction)return;
  if(arrowScrub)finishArrowScrub(false);
- const hold={key:e.key,direction:e.key==='ArrowRight'?1:-1,timer:0,frame:0};
+ const hold={key:e.key,direction,viewer,timer:0,frame:0};
  arrowScrub=hold;
  hold.timer=setTimeout(()=>{
-  if(arrowScrub!==hold||!editOK()||!viewerDock.hidden){if(arrowScrub===hold)finishArrowScrub(false);return;}
+  if(arrowScrub!==hold||!editOK()||(viewer?(viewerDock.hidden||!running||dockLocalView(viewMode)):!viewerDock.hidden)){if(arrowScrub===hold)finishArrowScrub(false);return;}
   const cap=sessionTail()||end(),start=limit(!running&&timelineEnded?cap:audiblePosition(),0,cap),began=performance.now();
   if(running&&!recording&&audio?.state==='running'&&sessionTail()>0){
    hold.start=start;hold.grains=new Set();hold.lastGrain=-Infinity;
@@ -8075,15 +8081,41 @@ function startArrowScrub(e){
   tick(began);
  },ARROW_SCRUB_HOLD);
 }
-document.addEventListener('keyup',e=>{
- if(arrowScrub?.key!==e.key)return;
- e.preventDefault();e.stopPropagation();finishArrowScrub(true);
-},true);
-window.addEventListener('blur',()=>finishArrowScrub(false));
+function releaseArrowScrub(e){
+ const direction=deskArrowDirection(e.key)||deskArrowDirection(e.code);
+ if(arrowScrub?.direction!==direction)return;
+ e.preventDefault();e.stopImmediatePropagation();finishArrowScrub(true);
+}
+function releaseViewerHorizontalKeys(e){
+ const direction=deskArrowDirection(e.key)||deskArrowDirection(e.code);
+ if(direction||e.key==='Meta'||e.key==='OS')viewerApi()?.releaseCameraPivot?.(direction);
+ releaseArrowScrub(e);
+}
+document.addEventListener('keyup',releaseViewerHorizontalKeys,true);
+window.addEventListener('blur',()=>{viewerApi()?.releaseCameraPivot?.(0);finishArrowScrub(false);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)finishArrowScrub(false);});
 document.addEventListener('pointerdown',()=>finishArrowScrub(false),true);
+function handleViewerScrubKey(e){
+ if(viewerDock.hidden||viewerFrame.hidden||dockLocalView(viewMode)||!running||!editOK()||!sessionTail()||
+    e.defaultPrevented||e.isComposing||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||activeCommand||fly||document.querySelector('dialog[open]'))return false;
+ if(!(deskArrowDirection(e.key)||deskArrowDirection(e.code)))return false;
+ const target=e.composedPath?.()[0]??e.target;
+ if(target?.closest?.(protectedTransportInput+', input, [role=slider], .plugin-window, #dubViewerCanvas.dv-region-on, #dubScopeHitDetail, [aria-haspopup="menu"][aria-expanded="true"]')||
+    target?.ownerDocument?.querySelector('dialog[open]'))return false;
+ e.preventDefault();e.stopImmediatePropagation();startArrowScrub(e,true);return true;
+}
+function handleViewerPivotKey(e){
+ if(viewerDock.hidden||viewerFrame.hidden||dockLocalView(viewMode)||e.defaultPrevented||e.isComposing||!e.metaKey||
+    e.shiftKey||e.altKey||e.ctrlKey||activeCommand||fly||document.querySelector('dialog[open]'))return false;
+ const target=e.composedPath?.()[0]??e.target;
+ if(target?.closest?.(protectedTransportInput+', input, [role=slider], .plugin-window, #dubViewerCanvas.dv-region-on, #dubScopeHitDetail')||
+    target?.ownerDocument?.querySelector('dialog[open]'))return false;
+ const direction=deskArrowDirection(e.key)||deskArrowDirection(e.code);
+ if(!direction||!viewerApi()?.pivotCamera?.(direction,e.repeat))return false;
+ e.preventDefault();e.stopImmediatePropagation();return true;
+}
 function viewerTransportKeys(e){
- if(typingInShortcutField(e))return;
+ if(typingInShortcutField(e)||handleViewerPivotKey(e)||handleViewerScrubKey(e))return;
  if(!viewerDock.hidden&&!viewerFrame.hidden&&!handleTransportKeys(e)&&!handleImportShortcut(e)&&!handleProjectSaveShortcut(e)&&!handleClipboardShortcuts(e)&&!handleDeskFlipShortcut(e))handleMixShortcuts(e);
 }
 // Transport takes priority over every non-modal workspace control. Register
@@ -8091,7 +8123,7 @@ function viewerTransportKeys(e){
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&stripReorder){e.preventDefault();e.stopPropagation();clearStripReorder();return;}
  if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&typingInShortcutField(e))return;
- if(handleDeskSendDeleteKey(e)||handleDeskCableKey(e)||handleTransportKeys(e)||handleAddTrackShortcut(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTimelineReorderKeys(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
+ if(handleViewerPivotKey(e)||handleViewerScrubKey(e)||handleDeskSendDeleteKey(e)||handleDeskCableKey(e)||handleTransportKeys(e)||handleAddTrackShortcut(e)||handleImportShortcut(e)||handleProjectSaveShortcut(e)||handleClipboardShortcuts(e)||handleDeskFlipShortcut(e)||handleStripCarousel(e)||handleDeskArrow(e)||handleTimelineReorderKeys(e)||handleTrackMixArrow(e)||handleClipEdgeShortcut(e))return;
  if(!viewerDock.hidden&&viewMode==='mixer-console')handleMixShortcuts(e);
 },true);
 
