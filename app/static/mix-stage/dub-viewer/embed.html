@@ -8084,7 +8084,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     loudnessDetails.hidden=useWireframe;
     useSurface=mode==='depth-surface';
     arrangeSurfaceControls();
-    monoButton.hidden=useSurface||flatMode;
+    monoButton.hidden=useSurface||flatMode||(window.parent!==window&&mode==='depth');
     if(monoButton.hidden&&!monoPanel.hidden)toggleFullMono(false);
     useColorSurface=useSurface&&surfaceFlatMode;
     updateSplitControls();syncCloudBackdrop();
