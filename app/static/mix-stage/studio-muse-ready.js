@@ -1263,14 +1263,14 @@ async function init(forMic=false){
   // Keep the gesture-driven resume ahead of any asynchronous worklet load.
   void ctx.resume().catch(()=>{});
   audioSetup=(async()=>{
-   try{await prepareStockDynamics(ctx);await prepareStockDynamics(ctx,routingData());}catch(err){
-    if(routingData().some(t=>t.fx.some(f=>f.on&&['gate','limiter','dubpitch','proDeEsser','dubcomp','comp'].includes(f.type))))throw err;
-   }
+   // Load only processors already in this session. Include installed bypassed
+   // inserts so their immediate bypass shortcuts still work mid-playback.
+   const installed=routingData().map(t=>({fx:t.fx.filter(s=>s.type).map(s=>({on:true,type:s.type}))}));
+   try{await prepareStockDynamics(ctx,installed);}
+   catch{await prepareStockDynamics(ctx,routingData());}
    if(audio!==ctx)throw Error('Session changed before audio started.');
    master=ctx.createGain();monoNode=makeMonoCheck(ctx);master.connect(monoNode.input);compareMonitor=ctx.createGain();monoNode.output.connect(compareMonitor);compareMonitor.connect(ctx.destination);
    router=createRouter(ctx,master,bpm,sig);router.rebuild(routingData());if(auxes.some(a=>a.solo))router.setAuxMonitorExclusions(routingData(),auxMonitorExcluded);
-   // Optional for playback: if the capture worklet is unavailable Play still works.
-   try{await preparePrintModule(ctx);}catch{}
    const s=ctx.createChannelSplitter(2);monoNode.output.connect(s);analyserL=ctx.createAnalyser();analyserR=ctx.createAnalyser();analyserL.fftSize=analyserR.fftSize=8192;s.connect(analyserL,0);s.connect(analyserR,1);
   })().catch(err=>{if(audio===ctx){audio=null;router=null;audioSetup=null;}void ctx.close().catch(()=>{});throw err;});
  }
@@ -1411,6 +1411,7 @@ function maintainLoopPlayback(){
   offset=loop.start;metronome.clear();
  }
 }
+const playableQuickInputs=()=>tracks.some(t=>t.arm&&t.format!=='midi'&&(micActive()||printInput(t).kind==='route'));
 const playedAudioContexts=new WeakSet();
 function engine(t,onSchedule=null){
  endQuickPass();
@@ -1424,7 +1425,7 @@ function engine(t,onSchedule=null){
  offset=t;const now=audio.currentTime,block=audio.renderQuantumSize||128,rate=audio.sampleRate;
  // A fractional live start smears an impulse the offline mix renders on one sample.
  // Round the scheduling lead-in up; keep the session position and relative clip timing.
- const readyForPunch=!looping&&!recording&&!recStarting&&quickPrintReady.has(audio)&&tracks.some(t=>t.arm&&t.format!=='midi'&&(micActive()||printInput(t).kind==='route'));
+ const readyForPunch=!looping&&!recording&&!recStarting&&quickPrintReady.has(audio)&&playableQuickInputs();
  const when=Math.ceil((now+Math.max(onSchedule||readyForPunch ? .08 : .008,2*block/rate))*rate-1e-7)/rate;origin=when-t;
  quickPassBlocked='';
  if(readyForPunch)startQuickPass(when,origin);
@@ -2919,7 +2920,15 @@ async function transportPlay(){
  const clips=arranged().filter(c=>!c.buffer.midiNotesOnly);
  try{
   const micReady=!!worklet&&micActive()&&hasMicArm();
-  await init(micReady);
+  const ctx=await init(micReady);
+  if(ticket!==playGeneration||running||recording||saving||recStarting)return;
+  // Only a playback pass with an armed input needs the Quick Punch spool.
+  // If it is unavailable, keep the existing fallback to ordinary playback.
+  if(playableQuickInputs()&&!(loopEnabled&&validLoop())&&!quickPrintReady.has(ctx)){
+   let timer;
+   try {await Promise.race([preparePrintModule(ctx),new Promise(resolve=>{timer=setTimeout(resolve,3000);})]);}
+   catch {} finally {clearTimeout(timer);}
+  }
   if(ticket!==playGeneration||running||recording||saving||recStarting)return;
   if(!clips.length){engine(offset);status('Now playing');return;}
   const tail=Math.max(...clips.map(c=>c.at+clipTime(c)));
