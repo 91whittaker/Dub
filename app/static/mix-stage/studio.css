@@ -941,3 +941,13 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 #dub-room-dialog form{display:grid;gap:8px}
 #dub-room-dialog form label{display:grid;gap:4px}
 .room-join-toast{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 28px);z-index:3000;padding:9px 13px;border-radius:8px;color:var(--ink);background:var(--strip-bottom);border:1px solid var(--accent-border);box-shadow:0 3px 12px #0003;pointer-events:none}
+
+#shortcutHelp{width:min(680px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto}
+#shortcutHelp .mixhead{position:sticky;top:0;z-index:1}
+.shortcut-help-body{display:grid;gap:14px}
+.shortcut-help-body h3{margin:0 0 5px;font-size:14px}
+.shortcut-help-body dl{display:grid;margin:0}
+.shortcut-help-body dl>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;padding:6px 0;border-top:1px solid var(--border)}
+.shortcut-help-body dt,.shortcut-help-body dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.shortcut-help-body kbd{font:650 12px ui-monospace,monospace;color:var(--ink)}
+@media(max-width:460px){.command-bar{flex-wrap:wrap}}

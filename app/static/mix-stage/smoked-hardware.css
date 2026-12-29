@@ -9,7 +9,7 @@
  --smoke-button-bevel:inset 0 1px #d9e0e747,inset 0 -2px 3px #10151d88,0 2px 4px #0007;
 }
 :root:not([data-finish=pearl]) :is(.command-bar,.glass-transport,#editRail,#dubViewDock,#consoleBank,#tracks)
- :is(button:not([aria-pressed=true],[aria-selected=true],[role=slider],.on,.active,.bright,.desk-jack,.desk-color-hit,.fx-led,.dub-launch,.session-marker,.record[aria-pressed=true]),select):not(.console-deck *,#viewerStripEffects *,#pluginWindows *,#fxRack *,.menu-root *),
+ :is(button:not([aria-pressed=true],[aria-selected=true],[role=slider],.on,.active,.bright,.desk-jack,.desk-color-hit,.fx-led,.dub-launch,.session-marker,.record[aria-pressed=true],.inlineSlot.bypassed:not(:disabled),[data-loaded="true"][data-bypassed="true"]:not(:disabled)),select):not(.console-deck *,#viewerStripEffects *,#pluginWindows *,#fxRack *,.menu-root *),
 :root:not([data-mix-finish=pearl]) .dub-viewer
  :is(button:not([aria-pressed=true],[aria-selected=true],[role=slider],.on,.active,.dv-soloed),select){
  background:var(--smoke-button-face);

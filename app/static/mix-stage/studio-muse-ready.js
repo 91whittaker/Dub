@@ -1,4 +1,4 @@
-import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simple1';
+import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simple1-menu1';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
@@ -23,7 +23,7 @@ import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSession
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
-import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,importMiB,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
+import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
 import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dry-defaults2';
 import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dry-defaults2';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=listen-hd';
@@ -4966,27 +4966,6 @@ async function decodeFile(f,{stem=false,prepared=null}={}){
   return buffer;
  }finally{clearTimeout(timer)}
 }
-let latestImportReport=null;
-function paintImportReport(){
- const report=latestImportReport;
- if(!report)return;
- const {plan,count,failed,ignored,done}=report;
- const checked=plan.rows.filter(row=>row.estimated!=null).length;
- $('importReportSummary').textContent=
-  (done?count+' imported'+(failed.length?' · '+failed.length+' not imported':'')+(ignored?' · '+ignored+' non-audio entries skipped':''):'Import in progress')+
-  '. Before decoding: '+importMiB(plan.retained)+' already in this session, '+importMiB(plan.known)+' estimated from '+checked+' checked '+(checked===1?'file':'files')+
-  '. '+plan.fit+' fit based on the estimate'+(plan.deferred?' · '+plan.deferred+' checked one at a time (archive, cloud, or MIDI)':'')+'.';
- const rows=$('importReportRows');
- rows.replaceChildren();
- for(const row of report.rows){
-  const li=E('li');
-  li.textContent=row.name+' · '+(row.result??(row.state==='fits'?importMiB(row.estimated)+' estimated':row.state==='deferred'?'Checked one at a time':'Preflight · '+row.reason));
-  rows.append(li);
- }
- for(const error of report.archiveErrors){const li=E('li');li.textContent=error;rows.append(li);}
- $('importReportHelp').hidden=!(failed.length||plan.blocked);
-}
-$('importReportBtn').onclick=()=>{closeCommands();paintImportReport();if(!$('importReport').open)$('importReport').showModal();};
 async function importFiles(list,targetId,dropAt=null){
  if(!list.length||recording||saving||importing)return;
  const start=targetId===null?null:tracks.find(t=>t.id===(targetId??active));const fail=[];let count=0,stems=0,ignored=0,shown='',initialInstrumental=null;
@@ -5018,11 +4997,9 @@ async function importFiles(list,targetId,dropAt=null){
    }catch(e){item.error=e?.message||'could not check decoded size';}
   }
   const plan=planImportQueue(queue,retainedImportBytes());
-  const report=latestImportReport={plan,rows:plan.rows.map(row=>({...row})),count:0,ignored,failed:fail,archiveErrors:fail.slice(),done:false};
   status('Import plan · '+plan.fit+' fit'+(plan.deferred?' · '+plan.deferred+' checked as they open':'')+(plan.blocked?' · '+plan.blocked+' flagged':''));
-  if($('importReport').open)paintImportReport();
   for(const [index,item] of queue.entries()){
-   const stem=item.stem,name=item.name,row=report.rows[index];
+   const stem=item.stem,name=item.name;
    status('Importing '+name+' ('+(index+1)+'/'+queue.length+')…');
    try{
     if(item.error)throw Error(item.error);
@@ -5054,14 +5031,12 @@ async function importFiles(list,targetId,dropAt=null){
     // Appending another take must not re-anchor all existing tracks.
     // A deliberate Analyze Beat can still use the newly selected clip.
     if(!midi){if(isFirstInstrumental)initialInstrumental=c;if(t===instrumental)incomingInstrumental=c;if(!stem)queueCopy(c,f);}
-    row.result='Imported'+(midi?' as MIDI':(' · '+importMiB(bufferBytes(buffer))+' decoded'));report.count=count;
-   }catch(e){const reason=e?.name==='EncodingError'?'unsupported or damaged audio; try a PCM WAV':(e?.message||'could not decode audio');row.result='Not imported · '+reason;fail.push(name+' ('+reason+')');}
+   }catch(e){const reason=e?.name==='EncodingError'?'unsupported or damaged audio; try a PCM WAV':(e?.message||'could not decode audio');fail.push(name+' ('+reason+')');}
   }
-  report.done=true;if($('importReport').open)paintImportReport();
   if(count){undoStack=[];redoStack=[];if(router)router.rebuild(routingData());}if(count&&running)engine(position());draw();
   if(count)await finishImportWaves();
   if(count){const sc=$('scroll');sc.scrollLeft=0;const row=document.getElementById('track-'+active);if(row){const top=sc.getBoundingClientRect(),box=row.getBoundingClientRect();if(box.bottom>top.bottom||box.top<top.top+28)sc.scrollTop+=box.top-top.top-32;}}
-  status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(notesOnly?' · '+notesOnly+' MIDI '+(notesOnly===1?'clip':'clips')+' kept as notes only (audio preview unavailable)':'')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.length+' not imported · see File → Import report':''));
+  status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(notesOnly?' · '+notesOnly+' MIDI '+(notesOnly===1?'clip':'clips')+' kept as notes only (audio preview unavailable)':'')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.length+' not imported: '+fail[0].slice(0,140):''));
  }finally{
   importing=false;$('importBtn').textContent='Import';buttons();renderStatus();queueMasterOverview();queueStemGridAudit();queueAutomaticSongKey();if(count)void saveLocalRecovery();
   if(incomingInstrumental||initialInstrumental)analyzeNewInstrumentalClip(incomingInstrumental??initialInstrumental);
@@ -6672,6 +6647,8 @@ for(const trigger of document.querySelectorAll('.command-bar .menu-trigger[aria-
   if(!elements.length)return;e.preventDefault();elements[(index+(e.key==='ArrowDown'?1:-1)+elements.length)%elements.length].focus();
  };
 }
+$('shortcutHelpOpen').onclick=()=>{closeCommands(false);$('shortcutHelp').showModal();};
+$('shortcutHelp').addEventListener('close',()=>document.querySelector('[aria-controls="commands-help"]')?.focus({preventScroll:true}));
 document.addEventListener('pointerdown',e=>{if(activeCommand&&!activeCommand.panel.contains(e.target)&&!activeCommand.button.contains(e.target))closeCommands()},true);
 document.addEventListener('keydown',e=>{if(activeCommand&&e.key==='Escape'){e.stopImmediatePropagation();e.preventDefault();closeCommands(true)}},true);
 window.addEventListener('resize',positionCommands);
@@ -7248,7 +7225,7 @@ function selectDeskStrip(next){
  else if(rect.right>inset.right)deskScroll.scrollLeft+=rect.right-inset.right;
 }
 function handleTrackMixArrow(e){
- if(!viewerDock.hidden||!e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented||
+ if(!viewerDock.hidden||e.metaKey===e.shiftKey||e.ctrlKey||e.altKey||e.defaultPrevented||
     e.isComposing||activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
  const pan=deskArrowDirection(e.key),level=['ArrowUp','Up','UIKeyInputUpArrow'].includes(e.key)?.5:
   ['ArrowDown','Down','UIKeyInputDownArrow'].includes(e.key)?-.5:0;
@@ -7259,7 +7236,7 @@ function handleTrackMixArrow(e){
  if(!track||tracks.some(t=>t!==track&&stripIsSelected(t.id)))return false;
  const row=$('track-'+track.id);
  if(!row)return false;
- e.preventDefault();e.stopPropagation();
+ revealShift=null;e.preventDefault();e.stopPropagation();
  if(pan)row.querySelector('[data-pan-reset]')?.closest('.knob')?.adjustPan?.(pan);
  else row.querySelector('.track-fader')?.adjustLevel?.(level);
  return true;

@@ -1502,3 +1502,9 @@
 }
 
 .desk-cords g[data-selected=true] path:first-child{stroke-width:6;filter:drop-shadow(0 0 2px #baeaff)}
+
+/* Loaded but bypassed remains readable, distinct from active and empty. */
+#tracks .track>.inlineSlots .inlineSlot[data-slot-kind="insert"].bypassed:not(:disabled),
+.muse-console #consoleBank .console-insert button[data-loaded="true"][data-bypassed="true"]:not(:disabled){
+ background:linear-gradient(#314c69,#1d3047);color:#edf4fb;border-color:#253d57;opacity:1;
+}

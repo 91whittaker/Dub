@@ -17,7 +17,7 @@ const api=async (name,body)=>{
  }finally{clearTimeout(timeout);}
 };
 export async function installRoomSession({prepareArtistTrack,announce}={}){
- const menu=document.querySelector('#commands-file');if(!menu)return;
+ const menu=document.querySelector('#commands-sessions');if(!menu)return;
  const dlg=document.createElement('dialog');dlg.id='dub-room-dialog';dlg.className='export-dialog';
  dlg.setAttribute('aria-labelledby','dub-room-title');
  dlg.innerHTML='<div class="outputbody room-invite-body"><h2 id="dub-room-title"></h2><code class="room-invite-code" hidden></code><p class="room-invite-message" role="status" hidden></p><button type="button" data-copy hidden>Copy link</button><input data-copy-fallback type="url" readonly aria-label="Invite link" hidden><form hidden><label>Room code or invite link<input required maxlength="240" autocomplete="off" autocapitalize="characters"></label><button type="submit">Join Session</button></form></div>';
