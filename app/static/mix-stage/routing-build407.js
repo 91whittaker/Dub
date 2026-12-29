@@ -1,4 +1,4 @@
-import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess';
+import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
 const paramValue=(value,{min,max,init})=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):init;
@@ -251,11 +251,11 @@ function nativeCompressor(ctx){
  }
  return {node:ctx.createDynamicsCompressor(),manual:false};
 }
-const stockDynamics=new Set(['gate','limiter','dubpitch','proDeEsser','dubcomp']);
+const stockDynamics=new Set(['gate','limiter','dubpitch','proDeEsser','dubcomp','comp']);
 const stockKey=Symbol.for('dub.stockDynamics.v1');
 const needsStock=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&stockDynamics.has(slot.type)));
 const needsPitch=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='dubpitch'));
-const needsDynamics=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&['gate','limiter','dubcomp'].includes(slot.type)));
+const needsDynamics=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&['gate','limiter','dubcomp','comp'].includes(slot.type)));
 export async function prepareStockDynamics(ctx,data){
  const pitch=!data||needsPitch(data),dynamics=!data||needsDynamics(data),pro=!data||!!data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='proDeEsser'));
  if(!pitch&&!dynamics&&!pro)return false;
@@ -268,7 +268,7 @@ export async function prepareStockDynamics(ctx,data){
  };
  const jobs=[];
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
- if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=limiter-signed','Mixer Dynamics'));
+ if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=limiter-signed-accuracy1','Mixer Dynamics'));
  if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=stable-spacing','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
  return (await Promise.allSettled(jobs)).some(r=>r.status==='fulfilled');
@@ -336,7 +336,21 @@ export const INSERTS={
    input.channelCount=2;input.channelCountMode='explicit';input.channelInterpretation='speakers';
    input.connect(split);for(let i=0;i<4;i++){const n=ctx.createGain();n.gain.value=(i===0||i===3)?(1+w)/2:(1-w)/2;split.connect(n,i%2);n.connect(merge,0,i>>1);g.push(n)}
    merge.connect(output);return {nodes:[split,merge,...g],update:p=>g.forEach((n,i)=>writeParam(ctx,n.gain,(1+(i===0||i===3?1:-1)*p.width/100)/2))}});}},
- comp:{title:'Compressor',param:'Threshold',min:-60,max:0,step:1,init:-20,unit:'dBFS',make:(ctx,v)=>{const n=ctx.createDynamicsCompressor();n.threshold.value=v;n.ratio.value=4;n.attack.value=.009;n.release.value=.18;return simpleEffect(ctx,n,p=>writeParam(ctx,n.threshold,p.value))}},
+ comp:{title:'Compressor',param:'Threshold',min:-60,max:0,step:1,init:-20,unit:'dBFS',make:(ctx,v,q,channels=2)=>{
+  const controls=threshold=>({threshold,knee:30,ratio:4,attack:9,release:180,legacy:true});
+  if(ctx[stockKey]?.dynamicsReady){
+   const processor=stockEffect(ctx,'dubcomp',controls(v),channels);
+   const write=processor.update;
+   return {...processor,update:p=>write(controls(p.value))};
+  }
+  return composite(ctx,(input,output)=>{
+   const {node:n,manual}=nativeCompressor(ctx),gain=ctx.createGain(),knee=30,ratio=4;
+   const compensate=threshold=>manual?1:linear(-compressorAutoMakeupDb(threshold,knee,ratio));
+   n.threshold.value=v;n.knee.value=knee;n.ratio.value=ratio;n.attack.value=.009;n.release.value=.18;
+   gain.gain.value=compensate(v);input.connect(n);n.connect(gain);gain.connect(output);
+   return {nodes:[n,gain],update:p=>{writeParam(ctx,n.threshold,p.value);writeParam(ctx,gain.gain,compensate(p.value));}};
+  });
+ }},
  dubcomp:{title:'Dub Compressor',param:'Threshold',min:-48,max:0,step:1,init:-18,unit:'dBFS',
   params:[P('threshold','Threshold',-48,0,1,-18,'dBFS'),P('ratio','Ratio',1,20,.5,4,':1'),P('attack','Attack',1,200,1,10,'ms'),P('release','Release',20,1000,5,180,'ms'),P('makeup','Makeup',0,24,.5,3,'dB'),P('knee','Knee',0,40,1,18,'dB')],
   make:(ctx,v,q,channels=2)=>composite(ctx,(input,output)=>{
@@ -397,7 +411,11 @@ export const INSERTS={
     setDelayLevels(ctx,dry,wet,p,false);times(p);writeParam(ctx,lo.gain,p.lowDamp??0);writeParam(ctx,fb.gain,feedback(p));writeParam(ctx,lp.frequency,Math.min(p.tone,ctx.sampleRate*.49));
    }}})}
 };
-export function stockFilterNode(ctx,type,value){const n=ctx.createBiquadFilter();n.type=type;n.frequency.value=Math.min(value,ctx.sampleRate*.49);n.Q.value=.707;return n}
+export function stockFilterNode(ctx,type,value){
+ const n=ctx.createBiquadFilter();n.type=type;n.frequency.value=Math.min(value,ctx.sampleRate*.49);
+ // Web Audio's low/high-pass resonance is in dB, not linear Q.
+ n.Q.value=eqQ(type,Math.SQRT1_2);return n;
+}
 function simpleEffect(ctx,node,update){
  const input=ctx.createGain();input.connect(node);
  return {input,output:node,update,disconnect(){input.disconnect();node.disconnect();}};

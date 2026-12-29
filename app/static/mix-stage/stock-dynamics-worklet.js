@@ -1,5 +1,5 @@
-import {PrecisionCompressor} from './precision-compressor.js?v=1';
-import {LinkedDynamics} from './stock-dynamics.js?v=limiter-signed';
+import {PrecisionCompressor} from './precision-compressor.js?v=legacy1';
+import {LinkedDynamics} from './stock-dynamics.js?v=peak-hold1';
 class StockDynamics extends AudioWorkletProcessor{
  constructor(o){
   super();const params=o.processorOptions??{};

@@ -12,7 +12,7 @@ export class PrecisionCompressor {
   this.set(params);
  }
  set(p){
-  this.threshold=bound(p.threshold,-48,0,-18);
+  this.threshold=bound(p.threshold,p.legacy?-60:-48,0,-18);
   this.slope=1-1/bound(p.ratio,1,20,4);
   this.knee=bound(p.knee,0,40,18);
   const pole=ms=>-Math.expm1(-Math.log(10)*1000/(ms*this.rate));

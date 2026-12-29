@@ -13,17 +13,25 @@ function automate(ctx,p,v,initial){
  p.setTargetAtTime(v,now,.008);
 }
 const curve=Float32Array.from({length:2049},(_,i)=>Math.tanh(1.75*(i/1024-1))/1.75);
+const identity=new Float32Array([-1,0,1]);
 export function makeProSaturation(ctx,q={}){
  const input=ctx.createGain(),output=ctx.createGain(),drive=ctx.createGain(),sat=ctx.createWaveShaper(),dry=ctx.createGain(),wet=ctx.createGain();
- sat.curve=curve;sat.oversample='2x';
- input.connect(dry);dry.connect(output);input.connect(drive);drive.connect(sat);sat.connect(wet);wet.connect(output);
+ // The engine's native 2x waveshaper can delay and filter its wet branch.
+ // Match the dry phase through an identity shaper with the same oversampler.
+ // Headroom protects the dry branch against the shaper's ±1 input clamp.
+ const dryScale=ctx.createGain(),dryShape=ctx.createWaveShaper(),dryRestore=ctx.createGain(),direct=ctx.createGain();
+ sat.curve=curve;sat.oversample='2x';dryShape.curve=identity;dryShape.oversample=sat.oversample;
+ dryScale.gain.value=1/64;dryRestore.gain.value=64;
+ input.connect(dryScale);dryScale.connect(dryShape);dryShape.connect(dry);dry.connect(dryRestore);dryRestore.connect(output);
+ input.connect(direct);direct.connect(output);input.connect(drive);drive.connect(sat);sat.connect(wet);wet.connect(output);
  function update(p,initial=false){
   const d=clamp(p.drive,0,24,6),x=clamp(p.mix,0,100,65)/100;
-  automate(ctx,drive.gain,linear(d),initial);automate(ctx,dry.gain,1-x,initial);
+  automate(ctx,drive.gain,linear(d),initial);automate(ctx,dry.gain,x>0?1-x:0,initial);
+  automate(ctx,direct.gain,x===0?1:0,initial);
   automate(ctx,wet.gain,x*linear(-.55*d),initial);automate(ctx,output.gain,linear(clamp(p.output,-24,12,0)),initial);
  }
  update(q,true);
- return {input,output,dryTap:dry,wetTap:wet,update,disconnect(){for(const n of [input,output,drive,sat,dry,wet])n.disconnect();}};
+ return {input,output,dryTap:dryRestore,wetTap:wet,update,disconnect(){for(const n of [input,output,drive,sat,dry,wet,dryScale,dryShape,dryRestore,direct])n.disconnect();}};
 }
 export class DeEsserCore{
  constructor(rate,channels=2,q={}){

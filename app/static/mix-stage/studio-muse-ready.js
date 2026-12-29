@@ -18,14 +18,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export-build352.js?v=dry-defaults2-aux-monitor2-stemnames1';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1-canonical-recovery2-aux-monitor2-laneorder1';
+import {exportSession} from './audio-export-build352.js?v=dry-defaults2-aux-monitor2-stemnames1-accuracy1';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1-canonical-recovery2-aux-monitor2-laneorder1-accuracy1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dry-defaults2-aux-monitor2';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dry-defaults2-aux-monitor2';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dry-defaults2-aux-monitor2-accuracy1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dry-defaults2-aux-monitor2-accuracy1';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=listen-hd2';
 import {mountOrbit} from './dub-orbit-build378.js?v=selected-depth';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=live-center-full-width';
@@ -34,8 +34,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke-reload1';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dry-defaults2-aux-monitor2-tune-dry-monitor1';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1-drydefaults2-aux-monitor2-tune-dry-monitor1';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dry-defaults2-aux-monitor2-tune-dry-monitor1-accuracy1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1-drydefaults2-aux-monitor2-tune-dry-monitor1-accuracy1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -1263,7 +1263,7 @@ async function init(forMic=false){
   void ctx.resume().catch(()=>{});
   audioSetup=(async()=>{
    try{await prepareStockDynamics(ctx);await prepareStockDynamics(ctx,routingData());}catch(err){
-    if(routingData().some(t=>t.fx.some(f=>f.on&&['gate','limiter','dubpitch','proDeEsser','dubcomp'].includes(f.type))))throw err;
+    if(routingData().some(t=>t.fx.some(f=>f.on&&['gate','limiter','dubpitch','proDeEsser','dubcomp','comp'].includes(f.type))))throw err;
    }
    if(audio!==ctx)throw Error('Session changed before audio started.');
    master=ctx.createGain();monoNode=makeMonoCheck(ctx);master.connect(monoNode.input);compareMonitor=ctx.createGain();monoNode.output.connect(compareMonitor);compareMonitor.connect(ctx.destination);
@@ -6870,7 +6870,7 @@ function closeInsertMenu(restoreFocus=true){
 async function applyFlyout(type,action,edition){
  if(!fly)return;const {track,i,anchor}=fly, name=track.name, inMixer=!!anchor.closest('#mixerDialog'), f=track.fx[i];
  const requested=action==='bypass'&&!f.on?f.type:type;
- if(audio&&['dubpitch','gate','limiter','proDeEsser','dubcomp'].includes(requested)){
+ if(audio&&['dubpitch','gate','limiter','proDeEsser','dubcomp','comp'].includes(requested)){
   const pending=fly;
   try{await prepareStockDynamics(audio,[{fx:[{on:true,type:requested}]}]);}catch(error){status(error.message);return;}
   if(fly!==pending)return;
