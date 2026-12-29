@@ -3328,9 +3328,14 @@ let deskCableClickUntil=0;
 deskScroll.addEventListener('click',e=>{
  if(performance.now()<deskCableClickUntil&&e.detail){e.preventDefault();e.stopImmediatePropagation();}
 },{capture:true});
+deskScroll.tabIndex=-1;
 deskScroll.addEventListener('click',e=>{
- if(viewMode!=='mixer-console'||!e.detail||![deskScroll,consoleBank,deskChassis].includes(e.target))return;
- timelineTrackSelection=new Set();setSelection([]);paintSelection();status('Channel selection cleared');
+ const t=e.target instanceof Element?e.target:null;
+ if(viewMode!=='mixer-console'||!e.detail||e.defaultPrevented||!t||
+    t.closest('.console-strip,button,input,select,textarea,a,svg,[role=slider],[data-desk-color-popover],#consoleTransport'))return;
+ if(t!==deskScroll&&t!==consoleBank&&!deskChassis.contains(t))return;
+ timelineTrackSelection=new Set();setSelection([]);paintSelection();
+ deskScroll.focus({preventScroll:true});status('Channel selection cleared');
 });
 deskScroll.addEventListener('pointerup',e=>{
  if(deskCableGrab?.id===e.pointerId&&deskCableGrab.type===e.pointerType)deskCableClickUntil=performance.now()+240;
@@ -5887,7 +5892,16 @@ function wireInsertSlot(button,track,index){
  button.addEventListener('pointermove',e=>{
   if(drag?.id!==e.pointerId)return;
   if(!drag.live&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
-  drag.live=true;button.classList.add('insert-drag-source');
+  if(!drag.live){
+   drag.live=true;button.classList.add('insert-drag-source');
+   const badge=E('span','insert-drag-preview');
+   badge.textContent=insertTitle(track.fx[index],INSERTS)||button.textContent;
+   badge.setAttribute('aria-hidden','true');
+   (button.closest('dialog[open]')??document.body).append(badge);
+   drag.badge=badge;
+  }
+  const bx=limit(e.clientX+14,4,Math.max(4,innerWidth-174)),by=limit(e.clientY-28,4,Math.max(4,innerHeight-31));
+  drag.badge.style.transform='translate3d('+bx+'px,'+by+'px,0)';
   const hit=insertDropTarget(document.elementFromPoint(e.clientX,e.clientY));
   if(drag.target?.button!==hit?.button){
    drag.target?.button.classList.remove('insert-drop-target');
@@ -5897,7 +5911,7 @@ function wireInsertSlot(button,track,index){
  });
  const end=(e,drop)=>{
   if(drag?.id!==e.pointerId)return;
-  const d=drag;drag=null;button.classList.remove('insert-drag-source');d.target?.button.classList.remove('insert-drop-target');
+  const d=drag;drag=null;d.badge?.remove();button.classList.remove('insert-drag-source');d.target?.button.classList.remove('insert-drop-target');
   if(!d.live)return;
   insertDropSkipClick.set(button,performance.now()+390);
   if(drop){
@@ -6602,7 +6616,7 @@ function deskArrowAvailable(){
 function stepDeskArrow(direction){
  const strips=[...consoleBank.querySelectorAll('.console-strip[data-channel]')];
  if(!strips.length)return;
- const index=strips.findIndex(strip=>strip.dataset.channel===String(stripOverride?.id??active));
+ const index=timelineTrackSelection?.size===0?-1:strips.findIndex(strip=>strip.dataset.channel===String(stripOverride?.id??active));
  const next=strips[index<0?(direction>0?0:strips.length-1):(index+direction+strips.length)%strips.length];
  const {t}=consoleControls.get(next.dataset.channel)??[...consoleControls.values()].find(c=>String(c.t.id)===next.dataset.channel)??{};
  if(!t)return;
@@ -6669,6 +6683,7 @@ function handleMixShortcuts(e){
   return true;
  }
  const local=target?.closest?.('#consoleBank [data-channel]')?.dataset.channel;
+ if(!local&&!viewerDock.hidden&&viewMode==='mixer-console'&&timelineTrackSelection?.size===0)return true;
  const stripId=!viewerDock.hidden&&viewMode==='channel-strip'?stripOverride?.id:null;
  const id=local??stripId??active;
  const t=routingData().find(t=>String(t.id)===String(id));
