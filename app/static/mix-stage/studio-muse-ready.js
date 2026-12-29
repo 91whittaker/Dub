@@ -4661,8 +4661,8 @@ function commitViewerFrame(api=viewerApi()){
  if(!api||viewerDock.hidden||dockLocalView(viewMode))return false;
  viewerSwitchPending=true;
  try{
-  api.setView(viewMode);
   viewerFrame.hidden=false;
+  api.setView(viewMode);
   return true;
  }finally{viewerSwitchPending=false;}
 }
@@ -4682,6 +4682,7 @@ function syncViewerWorkspace(){
  if(useConsole&&studioTransport.parentNode!==consoleTransport)consoleTransport.append(studioTransport);
  else if(!useConsole&&studioTransport.parentNode===consoleTransport)transportHome.after(studioTransport);
  viewerDock.toggleAttribute('data-expanded',expanded);
+ viewerDock.toggleAttribute('data-aligned-3d',['depth','depth-surface','scope'].includes(viewMode));
  if(expanded&&!viewerInert.length){
   viewerInert=[...viewerDock.parentElement.children].filter(el=>el!==viewerDock&&!el.inert);
   for(const el of viewerInert)el.inert=true;
@@ -4701,7 +4702,7 @@ viewerView.onchange=()=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };

@@ -958,3 +958,9 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 .shortcut-help-body dt,.shortcut-help-body dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .shortcut-help-body kbd{font:650 12px ui-monospace,monospace;color:var(--ink)}
 @media(max-width:460px){.command-bar{flex-wrap:wrap}}
+
+/* Do not let a view-specific control wrap change the 3D plot's origin. */
+@media(max-width:570px){
+ #dubViewDock[data-aligned-3d] .dub-dock-head{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:14px minmax(44px,auto);gap:2px;padding-block:2px}
+ #dubViewDock[data-aligned-3d] .dub-dock-tools{margin-inline-start:0;justify-self:end}
+}
