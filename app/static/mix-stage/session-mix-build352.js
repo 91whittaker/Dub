@@ -1,6 +1,6 @@
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds} from './routing-build407.js?v=dry-defaults2';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds} from './routing-build407.js?v=dry-defaults2-aux-monitor1';
 
 export const MAX_MIX_BYTES=128*1024**2;
 const amount=(v,min,max,fallback)=>Number.isFinite(v)?Math.max(min,Math.min(max,v)):fallback;

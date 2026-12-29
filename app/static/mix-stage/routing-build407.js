@@ -510,8 +510,24 @@ export function trackSoloPlan(strips,outputs=resolveStripOutputs(strips)){
  }
  return {sources,outputs:active};
 }
+export function auxMonitorPlan(data,outputs=resolveStripOutputs(data),excluded=new Set()){
+ const returns=new Set(data.filter(d=>d.kind==='aux'&&d.solo).map(d=>d.id));
+ if(!returns.size)return null;
+ const sendPlan=resolveStripSends(data),reverse=new Map();
+ const connect=(from,to)=>{const list=reverse.get(to)??[];list.push(from);reverse.set(to,list);};
+ for(const d of data){
+  if(d.kind==='track')connect(d.id,outputs.get(d.id));
+  for(const send of sendPlan.get(d.id)??[])if(send)connect(d.id,send.target);
+ }
+ const chain=new Set(),stack=[...returns];
+ while(stack.length){const id=stack.pop();if(chain.has(id))continue;chain.add(id);for(const from of reverse.get(id)??[])stack.push(from);}
+ const feeders=new Set(data.filter(d=>d.kind==='track'&&chain.has(d.id)).map(d=>d.id));
+ const carrying=new Set(data.filter(d=>feeders.has(d.id)&&!d.mute).map(d=>d.id));
+ return {returns,feeders,outputs:carrying,sources:new Set([...carrying].filter(id=>!excluded.has(id)))};
+}
 export function createRouter(ctx,destination,readTempo,readMeter){
  const strips=new Map();
+ let auxMonitorExcluded=new Set();
  function node(d){
   if(strips.has(d.id))return strips.get(d.id);
   const input=ctx.createGain(), output=ctx.createGain(), pan=d.kind==='track'?ctx.createStereoPanner():null;
@@ -536,7 +552,7 @@ export function createRouter(ctx,destination,readTempo,readMeter){
   }
   const preFx=ctx.createGain(),clipInput=d.kind==='track'?ctx.createGain():input;input.connect(preFx);
   if(clipInput!==input)clipInput.connect(input);
-  const n={input,clipInput,preFx,output,pan,panSum,post,space,balance,chain:[],fxKey:null,patches:[],patchKey:null};
+  const n={stripId:d.id,input,clipInput,preFx,output,pan,panSum,post,space,balance,chain:[],fxKey:null,patches:[],patchKey:null};
   strips.set(d.id,n);setSpace(d,true);if(balance)setPan(d.id,d.pan||0,true);return n;
  }
  function setSpace(d,initial=false){
@@ -623,7 +639,7 @@ export function createRouter(ctx,destination,readTempo,readMeter){
  }
  function detachPatches(n){
   for(const [path,g] of n.patches){n.post.disconnect(g||path);if(g)g.disconnect();}
-  n.patches=[];n.sendGains?.clear();
+  n.patches=[];n.patchMonitor=null;n.sendGains?.clear();
  }
  function setSendLevel(id,index,db){
   const send=strips.get(id)?.sendGains?.get(index);
@@ -639,7 +655,14 @@ export function createRouter(ctx,destination,readTempo,readMeter){
   return {d,n,key,route,sends};
  }
  function connectPatches({n,key,route,sends},ids){
-  if(route!=='none'){const out=route===null?destination:node(ids.get(route)).input;n.post.connect(out);n.patches.push([out,null]);}
+  if(route!=='none'){
+   const out=route===null?destination:node(ids.get(route)).input;
+   // Isolate the audible return without cutting the post-fader sends
+   // feeding it, or interrupting track-to-track signal paths upstream.
+   if((ids.get(route)?.kind==='main'||ids.get(route)?.kind==='bus')&&(ids.get(n.stripId)?.kind==='track'||ids.get(n.stripId)?.kind==='aux')){
+    const gate=ctx.createGain();n.post.connect(gate);gate.connect(out);n.patches.push([out,gate]);n.patchMonitor={gate,last:undefined};
+   }else{n.post.connect(out);n.patches.push([out,null]);}
+  }
   n.sendGains??=new Map();
   for(const s of sends){const g=ctx.createGain(),aux=node(ids.get(s.target)).input;g.gain.value=linear(s.db);n.post.connect(g);g.connect(aux);n.patches.push([aux,g]);n.sendGains.set(s.index,{node:g,db:s.db});}
   n.patchKey=key;
@@ -654,13 +677,18 @@ export function createRouter(ctx,destination,readTempo,readMeter){
   setGainParam(n.output.gain,n.lastOutGain,value);n.lastOutGain=value;
  }
  function syncTrackGains(data,outputs=resolveStripOutputs(data)){
-  const solo=trackSoloPlan(data,outputs);
+  const aux=auxMonitorPlan(data,outputs,auxMonitorExcluded),solo=aux??trackSoloPlan(data,outputs);
+  if(!aux)auxMonitorExcluded.clear();
   for(const d of data){
    const n=strips.get(d.id);if(!n)continue;
    if(d.kind==='track'){
     n.allowOutput=solo.outputs.has(d.id);
     const clip=solo.sources.has(d.id)?1:0;
     setGainParam(n.clipInput.gain,n.lastClipGain,clip);n.lastClipGain=clip;
+   }
+   if(n.patchMonitor){
+    const m=n.patchMonitor,value=!aux||aux.returns.has(d.id)?1:0;
+    setGainParam(m.gate.gain,m.last,value);m.last=value;
    }
    setStripGain(d);
   }
@@ -697,5 +725,5 @@ export function createRouter(ctx,destination,readTempo,readMeter){
    n.fxKey=null;n.fxSignature=null;updateChain(d,n);
   }
  }
- return {node,rebuild,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects,syncTrackGains,setStripGain,setSendLevel,setInsertParams};
+ return {node,rebuild,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects,syncTrackGains,setStripGain,setSendLevel,setInsertParams,setAuxMonitorExclusions(data,entries){auxMonitorExcluded=new Set(entries);syncTrackGains(data);}};
 }

@@ -7,7 +7,7 @@ function tokenFromLink(value){
  return u.hash.slice(HASH.length);
 }
 const api=async (name,body)=>{
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6000);
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),body?45000:6000);
  try{
   const r=await fetch(ROOT+'/'+name,{cache:'no-store',signal:controller.signal,...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   const j=await r.json();if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Check your room access and try again.');return j;
@@ -20,11 +20,12 @@ export async function installRoomSession({prepareArtistTrack,announce}={}){
  const menu=document.querySelector('#commands-sessions');if(!menu)return;
  const dlg=document.createElement('dialog');dlg.id='dub-room-dialog';dlg.className='export-dialog';
  dlg.setAttribute('aria-labelledby','dub-room-title');
- dlg.innerHTML='<div class="outputbody room-invite-body"><h2 id="dub-room-title"></h2><code class="room-invite-code" hidden></code><p class="room-invite-message" role="status" hidden></p><button type="button" data-copy hidden>Copy link</button><input data-copy-fallback type="url" readonly aria-label="Invite link" hidden><form hidden><label>Room code or invite link<input required maxlength="240" autocomplete="off" autocapitalize="characters"></label><button type="submit">Join Session</button></form></div>';
+ dlg.innerHTML='<div class="outputbody room-invite-body"><div class="room-invite-head"><h2 id="dub-room-title"></h2><button data-close type="button" aria-label="Close session panel">×</button></div><code class="room-invite-code" hidden></code><p class="room-invite-message" role="status" hidden></p><button type="button" data-copy hidden>Copy link</button><input data-copy-fallback type="url" readonly aria-label="Invite link" hidden><form hidden><label>Room code or invite link<input required maxlength="240" autocomplete="off" autocapitalize="characters"></label><button type="submit">Join Session</button></form></div>';
  document.body.append(dlg);
  const alert=document.createElement('output');alert.className='room-join-toast';alert.setAttribute('role','status');alert.hidden=true;document.body.append(alert);
  const q=s=>dlg.querySelector(s),title=q('h2'),code=q('code'),note=q('p'),form=q('form'),input=q('form input'),copy=q('[data-copy]'),fallback=q('[data-copy-fallback]');
- let invite=null,phase='',busy=false,poll=null,presence=0,toastTimer;
+ let invite=null,inviteUntil=0,phase='',busy=false,poll=null,presence=0,toastTimer,notifiedCode='';
+ q('[data-close]').onclick=()=>dlg.close();
  function message(value){
   note.textContent=value??'';note.hidden=!value;
  }
@@ -53,25 +54,29 @@ export async function installRoomSession({prepareArtistTrack,announce}={}){
     const state=await api('state');
     if(check!==presence)return;
     if(state.role!=='engineer'){
-     stopPresence();if(dlg.open&&phase==='host')message('Room expired. Open Host Session to start a new one.');
+     stopPresence();inviteUntil=0;if(dlg.open&&phase==='host')message('Room expired. Open Host Session to start a new one.');
      return;
     }
-    if(state.artistJoined){
-     stopPresence();if(dlg.open&&phase==='host')dlg.close();
-     notify('Artist joined the session.');
+    if(state.artistJoined&&invite?.artistCode!==notifiedCode){
+     notifiedCode=invite?.artistCode;
+     stopPresence();
+     if(dlg.open&&phase==='host')dlg.close();
+     notify('Artist joined');
      return;
     }
    }catch{/* Retry a transient status failure without hiding the code. */}
    if(check!==presence)return;
    if(Date.now()<deadline)poll=setTimeout(read,document.hidden?3000:1200);
-   else{stopPresence();if(dlg.open&&phase==='host')message('Room expired. Open Host Session to start a new one.');}
+   else{stopPresence();inviteUntil=0;if(dlg.open&&phase==='host')message('Room expired. Open Host Session to start a new one.');}
   }
   void read();
  }
  async function host(){
-  if(busy)return;busy=true;show('hosting');
+  if(busy){if(invite&&Date.now()<inviteUntil)show('host');else if(phase==='hosting')show('hosting');return;}
+  if(invite&&Date.now()<inviteUntil){show('host');return;}
+  busy=true;show('hosting');
   try{
-   invite=await api('host',{});
+   invite=await api('host',{});inviteUntil=Date.now()+Math.max(0,invite.validForSeconds)*1000;
    if(dlg.open&&phase==='hosting')show('host');
    watchPresence(invite.validForSeconds);
   }catch(e){if(dlg.open&&phase==='hosting')message(e.message);}
@@ -82,7 +87,7 @@ export async function installRoomSession({prepareArtistTrack,announce}={}){
   const submit=q('[type=submit]');submit.disabled=true;
   try{
    await api('join',{token:tokenFromLink(value)});
-   stopPresence();
+   stopPresence();invite=null;inviteUntil=0;
    const track=await prepareArtistTrack?.();
    if(dlg.open&&phase==='join')dlg.close();
    notify('Joined the session.'+(track?' '+track+' is armed.':''));

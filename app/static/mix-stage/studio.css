@@ -935,6 +935,9 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 /* Keep room invites and join confirmation light; no separate voice panel. */
 #dub-room-dialog .room-invite-body{display:grid;justify-items:stretch;gap:10px}
 #dub-room-dialog h2{margin:0;text-align:center;font-size:16px}
+#dub-room-dialog .room-invite-head{display:grid;grid-template-columns:32px 1fr 32px;align-items:center}
+#dub-room-dialog .room-invite-head h2{grid-column:2}
+#dub-room-dialog [data-close]{grid-column:3;min-width:30px;min-height:30px;padding:0;font-size:20px}
 #dub-room-dialog [hidden],.room-join-toast[hidden]{display:none}
 #dub-room-dialog .room-invite-code{display:block;text-align:center;font:800 26px ui-monospace,monospace;letter-spacing:.23em}
 #dub-room-dialog .room-invite-message{margin:0;text-align:center}

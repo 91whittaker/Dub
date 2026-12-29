@@ -1,4 +1,4 @@
-import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simple1-menu1';
+import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simple1-menu1-reopen2';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
@@ -18,14 +18,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export-build352.js?v=dry-defaults2';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1-canonical-recovery2';
+import {exportSession} from './audio-export-build352.js?v=dry-defaults2-aux-monitor1';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=session-dub-only1-canonical-recovery2-aux-monitor1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=instrument-picker';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
 import {prepareMidiInstrument} from './midi-instrument-client.js';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dry-defaults2';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dry-defaults2';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dry-defaults2-aux-monitor1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dry-defaults2-aux-monitor1';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=listen-hd';
 import {mountOrbit} from './dub-orbit-build378.js?v=selected-depth';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=live-center-full-width';
@@ -34,8 +34,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dry-defaults2';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1-drydefaults2';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dry-defaults2-aux-monitor1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=limiter-spectrum1-eqgrid1-drydefaults2-aux-monitor1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -129,10 +129,11 @@ function neonTrackInk(hex){
  return '#'+neon.map(v=>v.toString(16).padStart(2,'0')).join('');
 }
 let noticeTimer;
-let statusText='',copyActive=false;
+let statusText='',roomStatus='',roomStatusTimer,copyActive=false;
+function announceRoom(value){roomStatus=value;clearTimeout(roomStatusTimer);roomStatusTimer=setTimeout(()=>{roomStatus='';renderStatus()},5200);renderStatus();}
 function renderStatus(){
  const o=$('status'),text=recording?(saving?'Saving recording…':recording.confirmed?'Recording…':'Starting recording…'):
-  importing?'Importing audio':saving?'Preparing audio…':copyActive?'Making MP3 copy…':statusText||(beatBusy?'Analyzing audio…':running?'Playing…':gridOffer?.needsBarOneReview?'Bar 1 needs a tap · current grid kept':'Ready');
+  importing?'Importing audio':saving?'Preparing audio…':copyActive?'Making MP3 copy…':roomStatus||statusText||(beatBusy?'Analyzing audio…':running?'Now playing':gridOffer?.needsBarOneReview?'Bar 1 needs a tap · current grid kept':'Ready');
  if(o.textContent!==text)o.textContent=text;
  const dots=$('importDots');if(dots.hidden===importing)dots.hidden=!importing;
 }
@@ -1054,7 +1055,6 @@ function linesFor(endTime,startTime=0){const minor=[],major=[],per=sig()[0],firs
  return {minor,major};}
 function appendGrid(lane,width,lines,preview=false){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class',preview?'trackedGrid candidateGrid':'trackedGrid');svg.setAttribute('aria-hidden','true');svg.setAttribute('width',width);svg.setAttribute('height','100%');for(const k of ['minor','major']){const g=document.createElementNS('http://www.w3.org/2000/svg','path');g.setAttribute('class',k);g.setAttribute('d',lines[k].map(x=>'M'+x+' 0v200').join(' '));svg.append(g);}lane.append(svg);}
 
-const validGain=t=>t.mute?0:!tracks.some(x=>x.solo)||trackSoloPlan(routingData()).outputs.has(t.id)?t.gain:0;
 const trackSamples=new Float32Array(8192), trackHolds=new Map();
 const peakDb=amplitude=>amplitude>0?20*Math.log10(amplitude):-Infinity;
 const meterPct=db=>limit((db+60)/60,0,1)*100;
@@ -1199,7 +1199,7 @@ async function init(forMic=false){
    }
    if(audio!==ctx)throw Error('Session changed before audio started.');
    master=ctx.createGain();monoNode=makeMonoCheck(ctx);master.connect(monoNode.input);compareMonitor=ctx.createGain();monoNode.output.connect(compareMonitor);compareMonitor.connect(ctx.destination);
-   router=createRouter(ctx,master,bpm,sig);router.rebuild(routingData());
+   router=createRouter(ctx,master,bpm,sig);router.rebuild(routingData());if(auxes.some(a=>a.solo))router.setAuxMonitorExclusions(routingData(),auxMonitorExcluded);
    // Optional for playback: if the capture worklet is unavailable Play still works.
    try{await preparePrintModule(ctx);}catch{}
    const s=ctx.createChannelSplitter(2);monoNode.output.connect(s);analyserL=ctx.createAnalyser();analyserR=ctx.createAnalyser();analyserL.fftSize=analyserR.fftSize=8192;s.connect(analyserL,0);s.connect(analyserR,1);
@@ -1213,15 +1213,36 @@ async function init(forMic=false){
  }finally{clearTimeout(timeout);}
 }
 function newTrack(name,format='auto'){const t={format,...(format==='midi'?{midiInstrument:'piano'}:{}),...stripData(++id,name||'Track '+(tracks.length+1),'track'),color:palette[tracks.length%palette.length],clips:[],gain:1,pan:0,mute:false,solo:false,arm:false};tracks.push(t);if(router&&!importing)router.rebuild(routingData());return t}
-function trackNode(t){if(nodes.has(t.id))return nodes.get(t.id);const route=router.node(t),gain=route.output,tap=audio.createGain(),splitter=audio.createChannelSplitter(2);tap.channelCount=2;tap.channelCountMode='explicit';gain.gain.value=validGain(t);route.post.connect(tap);tap.connect(splitter);const meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=8192;splitter.connect(a,i);return a});const n={gain,meters,pan:route.pan,input:route.clipInput};nodes.set(t.id,n);return n}
+function trackNode(t){if(nodes.has(t.id))return nodes.get(t.id);const route=router.node(t),gain=route.output,tap=audio.createGain(),splitter=audio.createChannelSplitter(2);tap.channelCount=2;tap.channelCountMode='explicit';route.post.connect(tap);tap.connect(splitter);const meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=8192;splitter.connect(a,i);return a});const n={gain,meters,pan:route.pan,input:route.clipInput};nodes.set(t.id,n);return n}
+const auxMonitorExcluded=new Set();
+function auxMonitorUI(){return auxes.some(a=>a.solo)?auxMonitorPlan(routingData(),undefined,auxMonitorExcluded):null;}
+function mixValue(t,k,monitor=auxMonitorUI()){
+ return k==='solo'&&t.kind==='track'&&monitor?monitor.feeders.has(t.id)&&!auxMonitorExcluded.has(t.id):Boolean(t[k]);
+}
+function syncAuxMonitorUI(){
+ const monitor=auxMonitorUI(),channels=new Map(routingData().map(t=>[String(t.id),t]));
+ if(!monitor)auxMonitorExcluded.clear();
+ router?.setAuxMonitorExclusions(routingData(),auxMonitorExcluded);
+ for(const button of document.querySelectorAll('[data-mix-track][data-mix-action="solo"]')){
+  const t=channels.get(button.dataset.mixTrack);if(t)button.setAttribute('aria-pressed',String(mixValue(t,'solo',monitor)));
+ }
+}
 function mixSwitch(t,k){
  const button=control(k==='solo'?'S':'M',(k==='solo'?'Solo ':'Mute ')+t.name,e=>toggleMix(t,k,t.kind==='track'&&timelineGroupModifier(e)));
  button.dataset.mixTrack=t.id;button.dataset.mixAction=k;
- button.setAttribute('aria-pressed',String(t[k]));
+ button.setAttribute('aria-pressed',String(mixValue(t,k)));
  if(t.kind==='track')button.title+=(k==='solo'?' · Ctrl-click to solo all tracks':' · Ctrl-click to mute all tracks');
  return button;
 }
 function toggleMix(t,k,all=false){
+ if(k==='solo'&&t.kind==='aux'){t.solo=!t.solo;syncAuxMonitorUI();return;}
+ const monitor=k==='solo'?auxMonitorUI():null;
+ if(monitor&&t.kind==='track'){
+  if(!monitor.feeders.has(t.id)&&!all)return;
+  const targets=all?[...monitor.feeders]:[t.id],enable=targets.some(id=>auxMonitorExcluded.has(id));
+  for(const id of targets)if(enable)auxMonitorExcluded.delete(id);else auxMonitorExcluded.add(id);
+  syncAuxMonitorUI();return;
+ }
  applyMixTargets(all?tracks:[t],k,!t[k],all);
 }
 function applyMixTargets(targets,k,next=targets.some(t=>!t[k]),announce=false){
@@ -1801,7 +1822,7 @@ function draw(){
   if(t.format!=='midi'){
    const input=printInput(t);a.title=armLabel+t.name+' · '+(input.kind==='route'?input.sources.map(r=>r.name).join(' + '):'Mic');
   }
-  for(const [btn,on] of [[m,t.mute],[s,t.solo],[a,t.arm]])btn.setAttribute('aria-pressed',on);
+  for(const [btn,on] of [[m,t.mute],[s,mixValue(t,'solo')],[a,t.arm]])btn.setAttribute('aria-pressed',on);
   const pan=rotary(t,'Pan',-100,100,1,()=>Math.round(t.pan*100),v=>v===0?'C':Math.abs(v)+(v<0?' L':' R'),v=>{t.pan=v/100;if(nodes.has(t.id))router.setPan(t.id,t.pan);queueMasterOverview()},0);
   const vol=verticalFader(t,3.5,()=>Math.max(-60,20*Math.log10(t.gain)),v=>{t.gain=v<=-60?0:10**(v/20);router?.syncTrackGains(routingData());refreshChannelFaders(t.id);queueMasterOverview()},true,()=>0,()=>'CHANNEL '+(tracks.indexOf(t)+1));
   const db=trackDisplay(t,true), strip=E('div','chstrip'), knobs=E('div','knobs');wireMeterFaderReset(db.u,vol);outlines.push([t.id,db]);mix.append(m,s);if(t.format!=='midi')mix.append(a);knobs.append(pan);
@@ -1957,7 +1978,7 @@ function draw(){
    if(e.button!==0||!e.isPrimary||!timelineGroupModifier(e)||e.target.closest(auxControl))return;
    e.preventDefault();e.stopPropagation();toggleTimelineTrack(aux);
   });
-  row.id=aux.id;label.textContent=aux.name;strip.append(label,control('Mixer','Open '+aux.name+' mixer controls',()=>openMixer(aux.id)));
+  row.id=aux.id;label.textContent=aux.name;const auxMix=E('div','mix');auxMix.append(mixSwitch(aux,'mute'),mixSwitch(aux,'solo'));strip.append(label,auxMix);
   const fader=verticalFader(aux,12,()=>aux.level,v=>{aux.level=v;router?.syncTrackGains(routingData());queueMasterOverview();refreshChannelFaders(aux.id)},false,()=>0,()=>'AUX RETURN');
   wireMeterFaderReset(db.u,fader);left.append(strip,knobs,inlineSlots(aux),timelineHardwareDeck(aux,fader,db.u,left));outlines.push([aux.id,db]);
   lane.style.width=w+'px';const hint=E('span');hint.textContent='Aux return · receives post-fader sends';lane.append(hint);row.append(left,lane);wrap.append(row);
@@ -2655,7 +2676,7 @@ async function transportPlay(){
   const audible=playable(),next=audible.reduce((at,c)=>c.at+clipTime(c)>prior?Math.min(at,Math.max(prior,c.at)):at,Infinity);
   engine(prior);
   status(!audible.length?'Playing silently · raise a fader or check Mute and Solo.':
-   Number.isFinite(next)&&next>prior+1e-6?'Playing from the playhead · audio starts at '+clockTime(next)+'.':'Playing session · watch the output meters.');
+   Number.isFinite(next)&&next>prior+1e-6?'Playing from the playhead · audio starts at '+clockTime(next)+'.':'Now playing');
  }catch(e){if(ticket===playGeneration)status(e.message||'Playback could not start');}
 }
 function prewarmPlayback(){
@@ -4157,7 +4178,7 @@ function renderMixerConsole(){
   const selectedName='Send '+String.fromCharCode(65+(selectedDeskSend.get(t.id)??0));
   largeLabel.textContent=deskHasFlip(t)?selectedName:'Channel';
   fader.control.setAttribute('aria-label',t.name+' '+(deskHasFlip(t)?selectedName+' level':'channel volume'));
-  fader.refreshLevel?.();pan?.refreshLevel?.();mute?.setAttribute('aria-pressed',String(!!t.mute));solo?.setAttribute('aria-pressed',String(t.solo));
+  fader.refreshLevel?.();pan?.refreshLevel?.();mute?.setAttribute('aria-pressed',String(!!t.mute));solo?.setAttribute('aria-pressed',String(mixValue(t,'solo')));
  }
 }
 
@@ -5974,7 +5995,7 @@ function valueField(label,value,min,max,step,unit,write){
  const wrap=E('label','mixfield'), text=E('span'), d=E('input');text.textContent=label+(unit?' ('+unit+')':'');d.type='number';d.min=min;d.max=max;d.step=step;d.value=value;d.setAttribute('aria-label',text.textContent);
  d.onchange=()=>{d.value=limit(Number.isFinite(d.valueAsNumber)?d.valueAsNumber:value,min,max);write(+d.value);};wrap.append(text,d);return wrap;
 }
-function syncRouting(){if(!sweepPanel.hidden)refreshSweepOutputs();if(router)router.rebuild(routingData());if(!hasMicArm()&&(mic||micPending)){micPending?.cancel();micHelp(null);releaseMic();}renderViewerStrip();queueMasterOverview()}
+function syncRouting(){if(!sweepPanel.hidden)refreshSweepOutputs();if(router)router.rebuild(routingData());if(auxes.some(a=>a.solo)||auxMonitorExcluded.size)syncAuxMonitorUI();if(!hasMicArm()&&(mic||micPending)){micPending?.cancel();micHelp(null);releaseMic();}renderViewerStrip();queueMasterOverview()}
 const NEW_AUX='__new-aux';
 let auxSerial=0;
 function nextAuxNumber(){return Math.max(auxSerial,0,...auxes.map(a=>Number(a.id.split('-').at(-1))||0))+1;}
@@ -7421,7 +7442,14 @@ function handleMixShortcuts(e){
  const k=key==='m'?'mute':'solo';
  const ids=timelineTrackSelection??(groupSelection.size?new Set(selectedClips().map(({t})=>String(t.id))):null);
  if(ids?.size){
+  if(k==='solo'&&ids.size===1){const strip=routingData().find(t=>ids.has(String(t.id)));if(strip&&(strip.kind==='aux'||strip.kind==='track'&&auxMonitorUI())){toggleMix(strip,k);return true;}}
   const targets=routingData().filter(t=>ids.has(String(t.id))&&(t.kind==='track'||k==='mute'&&(t.kind==='aux'||t.id==='main')));
+  if(k==='solo'&&auxMonitorUI()){
+   const monitor=auxMonitorUI(),feeders=targets.filter(t=>monitor.feeders.has(t.id));
+   const on=feeders.some(t=>auxMonitorExcluded.has(t.id));
+   for(const t of feeders)if(on)auxMonitorExcluded.delete(t.id);else auxMonitorExcluded.add(t.id);
+   syncAuxMonitorUI();return true;
+  }
   applyMixTargets(targets,k,undefined,true);
   return true;
  }
@@ -7431,7 +7459,7 @@ function handleMixShortcuts(e){
  const id=local??stripId??active;
  const t=routingData().find(t=>String(t.id)===String(id));
  if(!t)return true;
- if(t.kind==='track')toggleMix(t,key==='m'?'mute':'solo');
+ if(t.kind==='track'||t.kind==='aux'&&key==='s')toggleMix(t,k);
  else if(key==='m'&&(t.id==='main'||t.kind==='aux')){
   applyMixTargets([t],'mute');status(t.name+(t.mute?' muted':' unmuted'));
  }
@@ -7815,7 +7843,7 @@ function prepareArtistTrack(){
  artistPrearm.add(track);toggleTrackRecordArm(track);
  return track.arm?track.name:'';
 }
-void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,announce:status})).catch(()=>{});
+void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,announce:announceRoom})).catch(()=>{});
 
 // The existing authenticated intake stays on its own origin. No identity or file data is passed in this link.
 $('privateStemIntake').onclick=()=>{
