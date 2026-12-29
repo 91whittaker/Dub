@@ -998,6 +998,8 @@ function timelineHardwareDeck(t,fader,meter,parent){
  parent.classList.add('has-timeline-hardware');
  const deck=E('div','console-deck timeline-hardware-deck');
  deck.style.setProperty('--console-accent',/^#[0-9a-f]{6}$/i.test(t.color??'')?t.color:t.id==='main'?'#cb641a':'#148974');
+ const ticks=meter.querySelector('.dbticks');
+ ticks.replaceChildren(...[0,-15,-30,-45,-60].map(meterScaleLabel));
  deck.append(fader,meter);return deck;
 }
 function wireMeterFaderReset(meter,fader){
@@ -1010,6 +1012,9 @@ function wireMeterFaderReset(meter,fader){
  meter.ondblclick=e=>{if(!e.target.closest('button')){e.preventDefault();e.stopPropagation();fader.resetLevel();}};
  meter.oncontextmenu=e=>{if(faderResetModifier(e)&&!e.target.closest('button')){e.preventDefault();e.stopPropagation();fader.resetLevel();}};
 }
+function meterScaleLabel(db){
+ const label=E('span');label.textContent=String(db);label.style.top=(100-meterPct(db))+'%';return label;
+}
 function trackDisplay(t,passive=false,consoleMeter=false){
  const count=trackMeterChannels(t),u=E('div','trackdb'), rails=E('div','dbrails'), ticks=E('div','dbticks'), gr=E('output','track-gr'), parts=[];
  u.dataset.channels=String(count);u.setAttribute('role','group');u.setAttribute('aria-label',t.name+(count===1?' mono':' stereo')+' peak meter, dBFS');
@@ -1019,7 +1024,7 @@ function trackDisplay(t,passive=false,consoleMeter=false){
   if(cover){rail.classList.add('console-db-layer');rail.append(fill,cover,hold);}else rail.append(fill,hold);
   rails.append(rail);parts.push({rail,fill,hold,cover});
  }
- for(const x of [0,-12,-30,-60]){const n=E('span');n.textContent=String(x);n.style.top=(100-meterPct(x))+'%';ticks.append(n)}
+ ticks.append(...[0,-12,-30,-60].map(meterScaleLabel));
  const value=E('output','dbvalue');value.textContent='−∞';value.title='Smoothed peak level in dBFS; ticks hold raw recent peaks';
  const reset=control('PK','Reset held peak and clip indicator on '+t.name,()=>{trackHolds.delete(t.id);trackHolds.delete('input:'+t.id);paint()});reset.classList.add('dbreset');reset.setAttribute('aria-pressed','false');
  const footer=E('div','dbfooter');footer.append(value);if(!passive)footer.append(reset);else {u.classList.add('db-passive');u.onmousedown=e=>e.preventDefault();}u.append(rails,ticks,footer,gr);
