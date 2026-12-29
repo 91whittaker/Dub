@@ -2018,17 +2018,16 @@ masterSpecZoom.onchange=()=>{
 };
 function paintTransport(frame=performance.now(),now=performance.now()){
  const target=running?predictPresentation(frame,now):now;
- // Interpolate the moving heads for the next frame, but do not forecast
- // discrete beat changes. The counter follows the audio already at output.
+ // The moving heads and beat display are painted on the same refresh.
+ // Use one device-output presentation time, without moving any audio.
  const flags={running,capturing:!!recording};
  const endVisible=!recording&&(ringingTail||specCue)?sessionTail():Infinity;
  const scrubPreview=(specScrub?.moved||specScrub?.pointerType!=='touch'?specScrub?.time:undefined)??arrowScrub?.position;
- const heard=scrubPreview??Math.min(endVisible,loopLocalTime(displayTime(audio,now,origin,offset,flags)));
  const t=scrubPreview??Math.min(endVisible,loopLocalTime(presentationTime(audio,target,now,origin,offset,flags)));
  const practice=!running&&metroEnabled&&metroPractice!==null&&audio?.state==='running'?outputTime(audio,now)-metroPractice:null;
- trackBeat(heard,practice,running&&scrubPreview===undefined);
+ trackBeat(t,practice,running&&scrubPreview===undefined);
  // The cue LEDs may audition a candidate, but ruler and counter describe the confirmed grid.
- const {index,barNumber,pre}=beatReadout(heard,indexAt,sig()[0]),elapsed=timelineClock(heard);
+ const {index,barNumber,pre}=beatReadout(t,indexAt,sig()[0]),elapsed=timelineClock(t);
  const barLabel=String(barNumber).padStart(3,'0');
  const txt=rulerMode==='time'?elapsed:pre?'PRE · '+elapsed:barLabel+'.'+(index+1)+' · '+elapsed;
  if($('clock').textContent!==txt)$('clock').textContent=txt;
