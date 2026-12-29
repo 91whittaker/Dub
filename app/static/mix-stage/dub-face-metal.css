@@ -5,7 +5,7 @@
  --dub-metal-edge:#565d68;
  --dub-metal-ink:#262a32;
  --dub-metal-muted:#3f454f;
- --dub-metal-bevel:inset 0 1px #ffffffdd,inset 0 -1px #68778875;
+ --dub-metal-bevel:inset 0 1px #ffffffdd;
 }
 :root .fx-card.fx-hardware,
 :is(#pluginWindows,#viewerStripEffects) .tune-river-window .fx-hardware[data-muse-v5].tune-river-card,
@@ -542,4 +542,16 @@
 
 :root[data-finish=glass] .fx-card.fx-hardware[data-fx=limiter]>.fx-limiter-display>:is(.fx-limiter-plot-title,.fx-dynamics-key){
  color:var(--dub-metal-ink);
+}
+
+
+/* No floating bottom shadow on insert faces or their screen bezels.
+   Screws, knob materials and button bevels are independent of the plate. */
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects)
+ .fx-card.fx-hardware>:is(.fx-cutoff-filter-live,.fx-trim-one-knob,.fx-effect-history,.fx-compressor-history,.fx-display,.fx-live-image,.muse-v5-glass){
+ box-shadow:none;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) #viewerStripEffects .viewer-plugin,
+:root:is([data-finish=pearl],[data-finish=glass]) #viewerStripEffects .viewer-plugin>:is(.plugin-window-body,.plugin-window-tools){
+ box-shadow:none;
 }

@@ -4030,53 +4030,29 @@ function paintViewerLower(){
 }
 
 const dockLocalView=mode=>mode==='orbit'||mode==='channel-strip'||mode==='mixer-console';
-// Match the bordered display, not the canvas inside it.
+// Widener uses the cutoff template's dial geometry, not another loaded insert.
 let stripPlotObserver=null;
-function refreshStripDisplayReference(rack){
+function refreshStripDialTemplate(rack){
  stripPlotObserver?.disconnect();
- const wideDials=Array.from(rack.querySelectorAll('[data-fx=widener]>.fx-knobs .fx-knob'));
- const referenceDial=rack.querySelector(':is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob');
- const dialProbe=E('i');
- dialProbe.setAttribute('aria-hidden','true');
- dialProbe.style.cssText='position:absolute;visibility:hidden;height:0;pointer-events:none';
- const reference=rack.querySelector(':is([data-fx="low"],[data-fx="high"])>.fx-cutoff-filter-live');
- const boxes=[...rack.querySelectorAll('.fx-card.fx-hardware:not([data-fx="low"],[data-fx="high"],[data-fx="dubpitch"]) > :is(.fx-effect-history,.fx-compressor-history,.fx-display,.fx-live-image,.muse-v5-glass)')];
+ const dials=[...rack.querySelectorAll('[data-fx=widener]>.fx-knobs .fx-knob')];
+ if(!dials.length)return;
+ const probe=E('i');probe.setAttribute('aria-hidden','true');
+ probe.style.cssText='position:absolute;visibility:hidden;height:0;pointer-events:none';
  const measure=()=>{
-  if(wideDials.length){
-   const short=matchMedia('(max-height:475px) and (orientation:landscape)').matches;
-   let diameter=referenceDial?.getBoundingClientRect().width;
-   if(!diameter){
-    dialProbe.style.width=short?'clamp(65px,19dvh,90px)':'clamp(88px,15dvh,126px)';
-    rack.append(dialProbe);diameter=dialProbe.getBoundingClientRect().width;dialProbe.remove();
-   }
-   for(const dial of wideDials){
-    const base=dial.offsetWidth;
-    if(base>0&&diameter>0){
-     const scale=diameter/base,stroke=referenceDial?.querySelector('.fx-knob-scale');
-     const markBleed=stroke?referenceDial.getBoundingClientRect().top-stroke.getBoundingClientRect().top:4+.08*(diameter-2);
-     dial.style.transform='scale('+scale+')';
-     dial.style.setProperty('--fx-ring-bleed',-(markBleed/scale+1)+'px');
-     dial.closest('.fx-knob-wrap')?.style.setProperty('--visible-widener-diameter',diameter+'px');
-    }
-   }
+  const short=matchMedia('(max-height:475px) and (orientation:landscape)').matches;
+  probe.style.width=short?'clamp(65px,19dvh,90px)':'clamp(88px,15dvh,126px)';
+  rack.append(probe);const diameter=probe.getBoundingClientRect().width;probe.remove();
+  for(const dial of dials){
+   const base=dial.offsetWidth;
+   if(!(base>0&&diameter>0))continue;
+   const scale=diameter/base,markBleed=4+.08*(diameter-2);
+   dial.style.transform='scale('+scale+')';
+   dial.style.setProperty('--fx-ring-bleed',-(markBleed/scale+1)+'px');
+   dial.closest('.fx-knob-wrap')?.style.setProperty('--visible-widener-diameter',diameter+'px');
   }
-  const r=reference?.getBoundingClientRect();
-  for(const box of boxes){
-   if(!r||r.width<1||r.height<1){box.style.removeProperty('--strip-box-nudge');continue;}
-   const n=parseFloat(box.style.getPropertyValue('--strip-box-nudge'))||0;
-   if(!box.getClientRects().length)continue;
-   const headerBottom=box.parentElement.querySelector(':scope>.fx-face-top')?.getBoundingClientRect().bottom??r.top;
-   const delta=Math.max(r.top,headerBottom+2)-box.getBoundingClientRect().top+n;
-   if(Math.abs(n-delta)>.1)box.style.setProperty('--strip-box-nudge',delta+'px');
-  }
-  if(!r||r.width<1||r.height<1){
-   rack.style.removeProperty('--cutoff-reference-width');rack.style.removeProperty('--cutoff-reference-height');return;
-  }
-  rack.style.setProperty('--cutoff-reference-width',r.width+'px');
-  rack.style.setProperty('--cutoff-reference-height',r.height+'px');
  };
- if((reference||wideDials.length)&&typeof ResizeObserver!=='undefined'){
-  stripPlotObserver=new ResizeObserver(measure);if(reference)stripPlotObserver.observe(reference);stripPlotObserver.observe(rack);
+ if(typeof ResizeObserver!=='undefined'){
+  stripPlotObserver=new ResizeObserver(measure);stripPlotObserver.observe(rack);
  }
  measure();
 }
@@ -4139,7 +4115,7 @@ function renderViewerStrip(){
   }
  }
  rack.append(...emptyInserts);
- refreshStripDisplayReference(rack);
+ refreshStripDialTemplate(rack);
  rack.scrollLeft=priorPosition;
 }
 stripSelect.onchange=()=>{

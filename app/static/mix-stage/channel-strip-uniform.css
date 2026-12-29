@@ -460,22 +460,22 @@
 }
 
 
-/* Match the visible frame in Channel Strip only. Never restyle the references. */
-#viewerStripEffects{--cutoff-default-box-height:clamp(132px,calc(var(--strip-card-height) - 297px),232px)}
+/* A fixed cutoff-based template. Other inserts cannot resize an existing plot. */
+#viewerStripEffects{--strip-plot-height:clamp(132px,calc(var(--strip-card-height) - 304px),206px);--strip-plot-gap:5px}
 @media(max-height:475px) and (orientation:landscape){
- #viewerStripEffects{--cutoff-default-box-height:clamp(82px,calc(12dvh + 53px),115px)}
+ #viewerStripEffects{--strip-plot-height:clamp(82px,calc(12dvh + 55px),115px);--strip-plot-gap:0px}
 }
 #viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high],[data-fx=dubpitch]) >
 :is(.fx-effect-history,.fx-compressor-history,.fx-display,.fx-live-image,.muse-v5-glass){
  box-sizing:border-box;
- height:var(--cutoff-reference-height,var(--cutoff-default-box-height)) !important;
+ height:var(--strip-plot-height) !important;
  min-height:0 !important;
  max-height:none;
  flex:none;
- width:var(--cutoff-reference-width,100%) !important;
+ width:100% !important;
  max-width:none;
  align-self:start;
- margin-block-start:var(--strip-box-nudge,0px) !important;
+ margin-block-start:var(--strip-plot-gap) !important;
 }
 #viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high]) > .fx-effect-history{
  display:grid;
@@ -504,7 +504,7 @@
 
 @media(max-height:475px) and (orientation:landscape){
  #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]{
-  grid-template-columns:var(--cutoff-reference-width,minmax(0,1fr)) minmax(0,1fr);
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
  }
 }
 #viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=dubpitch]) > .muse-v5-glass > .mix-pro-scene{
@@ -735,4 +735,14 @@
 }
 @media(max-height:475px) and (orientation:landscape){
  #viewerStripEffects .dub-strip-heading>.dub-strip-insert-number{font-size:7px}
+}
+
+
+/* Shared strip face spacing; Tune's independent header keeps its original offsets. */
+#viewerStripEffects .plugin-window-body.strip-insert-chassis{
+ --strip-heading-start:13px;
+ --strip-bypass-end:21px;
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .plugin-window-body.strip-insert-chassis{--strip-heading-start:21px}
 }
