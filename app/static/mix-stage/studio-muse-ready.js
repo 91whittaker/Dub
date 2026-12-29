@@ -1454,20 +1454,29 @@ function stepEditCursor(direction){
  const next=direction>0?Math.floor(current+1e-7)+1:Math.ceil(current-1e-7)-1;
  revealEditCursorIfNeeded(setEditCursor(beatAt(next)));
 }
-function jumpToClipEdge(direction){
- const selected=tracks.filter(t=>stripIsSelected(t.id));
- if(selected.length!==1){status('Select one track to jump to its clip edges.');return;}
- const track=selected[0],from=editCursor??audiblePosition();
+let clipEdgeSelection=null;
+function jumpToClipEdge(direction,extend=false){
+ const selected=extend&&clipEdgeSelection?clipEdgeSelection.tracks.filter(t=>tracks.includes(t)):tracks.filter(t=>stripIsSelected(t.id));
+ if(!selected.length||(!extend&&selected.length!==1)){status('Select '+(extend?'an audio track':'one track')+' to use clip edges.');return;}
+ const from=editCursor??audiblePosition(),clips=selected.flatMap(t=>t.clips);
+ const run=extend?(clipEdgeSelection??{tracks:selected,anchor:from}):null;
  let next=direction<0?-Infinity:Infinity;
- for(const c of track.clips){
-  for(const edge of [c.at,c.at+clipTime(c)]){
-   if(direction<0&&edge<from-1e-7)next=Math.max(next,edge);
-   if(direction>0&&edge>from+1e-7)next=Math.min(next,edge);
-  }
- }
- if(!Number.isFinite(next)){status('No '+(direction<0?'earlier':'later')+' clip edge on '+track.name+'.');return;}
+ const consider=edge=>{
+  if(direction<0&&edge<from-1e-7)next=Math.max(next,edge);
+  if(direction>0&&edge>from+1e-7)next=Math.min(next,edge);
+ };
+ for(const c of clips){consider(c.at);consider(c.at+clipTime(c));}
+ // When reversing, stop at the original cursor even if it was between edges.
+ if(run)consider(run.anchor);
+ if(!Number.isFinite(next)){status('No '+(direction<0?'earlier':'later')+' clip edge.');return;}
  revealEditCursorIfNeeded(setEditCursor(next,false,false));
- status('Clip edge · edit cursor at '+clockTime(next,3));
+ if(run){
+  const lo=Math.min(next,run.anchor),hi=Math.max(next,run.anchor);
+  const hits=hi-lo>1e-7?clips.filter(c=>c.at<hi-1e-7&&c.at+clipTime(c)>lo+1e-7):[];
+  timelineTrackSelection=null;if(!selected.some(t=>t.id===active))active=selected[0].id;stripOverride=null;setSelection(hits.map(clipId));clipEdgeSelection=run;
+  paintSelection();
+  status(hits.length?hits.length+' '+(hits.length===1?'clip':'clips')+' selected':'Clip selection cleared');
+ }else status('Clip edge · edit cursor at '+clockTime(next,3));
 }
 function alignEditAndPlay(at){
  const here=setEditCursor(at,false);stopTouchCoast();loc(here);scheduleLocalRecovery();
@@ -7437,13 +7446,17 @@ function selectDeskStrip(next){
  if(rect.left<inset.left)deskScroll.scrollLeft+=rect.left-inset.left;
  else if(rect.right>inset.right)deskScroll.scrollLeft+=rect.right-inset.right;
 }
+document.addEventListener('pointerdown',()=>{clipEdgeSelection=null;},true);
 function handleClipEdgeShortcut(e){
- if(!viewerDock.hidden||!e.metaKey||e.shiftKey||e.altKey||e.ctrlKey||e.isComposing||e.defaultPrevented||
+ const command=e.metaKey||e.getModifierState?.('Meta');
+ const direction=e.key==='['||e.key==='{'||e.code==='BracketLeft'?-1:e.key===']'||e.key==='}'||e.code==='BracketRight'?1:0;
+ const extend=!!(direction&&command&&e.shiftKey&&!e.ctrlKey&&!e.altKey);
+ if(!extend&&!['Meta','Shift','Alt','Control'].includes(e.key))clipEdgeSelection=null;
+ if(!viewerDock.hidden||!command||e.altKey||e.ctrlKey||e.isComposing||e.defaultPrevented||
     activeCommand||fly||!editOK()||document.querySelector('dialog[open]'))return false;
- const direction=e.key==='['||e.code==='BracketLeft'?-1:e.key===']'||e.code==='BracketRight'?1:0;
  const target=e.composedPath?.()[0]??e.target;
  if(!direction||target?.closest?.(protectedTransportInput+', .plugin-window'))return false;
- e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)jumpToClipEdge(direction);return true;
+ e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)jumpToClipEdge(direction,extend);return true;
 }
 function revealTimelineRow(row,first=false){
  const sc=$('scroll');if(first){sc.scrollTop=0;return;}
@@ -7794,7 +7807,7 @@ document.addEventListener('keydown',e=>{
   }
  }
  if(!editOK()||e.altKey)return;
- if(!mod&&key.toLowerCase()==='delete'){e.preventDefault();deleteClip();}
+ if(!mod&&viewerDock.hidden&&['Delete','Backspace'].includes(key)){e.preventDefault();if(!e.repeat)deleteClip();}
 },true);
 if(typeof ResizeObserver!=='undefined'){
  let width=$('scroll').clientWidth;
