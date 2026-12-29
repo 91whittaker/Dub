@@ -1055,7 +1055,7 @@ function drawTrackDb(id,e){
  const n=id==='main'?{meters:[analyserL,analyserR]}:typeof id==='string'?auxMeter(id):nodes.get(id),t=performance.now();
  const sendIndex=e.consoleMeter&&deskHasFlip(e.track)?selectedDeskSend.get(id):null;
  const send=sendIndex==null?null:router?.node(e.track)?.sendGains?.get(sendIndex);
- const armed=Boolean(micTap&&e.track.arm&&sendIndex==null&&(!running||recording?.track===e.track&&!recording.capture));
+ const armed=Boolean(micTap&&e.track.arm&&sendIndex==null&&(!running||recordLane(e.track.id)?.input?.kind==='mic'||recording?.track===e.track&&!recording.capture));
  const lane=sendIndex!=null?'send:'+sendIndex:armed?'input':'output',meterKey=lane==='output'?id:lane+':'+id;
  const state=trackHolds.get(meterKey)||{hold:[-Infinity,-Infinity],until:[0,0],clipUntil:[0,0],last:t-16,readAt:0};
  const dt=Math.max(0,Math.min(1,(t-state.last)/1000)),live=!!(armed||(running||sweepVoice)&&n);
@@ -1306,7 +1306,7 @@ function trackDropTarget(x,y){
 function choose(t){timelineTrackSelection=null;if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
 let homeViewPending=false,specCue=false,specFollow=false,timelineEnded=false;
 function loc(t,fromSpec=false){releaseShiftEdit();timelineEnded=false;viewerEpoch++;homeViewPending=false;specCue=specFollow=fromSpec;offset=limit(t,0,end());specSeekAt=offset;specWheelUntil=0;if(running){engine(offset);paintTransport();}paint()}
-function stop(){endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;(recording.capture?.worklet??worklet)?.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
+function stop(){endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;if(recording.batch)stopMultitrack(recording);else (recording.capture?.worklet??worklet)?.port.postMessage('stop');status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
 }
@@ -1334,7 +1334,7 @@ function buttons(){
  $('rec').disabled=saving||recStarting;$('rec').setAttribute('aria-pressed',String(captureOn));$('rec').setAttribute('aria-label',recording?'Stop recording':'Record');
  $('play').disabled=saving||recStarting||!!recording;$('play').dataset.running=String(running||captureOn);$('play').setAttribute('aria-label',running||captureOn?'Pause':'Play');$('play').title=captureOn?'Tap Record to finish, or Stop to run the take back':running?'Pause (Space)':'Play (Space)';
  $('recordState').hidden=!captureOn;document.querySelector('.glass-transport').classList.toggle('has-recording',captureOn);
- for(const strip of document.querySelectorAll('[data-track-strip]'))strip.classList.toggle('is-recording',captureOn&&Number(strip.dataset.trackStrip)===recording.track.id);
+ for(const strip of document.querySelectorAll('[data-track-strip]'))strip.classList.toggle('is-recording',captureOn&&Boolean(recordLane(Number(strip.dataset.trackStrip))));
  $('home').disabled=!!recording;$('import').disabled=$('importBtn').disabled=!!recording||saving||importing;$('export').disabled=!editOK();
  $('analyzeBtn').disabled=beatBusy;$('reviewGrid').disabled=!!recording;$('applyGrid').disabled=!!recording;$('beatFollow').setAttribute('aria-pressed',String(followBeat));$('beatFollow').textContent=gridPinned?'Unpin grid':followBeat?'Follow beat':'Fixed grid';syncEdit();
 }
@@ -1838,7 +1838,7 @@ function draw(){
     clip.onpointercancel=endDrag;
    };
    lane.append(clip);}
-  if(recording?.confirmed&&!saving&&recording.track===t){const region=E('div','capture-region');region.setAttribute('aria-hidden','true');region.style.left=recording.at*px()+'px';const text=E('span','capture-label');text.textContent='RECORDING';region.append(text,E('canvas','capture-wave'));lane.append(region);}
+  const captureLane=recordLane(t.id);if(captureLane?.confirmed&&!saving){const region=E('div','capture-region');region.dataset.captureTrack=t.id;region.setAttribute('aria-hidden','true');region.style.left=captureLane.at*px()+'px';const text=E('span','capture-label');text.textContent='RECORDING';region.append(text,E('canvas','capture-wave'));lane.append(region);}
   const line=E('div','head');lane.append(line);headBars.push(line);appendEditMarker(lane);row.append(left,lane);wrap.append(row);
  }
  for(const aux of auxes){
@@ -2139,7 +2139,7 @@ function paint(){
   else paintSpectrum();
   return;
  }
- renderStatus();if(!running)paintTransport();const t=position();const region=document.querySelector('.capture-region');if(region){region.hidden=!recording?.confirmed||saving;if(!region.hidden){const p=px(),span=Math.max(5,recording.peaks.samples/audio.sampleRate*p);region.style.width=span+'px';const a=region.getBoundingClientRect(),b=$('scroll').getBoundingClientRect(),first=Math.max(0,b.left+trackWidth()-a.left),last=Math.min(span,b.right-a.left);if(last>first)paintCaptureWave(region.querySelector('canvas'),recording.peaks,audio.sampleRate,p,first,last-first,recording.rightPeaks);}}paintOutputMeter($('left'),analyserL);paintOutputMeter($('right'),analyserR);if(!paintViewerLower())paintTimelineMeters();paintSpectrum()}
+ renderStatus();if(!running)paintTransport();const t=position();for(const region of document.querySelectorAll('.capture-region')){const lane=recordLane(Number(region.dataset.captureTrack));region.hidden=!lane?.confirmed||saving;if(!region.hidden){const p=px(),span=Math.max(5,lane.peaks.samples/audio.sampleRate*p);region.style.width=span+'px';const a=region.getBoundingClientRect(),b=$('scroll').getBoundingClientRect(),first=Math.max(0,b.left+trackWidth()-a.left),last=Math.min(span,b.right-a.left);if(last>first)paintCaptureWave(region.querySelector('canvas'),lane.peaks,audio.sampleRate,p,first,last-first,lane.rightPeaks);}}paintOutputMeter($('left'),analyserL);paintOutputMeter($('right'),analyserR);if(!paintViewerLower())paintTimelineMeters();paintSpectrum()}
 function revealAddedRow(id){
  const sc=$('scroll'),row=$(id);if(!row)return;
  const b=sc.getBoundingClientRect(),r=row.getBoundingClientRect();
@@ -2507,7 +2507,7 @@ async function transportPlay(){
  const all=arranged(),clips=all.filter(c=>!c.buffer.midiNotesOnly),armed=tracks.find(t=>t.arm);
  if(!clips.length&&!metroEnabled&&!armed){status(all.length?'This session has MIDI notes but no rendered audio to play.':'Import audio to play, or press Record to capture a take.');return;}
  try{
-  const micReady=armed&&printInput(armed).kind==='mic'?await ensureMic():false;
+  const micReady=hasMicArm()?await ensureMic():false;
   if(ticket!==playGeneration||running||recording||saving||recStarting)return;
   if(!micReady){if(!clips.length&&!metroEnabled)return;await init();}
   if(ticket!==playGeneration||running||recording||saving||recStarting)return;
@@ -5261,7 +5261,7 @@ function cancelMicArmRequest(){
  micArmRequest=null;micRetryTrack=null;micPending?.cancel();
 }
 function commitArmedTrack(t){
- for(const x of tracks){x.arm=x===t;trackHolds.delete(x.id);}
+ if(t){t.arm=true;trackHolds.delete(t.id);}
 }
 $('micCancel').onclick=()=>{cancelMicArmRequest();micHelp(null);};
 $('micRetry').onclick=()=>{const t=tracks.includes(micRetryTrack)?micRetryTrack:tracks.find(t=>t.id===active)||tracks[0];if(t)void armTrack(t,true);};
@@ -5270,13 +5270,13 @@ function discardMicLeadIn(){
 }
 function restartMicLeadIn(){
  discardMicLeadIn();
- const track=tracks.find(t=>t.arm);
+ const track=tracks.find(t=>t.arm&&printInput(t).kind==='mic');
  if(!running||!audio||!worklet||!micActive()||!track||recording||printInput(track).kind!=='mic')return;
  micLeadIn=createLeadIn(++micLeadInEpoch,track,origin,audio.sampleRate);
  worklet.port.postMessage({type:'buffer',epoch:micLeadIn.epoch,frame:Math.ceil(Math.max(audio.currentTime,origin)*audio.sampleRate)});
 }
 function handleCaptureMessage(data){
- if(recording?.capture)return;
+ if(recording?.batch||recording?.capture)return;
  if(data.buffering||data.preroll){
   const lead=micLeadIn;
   if(!lead||lead.epoch!==data.epoch)return;
@@ -5379,8 +5379,10 @@ function toggleTrackRecordArm(t){
  // transport or explicit microphone retry, not the record-arm click.
  discardMicLeadIn();
  cancelMicArmRequest();micHelp(null);
- if(mic||worklet)releaseMic();
- commitArmedTrack(wanted?t:null);choose(t);
+ t.arm=wanted;trackHolds.delete(t.id);
+ if(!hasMicArm()&&(mic||worklet))releaseMic();
+ else if(running&&micActive())restartMicLeadIn();
+ choose(t);
  status(wanted?'Armed '+t.name+' · use the transport Record button to capture.':'Disarmed '+t.name+'.');
 }
 async function armTrack(t,force=false){
@@ -5394,7 +5396,7 @@ async function armTrack(t,force=false){
  discardMicLeadIn();
  const input=printInput(t),wanted=force||!t.arm||input.kind==='mic'&&!micActive();
  if(!wanted){
-  commitArmedTrack(null);choose(t);cancelMicArmRequest();micHelp(null);releaseMic();status('Track disarmed · microphone off.');buttons();return;
+  t.arm=false;trackHolds.delete(t.id);choose(t);cancelMicArmRequest();micHelp(null);if(!hasMicArm())releaseMic();status('Disarmed '+t.name+'.');buttons();return;
  }
  if(input.kind==='route'){
   cancelMicArmRequest();commitArmedTrack(t);choose(t);micHelp(null);releaseMic();status('Recording input: '+input.label);buttons();return;
@@ -5411,6 +5413,125 @@ async function armTrack(t,force=false){
  }catch(e){if(micArmRequest===request){releaseMic();status('Microphone unavailable. Use Record or Retry mic.');}}
  finally{if(micArmRequest===request){micArmRequest=null;buttons();}}
 }
+function recordLane(id){
+ if(!recording)return null;
+ return recording.batch?recording.lanes.get(id):recording.track.id===id?recording:null;
+}
+function disposeMultitrackSource(source){
+ const node=source.node;
+ node.onprocessorerror=null;node.port.onmessage=null;node.port.close();
+ try{source.release();}catch{}
+}
+function saveMultitrack(take){
+ if(recording!==take)return;
+ clearTimeout(take.timer);clearTimeout(take.stopTimer);
+ recording=null;saving=false;
+ let saved=0,failed=0;
+ for(const source of take.sources){
+  disposeMultitrackSource(source);
+  const start=source.start,limit=Math.min(take.stopFrame??Infinity,source.end??-Infinity);
+  const count=limit-start;
+  if(!Number.isFinite(count)||count<=0){failed+=source.tracks.length;continue;}
+  // A shared mic capture can feed multiple independently editable clips.
+  const buffer=audio.createBuffer(source.input.channels,count,audio.sampleRate);
+  for(const {channels,frame} of source.parts){
+   const n=Math.min(channels[0].length,limit-frame);
+   if(n<=0)break;
+   for(let i=0;i<channels.length;i++)buffer.copyToChannel(channels[i].subarray(0,n),i,frame-start);
+  }
+  for(const track of source.tracks){
+   track.clips.push({at:take.lanes.get(track.id).at,buffer,from:0,length:count/audio.sampleRate,name:source.input.kind==='mic'?'Vocal take':'Routed print'});
+   saved++;
+  }
+ }
+ if(saved){
+  const finishedAt=take.finishedAt??Date.now();
+  projectDetails=sessionDetails({...projectDetails,recordedAt:projectDetails.recordedAt??take.recordedAt??finishedAt,finishedAt});
+  undoStack=[];redoStack=[];scheduleLocalRecovery();
+ }
+ if(pendingBeat)applyBeatResult(pendingBeat);
+ status(saved?('Takes added to '+saved+' tracks'+(failed?' · '+failed+' inputs did not record':'')):'No tracks captured audio. Check the inputs and try again.');
+ draw();
+}
+function stopMultitrack(take){
+ // An identical frame limit crops every branch, even if a port sees Stop late.
+ take.stopFrame=Math.floor(audio.currentTime*audio.sampleRate);
+ for(const source of take.sources)if(!source.done)source.node.port.postMessage({type:'stop',frame:take.stopFrame});
+ take.stopTimer=setTimeout(()=>saveMultitrack(take),1500);
+}
+async function startMultitrack(armed){
+ const ticket=++recWanted,sources=[],lanes=new Map();
+ recStarting=true;buttons();
+ try{
+  const trackInputs=armed.map(track=>({track,input:printInput(track)}));
+  const micNeeded=trackInputs.some(({input})=>input.kind==='mic');
+  if(micNeeded){if(!(await ensureMic())||!micSource)return;}
+  else await init(true);
+  await preparePrintModule(audio);
+  if(ticket!==recWanted||recording||saving)return;
+  let micBranch=null;
+  for(const {track,input} of trackInputs){
+   const live=printInput(track);
+   if(!tracks.includes(track)||!track.arm||input.kind!==live.kind||input.sources.map(t=>t.id).join('|')!==live.sources.map(t=>t.id).join('|')){
+    throw Error('An armed input changed. Press Record again.');
+   }
+   if(input.kind==='mic'&&micBranch){micBranch.tracks.push(track);lanes.set(track.id,micBranch.lane);continue;}
+   const channels=input.kind==='mic'?1:input.channels;
+   const node=new AudioWorkletNode(audio,'routed-print-capture',{numberOfInputs:1,numberOfOutputs:1,channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[1],processorOptions:{channels}});
+   const lane={input,at:0,confirmed:false,peaks:newCapturePeaks(),rightPeaks:channels===2?newCapturePeaks():null};
+   const source={node,input:{...input,channels},tracks:[track],lane,parts:[],release(){node.disconnect();}};
+   sources.push(source);lanes.set(track.id,lane);
+   if(input.kind==='mic'){
+    micBranch=source;
+    micSource.connect(node).connect(micMute);
+    source.release=()=>{micSource?.disconnect(node);node.disconnect();};
+   }else{
+    const branch=attachPrintInput(audio,router,input.sources,node,channels);
+    source.release=()=>branch.disconnect();
+   }
+  }
+  discardMicLeadIn();
+  const at=position(),startOrigin=running?origin:null,oldPx=px(),gridEnd=Math.max(end(),at+8*bar());
+  if(fitView){fitView=false;$('zoom').value=(oldPx*bar()).toFixed(3);}
+  const take=recording={batch:true,sources,lanes,gridEnd,confirmed:false};
+  for(const source of sources){
+   source.node.port.onmessage=({data})=>{
+    if(recording!==take||source.done)return;
+    if(data.started){
+     source.start=data.frame;source.lane.at=Math.max(0,data.frame/audio.sampleRate-take.playOrigin);
+     source.lane.confirmed=true;
+     if(!take.confirmed&&!saving){take.confirmed=true;take.recordedAt=Date.now();status('Recording '+armed.length+' tracks');}
+     if(sources.every(s=>s.lane.confirmed))clearTimeout(take.timer);
+     if(!saving)draw();
+    }
+    if(data.channels?.length&&source.lane.confirmed){
+     source.parts.push(data);source.end=data.frame+data.channels[0].length;
+     source.lane.peaks.append(data.channels[0]);if(data.channels[1])source.lane.rightPeaks?.append(data.channels[1]);
+    }
+    if(data.done){source.done=true;if(sources.every(s=>s.done))saveMultitrack(take);}
+   };
+   source.node.onprocessorerror=()=>{
+    if(recording!==take)return;
+    source.done=true;
+    if(saving){if(sources.every(s=>s.done))saveMultitrack(take);}
+    else stop();
+   };
+  }
+  const start=(when,playOrigin)=>{
+   take.playOrigin=playOrigin;
+   const frame=Math.round(when*audio.sampleRate);
+   for(const source of sources)source.node.port.postMessage({type:'start',frame});
+  };
+  take.timer=setTimeout(()=>{if(recording===take&&!saving&&!sources.every(s=>s.lane.confirmed))stop();},2500);
+  if(!running)engine(at,start);
+  else start(Math.ceil((audio.currentTime+.08)*audio.sampleRate)/audio.sampleRate,startOrigin);
+  status('Starting recording on '+armed.length+' tracks…');buttons();
+ }catch(e){
+  for(const source of sources)disposeMultitrackSource(source);
+  if(recording?.sources===sources){clearTimeout(recording.timer);recording=null;}
+  if(ticket===recWanted)status('Could not start multitrack recording: '+(e?.message||'input unavailable'));
+ }finally{if(ticket===recWanted){recStarting=false;buttons();}}
+}
 function finishPunch(){
  if(!recording?.quickPunch||saving)return;
  recording.finishedAt=Date.now();saving=true;
@@ -5425,7 +5546,9 @@ async function startTake(retry=null,quickTrack=null){
  if(saving||recStarting||(quickTrack&&!running))return;
  if(loopPlayback){status('Pause the loop before recording. Recording does not loop.');return;}
  if(micArmRequest||micLoading){status('Finish or cancel the current microphone request first.');return;}
- let track=quickTrack??retry?.track??tracks.find(t=>t.arm);
+ const armed=tracks.filter(t=>t.arm&&t.format!=='midi');
+ if(!quickTrack&&!retry&&armed.length>1)return startMultitrack(armed);
+ let track=quickTrack??retry?.track??armed[0];
  if(!track){status('Arm an audio track with its R button before recording.');return;}
  if(track.format==='midi'){track.arm=false;buttons();status('Select an audio track before recording.');return;}
  const ticket=++recWanted,quickOrigin=quickTrack?origin:null;recStarting=true;buttons();
