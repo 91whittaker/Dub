@@ -3882,7 +3882,7 @@ function renderMixerConsole(){
    const deckTitle=E('div','desk-fader-title');deckTitle.append(largeLabel);
    const flipRow=E('div','desk-flip-position');if(flip){flipRow.append(flip);switches.classList.add('desk-controls-with-flip');switches.append(flipRow);}else flipRow.setAttribute('aria-hidden','true');
    const channelNo=E('span','desk-channel-number');
-   if(isTrack){channelNo.textContent=String(tracks.indexOf(t)+1);channelNo.title='Channel '+channelNo.textContent;}
+   if(isTrack){const number=tracks.indexOf(t)+1;channelNo.textContent=String(number).padStart(2,'0');channelNo.title='Channel '+number;}
    else channelNo.setAttribute('aria-hidden','true');
    wireMeterFaderReset(db.u,fader);deck.append(deckTitle,fader,db.u,channelNo);strip.append(patchBay,label,hardware,sendSection,switches);if(!flip)strip.append(flipRow);strip.append(deck);consoleBank.append(strip);deskMeterObserver?.observe(db.u);
    consoleControls.set(t.id,{t,db,fader,nudgeChannelLevel,pan,mute,solo,slots,patch,jack,sendButtons,outputSelect,largeLabel,flip});

@@ -1495,13 +1495,13 @@
  background:radial-gradient(circle 2.5px at 50% 6px,#48d79d 98%,transparent),linear-gradient(#eef1f5,#c3cad2 55%,#9aa3ae);
 }
 
-/* Recess the existing fader legend into the face; add no badge or markings. */
-:is(#consoleBank .desk-large-fader-label,.desk-precision-fader>span){
+/* Recess only the fader popup legend, not the console face lettering. */
+.desk-precision-fader>span{
  font-weight:550;
  color:#c3cbd2;
  text-shadow:0 -1px 1px #000b,0 1px 0 #ffffff36;
 }
-:root[data-finish=pearl] :is(#consoleBank .desk-large-fader-label,.desk-precision-fader>span){
+:root[data-finish=pearl] .desk-precision-fader>span{
  color:#52616b;
  text-shadow:0 -1px 0 #23334252,0 1px 0 #fffd;
 }

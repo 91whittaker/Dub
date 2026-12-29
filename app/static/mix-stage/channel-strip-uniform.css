@@ -717,22 +717,22 @@
 }
 
 
-/* Engraved insert IDs belong under their titles, not beside bypass. */
+/* Share the engraved digits between insert IDs and mixer fader channel IDs. */
 #viewerStripEffects .dub-strip-heading{
  display:flex;flex:1 1 auto;min-width:0;flex-direction:column;align-items:flex-start;justify-content:center;gap:.5px;margin-inline-end:auto;
 }
 #viewerStripEffects .dub-strip-heading>:is(.fx-brand,.tune-river-brand){min-width:0;max-width:100%;margin:0}
-#viewerStripEffects .dub-strip-heading>.dub-strip-insert-number{
+:is(#viewerStripEffects .dub-strip-heading>.dub-strip-insert-number,#consoleBank .console-deck .desk-channel-number){
  display:block;flex:none;border:0;padding:0;margin:0;
  color:var(--dub-metal-ink,#9eacbc);opacity:.83;
  font:700 8px/.98 ui-monospace,monospace;letter-spacing:.1em;
  text-shadow:0 .6px #0008;white-space:nowrap;
 }
-:root[data-finish=pearl] #viewerStripEffects .dub-strip-heading>.dub-strip-insert-number{
+:root[data-finish=pearl] :is(#viewerStripEffects .dub-strip-heading>.dub-strip-insert-number,#consoleBank .console-deck .desk-channel-number){
  color:#35495f;text-shadow:0 .65px #fff9;
 }
 @media(max-height:475px) and (orientation:landscape){
- #viewerStripEffects .dub-strip-heading>.dub-strip-insert-number{font-size:7px}
+ :is(#viewerStripEffects .dub-strip-heading>.dub-strip-insert-number,#consoleBank .console-deck .desk-channel-number){font-size:7px}
 }
 
 
