@@ -120,7 +120,7 @@ function drawProSpectrum(g,db,rate,w,h,d,color,fill,dashed){
  g.save();g.beginPath();g.rect(left,top,right-left,bottom-top);g.clip();
  if(fill){g.beginPath();g.moveTo(left,bottom);for(let i=0;i<width;i++)g.lineTo(...xy(i,frame[i]));g.lineTo(right,bottom);g.fillStyle=fill;g.fill();}
  g.beginPath();for(let i=0;i<width;i++)i?g.lineTo(...xy(i,frame[i])):g.moveTo(...xy(i,frame[i]));
- g.lineWidth=(dashed?1.35:1.65)*d;g.strokeStyle=color;if(dashed)g.setLineDash([4*d,3*d]);g.stroke();g.restore();
+ g.lineWidth=(dashed?1.3:1.7)*d;g.strokeStyle=color;if(dashed)g.setLineDash([4*d,3*d]);g.stroke();g.restore();
  return {count,peak};
 }
 function drawCutoffFilter(view,d,w,h,ink,pearl){
@@ -155,7 +155,7 @@ const display=(n,cfg)=>n===null?'—':cfg.kind==='phase'?(n>0?'+':'')+n.toFixed(
 function render(view,now,values,subtitle){
  const {canvas,cfg,rows,notes,read,valuesText,layered}=view;
  const pearl=document.documentElement.dataset.finish==='pearl',ink=pearl?'#334b66':'#afc5dc',color=c=>pearl?(pearlInk[c]??'#334b66'):c;
- const tracePearl=pearl&&canvas.dataset.effectHistory!=='peq'; // Pro EQ's graph is dark in both finishes.
+ const tracePearl=pearl; // Use the same measured Before/After ink as the cutoff graphs.
  const d=Math.min(cfg.kind==='filter'||cfg.kind==='trim'?3:2,devicePixelRatio||1),w=Math.round(canvas.clientWidth*d),h=Math.round(canvas.clientHeight*d);
  if(w<1||h<1)return;
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}

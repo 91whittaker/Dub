@@ -10,9 +10,10 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function paintCaptureWave(canvas,peaks,rate,pxPerSecond,from,width,rightPeaks=null){
  if(width<=0||!canvas||!peaks)return;
  const dpr=Math.min(2,window.devicePixelRatio||1),n=Math.max(1,Math.ceil(width*dpr)),h=Math.max(1,Math.round(canvas.clientHeight*dpr));
- const key=[peaks.samples,rightPeaks?.samples??0,rate,pxPerSecond,Math.round(from),n,h].join('|');if(canvas.dataset.paintKey===key)return;canvas.dataset.paintKey=key;
+ const ink=canvas.ownerDocument?.documentElement.dataset.finish==='glass'?'#000000':'#ffddec';
+ const key=[peaks.samples,rightPeaks?.samples??0,rate,pxPerSecond,Math.round(from),n,h,ink].join('|');if(canvas.dataset.paintKey===key)return;canvas.dataset.paintKey=key;
  canvas.style.left=from+'px';canvas.style.width=width+'px';canvas.width=n;canvas.height=h;
- const c=canvas.getContext('2d');c.clearRect(0,0,n,h);c.fillStyle='#ffddec';
+ const c=canvas.getContext('2d');c.clearRect(0,0,n,h);c.fillStyle=ink;
  const channels=rightPeaks?[peaks,rightPeaks]:[peaks], lane=h/channels.length,amp=lane*.47,per=rate/(pxPerSecond*dpr);
  channels.forEach((data,i)=>{
   const center=(i+.5)*lane;

@@ -193,10 +193,6 @@
 }
 @media(max-height:475px) and (orientation:landscape){
  #viewerStripEffects .viewer-fit-pro-eq .fx-node-control .fx-node-value input{width:39px}
- #viewerStripEffects .viewer-fit-pro-eq .dub-eq-grid text[y="189"]{
-  transform-box:fill-box;transform-origin:center;transform:scaleX(1.72);
- }
- #viewerStripEffects .viewer-fit-pro-eq .dub-eq-grid text[y="189"]:nth-of-type(2n):not(:last-child){display:none}
  #viewerStripEffects .tune-river-window .dub-pitch-axis>span:is(:nth-child(2),:nth-child(4)){visibility:hidden}
 }
 /* Short cards retain the same visual reading order: identifier, screen and
@@ -773,3 +769,46 @@
 /* Keep the docked Pro EQ control positions stable across filter shapes. */
 #viewerStripEffects [data-fx=peq] .fx-node-control[data-unavailable]{opacity:.48}
 #viewerStripEffects [data-fx=peq] .fx-node-control[data-unavailable] .fx-knob{cursor:default}
+
+
+/* Docked Pro EQ: retain the shared cutoff plot aperture, use the spare
+   bottom clearance for the controls instead of shrinking the chart. */
+@media(min-height:476px), (orientation:portrait){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]>.dub-eq-controls{
+  row-gap:4px;padding-block:4px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq]>.dub-eq-controls>.dub-eq-shapes>button{
+  min-height:27px;height:27px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq]>.dub-eq-controls>.dub-eq-shapes>button svg{
+  height:16px;max-width:20px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .dub-eq-band-actions>:is(.dub-eq-power,.dub-eq-hear-band){
+  min-height:29px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq] .eq-compare-panel{margin-inline:8px}
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]>.dub-eq-controls{
+  row-gap:4px;padding-block:4px;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq [data-fx=peq]>.dub-eq-controls>.dub-eq-shapes>button{
+  min-height:25px;height:25px;
+ }
+}
+
+/* The very short landscape aperture cannot physically contain all EQ controls.
+   Keep the card and chart the same size; make its contents reachable by
+   ordinary vertical scrolling rather than overlapping the graph and footer. */
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-fit-pro-eq>.viewer-plugin:not(.viewer-plugin-collapsed)>.plugin-window-body{
+  overflow-y:auto;overflow-x:hidden;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .plugin-window-body>.fx-rack-grid{
+  position:static;height:auto;min-height:0;
+ }
+ #viewerStripEffects .viewer-fit-pro-eq .fx-card.fx-hardware[data-fx=peq]{
+  position:relative;inset:auto;height:auto;min-height:0;
+  grid-template-rows:auto minmax(var(--strip-plot-height),auto) auto auto;
+ }
+}

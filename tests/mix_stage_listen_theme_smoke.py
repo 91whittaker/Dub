@@ -42,14 +42,14 @@ with sync_playwright() as p:
  plots=['dlSpectrum','dlNow','dlPhase']
  result={id:f.locator('#'+id).evaluate('e=>getComputedStyle(e).backgroundImage') for id in plots}
  assert all(v==style for v in result.values()),result
- f.locator('#dlPalette').select_option('warm')
+ q.locator('#dubDockListenColor').select_option('warm')
  pearl=f.locator('#audioViewer').evaluate('e=>e.ownerDocument.defaultView.qaListenPixels()')
  assert pearl['quiet'][3]==0 and 0<pearl['count']<184 and pearl['active'],pearl
  trace1=f.locator('#audioViewer').evaluate('e=>e.ownerDocument.defaultView.qaPhaseTrace()')
- f.locator('#dlPalette').select_option('rainbow');trace2=f.locator('#audioViewer').evaluate('e=>e.ownerDocument.defaultView.qaPhaseTrace()')
+ q.locator('#dubDockListenColor').select_option('rainbow');trace2=f.locator('#audioViewer').evaluate('e=>e.ownerDocument.defaultView.qaPhaseTrace()')
  assert trace1['lines']>=2047 and trace1['lines']==trace2['lines'] and trace1['hash']!=trace2['hash'] and trace1['correlation']==trace2['correlation'],(trace1,trace2)
  print('Pearl actual sample-joined trace color switch',trace1,trace2,flush=True)
- f.locator('#dlPalette').select_option('warm');q.screenshot(path='/tmp/dub-listen-pearl.png')
+ q.locator('#dubDockListenColor').select_option('warm');q.screenshot(path='/tmp/dub-listen-pearl.png')
  q.locator('#finish').evaluate('(e)=>{e.value="glass";e.dispatchEvent(new Event("change"));}')
  expect(f.locator('html')).to_have_attribute('data-mix-finish','glass')
  colors={id:f.locator('#'+id).evaluate('e=>getComputedStyle(e).backgroundColor') for id in plots}

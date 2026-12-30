@@ -498,7 +498,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.file:focus-within
 .master-track-row>.masterLane{position:relative}
 #scroll[data-playhead-offscreen] .head{visibility:hidden}
 
-#scroll .lane[data-track]{touch-action:none}
+#scroll .lane[data-track],#scroll .aux-track-row > .aux-return-lane,#scroll .master-track-row > .masterLane{touch-action:none}
 .clip-marquee{position:fixed;pointer-events:none;z-index:38;border:1px solid #9bd0ff;background:#7abaff34;border-radius:2px}
 @media(max-width:760px){
  .glass-tool-suite .rail-body:not([hidden]){grid-template-columns:minmax(0,1fr)}
@@ -963,4 +963,15 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 @media(max-width:570px){
  #dubViewDock[data-aligned-3d] .dub-dock-head{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:14px minmax(44px,auto);gap:2px;padding-block:2px}
  #dubViewDock[data-aligned-3d] .dub-dock-tools{margin-inline-start:0;justify-self:end}
+}
+
+
+/* Pointer interaction may programmatically focus the viewer workspace so
+   transport keys keep working. Suppress only the pointer-origin ring/tap
+   paint; normal Tab/arrow-key focus and actual selected borders stay intact. */
+#dubViewDock{-webkit-tap-highlight-color:transparent}
+#dubViewDock[data-viewer-pointer-focus]:focus,
+#dubViewDock [data-viewer-pointer-focus]:focus{outline:none!important}
+#dubViewDock:focus-visible:not([data-viewer-pointer-focus]){
+ outline:2px solid var(--accent-border);outline-offset:-2px;
 }

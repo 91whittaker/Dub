@@ -91,6 +91,10 @@
  line-height:calc(13px - var(--clip-top-trim,0px));
 }
 
-:root[data-finish=glass] #scroll #tracks .clip[data-wave-contrast=light] > .clipwave{
- filter:drop-shadow(0 0 1px #8b95a4);
+/* Final Smoke Glass ink guard applies to overview, zoom tiles and SVG
+   fallback, even while a reused canvas waits for its new-theme repaint.
+   The clip pigment and Pearl rendering are unaffected. */
+:root[data-finish=glass] #scroll #tracks .clip:not(.midi-clip) > .clipwave,
+:root[data-finish=glass] #scroll #tracks .capture-region > .capture-wave{
+ filter:brightness(0);
 }

@@ -31,6 +31,7 @@ export function waveformScreenAmplitude(sample,gain){
  return Math.sign(sample)*(gain<=1?m*gain:m*gain/(1+m*(gain-1)));
 }
 export function paintWave(canvas,buffer,from,duration,totalWidth,left,right,color,maxPixels=Infinity,gain=1,quick=false,horizontalScale=1,cssHeight=42){
+ if(canvas.classList.contains('clipwave')&&canvas.ownerDocument?.documentElement.dataset.finish==='glass')color='#000000';
  const cssWidth=right-left;if(!(cssWidth>0&&totalWidth>0&&duration>0))return;
  const dpr=Math.min(3,window.devicePixelRatio||1), w=Math.max(1,Math.min(maxPixels,Math.ceil(cssWidth*dpr*horizontalScale))),h=Math.round(cssHeight*dpr);
  canvas.dataset.wavePixels=String(w);canvas.dataset.waveScale=String(horizontalScale);
@@ -117,6 +118,7 @@ export function paintWave(canvas,buffer,from,duration,totalWidth,left,right,colo
 // A compact vector overview doesn't consume a canvas backing store. Use it
 // when a browser refuses a 2D context, without inventing any waveform data.
 export function paintWaveFallback(svg,buffer,from,duration,width,color,gain,cssHeight){
+ if(svg.classList.contains('clipwave')&&svg.ownerDocument?.documentElement.dataset.finish==='glass')color='#000000';
  const planes=indexes(buffer),count=Math.max(2,Math.min(384,Math.ceil(width)));
  const rate=buffer.sampleRate,first=Math.max(0,Math.ceil(from*rate-1e-7)),end=Math.min(buffer.length,Math.ceil((from+duration)*rate-1e-7));
  svg.setAttribute('viewBox','0 0 '+count+' '+cssHeight);

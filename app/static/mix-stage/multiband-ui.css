@@ -1,0 +1,44 @@
+/* Stock multiband hardware: same material/knob templates in both finishes. */
+.fx-card[data-fx=multiband]{min-width:0}
+.fx-multiband{display:grid;gap:5px;min-width:0;color:var(--dub-metal-ink,var(--fx-ink));padding:0 1px}
+.fx-multiband-map{display:flex;gap:2px;min-width:0;padding:2px;border:1px solid var(--fx-display-edge);background:var(--fx-display);border-radius:3px}
+.fx-multiband-range{flex-basis:0;min-width:0;overflow:hidden;text-align:center;background:color-mix(in srgb,var(--band-ink) 16%,transparent);border-top:2px solid var(--band-ink);padding:3px 1px}
+.fx-multiband-range b,.fx-multiband-range span{display:block;font:650 9px/1.2 system-ui,sans-serif;color:#edf2f8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx-multiband-range span{font-size:8px;color:#bed2e4}
+.fx-multiband [data-band=low]{--band-ink:#46abce}
+.fx-multiband [data-band=mid]{--band-ink:#43ab86}
+.fx-multiband [data-band=high]{--band-ink:#ecaf60}
+.fx-multiband-crossovers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:0;padding:0}
+.fx-multiband-band{border:1px solid var(--fx-display-edge);border-left:2px solid var(--band-ink);background:color-mix(in srgb,var(--fx-display) 10%,transparent);padding:3px 4px;min-width:0;border-radius:3px}
+.fx-multiband-band>header{display:grid;grid-template-columns:3em 2ch minmax(15px,1fr) 5.2em;align-items:center;gap:4px;margin:0;padding:0;min-height:14px;font:600 9px/1.2 ui-monospace,monospace}
+.fx-multiband-band>header strong{font:700 10px system-ui,sans-serif;color:var(--dub-metal-ink,var(--fx-ink))}
+.fx-multiband-gr-label{color:var(--dub-metal-muted,var(--fx-dim))}
+.fx-multiband-band>header output{text-align:right;color:var(--dub-metal-ink,var(--fx-ink));font-size:9px}
+.fx-multiband-gr{height:6px;background:var(--fx-display);border:1px solid var(--fx-display-edge);overflow:hidden;border-radius:2px}
+.fx-multiband-gr i{display:block;width:0;height:100%;background:var(--band-ink)}
+.fx-multiband-knobs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin:3px 0 0;padding:0}
+.fx-multiband .fx-knob-wrap{min-width:0;gap:1px}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card[data-fx=multiband] .fx-multiband .fx-knob{width:34px;height:34px;min-height:34px}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card[data-fx=multiband] .fx-multiband .fx-knob-label{font-size:9px;letter-spacing:0;white-space:nowrap}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card[data-fx=multiband] .fx-multiband .fx-knob-value{font-size:9px;white-space:nowrap}
+.fx-multiband-status,.fx-multiband-latency{margin:0;text-align:center;font:550 9px/1.2 system-ui,sans-serif;color:var(--dub-metal-muted,var(--fx-dim))}
+#pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-card[data-fx=multiband]){
+ --shared-plugin-width:min(390px,calc(100vw - 25px));
+ --shared-plugin-height:min(520px,var(--plugin-height,calc(100dvh - 88px)));
+}
+#pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-card[data-fx=multiband]) .fx-hardware{display:block;}
+#pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-card[data-fx=multiband]) .fx-multiband{grid-template-columns:minmax(0,1fr)}
+.fx-multiband-knobs,.fx-multiband-crossovers{align-items:center;justify-items:center}
+
+
+#pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-card[data-fx=multiband])>.plugin-window-body{overflow:auto;overscroll-behavior:contain}
+/* Generic rack wrap spans two of six cells; the multiband face instead uses
+   exactly one cell per control and the same vertical label/readout layout. */
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card[data-fx=multiband] .fx-multiband .fx-knob-wrap{
+ grid-column:auto;grid-row:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(3,auto);justify-items:center;align-items:center;gap:1px;
+}
+:is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card[data-fx=multiband] .fx-multiband .fx-knob-wrap>:is(.fx-knob,.fx-knob-label,.fx-knob-value){
+ grid-area:auto;text-align:center;align-self:center;
+}
+:root[data-finish=pearl] .fx-multiband-range b{color:var(--dub-metal-ink,#262a32)}
+:root[data-finish=pearl] .fx-multiband-range span{color:var(--dub-metal-muted,#3f454f)}

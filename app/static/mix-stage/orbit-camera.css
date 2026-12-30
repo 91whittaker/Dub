@@ -1,6 +1,84 @@
 #dubOrbit svg{cursor:grab}
 #dubOrbit svg.camera-grabbing{cursor:grabbing}
-#dubOrbit svg:focus-visible{outline:2px solid #a6dfef;outline-offset:-2px}
+#dubOrbit svg:focus-visible{outline:2px solid var(--orbit-focus);outline-offset:-2px}
 
-/* Orbit is monochrome in both themes, without changing assigned track colors. */
-#dubOrbit{filter:grayscale(1)}
+/* Match the Dub Viewer plot templates; Orbit's assigned channel pigments
+   are measured/session data and are never converted to grayscale. */
+#dubViewDock[data-expanded] #dubOrbit{
+ --orbit-shell:#10131a;--orbit-panel:#1b2028;--orbit-edge:#333945;--orbit-ink:#edf2f8;--orbit-muted:#b7c9db;
+ --orbit-grid-major:#7294b76b;--orbit-grid-minor:#7294b732;--orbit-grid-tick:#8ba9c9a6;
+ --orbit-pan:#ffa2a2;--orbit-level:#8ff0a7;--orbit-depth:#92cbff;--orbit-focus:#a6dfef;
+ --orbit-label-halo:#101722;--orbit-speaker:#142334;--orbit-speaker-inset:#263c52;--orbit-speaker-edge:#a2c8ed;
+ --orbit-planet-highlight:#f7fbff;--orbit-planet-light:#e2edfa;--orbit-planet-shadow:#1a2940;--orbit-planet-deep:#080e1b;
+ --orbit-planet-rim:#a5c8ec;--orbit-seat:#0c1728;--orbit-floor-line:#87bed75d;
+ --orbit-master-bg:#141c26;--orbit-master-edge:#526980;--orbit-master-dot:#bceeff;--orbit-master-halo:#6bdcf1;
+ --orbit-plot-backdrop:
+  radial-gradient(ellipse 59% 66% at 70% 14%,#33394566,transparent 90%),
+  linear-gradient(165deg,#1b2028,#12161d);
+ filter:none;background:var(--orbit-shell)!important;color:var(--orbit-ink);
+}
+:root[data-finish=pearl] #dubViewDock[data-expanded] #dubOrbit{
+ --orbit-shell:#e7ecf1;--orbit-panel:#f9fbfe;--orbit-edge:#b9c9d8;--orbit-ink:#172d4b;--orbit-muted:#38576d;
+ --orbit-grid-major:#49627d69;--orbit-grid-minor:#49627d35;--orbit-grid-tick:#49627da0;
+ --orbit-pan:#b23a48;--orbit-level:#167448;--orbit-depth:#205f9b;--orbit-focus:#0d7789;
+ --orbit-label-halo:#f4f8fc;--orbit-speaker:#d7e2ed;--orbit-speaker-inset:#8aa2b9;--orbit-speaker-edge:#49657f;
+ --orbit-planet-highlight:#fff;--orbit-planet-light:#f2f6fa;--orbit-planet-shadow:#617c99;--orbit-planet-deep:#38516b;
+ --orbit-planet-rim:#647f9c;--orbit-seat:#d6e2ee;--orbit-floor-line:#49627d72;
+ --orbit-master-bg:#edf4fa;--orbit-master-edge:#9db2c7;--orbit-master-dot:#075c70;--orbit-master-halo:#2a92ae;
+ --orbit-plot-backdrop:
+  radial-gradient(ellipse 64% 40% at 74% 5%,#fff 10%,#fff0 88%),
+  radial-gradient(ellipse 70% 47% at 12% 40%,#fff 8%,#fff0 84%),
+  radial-gradient(ellipse 68% 44% at 87% 74%,#fafcff 5%,#fff0 86%),
+  radial-gradient(ellipse 38% 45% at 52% 58%,#9bb4d0 8%,#9ab4d200 99%),
+  linear-gradient(155deg,#e5edf8 2%,#c4d4e7 43%,#f8fbff 94%);
+}
+#dubViewDock[data-expanded] #dubOrbit svg{
+ box-sizing:border-box;border:1px solid var(--orbit-edge);border-radius:8px;background:var(--orbit-plot-backdrop);
+ fill:var(--orbit-ink);color:var(--orbit-ink);
+}
+#dubViewDock[data-expanded] #dubOrbit svg text{font-family:system-ui,sans-serif;font-size:11px;fill:var(--orbit-ink)}
+#dubViewDock[data-expanded] #dubOrbit svg .stage-scale-tick{font-weight:650;fill:var(--orbit-muted)}
+#dubViewDock[data-expanded] #dubOrbit svg .stage-y-cap{fill:var(--orbit-level);font-weight:650}
+#dubViewDock[data-expanded] #dubOrbit svg text[data-orbit-axis=x]{fill:var(--orbit-pan)}
+#dubViewDock[data-expanded] #dubOrbit svg text[data-orbit-axis=y]{fill:var(--orbit-level)}
+#dubViewDock[data-expanded] #dubOrbit svg text[data-orbit-axis=z]{fill:var(--orbit-depth)}
+#dubViewDock[data-expanded] #dubOrbit svg text[data-orbit-muted=true]{fill:var(--orbit-muted)}
+#dubViewDock[data-expanded] #dubOrbit svg .cloud-label,#dubViewDock[data-expanded] #dubOrbit svg .cloud-label[data-selected=true]{fill:var(--orbit-ink)}
+#dubOrbit .orbit-stars{opacity:.38}
+:root[data-finish=pearl] #dubOrbit .orbit-stars{display:none}
+:root[data-finish=pearl] #dubOrbit .orbit-cloud{mix-blend-mode:multiply}
+#dubViewDock[data-expanded] #dubOrbit .orbit-dials{
+ background:var(--orbit-panel);color:var(--orbit-ink);border-color:var(--orbit-edge)
+}
+#dubOrbit .orbit-dials output,#dubOrbit [data-orbit-cloud-size]{color:var(--orbit-muted)}
+#dubOrbit .orbit-dials select,#dubOrbit .orbit-dials>button{
+ color:var(--orbit-ink);background:var(--orbit-panel);border-color:var(--orbit-edge)
+}
+#dubOrbit .orbit-dials button[data-orbit-mute][aria-pressed=true]{background:#754527;color:#fff}
+:root[data-finish=pearl] #dubOrbit [data-orbit-param],
+:root[data-finish=pearl] #dubOrbit [data-orbit-param]:hover:not(:disabled),
+:root[data-finish=pearl] #dubOrbit [data-orbit-param]:active:not(:disabled){
+ background:radial-gradient(circle,#f8fbfd 0%,#d8e2ec 53%,#9bafc2 58%,#d3e0ec 64%,#839bb0 74%);
+ border-color:#8298ad;box-shadow:0 1px 2px #354e6835
+}
+:root[data-finish=pearl] #dubOrbit .orbit-control button::after{
+ background:linear-gradient(#205f9b,#205f9b) top center/2px 7px no-repeat
+}
+#dubOrbit [data-orbit-radius]{accent-color:var(--orbit-depth)}
+#dubOrbit :is([data-orbit-radius],[data-orbit-look]):focus-visible{outline-color:var(--orbit-focus)}
+
+/* Orbit's outer rail follows the same Pearl viewer chrome as Surface.
+   Keep the labels visible on the light header, including the moved Style. */
+:root[data-finish=pearl] #dubViewDock[data-expanded]:has(#dubOrbit:not([hidden]))>.dub-dock-head{
+ background:#e7ecf1;color:#172d4b;border-color:#b9c9d8;
+}
+:root[data-finish=pearl] #dubViewDock[data-expanded]:has(#dubOrbit:not([hidden]))>.dub-dock-head :is(h2,.dub-dock-select span){
+ color:#172d4b;
+}
+/* Preserve cloud level-driven group opacity. Only strengthen the pigment
+   inside the same measured/selected cloud shape against a pale backdrop. */
+:root[data-finish=pearl] #dubOrbit .orbit-cloud ellipse{opacity:.82}
+:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(1){stop-opacity:.94}
+:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(2){stop-opacity:.78}
+:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(3){stop-opacity:.48}
+:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(4){stop-opacity:.15}

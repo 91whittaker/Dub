@@ -18,6 +18,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 from starlette.requests import ClientDisconnect
+from .mix_stage_collaboration import Collaboration, CollaborationUpdate
 
 P = "/mix-stage/api/room"
 COOKIE = "__Host-dub-stage"
@@ -73,6 +74,8 @@ class Room:
     guide: RoomAudio | None = None
     take: RoomAudio | None = None
     media_busy: bool = False
+    collaboration: Collaboration = field(default_factory=Collaboration)
+    take_receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 async def bounded_room_json(req: Request, model: type[BaseModel]) -> BaseModel:
     if req.headers.get("content-type","").split(";",1)[0].strip().lower() != "application/json":
@@ -221,6 +224,21 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         auth=secrets.token_urlsafe(32);r.sessions["artist"]=auth
         out=json({"role":"artist"});set_seat(out,id,auth);return out
 
+    @app.post(P + "/collaboration", include_in_schema=False)
+    async def collaboration(req: Request):
+        require_origin(req)
+        if not enabled() or os.environ.get("DUB_ROOM_MEDIA_PILOT") != "1":
+            raise HTTPException(404,"Shared session collaboration is not enabled.")
+        ctx=resolve(req.cookies.get(COOKIE))
+        if not ctx:raise HTTPException(403,"Join the session first.")
+        update=await bounded_room_json(req,CollaborationUpdate)
+        room,role=ctx[1],ctx[2]
+        guide=room.guide.ident if room.guide else None
+        shared_ids={x["id"] for x in room.take_receipts.values() if x.get("guide")==guide}
+        if room.take and room.take.guide==guide:shared_ids.add(room.take.ident)
+        if guide:shared_ids.add(guide)
+        return json(room.collaboration.update(role,update,guide,shared_ids))
+
     def media_seat(req: Request, role: str) -> Room:
         if os.environ.get("DUB_ROOM_MEDIA_PILOT") != "1" or not enabled():
             raise HTTPException(404, "Room media pilot is not enabled.")
@@ -238,7 +256,7 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         if not ctx:
             raise HTTPException(403, "Join the session first.")
         room = media_seat(req,ctx[2])
-        return json({"role":ctx[2],"guide":audio_info(room.guide),
+        return json({"role":ctx[2],"room":ctx[0],"guide":audio_info(room.guide),
                      "take":audio_info(room.take) if ctx[2]=="engineer" else None})
 
     async def receive_room_audio(req: Request, room: Room, guide: str | None) -> RoomAudio:
@@ -310,7 +328,12 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
     @app.put(P + "/guide", include_in_schema=False)
     async def put_guide(req: Request):
         require_origin(req)
-        room=media_seat(req,"engineer")
+        ctx=resolve(req.cookies.get(COOKIE))
+        if not ctx:raise HTTPException(403,"Join the session first.")
+        room=media_seat(req,ctx[2])
+        expected=req.headers.get("x-dub-room")
+        if expected is not None and expected!=ctx[0]:raise HTTPException(409,"Room changed; backing not uploaded.")
+        if room.guide:raise HTTPException(409,"This room already has its backing beat.")
         if room.media_busy or room.take:
             raise HTTPException(409,"Finish the current transfer or receive the pending take first.")
         try:
@@ -333,13 +356,28 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
     async def put_take(req: Request):
         require_origin(req)
         room=media_seat(req,"artist")
+        ctx=resolve(req.cookies.get(COOKIE))
+        expected=req.headers.get("x-dub-room")
+        if expected is not None and expected!=ctx[0]:raise HTTPException(409,"Room changed; take not uploaded.")
+        client_id=req.headers.get("x-dub-take-id")
+        if client_id is not None and not re.fullmatch(r"[0-9a-f-]{36}",client_id):
+            raise HTTPException(400,"Invalid take transfer identifier.")
+        if client_id in room.take_receipts:
+            receipt=room.take_receipts[client_id]
+            if receipt["sha256"]!=req.headers.get("x-dub-sha256"):
+                raise HTTPException(409,"Take transfer identifier already used.")
+            return json(receipt)
+        if client_id and len(room.take_receipts)>=512:
+            raise HTTPException(429,"Room take limit reached.")
         guide=req.headers.get("x-dub-guide")
         if not room.guide or guide!=room.guide.ident or room.media_busy or room.take:
             raise HTTPException(409,"Load the current guide and wait for the previous take to be received.")
         room.media_busy=True
         try:
             room.take=await receive_room_audio(req,room,guide)
-            return json(audio_info(room.take),201)
+            receipt=audio_info(room.take)
+            if client_id:room.take_receipts[client_id]=receipt
+            return json(receipt,201)
         finally:
             room.media_busy=False
 
@@ -360,7 +398,9 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
 
     @app.get(P + "/guide/{ident}", include_in_schema=False)
     async def get_guide(req: Request, ident: str):
-        return deliver_audio(media_seat(req,"artist").guide,ident)
+        ctx=resolve(req.cookies.get(COOKIE))
+        if not ctx:raise HTTPException(403,"Join the session first.")
+        return deliver_audio(media_seat(req,ctx[2]).guide,ident)
 
     @app.get(P + "/take/{ident}", include_in_schema=False)
     async def get_take(req: Request, ident: str):

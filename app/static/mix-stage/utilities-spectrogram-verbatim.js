@@ -57,11 +57,12 @@ export function mountUtilitiesSpectrogram({hide10k=false}={}){
   }
   function recolorListenOverview(){
     if(!listenRasterData)return;
-    const {W,H,out}=listenRasterData,raster=document.createElement('canvas');
+    const {W,H,out,known}=listenRasterData,raster=document.createElement('canvas');
     raster.width=W;raster.height=H;
     const g=raster.getContext('2d'),im=g.createImageData(W,H);
     const lut=Array.from({length:256},(_,i)=>listenInk(i/255).slice(4,-1).split(',').map(Number));
-    for(let i=0;i<out.length;i++){const c=lut[out[i]],k=i*4;im.data[k]=c[0];im.data[k+1]=c[1];im.data[k+2]=c[2];im.data[k+3]=255;}
+    const pendingInk=[37,48,61];
+    for(let i=0;i<out.length;i++){const c=known&&!known[i%W]?pendingInk:lut[out[i]],k=i*4;im.data[k]=c[0];im.data[k+1]=c[1];im.data[k+2]=c[2];im.data[k+3]=255;}
     g.putImageData(im,0,0);listenRaster=raster;
   }
   function listenWhole(t){
@@ -77,7 +78,7 @@ export function mountUtilitiesSpectrogram({hide10k=false}={}){
   }
 
   return {
-    set(out,W,H){zoomRoll=null;listenRasterData={W,H,out};recolorListenOverview();wholeRaster=listenRaster;},
+    set(out,W,H,known=null){zoomRoll=null;listenRasterData={W,H,out,known};recolorListenOverview();wholeRaster=listenRaster;},
     clear(){listenRasterData=listenRaster=wholeRaster=zoomRoll=null;},
     setPalette(name){zoomRoll=null;listenUI.palette.value=name;recolorListenOverview();wholeRaster=listenRaster;},
     paintSmooth(canvas,frac,span,width,height,d){

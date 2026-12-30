@@ -29,7 +29,7 @@ with sync_playwright() as p:
    assert data['allStops'] and data['text'].strip()=='≤−69.5  0 dBFS',data
    assert data['ceiling']=='rgb('+', '.join(map(str,data['expected'][-1]))+')',data
    for i,v in enumerate(data['pixels']):
-    assert v==([0,0,0,0] if i==0 and theme=='pearl' else data['expected'][i]+[255]),(theme,palette,i,v,data['expected'])
+    assert v==(data['expected'][i]+[255]),(theme,palette,i,v,data['expected'])
    print(theme,palette,'mapped dB',data['db'],'actual pixels',data['pixels'],'exact LUT stops',data['allStops'],flush=True)
    q.screenshot(path=f'/tmp/dub-hd-key-{theme}-{palette}.png')
  assert not errors,errors

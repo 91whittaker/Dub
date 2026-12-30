@@ -1,4 +1,4 @@
-import {installRoomMediaPilot} from './room-media-pilot.js?v=lossless-localrtc1';
+import {installRoomMediaPilot} from './room-media-pilot.js?v=auto-guide1';
 import {installRoomRtcPilot} from './room-webrtc-pilot.js?v=local-rtc-health1';
 const ROOT='/mix-stage/api/room',HASH='#dub-room=';
 function tokenFromLink(value){
@@ -18,7 +18,7 @@ const api=async (name,body)=>{
   throw e;
  }finally{clearTimeout(timeout);}
 };
-export async function installRoomSession({prepareArtistTrack,announce,printSelected,acceptClip}={}){
+export async function installRoomSession({prepareArtistTrack,announce,printSelected,acceptClip,matchGuide,canAcceptGuide,canAcceptTake,ensureTakeDurable,markSentTake}={}){
  const menu=document.querySelector('#commands-sessions');if(!menu)return;
  const dlg=document.createElement('dialog');dlg.id='dub-room-dialog';dlg.className='export-dialog';
  dlg.setAttribute('aria-labelledby','dub-room-title');
@@ -63,12 +63,12 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
      notifiedCode=invite?.artistCode;
      stopPresence();
      if(dlg.open&&phase==='host')dlg.close();
-     notify('Artist joined');
+     notify('Artist joined the session');
      return;
     }
    }catch{/* Retry a transient status failure without hiding the code. */}
    if(check!==presence)return;
-   if(Date.now()<deadline)poll=setTimeout(read,document.hidden?3000:1200);
+   if(Date.now()<deadline)poll=setTimeout(read,document.hidden?3000:450);
    else{stopPresence();inviteUntil=0;if(dlg.open&&phase==='host')message('Room expired. Open Host Session to start a new one.');}
   }
   void read();
@@ -81,7 +81,7 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
    invite=await api('host',{});inviteUntil=Date.now()+Math.max(0,invite.validForSeconds)*1000;
    if(dlg.open&&phase==='hosting')show('host');
    watchPresence(invite.validForSeconds);
-   void refreshMedia('engineer');void api('state').then(refreshRtc).catch(()=>{});
+   refreshMedia.seat?.('engineer');void api('state').then(refreshRtc).catch(()=>{});
   }catch(e){if(dlg.open&&phase==='hosting')message(e.message);}
   finally{busy=false;}
  }
@@ -94,7 +94,7 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
    const track=await prepareArtistTrack?.();
    if(dlg.open&&phase==='join')dlg.close();
    notify('Joined the session.'+(track?' '+track+' is armed.':''));
-   void refreshMedia('artist');void api('state').then(refreshRtc).catch(()=>{});
+   refreshMedia.seat?.('artist');void api('state').then(refreshRtc).catch(()=>{});
   }catch(e){if(!dlg.open)show('join');message(e.message);}
   finally{busy=false;submit.disabled=false;}
  }
@@ -103,7 +103,7 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
  }
  menu.prepend(button('Host Session',host),button('Join Session',()=>{if(!busy){input.value='';show('join');}}));
  const refreshRtc=installRoomRtcPilot({menu,announce});
- const refreshMedia=printSelected&&acceptClip?installRoomMediaPilot({menu,announce,printSelected,acceptClip}):()=>{};
+ const refreshMedia=printSelected&&acceptClip?installRoomMediaPilot({menu,announce,printSelected,acceptClip,matchGuide,canAcceptGuide,canAcceptTake,ensureTakeDurable,markSentTake}):{};
  dlg.addEventListener('click',e=>{
   if(e.target!==dlg)return;
   const r=dlg.getBoundingClientRect();
@@ -125,5 +125,6 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
  if(location.hash.startsWith(HASH)){
   const fragment=location.href;history.replaceState(null,'',location.pathname+location.search);
   void join(fragment);
- }else void api('state').then(s=>{refreshRtc(s);if(s.role)refreshMedia(s.role);}).catch(()=>{});
+ }else void api('state').then(s=>{refreshRtc(s);if(s.role)refreshMedia.seat?.(s.role);}).catch(()=>{});
+ return refreshMedia;
 }

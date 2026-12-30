@@ -1,0 +1,64 @@
+/* A measured whole-song view, sharing the existing Dub shell and plot backdrop. */
+#dubLoudnessView[hidden]{display:none!important}
+#audioViewer[data-fit-hosted=loudness]>:not(#dubLoudnessView){display:none!important}
+#audioViewer[data-fit-hosted=loudness]>#dubLoudnessView:not([hidden]){
+ flex:1 1 0;min-height:0;min-width:0;margin:0 0 5px;display:grid;
+ grid-template-rows:auto minmax(0,1fr) auto;gap:6px;color:var(--viewer-ink);
+}
+#dubLoudnessView *{box-sizing:border-box}
+#dubLoudnessView .dloud-head,#dubLoudnessView .dloud-foot,#dubLoudnessView .dloud-readouts{
+ border:1px solid var(--viewer-border,#333945);border-radius:5px;background:var(--viewer-panel,#1b2028);
+}
+#dubLoudnessView .dloud-head{display:flex;gap:5px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:7px 10px}
+#dubLoudnessView .dloud-title{display:grid;gap:2px;min-width:0}
+#dubLoudnessView .dloud-title strong{font-size:15px}
+#dubLoudnessView .dloud-title small{font-size:10px;color:var(--viewer-secondary,#b1c4d7)}
+#dubLoudnessView .dloud-controls{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+#dubLoudnessView label{display:flex;gap:4px;align-items:center;font:650 11px system-ui;white-space:nowrap}
+#dubLoudnessView select,#dubLoudnessView button{height:28px;min-height:26px;margin:0;padding:3px 7px;line-height:1.15;border:1px solid var(--viewer-border,#333945);border-radius:4px;font:650 11px system-ui}
+#dubLoudnessView .dloud-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(155px,205px);min-height:0;min-width:0;gap:6px}
+#dubLoudnessView .dloud-plot{position:relative;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--viewer-border,#333945);border-radius:5px;background:var(--viewer-plot-backdrop)}
+#dubLoudnessView .dloud-plot canvas{position:absolute;inset:0;width:100%;height:100%;display:block;background:transparent;touch-action:none}
+#dubLoudnessView .dloud-plot canvas:first-child{pointer-events:none}
+#dubLoudnessView .dloud-plot canvas:last-child{cursor:crosshair}
+#dubLoudnessView .dloud-readouts{padding:7px;min-width:0;display:flex;flex-direction:column;gap:7px;overflow:auto;font-variant-numeric:tabular-nums}
+#dubLoudnessView .dloud-readouts h3{margin:0;font:700 11px system-ui;color:var(--viewer-secondary,#b1c4d7);letter-spacing:.06em;text-transform:uppercase}
+#dubLoudnessView .dloud-stat{display:grid;gap:2px;border:1px solid var(--viewer-border,#333945);border-radius:4px;padding:7px;background:color-mix(in srgb,var(--viewer-panel,#1b2028),var(--viewer-shell,#101828) 35%)}
+#dubLoudnessView .dloud-stat span,#dubLoudnessView .dloud-small{font-size:10px;color:var(--viewer-secondary,#b1c4d7)}
+#dubLoudnessView .dloud-stat output{font:650 clamp(17px,3.7dvh,26px) ui-monospace,monospace;line-height:1.05}
+#dubLoudnessView .dloud-stat small{font-size:9px}
+#dubLoudnessView .dloud-meter{height:5px;border-radius:2px;overflow:hidden;background:var(--viewer-border,#333945)}
+#dubLoudnessView .dloud-meter i{display:block;height:100%;width:var(--level,0%);background:var(--meter-ink,#258cc7)}
+#dubLoudnessView .dloud-live{display:grid;gap:4px;border-top:1px solid var(--viewer-border,#333945);padding-top:6px;margin-top:auto}
+#dubLoudnessView .dloud-live output{font:650 11px ui-monospace,monospace}
+#dubLoudnessView .dloud-live>div{display:flex;justify-content:space-between;gap:4px}
+#dubLoudnessView .dloud-foot{padding:5px 8px;display:grid;gap:4px}
+#dubLoudnessView .dloud-seekline{display:flex;gap:8px;align-items:center;font:650 10px ui-monospace,monospace}
+#dubLoudnessView .dloud-seekline input{flex:1;min-width:0;accent-color:#188694;margin:0}
+#dubLoudnessView .dloud-keyline{display:flex;gap:5px 10px;align-items:center;flex-wrap:wrap;justify-content:space-between;font:600 10px system-ui}
+#dubLoudnessView .dloud-key{display:flex;align-items:center;gap:4px}
+#dubLoudnessView .dloud-key i{display:inline-block;width:clamp(52px,18vw,190px);height:7px;border:1px solid var(--viewer-border,#333945);border-radius:2px;background:var(--meter-ramp)}
+#dubLoudnessView .dloud-state{color:var(--viewer-secondary,#b1c4d7);font-size:10px;line-height:1.25;min-height:1em}
+#dubLoudnessView .dloud-highest{display:flex;gap:3px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#dubLoudnessView .dloud-highest button:disabled{opacity:.5}
+@media(max-width:640px) and (orientation:portrait){
+ #dubLoudnessView .dloud-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+ #dubLoudnessView .dloud-readouts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;overflow:visible;padding:5px}
+ #dubLoudnessView .dloud-readouts h3{grid-column:1/-1}
+ #dubLoudnessView .dloud-highest{grid-column:1/-1;justify-content:space-between}
+ #dubLoudnessView .dloud-stat{padding:4px}
+ #dubLoudnessView .dloud-stat output{font-size:17px}
+ #dubLoudnessView .dloud-live{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));padding-top:3px;margin-top:0;gap:4px}
+ #dubLoudnessView .dloud-live h3{display:none}
+ #dubLoudnessView .dloud-controls{gap:4px}
+ #dubLoudnessView .dloud-head{padding:5px}
+ #dubLoudnessView .dloud-title strong{font-size:13px}
+}
+@media(max-height:470px) and (orientation:landscape){
+ #dubLoudnessView .dloud-head,#dubLoudnessView .dloud-foot{padding:3px 6px}
+ #dubLoudnessView .dloud-title small{display:none}
+ #dubLoudnessView .dloud-readouts{padding:4px;gap:3px}
+ #dubLoudnessView .dloud-stat{padding:4px;gap:0}
+ #dubLoudnessView .dloud-stat output{font-size:14px}
+ #dubLoudnessView .dloud-live{gap:1px;padding-top:2px}
+}

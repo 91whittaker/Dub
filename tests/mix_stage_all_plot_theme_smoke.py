@@ -31,7 +31,9 @@ with sync_playwright() as p:
  for theme in ['pearl','glass']:
   q.locator('#finish').evaluate('(e,t)=>{e.value=t;e.dispatchEvent(new Event("change"));}',theme)
   for mode in ['2d','scope','scope-trace']:
-   sel.select_option(mode);expect(iframe.locator('#audioViewer')).to_have_attribute('data-fit-hosted',mode)
+   if mode=='scope-trace':iframe.locator('#dubViewerCanvas').click()
+   else:sel.select_option(mode)
+   expect(iframe.locator('#audioViewer')).to_have_attribute('data-fit-hosted',mode)
    bg=stage.evaluate('e=>[getComputedStyle(e).backgroundImage,getComputedStyle(e).backgroundColor]')
    assert (bg[0]==surface if theme=='pearl' else bg[1]=='rgb(10, 17, 32)'),(mode,theme,bg)
    if mode=='2d':

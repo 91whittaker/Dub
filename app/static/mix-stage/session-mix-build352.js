@@ -1,6 +1,6 @@
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds,prepareMixerAlignment,planMixerAlignment} from './routing-build407.js?v=dec30-batch1528-r1';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds,prepareMixerAlignment,planMixerAlignment} from './routing-build407.js?v=dec30-followup-r8';
 
 export const MAX_MIX_BYTES=128*1024**2;
 export function checkMixSize(frames,rate,{end,tailEnd},stage='render'){
@@ -15,6 +15,7 @@ const amount=(v,min,max,fallback)=>Number.isFinite(v)?Math.max(min,Math.min(max,
 function insertTail(slot,bpm,meter){
  if(!slot?.on)return 0;
  const q=fxParams(slot.type,slot);
+ if(slot.type==='multiband')return slot.params&&['low','mid','high'].some(b=>q[b+'Ratio']!==1||q[b+'Makeup']!==0)?.024:0;
  if(slot.type==='dubpitch')return q.amount>0?.07:0;
  if(slot.type==='delay')return amount(q.value,0,1000,250)/1000;
  if(slot.type==='reverb'){const t=reverbGridTiming(q,bpm,meter);return q.mix>0?reverbImpulseSeconds(t.decay)+t.predelay/1000:0;}

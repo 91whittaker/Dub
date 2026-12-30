@@ -1,6 +1,6 @@
-import "./listening-hd.js?v=2";
+import "./listening-hd.js?v=dec30-followup-r8";
 export const FFT_WINDOW=globalThis.DubListeningHD.FFT_SIZE, STEM_ROWS=256, STEM_CACHE_BYTES=24*1024*1024;
-const MAX_WIDTH=1536, BATCH=8;
+const MAX_WIDTH=1536, BATCH=16;
 const widthFor=buffer=>Math.round(Math.max(8,Math.min(MAX_WIDTH,buffer.duration*24)));
 export function stemWindowBatch(buffer,width,start,count){
  const channels=Array.from({length:Math.min(2,buffer.numberOfChannels)},(_,ch)=>{
@@ -15,16 +15,17 @@ export function stemWindowBatch(buffer,width,start,count){
 }
 // Visually stack pre-FX peaks; the result is not a phase sum or a post-FX meter.
 export function compositeStemLayers(cache,placements,length,columns){
- const pixels=new Uint16Array(columns*STEM_ROWS),step=length/columns;
+ const pixels=new Uint16Array(columns*STEM_ROWS),known=new Uint8Array(columns).fill(1),step=length/columns;
  let ready=0;
  for(const {key,at,from,duration,gain,sourceDuration} of placements){
   const layer=cache.get(key);
-  if(!layer?.done||!(gain>0)||!(duration>0))continue;
-  ready++;
+  if(!(gain>0)||!(duration>0))continue;
+  if(layer?.done)ready++;
   const shift=20*Math.log10(gain)*4095/-globalThis.DubListeningHD.DB_FLOOR,first=Math.max(0,Math.ceil(at/step-.5)),
-   last=Math.min(columns,Math.ceil((at+duration)/step-.5)),w=layer.width,raw=layer.pixels;
+   last=Math.min(columns,Math.ceil((at+duration)/step-.5)),w=layer?.width??1,raw=layer?.pixels;
   for(let x=first;x<last;x++){
    const sourceX=Math.min(w-1,Math.max(0,Math.floor((from+(x+.5)*step-at)*w/sourceDuration)));
+   if(!layer||!layer.done&&sourceX>=(layer.next??0)){known[x]=0;continue;}
    let row=x,start=sourceX*STEM_ROWS;
    for(let y=0;y<STEM_ROWS;y++,row+=columns){
     const p=raw[start+y];if(!p)continue;
@@ -33,12 +34,13 @@ export function compositeStemLayers(cache,placements,length,columns){
    }
   }
  }
- return {pixels,ready};
+ const measured=known.reduce((sum,x)=>sum+x,0);
+ return {pixels,ready,known:measured===columns?null:known,measured};
 }
 export function createStemLayerOverview(onFrame,onError=()=>{}){
  const keys=new WeakMap(),progress=new Map();
  let capacity=64,seq=0,desired=new Map(),activeKeys=new Set(),placements=[],length=0,columns=0;
- let worker=null,revision=0,signature='',frame=0,timer=0,busy=null,stopped=false;
+ let worker=null,revision=0,signature='',frame=0,timer=0,busy=null,stopped=false,lastPartialFrame=-Infinity;
  function keyFor(buffer){if(!keys.has(buffer))keys.set(buffer,++seq);return keys.get(buffer);}
  function fail(){
   worker?.terminate();worker=null;busy=null;progress.clear();stopped=true;
@@ -47,7 +49,7 @@ export function createStemLayerOverview(onFrame,onError=()=>{}){
  function connect(){
   if(worker||stopped)return;
   try{
-   worker=new Worker('./master-stem-layer-worker-hd.js?v=listen-hd2',{type:'module'});
+   worker=new Worker('./master-stem-layer-worker-hd.js?v=dec30-followup-r8',{type:'module'});
    worker.onerror=fail;
    worker.onmessage=({data:m})=>{
     if(m.error){fail();return;}
@@ -55,7 +57,7 @@ export function createStemLayerOverview(onFrame,onError=()=>{}){
      if(busy===m.key)busy=null;
      if(desired.has(m.key)){
       progress.set(m.key,m.next);
-      if(m.complete&&activeKeys.has(m.key))queueFrame();
+      if(activeKeys.has(m.key)&&(m.complete||performance.now()-lastPartialFrame>=500)){lastPartialFrame=performance.now();queueFrame();}
      }
      queueBuild();
     }else if(m.op==='evict')progress.delete(m.key);
@@ -107,7 +109,7 @@ export function createStemLayerOverview(onFrame,onError=()=>{}){
   }
   desired=next;activeKeys=new Set(layers.map(d=>d.key));
   const stamp=JSON.stringify([span,width,isPreview,layers]);
-  if(stamp!==signature){signature=stamp;placements=layers;length=span;columns=width;revision++;queueFrame();}
+  if(stamp!==signature){signature=stamp;lastPartialFrame=-Infinity;placements=layers;length=span;columns=width;revision++;queueFrame();}
   queueBuild();
  }
  return {set};

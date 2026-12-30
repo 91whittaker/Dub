@@ -1,12 +1,12 @@
 /* Rendering only: actual measured FFT knots. No access to the audio graph. */
 let canvas=null,raster=null,words=null;
-const pairCache=new Map(),rowCache=new Map();let geometryStamp=null,pairsBuilt=0,pairsReused=0;
+const pairCache=new Map(),rowCache=new Map();let geometryStamp=null,pairsBuilt=0,pairsReused=0,rowSerial=0;
 const clip=x=>Math.max(0,Math.min(1,x)),span=6,glass=1;
 // Original rear taper is projection-only; source spectral values stay unchanged.
-function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitStart,stamp,reflectionScale=1}){
+function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitStart,stamp,reflectionScale=1,orbitPose=null}){
  if(stamp!==geometryStamp){pairCache.clear();rowCache.clear();geometryStamp=stamp;}pairsBuilt=0;pairsReused=0;
  const active=new Set(rows.map(r=>r.t));for(const t of rowCache.keys())if(!active.has(t))rowCache.delete(t);
- rows=rows.map(r=>{if(r.x&&r.h){rowCache.set(r.t,{x:r.x,h:r.h});return r;}const cached=rowCache.get(r.t);if(!cached)throw Error('Missing measured history row');return {...r,...cached};});
+ rows=rows.map(r=>{if(r.x&&r.h){const row={x:r.x,h:r.h,version:++rowSerial};rowCache.set(r.t,row);return {...r,...row};}const cached=rowCache.get(r.t);if(!cached)throw Error('Missing measured history row');return {...r,...cached};});
  const W=Math.max(1,Math.round(w*dpr)),H=Math.max(1,Math.round(h*dpr));
  if(!canvas)canvas=new OffscreenCanvas(W,H);
  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
@@ -35,15 +35,21 @@ function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitS
    if(left<=right)words.fill(color,y*W+left,y*W+right+1);
   }
  }
+ const yaw=orbitPose?.yaw*2*Math.PI,cy=Math.cos(yaw),sy=Math.sin(yaw),pitch=.55,pc=Math.sqrt(1-pitch*pitch);
  const project=(x,age,y,below=false)=>{
   const a=age/span,width=1-.53*a,q=clip((a-.77)/(.99-.77));y*=1-q*q*(3-2*q);
+  if(orbitPose?.explore){
+   const X=(x-.5)*cy+(a-.5)*sy,Z=(a-.5)*cy-(x-.5)*sy,Y=(below?-y*reflectionScale:y)*.37,depth=1.46+Z*pc-Y*pitch;
+   const scale=orbitPose.fit*orbitPose.scale;
+   return [w*(.5+scale*X*.82/depth)+orbitPose.x,baseH*(.47-scale*(Z*pitch+Y*pc)*1.12/depth)+orbitPose.y];
+  }
   return [w*(.50+(x-.50)*.87*width+.045*a),baseH*(.84-.58*a-(below?-y*reflectionScale:y)*(classic?.38-.15*a:.38*width))];
  };
  function point(row,i,x){if(x<=row.x[0])return row.h[0];if(i>=row.x.length-1)return row.h.at(-1);
   const lo=row.x[i],hi=row.x[i+1];return row.h[i]+(x-lo)*(row.h[i+1]-row.h[i])/Math.max(1e-10,hi-lo);}
  const colors=Array.from({length:16},(_,j)=>ink(palette[Math.round(j*64/15)],glass));
  function pair(a,b){
-  const key=a.t+'|'+b.t;
+  const key=a.t+':'+a.version+'|'+b.t+':'+b.version;
   let cells=pairCache.get(key);if(cells){pairsReused++;return cells;}
   pairsBuilt++;let ai=0,bi=0,prev=null;const out=[];
   for(let x=Math.min(a.x[0],b.x[0]);Number.isFinite(x);){
@@ -59,7 +65,8 @@ function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitS
   if(pairCache.size>360)pairCache.delete(pairCache.keys().next().value);
   return cells;
  }
- for(let k=1;k<rows.length;k++){
+ for(let step=1;step<rows.length;step++){
+  const k=orbitPose?.explore&&cy<0?rows.length-step:step;
   const a=rows[k-1],b=rows[k];if(a.age>span||b.t-a.t>.18||b.t<a.t)continue;
   const cells=pair(a,b);
   let priorX=NaN,U,V;
@@ -107,4 +114,4 @@ function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitS
  g.globalAlpha=1;
  return canvas.transferToImageBitmap();
 }
-self.onmessage=({data})=>{try{const bitmap=draw(data);self.postMessage({id:data.id,bitmap,stamp:data.stamp,time:data.time,pairsBuilt,pairsReused},[bitmap]);}catch(e){self.postMessage({id:data.id,error:e.message});}};
+self.onmessage=({data})=>{try{const bitmap=draw(data);self.postMessage({id:data.id,bitmap,stamp:data.stamp,time:data.time,pairsBuilt,pairsReused,orbitPose:data.orbitPose??null},[bitmap]);}catch(e){self.postMessage({id:data.id,error:e.message});}};

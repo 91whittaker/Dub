@@ -1,20 +1,25 @@
 const ROOT='/mix-stage/api/room';
 const SAFE_ID=/^[A-Za-z0-9_-]{24}$/;
 import {ROOM_MEDIA_LIMIT as LIMIT} from './room-lossless-wav.js';
+import {putRoomTake,removeRoomTake,listRoomTakes} from './room-take-outbox.js?v=1';
 async function request(path,options={}){
  const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),180000);
  try{
   const r=await fetch(ROOT+'/'+path,{cache:'no-store',signal:controller.signal,...options});
   if(!r.ok){
    const data=await r.json().catch(()=>null);
-   throw Error(typeof data?.detail==='string'?data.detail:'Room transfer is unavailable. Your local clips were not changed.');
+   const error=Error(typeof data?.detail==='string'?data.detail:'Room transfer is unavailable. Your local clips were not changed.');error.status=r.status;throw error;
   }
   if(options.method==='DELETE')return;
   return path.startsWith('guide/')||path.startsWith('take/')?r.blob():r.json();
  }finally{clearTimeout(timeout);}
 }
-export function installRoomMediaPilot({menu,announce,printSelected,acceptClip}){
- let role='',busy=false,loadedGuide=null,project=null;
+export function installRoomMediaPilot({menu,announce,printSelected,acceptClip,matchGuide,canAcceptGuide,canAcceptTake,ensureTakeDurable,markSentTake}){
+ let role='',busy=false,loadedGuide=null,project=null,activeRoom=null,roomGeneration=0,timer=0,polling=false,pendingGuide=null,lastBlock='',guidePublished=false;
+ let candidatePending=false,takeOutbox=[],receivedTake=null;
+ const report=(message)=>{if(message!==lastBlock){lastBlock=message;announce?.(message);}};
+ const retry=()=>{clearTimeout(timer);if(role)timer=setTimeout(runAuto,document.hidden?3000:1100);};
+
  const buttons=[];
  function sync(){
   for(const {el,seat} of buttons){el.hidden=role!==seat;el.disabled=busy;}
@@ -42,39 +47,85 @@ export function installRoomMediaPilot({menu,announce,printSelected,acceptClip}){
  async function verify(wav,row){
   if(wav.size!==row.size||await digest(wav)!==row.sha256)throw Error('Room audio did not pass integrity verification. Your local clips are unchanged.');
  }
- async function send(rel,clip,extras={}){
+ async function send(rel,clip,extras={},guard=()=>true){
   if(!(clip.wav instanceof Blob)||clip.wav.size>LIMIT)throw Error('This room pilot accepts one lossless WAV clip up to 64 MiB.');
-  return request(rel,{method:'PUT',headers:{'Content-Type':'audio/wav','X-Dub-At':String(clip.at),'X-Dub-SHA256':await digest(clip.wav),...extras},body:clip.wav});
+  const sha=await digest(clip.wav);if(!guard())throw Error('Room changed; transfer cancelled.');
+  return request(rel,{method:'PUT',headers:{'Content-Type':'audio/wav','X-Dub-At':String(clip.at),'X-Dub-SHA256':sha,...extras},body:clip.wav});
  }
- button('Share Selected Beat','engineer',async()=>{
-  const clip=printSelected('guide');
-  await send('guide',clip,{'X-Dub-Bpm':String(clip.bpm),'X-Dub-Meter':clip.meter,'X-Dub-Bar-One':String(clip.barOne)});
-  announce?.('Beat shared privately with this room.');
- });
- button('Load Shared Beat','artist',async()=>{
-  const {guide}=await request('media'),path=entry('guide',guide);
-  if(loadedGuide===guide.id&&project?.current())throw Error('This beat is already loaded.');
-  const wav=await request(path);await verify(wav,guide);const session=await acceptClip('guide',guide,wav);
-  loadedGuide=guide.id;project=session;
-  announce?.('Shared beat loaded locally. Record from anywhere on the timeline.');
- });
- button('Send Selected Dry Take','artist',async()=>{
-  if(!loadedGuide||!project?.current())throw Error('Load the shared beat in this session before sending a take.');
-  const clip=printSelected('take');
-  await send('take',clip,{'X-Dub-Guide':loadedGuide});
-  announce?.('Dry take sent. Your local recording is still here.');
- });
- button('Receive Artist Take','engineer',async()=>{
-  const {take}=await request('media'),path=entry('take',take),wav=await request(path);
-  await verify(wav,take);await acceptClip('take',take,wav);
-  try{await request(path,{method:'DELETE'});}
-  catch{announce?.('Take placed. The room could not clear its pending copy.');return;}
-  announce?.('Artist take placed at its recorded timeline position.');
- });
+ async function runAuto(){
+  if(polling||busy||!role){retry();return;}
+  polling=true;const gen=roomGeneration;
+  try{
+   const state=await request('media');
+   if(gen!==roomGeneration||state.role!==role)return;
+   const {guide}=state;activeRoom=state.room;
+   if(guide){
+    guidePublished=true;
+    if(pendingGuide){pendingGuide=null;report('Room already has a backing beat. Local audio was kept.');}
+   }else if(pendingGuide){
+    // Only a freshly imported first instrumental in this authenticated seat.
+    const job=pendingGuide;
+    if(!job.current()){pendingGuide=null;return;}
+    if(!job.clip){job.clip=job.print();if(!job.clip){pendingGuide=null;return;}}
+    await send('guide',job.clip,{'X-Dub-Room':state.room,'X-Dub-Bpm':String(job.clip.bpm),'X-Dub-Meter':job.clip.meter,'X-Dub-Bar-One':String(job.clip.barOne)},()=>gen===roomGeneration&&job.current());
+    if(gen!==roomGeneration)return;
+    guidePublished=true;pendingGuide=null;
+    report('Beat shared privately with this room.');
+   }
+   if(guide&&(!project?.current()||loadedGuide!==guide.id)){
+    const existing=await matchGuide?.(guide);
+    if(gen!==roomGeneration)return;
+    if(existing){loadedGuide=guide.id;project=existing;}else{
+    if(!canAcceptGuide?.()){report('Room backing is ready. Pause and open a blank session to load it; local audio is unchanged.');return;}
+    if(candidatePending)return;
+    candidatePending=true;
+    const wav=await request(entry('guide',guide));await verify(wav,guide);
+    if(gen!==roomGeneration)return;
+    const session=await acceptClip('guide',guide,wav);
+    if(gen!==roomGeneration)return;
+    loadedGuide=guide.id;project=session;
+    report('Shared beat loaded locally.');
+    }
+   }
+   if(guide&&loadedGuide===guide.id&&project?.current()){
+    if(role==='artist'){
+     const persisted=await listRoomTakes(state.room,guide.id).catch(()=>[]);
+     const jobs=[...takeOutbox.filter(j=>j.room===state.room&&j.guide===guide.id),...persisted].sort((a,b)=>a.created-b.created);
+     const job=jobs[0];if(job){
+      const receipt=await send('take',job.clip,{'X-Dub-Room':state.room,'X-Dub-Guide':guide.id,'X-Dub-Take-Id':job.id},()=>gen===roomGeneration&&project?.current());
+      if(gen===roomGeneration)await markSentTake?.(receipt);
+      takeOutbox=takeOutbox.filter(j=>j.id!==job.id);await removeRoomTake(job.id).catch(()=>{});report('Finalized dry take transferred.');
+     }
+    }else if(state.take&&canAcceptTake?.()){
+     const {take}=state;if(receivedTake!==take.id){const wav=await request(entry('take',take));await verify(wav,take);if(gen!==roomGeneration)return;await acceptClip('take',take,wav);receivedTake=take.id;}
+     if(!await ensureTakeDurable?.(take))return;
+     if(gen!==roomGeneration)return;await request(entry('take',take),{method:'DELETE'});receivedTake=null;report('Artist dry take placed at its recorded timeline position.');
+    }
+   }
+  }catch(e){
+   if(gen!==roomGeneration)return;
+   if(e?.status===403||e?.status===404){role='';pendingGuide=null;sync();return;}
+   // Transport/session-busy errors are reversible. Retry without duplicate
+   // notifications; never overwrite a nonblank project or upload other files.
+   report(e?.name==='AbortError'?'Room transfer timed out. Retrying privately.':e?.message||'Room transfer failed. Retrying privately.');
+  }finally{candidatePending=false;polling=false;retry();}
+ }
+ function seat(expected){
+  role=expected;roomGeneration++;pendingGuide=null;loadedGuide=null;project=null;activeRoom=null;receivedTake=null;guidePublished=false;lastBlock='';
+  sync();void runAuto();
+ }
+ function queueGuide(seatToken,job){
+  if(!role||roomGeneration!==seatToken||guidePublished||pendingGuide)return false;
+  pendingGuide=job;void runAuto();return true;
+ }
+ function takeToken(){return role==='artist'&&activeRoom&&loadedGuide&&project?.current()?{room:activeRoom,guide:loadedGuide,gen:roomGeneration}:null;}
+ function queueTake(token,clip){
+  if(!token||token.gen!==roomGeneration||token.room!==activeRoom||token.guide!==loadedGuide||role!=='artist')return false;
+  const job={id:crypto.randomUUID(),room:token.room,guide:token.guide,created:Date.now(),clip};
+  takeOutbox.push(job);void putRoomTake(job).catch(()=>report('Room transfer backup unavailable; keep this tab open until sent.'));
+  void runAuto();return true;
+ }
  sync();
- return async (expected)=>{
-  try{const r=await request('media');role=r.role===expected?expected:'';}
-  catch{role='';}
-  sync();
- };
+ addEventListener('pagehide',()=>{role='';roomGeneration++;clearTimeout(timer);});
+ return {seat,queueGuide,hostToken:()=>role&&!guidePublished?roomGeneration:null,currentGuideId:()=>project?.current()?loadedGuide:null,currentRole:()=>role,takeToken,queueTake};
 }

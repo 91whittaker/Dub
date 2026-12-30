@@ -1,9 +1,10 @@
+import {multibandNeutral,multibandParams,multibandLatencySamples,prepareMultibandCrossovers,MULTIBAND_BANDS} from './multiband-compressor.js?v=dec30-followup-r8';
 import {graphicSectionQ,solveGraphicGains} from './graphic-eq-compensation.js?v=1';
 import {prepareMixStageProDSP,prepareSaturationDSP,SATURATION_LATENCY,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1-pdc-edge1-tail-deess1-simd8x1';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
 const paramValue=(value,{min,max,init})=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):init;
-export function fxParams(type,slot={}){if(!Object.hasOwn(INSERTS,type))return {};const def=INSERTS[type];
+export function fxParams(type,slot={}){if(type==='multiband')return multibandParams(slot.params);if(!Object.hasOwn(INSERTS,type))return {};const def=INSERTS[type];
  if(!def.params)return {value:paramValue(slot.value,def)};
  const params=type==='dubdelay'?delayLevels(slot.params??{}):slot.params;
  const out={};for(const q of def.params)out[q.key]=paramValue(params?.[q.key],q);return out}
@@ -37,6 +38,7 @@ export function isNeutralInsert(type,q){
   // A bypassed slot, handled separately, remains true unity.
   case 'delay':case 'trim':return q.value===0;
   case 'dubcomp':return q.makeup===0&&q.ratio===1;
+  case 'multiband':return multibandNeutral(q);
   case 'gate':return q.range===0||q.threshold===-90;
   case 'reverb':return q.mix===0;
   case 'proSaturation':return q.mix===0&&q.output===0;
@@ -80,6 +82,7 @@ function setDelayLevels(ctx,dry,wet,params,initial){
  writeParam(ctx,wet.gain,levels.wetLevel/100,initial);
 }
 export function fxTailSeconds(fx=[]){let t=0;for(const s of fx){if(!s.on)continue;const q=fxParams(s.type,s);if(isNeutralInsert(s.type,q))continue;if(s.type==='dubpitch'&&q.amount>0)t+=.07;
+ if(s.type==='multiband')t+=.024;
  if(s.type==='delay'||s.type==='dubdelay')t=Math.max(t,(q.time??s.value??250)/1000*8);
  if(s.type==='reverb')t=Math.max(t,reverbImpulseSeconds(q.decay??2.4)+(q.predelay??0)/1000);}return Math.min(12,t)}
 function composite(ctx,build){const input=ctx.createGain(),output=ctx.createGain();const {nodes,update,readReduction,wetTap,dryTap,preMakeupTap,readPreMakeupScale,dispose}=build(input,output);
@@ -274,8 +277,9 @@ const needsDynamics=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&['gate
 export async function prepareStockDynamics(ctx,data){
  const pitch=!data||needsPitch(data),dynamics=!data||needsDynamics(data),pro=!data||!!data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='proDeEsser'));
  const align=prepareMixerAlignment(data,ctx.sampleRate);
+ const multiband=!data||data.some(d=>d.fx?.some(s=>s.type==='multiband'));
  const sat=!data||!!data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='proSaturation'&&fxParams(slot.type,slot).mix>0));
- if(!pitch&&!dynamics&&!pro&&!sat){await align;return false;}
+ if(!pitch&&!dynamics&&!pro&&!sat&&!multiband){await align;return false;}
  if(!ctx.audioWorklet||!globalThis.AudioWorkletNode){if(data)throw Error('This insert needs browser AudioWorklet support.');return false;}
  const state=ctx[stockKey]??(ctx[stockKey]={});
  const load=(key,url,label)=>{
@@ -287,6 +291,7 @@ export async function prepareStockDynamics(ctx,data){
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
  if(sat)jobs.push(prepareSaturationDSP(ctx));
  if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=dec30-batch1528-r1','Mixer Dynamics'));
+ if(multiband)jobs.push(load('multiband','./multiband-worklet.js?v=dec30-followup-r8','Multiband Compressor'));
  if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=claude-audit1-natural-arrival1','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
  return (await Promise.allSettled(jobs.slice(1))).some(r=>r.status==='fulfilled');
@@ -307,7 +312,17 @@ function stockEffect(ctx,type,controls,channels){
  monitorStockSignal(on){watchers=Math.max(0,watchers+(on?1:-1));if(!watchers)limiterFrames.length=0;if(watchers<=1)node.port.postMessage({type:'monitor',enabled:watchers>0});},
  disconnect(){input.disconnect();node.port.close();node.disconnect();}};
 }
+function multibandEffect(ctx,q,channels=2){
+ let params=multibandParams(q),reduction=null;
+ const node=new AudioWorkletNode(ctx,'dub-multiband',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls:params,filters:prepareMultibandCrossovers(ctx.sampleRate,params)}});
+ node.port.onmessage=({data})=>{if(Array.isArray(data?.bandReduction)&&data.bandReduction.length===3)reduction=data.bandReduction;};
+ return {input:node,output:node,readBandReduction:()=>reduction?.slice()??null,readReduction:()=>reduction?Math.max(...reduction):0,
+  update(value){const next=multibandParams(value),changed=params.lowCrossover!==next.lowCrossover||params.highCrossover!==next.highCrossover;params=next;
+   const message={type:'controls',controls:params};if(changed)message.filters=prepareMultibandCrossovers(ctx.sampleRate,params);node.port.postMessage(message);},
+  disconnect(){node.port.close();node.disconnect();}};
+}
 export const INSERTS={
+ multiband:{title:'Dub Multiband Compressor',params:[P('lowCrossover','Low crossover',100,1000,1,250,'Hz'),P('highCrossover','High crossover',1000,12000,1,3000,'Hz'),...MULTIBAND_BANDS.flatMap(b=>[P(b+'Threshold','Threshold',-60,0,1,-18,'dBFS'),P(b+'Ratio','Ratio',1,20,.1,1,''),P(b+'Attack','Attack',1,200,1,10,'ms'),P(b+'Release','Release',20,1000,1,180,'ms'),P(b+'Makeup','Makeup',-18,18,.1,0,'dB')])],make:(ctx,v,q,channels)=>multibandEffect(ctx,q,channels)},
  proSaturation:{title:'Dub Saturation Pro',params:[P('drive','Drive',0,24,.5,6,'dB'),P('mix','Mix',0,100,1,65,'%'),P('output','Output',-24,12,.5,0,'dB')],make:(ctx,v,q,channels)=>makeProSaturation(ctx,q,channels)},
  proDeEsser:{title:'Dub De-Esser Pro',params:[P('frequency','Frequency',2500,12500,50,6400,'Hz'),P('threshold','Threshold',-60,0,1,-31,'dBFS'),P('range','Max reduction',0,18,.5,9,'dB'),P('release','Release',20,400,1,94,'ms'),P('adaptive','Automatic threshold',0,1,1,0,'')],make:(ctx,v,q,channels)=>makeProDeEsser(ctx,q,channels)},
  dubpitch:{title:'Dub Tune',param:'Amount',min:0,max:100,step:1,init:85,unit:'%',params:[P('amount','Amount',0,100,1,85,'%'),P('speed','Retune',1,200,1,40,'ms'),P('root','Key',0,11,1,0,''),P('scale','Scale',0,4,1,0,''),P('humanize','Humanize',0,100,1,100,'%'),P('tolerance','Tolerance',0,35,1,0,'¢'),P('noteMask','Custom Notes',0,4095,1,0,''),P('pitchRange','Voice Range',0,1,1,0,'')],
@@ -597,6 +612,7 @@ export function auxMonitorPlan(data,outputs=resolveStripOutputs(data),excluded=n
 // FIR interpolation/decimation delay is exact and sample-rate independent.
 export async function prepareMixerAlignment(data,rate){}
 export function insertAlgorithmicLatencySamples(rate,slot){
+ if(slot?.type==='multiband')return multibandLatencySamples(rate);
  if(!slot?.on||!Object.hasOwn(INSERTS,slot.type))return 0;
  const q=fxParams(slot.type,slot);
  if(isNeutralInsert(slot.type,q))return 0;
@@ -765,8 +781,9 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
   if(n.fxKey===key)return;
   let currentChannels=channels;
   const enabled=d.fx.flatMap((s,i)=>{
-   if(!s.on||!Object.hasOwn(INSERTS,s.type))return [];
+   if((!s.on&&s.type!=='multiband')||!Object.hasOwn(INSERTS,s.type))return [];
    const params=fxParams(s.type,s);
+   if(s.type==='multiband'&&!s.on)for(const b of MULTIBAND_BANDS){params[b+'Ratio']=1;params[b+'Makeup']=0;}
    if(s.type==='dubdelay')params.time=delayTempoMs(params,tempo);
    if(s.type==='reverb')Object.assign(params,reverbGridTiming(params,tempo,meter));
    // Live Tune keeps detecting notes at Amount 0. Its worklet passes
@@ -776,7 +793,7 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
    // attenuating. Replacing it at -90 dB used to restart its Attack and
    // momentarily shave loud playback, even when it should stay open.
    const liveGate=s.type==='gate'&&typeof ctx.startRendering!=='function';
-   const neutral=!monitorDryPitch&&!liveGate&&isNeutralInsert(s.type,params);
+   const neutral=s.type!=='multiband'&&!monitorDryPitch&&!liveGate&&isNeutralInsert(s.type,params);
    const inputChannels=currentChannels;
    if(s.type==='reverb'&&!neutral)currentChannels=2;
    return [{id:i+':'+s.type,s,params,neutral,inputChannels,delay:insertAlgorithmicLatencySamples(ctx.sampleRate,s)}];

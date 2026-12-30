@@ -599,3 +599,29 @@
 #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=limiter][data-pro-edition=limiter]>.fx-limiter-display>canvas{
  height:100%!important;min-height:0!important;
 }
+
+
+/* Pro EQ shares the cutoff instrument glass and measured spectrum ink.
+   The separate adjustable EQ response and numbered handles remain distinct. */
+:root[data-finish=glass] #viewerStripEffects .fx-card.fx-hardware[data-fx=peq][data-pro-edition]>.fx-effect-history.eq-live-spectrum{
+ background:#0a1420;border-color:#304252;color:#c6d9eb;
+}
+:root[data-finish=pearl] #viewerStripEffects .fx-card.fx-hardware[data-fx=peq][data-pro-edition]>.fx-effect-history.eq-live-spectrum{
+ background:#eaf1f7;border-color:#74899f;color:#334b66;
+}
+:root[data-finish=glass] #viewerStripEffects [data-fx=peq]{
+ --eq-grid-major:#b5c9de35;--eq-grid-minor:#b5c9de14;--eq-axis:#afc5dc;
+}
+:root[data-finish=pearl] #viewerStripEffects [data-fx=peq]{
+ --eq-grid-major:#40546a36;--eq-grid-minor:#40546a16;--eq-axis:#334b66;
+}
+#viewerStripEffects .fx-card.fx-hardware[data-fx=peq] .dub-eq-grid line{
+ stroke:var(--eq-grid-major);stroke-opacity:1;stroke-width:1px;
+}
+#viewerStripEffects .fx-card.fx-hardware[data-fx=peq] .dub-eq-grid .dub-eq-minor{stroke:var(--eq-grid-minor)}
+:root:is([data-finish=pearl],[data-finish=glass]) #viewerStripEffects .fx-card.fx-hardware[data-fx=peq][data-pro-edition] .dub-eq-grid text{
+ fill:var(--eq-axis);font:400 9px system-ui;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) #viewerStripEffects .fx-card.fx-hardware[data-fx=peq][data-pro-edition] .dub-eq-controls :is(.dub-eq-inspector-title strong,.fx-knob-label){
+ color:var(--pro-instrument-ink);
+}

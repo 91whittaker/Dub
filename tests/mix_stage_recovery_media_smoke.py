@@ -54,8 +54,11 @@ with sync_playwright() as playwright:
         });
     }""")
     try:
-        add('second.wav', 880)
-        expect(status).to_contain_text('Saving imported audio', timeout=5000)
+        page.locator('#import').set_input_files({'name': 'second.wav', 'mimeType': 'audio/wav', 'buffer': tone(880)})
+        # Originals are now staged before decoding, so a locked storage
+        # transaction must keep the second clip private until it is durable.
+        expect(status).to_contain_text('Securing selected files', timeout=5000)
+        expect(clips).to_have_count(1)
         assert page.locator('#importBtn').text_content() != 'Import'
         dialogs = []
 

@@ -24,14 +24,14 @@ with sync_playwright() as p:
  frame.wait_for_function("""()=>{const r=qaStereoRamp();return r.peaks.length===2&&r.peaks.every(Number.isFinite)&&Math.abs(r.peaks[0]-r.peaks[1]-6.02)<.6}""",timeout=12000)
  blue_stops=None
  for mode in ['blue','warm','heat','rainbow']:
-  iframe.locator('#dlPalette').select_option(mode);data=frame.evaluate('qaStereoRamp()');ramps=data['gradients'];assert len(ramps)==2,data
+  q.locator('#dubDockListenColor').select_option(mode);data=frame.evaluate('qaStereoRamp()');ramps=data['gradients'];assert len(ramps)==2,data
   assert ramps[0]['stops']==ramps[1]['stops'] and len(set(c for t,c in ramps[0]['stops']))>1,data
   if mode=='blue':
    blue_stops=ramps[0]['stops'];assert blue_stops[0]==[0,'rgb(9,14,25)'] and blue_stops[-1]==[1,'rgb(255,255,255)'] and len(set(c for t,c in blue_stops))==7,blue_stops
   if mode!='rainbow':
    assert abs((ramps[0]['coords'][1]-ramps[0]['coords'][3])-(ramps[1]['coords'][1]-ramps[1]['coords'][3]))<1e-7,data
   print(mode,'L/R exact same color stops, distinct measured peaks',data['peaks'],ramps[0]['stops'],flush=True)
- iframe.locator('#dlChannel').select_option('sum');iframe.locator('#dlPalette').select_option('blue');frame.wait_for_function('qaStereoRamp().gradients.length===1',timeout=8000)
+ iframe.locator('#dlChannel').select_option('sum');q.locator('#dubDockListenColor').select_option('blue');frame.wait_for_function('qaStereoRamp().gradients.length===1',timeout=8000)
  mono=frame.evaluate('qaStereoRamp()');assert mono['gradients'][0]['stops']==blue_stops,mono
  print('Mono exactly matches full Blue low/mid/high ramp',mono['gradients'][0]['stops'],flush=True)
  b.close()

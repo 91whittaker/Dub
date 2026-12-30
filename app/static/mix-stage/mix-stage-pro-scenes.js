@@ -1,5 +1,5 @@
 import {proInsertInsight} from './dub-pro-insights.js?v=1';
-import {renderMuseGlass,renderMusePitchMeter} from './muse-v5-glass.js?v=dec30-batch1528-r1';
+import {renderMuseGlass,renderMusePitchMeter} from './muse-v5-glass.js?v=dec30-followup-r8';
 let museSerial=0;
 /* Native Mix Stage Pro v5 scenes: pitch stairs, terrain, canyon, room,
    press, ceiling, door, tube, stage and S shield. The art is an illustration;
@@ -177,7 +177,7 @@ export function mountProScene(E,host,sceneKey,readParams,options={}){
  const scheduleTick=cb=>timedMeters?setTimeout(()=>cb(performance.now()),50):requestAnimationFrame(cb);
  const cancelTick=id=>timedMeters?clearTimeout(id):cancelAnimationFrame(id);
  let lastPitch=-Infinity;
- let doorOpenAmount=0,doorTime=performance.now();
+ let doorOpenAmount=0,doorTime=performance.now();const scopeFit={};
  const reduceMotion=window.matchMedia?.("(prefers-reduced-motion: reduce)");
  const update=()=>{
   if(disposed)return;
@@ -224,7 +224,7 @@ export function mountProScene(E,host,sceneKey,readParams,options={}){
     if(Math.abs(target-doorOpenAmount)<.003)doorOpenAmount=target;
     doorTime=now;
    }
-   const frame={...live,doorOpenAmount,pitchHistory,sibilanceHistory,bypassed:options.enabled?.()===false};
+   const frame={...live,scopeFit,doorOpenAmount,pitchHistory,sibilanceHistory,bypassed:options.enabled?.()===false};
    ink=key==='tune'&&options.pitchView?.()==='Meter'?renderMusePitchMeter(frame,uid):renderMuseGlass(key,q,frame,uid,options.band?.()??3,document.documentElement.dataset.finish);
   }
   if(ink!==prior){visual.innerHTML=ink;prior=ink;}

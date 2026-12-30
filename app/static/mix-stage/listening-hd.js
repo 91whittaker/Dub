@@ -10,8 +10,7 @@
     }
     g.restore();
   }
-  function listenOverviewEngine(encode,floor,rows,scope=globalThis){
-    scope.onmessage=({data:{left,right,valid,W,rate,total}})=>{
+  function listenOverviewEngine(encode,floor,rows,scope=globalThis,channelPeakOnly=false){
       const n=8192,half=n/2,H=rows;
       const rev=new Uint16Array(n),win=new Float32Array(n),re=new Float32Array(n),im=new Float32Array(n),cs=new Float32Array(half),sn=new Float32Array(half);
       let coherentSum=0;
@@ -21,16 +20,18 @@
         coherentSum+=win[i];
         if(i<half){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}
       }
-      const out=new Uint8Array(W*H),L=new Uint8Array(W*H),R=right?new Uint8Array(W*H):null;
+      let lastRate=null,bounds=null;
       const ref=p=>encode(p>0?20*Math.log10(2*p/coherentSum):-Infinity,floor);
-      const bounds=Array.from({length:H},(_,y)=>[
+      scope.onmessage=({data:{left,right,valid,W,rate,total}})=>{
+      const out=new Uint8Array(W*H),L=channelPeakOnly?null:new Uint8Array(W*H),R=!channelPeakOnly&&right?new Uint8Array(W*H):null;
+      if(lastRate!==rate){lastRate=rate;bounds=Array.from({length:H},(_,y)=>[
         Math.max(1,Math.ceil(20*1000**(y/H)*n/rate)),Math.min(half,Math.ceil(20*1000**((y+1)/H)*n/rate)),
         20*1000**((y+.5)/H)*n/rate,20*(1000**((y+1)/H)-1000**(y/H))*n/rate
-      ]);
+      ]);}
       function magnitude(k){
         if(!right)return [Math.hypot(re[k],im[k]),0,0];
         const j=n-k,ar=(re[k]+re[j])*.5,ai=(im[k]-im[j])*.5,br=(im[k]+im[j])*.5,bi=(re[j]-re[k])*.5;
-        return [Math.hypot((ar+br)*.5,(ai+bi)*.5),Math.hypot(ar,ai),Math.hypot(br,bi)];
+        return [channelPeakOnly?0:Math.hypot((ar+br)*.5,(ai+bi)*.5),Math.hypot(ar,ai),Math.hypot(br,bi)];
       }
       for(let x=0;x<W;x++){
         if(!valid[x])continue;
@@ -53,12 +54,12 @@
             if(!right){mono=Math.max(mono,Math.hypot(re[k],im[k]));continue;}
             const j=n-k,ar=(re[k]+re[j])*.5,ai=(im[k]-im[j])*.5,br=(im[k]+im[j])*.5,bi=(re[j]-re[k])*.5;
             a=Math.max(a,Math.hypot(ar,ai));b=Math.max(b,Math.hypot(br,bi));
-            mono=Math.max(mono,Math.hypot((ar+br)*.5,(ai+bi)*.5));
+            if(!channelPeakOnly)mono=Math.max(mono,Math.hypot((ar+br)*.5,(ai+bi)*.5));
           }
-          const idx=(H-1-y)*W+x;out[idx]=ref(mono);L[idx]=right?ref(a):out[idx];if(R)R[idx]=ref(b);
+          const idx=(H-1-y)*W+x;out[idx]=ref(channelPeakOnly&&right?Math.max(a,b):mono);if(L)L[idx]=right?ref(a):out[idx];if(R)R[idx]=ref(b);
         }
       }
-      scope.postMessage({W,H,out,L,R,valid,total},[out.buffer,L.buffer,valid.buffer,...(R?[R.buffer]:[])]);
+      scope.postMessage({W,H,out,L,R,valid,total},[out.buffer,valid.buffer,...(L?[L.buffer]:[]),...(R?[R.buffer]:[])]);
     };
   }
 
@@ -88,5 +89,14 @@ function color(name,v){
    tag.append(dot,db===-83?'≤−83':String(db).replace('-','−'));return tag;
   }));
  }
- globalThis.DubListeningHD=Object.freeze({FFT_SIZE,DB_FLOOR,color,key,rulers:listenRulers,raster,engine:listenOverviewEngine});
+ // One display-only scale for an entire measured trace/window. Shrink
+ // immediately to prevent clipping, recover smoothly when headroom returns.
+ function fitScopeGain(state,extent,preferred,limit=.9,now=performance.now()){
+   const target=Math.min(preferred,extent>0?limit/extent:preferred),prior=state.gain;
+   const dt=Number.isFinite(state.at)?Math.min(500,Math.max(0,now-state.at)):0;
+   state.at=now;
+   state.gain=Number.isFinite(prior)?(target<prior?target:Math.min(target,prior+(target-prior)*(1-Math.exp(-dt/150)))):target;
+   return state.gain;
+ }
+ globalThis.DubListeningHD=Object.freeze({FFT_SIZE,DB_FLOOR,color,key,rulers:listenRulers,raster,engine:listenOverviewEngine,fitScopeGain});
 })();

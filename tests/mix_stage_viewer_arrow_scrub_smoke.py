@@ -57,7 +57,6 @@ with sync_playwright() as p:
     # The hosted parent forwards Cmd/Ctrl independently of the playback clock.
     sel.select_option("depth")
     expect(f.locator("#audioViewer")).to_have_attribute("data-fit-hosted","depth")
-    for i in range(2):f.locator("#dubWaterfallMode").click()
     assert chart.evaluate("el=>el.ownerDocument.defaultView.__viewerMode().wire")
     for mode in ("depth","scope","depth-surface"):
         if mode!="depth":sel.select_option(mode)
@@ -71,7 +70,7 @@ with sync_playwright() as p:
         assert abs(chart.evaluate("el=>el.ownerDocument.defaultView.__viewerYaw()"))<1e-8
     print("Ctrl camera pivot and reset verified in Wireframe, Scope and Surface",flush=True)
 
-    for mode,key,direction in [("depth-surface","ArrowRight",1),("scope","ArrowLeft",-1),("2d","ArrowRight",1)]:
+    for mode,key,direction in [("depth-surface","ArrowUp",1),("scope","ArrowDown",-1),("2d","ArrowRight",1)]:
         page.evaluate("__viewerScrubSeek(8)")
         sel.select_option(mode)
         expect(f.locator("#audioViewer")).to_have_attribute("data-fit-hosted",mode)

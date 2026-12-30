@@ -2,10 +2,10 @@ import {midiNotesBuffer} from './midi-track.js?v=keith-qa1';
 import {clipFade} from './clip-fade.js';
 import {clipGainDb} from './clip-gain.js';
 import {normalizeSessionMarkers} from './session-markers.js';
-import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=dec30-batch1528-r1';
+import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=dec30-followup-r8';
 const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2,HISTORY_LIMIT=4;
 const draftHistory=row=>Array.isArray(row?.draftHistory)?row.draftHistory.filter(v=>v&&typeof v.revision==='string'&&restoredBlob(v.draftHeader)&&Array.isArray(v.draftMedia)).slice(0,HISTORY_LIMIT):[];
-function priorDraft(row){if(!row?.draftHeader||!Array.isArray(row.draftMedia))return null;const {draftHistory:history,...revision}=row;return {...revision,revision:row.revision??crypto.randomUUID()};}
+function priorDraft(row){if(!row?.draftHeader||!Array.isArray(row.draftMedia))return null;const {draftHistory:history,pendingImport,...revision}=row;return {...revision,revision:row.revision??crypto.randomUUID()};}
 function strictWrite(conn,stores){try{return conn.transaction(stores,'readwrite',{durability:'strict'});}catch{return conn.transaction(stores,'readwrite');}}
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 let dbPromise,draftId;
@@ -68,11 +68,13 @@ export async function writeLocalSession(id,name,blob,details=null){
 export async function readLocalSession(id,{recoverDraft=false,revision=null}={}){
  const conn=await db();return new Promise((resolve,reject)=>{
   const tx=conn.transaction(['projects','media'],'readonly'),store=tx.objectStore('media'),meta=tx.objectStore('projects').get(id);
-  let file,parts,source,row;
+  let file,parts,source,row,pending;
   meta.onsuccess=()=>{
-   const root=meta.result;row=revision?draftHistory(root).find(v=>v.revision===revision):root;
-   if(row?.draft&&restoredBlob(row.draftHeader)&&Array.isArray(row.draftMedia))
+   const root=meta.result;row=revision?(root?.revision===revision?root:draftHistory(root).find(v=>v.revision===revision)):root;
+   if(row?.draft&&restoredBlob(row.draftHeader)&&Array.isArray(row.draftMedia)){
     parts=row.draftMedia.map(key=>store.get(key));
+    if(!revision&&Array.isArray(row.pendingImport?.files)&&row.pendingImport.files.length<=128&&row.pendingImport.files.every(f=>typeof f.key==='string'&&f.key.startsWith(id+'/pending-')))pending=row.pendingImport.files.map(f=>store.get(f.key));
+   }
    else if(row?.draft&&row.queuedZip===id+'/source')source=store.get(row.queuedZip);
    else if(row)file=store.get(id);
   };
@@ -82,7 +84,13 @@ export async function readLocalSession(id,{recoverDraft=false,revision=null}={})
     const blob=recoverDraft?header:new Blob([header,...media],{type:'application/octet-stream'});
     recoveredIdentity.set(blob,row.draftMedia);
     if(recoverDraft)localDraftParts.set(blob,media);
-    resolve({row,blob});
+    let pendingImport=null,pendingImportMissing=false;
+    if(row.pendingImport&&!revision){
+     if(pending?.length&&pending.every((r,i)=>restoredBlob(r.result)?.size===row.pendingImport.files[i].size)){
+      try{pendingImport={...row.pendingImport,files:pending.map((r,i)=>{const f=row.pendingImport.files[i];return new File([restoredBlob(r.result)],f.name,{type:f.type,lastModified:f.lastModified});})};}catch{pendingImportMissing=true;}
+     }else pendingImportMissing=true;
+    }
+    resolve({row,blob,pendingImport,pendingImportMissing});
    }else if(row?.draft&&restoredBlob(source?.result)){
     const queuedZip=new File([restoredBlob(source.result)],row.queuedName??'Trackouts.zip',{type:'application/zip'});resolve({row,queuedZip});
    }else if(!row||!restoredBlob(file?.result))reject(Error('That session is missing from this browser.'));
@@ -118,13 +126,13 @@ function sessionParts(name,setup,tracks,timing,details,compressed,checkpoint=fal
   return i;
  }
  const clips=tracks.map(t=>t.clips.map(c=>({
-  name:String(c.name).slice(0,260),...(/^#[0-9a-f]{6}$/i.test(c.color??'')?{color:c.color}:{}),at:c.at,from:c.from??0,length:c.length??c.buffer.duration,
+  name:String(c.name).slice(0,260),...(/^#[0-9a-f]{6}$/i.test(c.color??'')?{color:c.color}:{}),...(/^[A-Za-z0-9_-]{24}$/.test(c.roomTakeId??'')?{roomTakeId:c.roomTakeId}:{}),...(/^[A-Za-z0-9_-]{24}$/.test(c.roomGuideId??'')?{roomGuideId:c.roomGuideId}:{}),at:c.at,from:c.from??0,length:c.length??c.buffer.duration,
   media:c.buffer.midiNotesOnly?null:mediaIndex(c),midi:c.midi??null,...(clipGainDb(c)?{gainDb:clipGainDb(c)}:{}),...(clipFade(c)?{fade:clipFade(c)}:{})
  })));
- const meta=encoder.encode(JSON.stringify({version:2,name:templateName(name),setup,media,clips,timing,details:sessionDetails(details,tracks.length)}));
+ const metadata=JSON.stringify({version:2,name:templateName(name),setup,media,clips,timing,details:sessionDetails(details,tracks.length)}),meta=encoder.encode(metadata);
  if(meta.length>META_LIMIT)throw Error('Project metadata is too large.');
  const head=new Uint8Array(HEAD);head.set(encoder.encode(MAGIC));new DataView(head.buffer).setUint32(8,meta.length,true);
- const header=new Blob([head,meta]);return {header,media,deferred,buffers:[...ref.keys()],blob:()=>new Blob([header,...deferred.map(read=>read())],{type:'application/octet-stream'})};
+ const header=new Blob([head,meta]);return {header,metadata,media,deferred,buffers:[...ref.keys()],blob:()=>new Blob([header,...deferred.map(read=>read())],{type:'application/octet-stream'})};
 }
 // This persists across reloads in the same browser tab, and is local-only.
 export function localDraftId(){
@@ -135,6 +143,10 @@ export function localDraftId(){
   draftId='draft:'+crypto.randomUUID();sessionStorage.setItem('dub-local-draft-id',draftId);
  }catch{draftId??='draft:'+crypto.randomUUID();}
  return draftId;
+}
+export function adoptLocalDraftId(id){
+ if(typeof id!=='string'||!/^draft:[0-9a-f-]{36}$/.test(id))throw Error('Invalid draft ID.');
+ draftId=id;try{sessionStorage.setItem('dub-local-draft-id',id);}catch{}return id;
 }
 export function resetLocalDraftId(){
  draftId=null;try{sessionStorage.removeItem('dub-local-draft-id');}catch{}
@@ -154,7 +166,8 @@ export async function stageLocalZipRecovery(id,file,details=null){
   };
  });
 }
-export async function writeLocalDraft(id,name,setup,tracks,timing,details=null){
+export async function writeLocalDraft(id,name,setup,tracks,timing,details=null,options=null){
+ const {pendingImport=null,completeImport=false}=options??{};
  if(typeof id!=='string'||!id.startsWith('draft:'))throw Error('Invalid recovery draft ID.');
  const title=templateName(name)||'Untitled session',snapshot=sessionParts(title,setup,tracks,timing,details,null,true);
  const now=Date.now(), prefix=id+'/',draftMedia=snapshot.buffers.map(buffer=>{
@@ -165,6 +178,14 @@ export async function writeLocalDraft(id,name,setup,tracks,timing,details=null){
  });
  const conn=await db(),keep=new Set(draftMedia),native=await canStoreBlob(conn);
  const header=await snapshot.header.arrayBuffer(),prepared=new Map();
+ let staged=null,sourcePayloads=[];
+ if(pendingImport){
+  const files=pendingImport.files,total=files.reduce((n,f)=>n+f.size,0);
+  if(!files.length||files.length>128||files.some(f=>!(f instanceof Blob)||!f.size)||!Number.isSafeInteger(total)||total>(native?512:128)*1024**2)throw Error('The selected files are too large for an import recovery queue.');
+  const token=crypto.randomUUID();
+  staged={token,targetMode:pendingImport.targetMode,targetId:pendingImport.targetId,activeId:pendingImport.activeId,dropAt:pendingImport.dropAt,files:files.map((f,i)=>({key:prefix+'pending-'+token+'-'+i,name:String(f.name??'Audio').slice(0,260),type:String(f.type??'').slice(0,100),size:f.size,lastModified:Number(f.lastModified)||0}))};
+  for(const f of files)sourcePayloads.push(await storeBytes(f,native));
+ }
  if(!native){
   const existing=await existingMediaKeys(conn,prefix);
   // Convert only new media, not every reusable stem on each autosave.
@@ -179,6 +200,14 @@ export async function writeLocalDraft(id,name,setup,tracks,timing,details=null){
   previous.onsuccess=()=>{
    if(previous.result&&!previous.result.draft){tx.abort();return;}
    if(previous.result?.queuedZip===id+'/source')media.delete(id+'/source');
+   const oldPending=previous.result?.pendingImport;
+   // Replay sources and decoded manifest are committed in the same transaction.
+   // Never discard an unfinished queue merely because a settings autosave ran.
+   if(staged){
+    if(oldPending&&!completeImport){tx.abort();return;}
+    row.pendingImport=staged;staged.files.forEach((f,i)=>media.put(sourcePayloads[i],f.key));
+   }else if(oldPending&&!completeImport)row.pendingImport=oldPending;
+   if(oldPending&&completeImport)for(const f of oldPending.files??[])if(typeof f.key==='string'&&f.key.startsWith(prefix+'pending-'))media.delete(f.key);
    const prior=priorDraft(previous.result),history=draftHistory(previous.result);
    row.draftHistory=[...(prior?[prior]:[]),...history].slice(0,HISTORY_LIMIT);
    for(const version of row.draftHistory)for(const key of version.draftMedia)keep.add(key);
@@ -214,7 +243,7 @@ export async function clearLocalDraft(id){
   const tx=conn.transaction(['projects','media'],'readwrite'),projects=tx.objectStore('projects'),media=tx.objectStore('media');
   tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error??Error('Draft was not removed.'));
   const old=projects.get(id);
-  old.onsuccess=()=>{if(old.result?.draft===true){if(old.result.queuedZip===id+'/source')media.delete(id+'/source');for(const key of [...(old.result.draftMedia??[]),...draftHistory(old.result).flatMap(v=>v.draftMedia)])if(typeof key==='string'&&key.startsWith(id+'/'))media.delete(key);projects.delete(id);}};
+  old.onsuccess=()=>{if(old.result?.draft===true){if(old.result.queuedZip===id+'/source')media.delete(id+'/source');for(const f of old.result.pendingImport?.files??[])if(typeof f.key==='string'&&f.key.startsWith(id+'/pending-'))media.delete(f.key);for(const key of [...(old.result.draftMedia??[]),...draftHistory(old.result).flatMap(v=>v.draftMedia)])if(typeof key==='string'&&key.startsWith(id+'/'))media.delete(key);projects.delete(id);}};
  });
 }
 export async function packSessionCompact(name,setup,tracks,timing,details=null,onProgress=()=>{}){
@@ -273,10 +302,10 @@ export async function sessionCatalogEntry(id){
  const {row,blob}=await readLocalSession(id);if(!blob)return sessionDetails(row,row?.trackCount);const {m}=await sessionMetadata(blob);
  return sessionDetails(m.details,m.setup?.tracks?.length);
 }
-export async function unpackSession(file,{decode=null,metadataOnly=false,progress=null}={}){
+export async function unpackSession(file,{decode=null,metadataOnly=false,progress=null,providedMedia=null}={}){
  const fail=()=>{throw Error('That file is not a valid Dub session.');};
  const {m,size}=await sessionMetadata(file);
- const storedParts=localDraftParts.get(file);
+ const storedParts=localDraftParts.get(file),headerOnly=!!(storedParts||providedMedia);
  const setup=checkedTemplate(m.setup,{maxTracks:Infinity});
  if(m.clips.length!==setup.tracks.length)fail();
  let end=HEAD+size;
@@ -284,10 +313,10 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
   if(!d||!Number.isInteger(d.length)||d.length<1||!Number.isInteger(d.channels)||d.channels<1||d.channels>8||!ok(d.rate)||d.rate<8000||d.rate>192000)fail();
   const raw=d.length*d.channels*4,packed=m.version===2&&d.compression==='gzip';
   if(!Number.isSafeInteger(raw)||packed&&(!Number.isSafeInteger(d.rawSize)||d.rawSize<=0||(!d.encoded&&d.rawSize!==raw)))fail();
-  const bytes=m.version===2&&(d.encoded||packed)?d.bytes:raw;if(!Number.isSafeInteger(bytes)||bytes<=0||!storedParts&&end+bytes>file.size)fail();
+  const bytes=m.version===2&&(d.encoded||packed)?d.bytes:raw;if(!Number.isSafeInteger(bytes)||bytes<=0||!headerOnly&&end+bytes>file.size)fail();
   end+=bytes;return bytes;
  });
- if(storedParts?file.size!==HEAD+size||storedParts.length!==m.media.length:end!==file.size)fail();
+ if(headerOnly?file.size!==HEAD+size||(providedMedia??storedParts).length!==m.media.length:end!==file.size)fail();
 
  for(const [i,list] of m.clips.entries()){
   if(!Array.isArray(list))fail();
@@ -303,6 +332,11 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
  for(const [i,d] of m.media.entries()){
   progress?.(i+1,m.media.length);
   const {length,channels,rate}=d;
+  if(providedMedia){
+   const entry=providedMedia[i],buffer=entry?.buffer;
+   if(d.encoded||d.compression||!buffer||buffer.length!==length||buffer.numberOfChannels!==channels||buffer.sampleRate!==rate||typeof buffer.getChannelData!=='function')fail();
+   buffers.push(buffer);originals.push(entry.original??null);continue;
+  }
   const bytes=mediaBytes[i],part=storedParts?storedParts[i]:file.slice(p,p+bytes);
   p+=bytes;
   try{
@@ -353,11 +387,11 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
    if(available<=0)return skip();
    if(length>available){length=available;adjusted++;}
   }
-  return [{name:c.name.slice(0,260),...(/^#[0-9a-f]{6}$/i.test(c.color??'')?{color:c.color}:{}),at:c.at,from:c.from,length,buffer,gainDb:clipGainDb(c),...(clipFade(c)?{fade:clipFade(c)}:{}),...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})}];
+  return [{name:c.name.slice(0,260),...(/^#[0-9a-f]{6}$/i.test(c.color??'')?{color:c.color}:{}),...(/^[A-Za-z0-9_-]{24}$/.test(c.roomTakeId??'')?{roomTakeId:c.roomTakeId}:{}),...(/^[A-Za-z0-9_-]{24}$/.test(c.roomGuideId??'')?{roomGuideId:c.roomGuideId}:{}),at:c.at,from:c.from,length,buffer,gainDb:clipGainDb(c),...(clipFade(c)?{fade:clipFade(c)}:{}),...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})}];
  }));
  if(storedParts&&skipped&&!clips.some(list=>list.length))throw Error('This recovery copy has no readable clips. The saved data was left untouched.');
  const t=m.timing??{},beatMap=Array.isArray(t.beatMap)&&t.beatMap.length>=2&&t.beatMap.length<=32000&&t.beatMap.every((n,i)=>ok(n)&&Math.abs(n)<86400&&(!i||n>t.beatMap[i-1]))?t.beatMap:null;
- return {name:templateName(m.name)||'Imported Session',setup,details:sessionDetails(m.details,setup.tracks.length),clips,
+ return {name:templateName(m.name)||'Imported Session',setup,details:sessionDetails(m.details,setup.tracks.length),clips,mediaBuffers:buffers,mediaOriginals:originals,
   recovery:storedParts&&(issues.length||frameDrift.size||skipped)?{issues,skipped,adjusted,decoderChanges:frameDrift.size,missingClips}:null,timing:{
   timelineLayout:Array.isArray(t.timelineLayout)?t.timelineLayout.slice(0,134).filter(id=>typeof id==='string'&&/^(?:main|aux-[1-5]|[1-9]\d{0,3})$/.test(id)):[],
   markers:normalizeSessionMarkers(t.markers),markerColorSerial:Number.isSafeInteger(t.markerColorSerial)&&t.markerColorSerial>=0&&t.markerColorSerial<1e7?t.markerColorSerial:0,
@@ -369,4 +403,21 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
   editCursor:ok(t.editCursor)?t.editCursor:null,offset:ok(t.offset)?t.offset:0,
   zoom:ok(t.zoom)?t.zoom:92,fitView:t.fitView===true
  }};
+}
+
+// Small same-tab edit journal; audio itself always comes from a previously
+// committed, validated manifest. Never place PCM in synchronous Web Storage.
+export function makeLocalEditCheckpoint(name,setup,tracks,timing,details,baseIndices){
+ const snapshot=sessionParts(name,setup,tracks,timing,details,null,true),indices=snapshot.buffers.map(b=>baseIndices?.get(b));
+ if(indices.some(i=>!Number.isSafeInteger(i)||i<0)||snapshot.metadata.length>512*1024)return null;
+ return {metadata:snapshot.metadata,indices};
+}
+export async function restoreLocalEditCheckpoint(checkpoint,base){
+ if(typeof checkpoint?.metadata!=='string'||checkpoint.metadata.length>512*1024||!Array.isArray(checkpoint.indices)||checkpoint.indices.length>4096)throw Error('Invalid local edit checkpoint.');
+ const media=checkpoint.indices.map(i=>{
+  if(!Number.isSafeInteger(i)||i<0||!base?.mediaBuffers?.[i])throw Error('Checkpoint audio is not available.');
+  return {buffer:base.mediaBuffers[i],original:base.mediaOriginals?.[i]};
+ });
+ const meta=encoder.encode(checkpoint.metadata),head=new Uint8Array(HEAD);head.set(encoder.encode(MAGIC));new DataView(head.buffer).setUint32(8,meta.length,true);
+ return unpackSession(new Blob([head,meta]),{providedMedia:media});
 }

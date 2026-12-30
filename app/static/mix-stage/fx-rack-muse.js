@@ -1,13 +1,15 @@
+import {selectedScopePalette,cachedScopeGradient} from './vector-scope-palette.js?v=dec30-followup-r8';
 import {FACTORY_PRESETS as PRESETS,PRESET_TIPS} from './dub-factory-presets.js?v=1';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
-import {mountProScene} from './mix-stage-pro-scenes.js?v=dec30-batch1528-r1';
+import {mountProScene} from './mix-stage-pro-scenes.js?v=dec30-followup-r8';
 import {createProSignalReader,compressorLookaheadSamples} from './pro-insert-signal.js?v=visible-sweep';
 import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=gate-snap-verified1-pdc-edge1-natural-arrival1';
-import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=actual-frequency-ink';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=dec30-batch1528-r1';
+import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=dec30-followup-r8';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=dec30-followup-r8';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
+import {createMultibandUI} from './multiband-ui.js?v=dec30-followup-r8';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a
 // live centerpiece per effect, knurled rotary knobs with LED collars,
@@ -251,7 +253,7 @@ function eqAxes(rate){
   py:db=>(EQ_TOP+EQ_BOT)/2-Math.max(-EQ_RANGE,Math.min(EQ_RANGE,db))*(EQ_BOT-EQ_TOP)/(2*EQ_RANGE)};
 }
 const bandParam=(band,suffix)=>suffix==='Hz'?(band.hz??band.key+'Hz'):suffix==='Q'?(band.q??band.key+'Q'):band.key;
-function dubEqPlot(q,rate,type){
+function dubEqPlot(q,rate,type,stripGrid=false){
  const bands=type==='peq'?PRO_EQ_BANDS:NODE_BANDS;
  const {hi,span,px,py}=eqAxes(rate), n=193, zero=py(0);
  const svg=svgEl('svg',{viewBox:`0 0 ${EQ_W} ${EQ_H}`,preserveAspectRatio:'none',class:'fx-display-svg dub-eq-plot',role:'group','aria-label':(type==='peq'?'Dub Pro EQ':'Dub EQ')+' response and draggable bands'});
@@ -259,9 +261,17 @@ function dubEqPlot(q,rate,type){
  const line=(x1,y1,x2,y2,cls='')=>grid.append(svgEl('line',{x1,y1,x2,y2,class:cls}));
  const label=(x,y,value,anchor)=>{const el=svgEl('text',{x,y,'text-anchor':anchor});el.textContent=value;grid.append(el)};
  for(const db of [24,12,0,-12,-24]){const y=py(db);line(EQ_L,y,EQ_R,y,db===0?'dub-eq-zero':'');label(EQ_L-6,y+4,(db>0?'+':'')+db,'end');}
- // Uniform vertical spacing in log-frequency space for Pro EQ.
- // Labels describe the same frequency mapping used by the live trace and handles.
- if(type==='peq'){
+ // Match the cutoff chart's major/minor frequency marks. Both are
+ // still projected by the actual logarithmic EQ frequency coordinate.
+ if(type==='peq'&&stripGrid){
+  for(const hz of [50,200,500,2000,5000].filter(h=>h<=hi)){
+   const x=px(hz);line(x,EQ_TOP,x,EQ_BOT,'dub-eq-minor');
+  }
+  for(const hz of [20,100,1000,10000,20000].filter(h=>h<=hi)){
+   const x=px(hz);line(x,EQ_TOP,x,EQ_BOT);
+   label(x,189,hz>=1000?hz/1000+'k':String(hz),hz===20?'start':hz===20000?'end':'middle');
+  }
+ }else if(type==='peq'){
   for(let i=0;i<=10;i++){
    const hz=20*Math.exp(span*i/10),x=EQ_L+(EQ_R-EQ_L)*i/10;
    line(x,EQ_TOP,x,EQ_BOT);
@@ -308,6 +318,14 @@ function shapeDubEqHandles(plot){
  const size=Math.max(.84,Math.min(1.06,w/360));
  const transform='scale('+(EQ_W/w*size).toFixed(3)+' '+(EQ_H/h*size).toFixed(3)+')';
  for(const handle of plot.querySelectorAll('.dub-eq-ball'))handle.setAttribute('transform',transform);
+ // Keep text the same actual size as the cutoff graph (9 px), independent
+ // of the channel strip's nonuniform SVG scaling. Its anchor stays fixed.
+ if(plot.closest('#viewerStripEffects [data-fx=peq]')){
+  for(const label of plot.querySelectorAll('.dub-eq-grid text')){
+   const x=+label.getAttribute('x'),y=+label.getAttribute('y');
+   label.setAttribute('transform',`translate(${x} ${y}) scale(${EQ_W/w} ${EQ_H/h}) translate(${-x} ${-y})`);
+  }
+ }
 }
 window.addEventListener('resize',()=>{for(const plot of document.querySelectorAll('.dub-eq-plot'))shapeDubEqHandles(plot);},{passive:true});
 function mountedEq(rate,q){
@@ -318,8 +336,8 @@ function mountedEq(rate,q){
 }
 // EQ measures the actual filters. Other plots describe settings, not live signal.
 const compressorCurvePoints=new WeakMap();
-function centerpiece(type,q,bpm,rate){
- if(type==='nodeEq'||type==='peq')return dubEqPlot(q,rate,type);
+function centerpiece(type,q,bpm,rate,stripGrid=false){
+ if(type==='nodeEq'||type==='peq')return dubEqPlot(q,rate,type,stripGrid);
  const W=260,H=86,svg=svgEl('svg',{viewBox:`0 0 ${W} ${H}`,class:'fx-display-svg',role:'img','aria-label':type+' display'});
  const grid=svgEl('g',{class:'fx-grid'});
  for(let i=1;i<6;i++)grid.append(svgEl('line',{x1:W*i/6,y1:6,x2:W*i/6,y2:H-6}));
@@ -624,9 +642,13 @@ function paintStereoImage(view,phase){
  g.strokeStyle='#99c4dc83';g.stroke();
  g.font='600 '+(7.5*d)+'px ui-monospace, monospace';g.fillStyle=pearl?'#35516d':'#adc6dd';g.textAlign='center';
  if(H>=80*d){g.fillText('MID',cx,plane?Math.max(8*d,cy-r-6*d):9*d);g.fillText('SIDE',cx+r+15*d,cy+3*d);g.fillText('SIDE',cx-r-15*d,cy+3*d);}
- const color=phase!==null&&phase<0?(pearl?'#aa204c':'#ff829c'):phase!==null&&phase<.15?(pearl?'#87560a':'#ffcf75'):(pearl?'#00766d':'#69f7ed');
- const bound=v=>Math.max(-1,Math.min(1,v));
- g.save();g.strokeStyle=color;g.lineJoin='bevel';g.lineCap='round';
+ const palette=selectedScopePalette();
+ canvas.dataset.scopePalette=palette;
+ let extent=0;for(const points of view.trails)for(const [x,y] of points)extent=Math.max(extent,Math.hypot(x,y));
+ const fit=view.scopeFit??(view.scopeFit={});
+ if(!extent)fit.gain=undefined;
+ const gain=globalThis.DubListeningHD.fitScopeGain(fit,extent,1,.90);
+ g.save();g.strokeStyle=cachedScopeGradient(view,g,cx,cy,r*Math.SQRT2,palette);g.lineJoin='bevel';g.lineCap='round';
  view.trails.forEach((points,i)=>{
   if(points.length<2)return;
   const current=i===view.trails.length-1;
@@ -634,7 +656,7 @@ function paintStereoImage(view,phase){
   // ends of different windows or fill a hull between stereo samples.
   g.beginPath();
   for(let j=0;j<points.length;j++){
-   const [x,y]=points[j],px=cx+bound(x)*r,py=cy-bound(y)*r;
+   const [x,y]=points[j],px=cx+x*gain*r,py=cy-y*gain*r;
    if(j)g.lineTo(px,py);else g.moveTo(px,py);
   }
   if(current){g.globalAlpha=.18;g.lineWidth=3.6*d;g.stroke();}
@@ -1175,10 +1197,12 @@ export function renderPremiumFxRack(ctx){
    if(roomModelKey!==size){roomModelKey=size;roomModel=reverbRoomModel(size);}
    return {...q,...reverbGridTiming(q,bpm(),meter?.()),roomModel};
   };
-  const disp=E('div','fx-display');disp.append(centerpiece(f.type,displayParams(),bpm(),sampleRate));
-  const ro=E('output','fx-readout');ro.textContent=readout(f.type,displayParams(),bpm());disp.append(ro);
+  const multiband=f.type==='multiband';
+  const disp=E('div','fx-display');if(!multiband)disp.append(centerpiece(f.type,displayParams(),bpm(),sampleRate,embeddedStrip));
+  const ro=E('output','fx-readout');if(!multiband)ro.textContent=readout(f.type,displayParams(),bpm());disp.append(ro);
   const source=()=>fxMeterSource(c,i);
-  if(f.type==='dubpitch')tune=dubPitchDisplay(E,source,q,set=>setParams(set),()=>f.on,!!edition);
+  if(multiband){/* Stock three-band face mounted with the shared knob controls below. */}
+  else if(f.type==='dubpitch')tune=dubPitchDisplay(E,source,q,set=>setParams(set),()=>f.on,!!edition);
   else if(f.type==='dubcomp')card.append(compressorHistory(E,source,f,q,disp,!edition));
   else if(f.type==='gate'||f.type==='limiter')card.append(dynamicsDisplay(E,source,f,q,!edition,!!edition));
   else{
@@ -1191,7 +1215,7 @@ export function renderPremiumFxRack(ctx){
    if(f.type==='peq'){
     const plot=effect.querySelector('.fx-history-overlap'),caption=E('div','dub-eq-spectrum-key');
     const activity=E('output','dub-eq-signal-state');activity.textContent='Play audio on this track';
-    for(const [kind,label,tip] of [['before','Input','Signal before EQ, in dBFS'],['curve','EQ curve','Boost or cut, read against the left dB scale'],['after','Output','Signal after EQ, in dBFS']]){
+    for(const [kind,label,tip] of [['before','Before','Signal before EQ, in dBFS'],['curve','EQ curve','Boost or cut, read against the left dB scale'],['after','After','Signal after EQ, in dBFS']]){
      const tag=E('span',kind);tag.textContent=label;tag.title=tip;caption.append(tag);
     }
     if(plot){
@@ -1233,10 +1257,13 @@ export function renderPremiumFxRack(ctx){
   }
   const timing=f.type==='dubcomp'?E('div','fx-timing'):null;if(timing){renderTiming(timing,q,E);(card.querySelector('.fx-comp-plots')||card).append(timing)}
   const knobs=E('div',f.type==='limiter'?'fx-limiter-button-row':'fx-knobs');if(edition)knobs.classList.add('muse-v5-controls');
+  const mb=multiband?createMultibandUI(E,source,q,()=>f.on,sampleRate):null;
+  if(mb)knobPaints.push(mb.update);
   const defaults=factoryFxParams(f.type,f.edition);
   const params=def.params||[{key:'value',param:def.param,min:def.min,max:def.max,step:def.step,unit:def.unit,init:def.init}];
   const setParams=values=>{
    const before=priorFx();let changed=false;
+   if(mb&&('lowCrossover'in values||'highCrossover'in values)){const low=Math.max(100,Math.min(1000,values.lowCrossover??q.lowCrossover));values={...values,highCrossover:Math.max(1.5*low,values.highCrossover??q.highCrossover)};}
    if(f.type==='dubpitch'&&f.followSongKey===true&&['root','scale','noteMask'].some(k=>Object.hasOwn(values,k))){f.followSongKey=false;changed=true;}
    for(const p of params){
     if(!Object.hasOwn(values,p.key))continue;
@@ -1379,7 +1406,10 @@ export function renderPremiumFxRack(ctx){
     if(pro){
      inspTitle.textContent='Band '+(bands.indexOf(band)+1);inspShape.textContent=PRO_EQ_SHAPES.find(x=>x[0]===mode)?.[1]??mode;
      shapeButtons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===q[selected+'Shape'])));
-     bandPower.textContent='Bypass band';bandPower.setAttribute('aria-pressed',String(q[selected+'Enabled']===0));
+     const bypassed=q[selected+'Enabled']===0;
+     bandPower.textContent=bypassed?'Enable band':'Bypass band';
+     bandPower.title=bypassed?'Band bypassed — click to enable':'Band enabled — click to bypass';
+     bandPower.setAttribute('aria-pressed',String(bypassed));
     }
     for(const [key,[btn,val,secondary,bandGain]] of buttons){
      btn.setAttribute('aria-pressed',String(key===selected));
@@ -1434,12 +1464,13 @@ export function renderPremiumFxRack(ctx){
   const deess=f.type==='proDeEsser',deessMore=deess?E('details','dub-deess-more'):null,deessAdvanced=deess?E('div','dub-deess-advanced muse-v5-controls'):null;
   if(f.type!=='peq'&&f.type!=='nodeEq'&&f.type!=='graphicEq')for(const p of (f.type==='limiter'?[params[2],params[0],params[1]]:f.type==='proDeEsser'?[params[2],params[0],params[1],params[3]]:f.type==='reverb'?(['mix',...(edition?['roomSize']:[]),'decay','predelay','lowDamp','wetTrim','highDamp'].map(key=>params.find(p=>p.key===key)).filter(Boolean)):f.type==='dubdelay'?[params[2],params[3],params[5],params[1],params[4]]:f.type==='dubpitch'?['speed','amount','humanize','tolerance'].map(key=>params.find(x=>x.key===key)):params)){
    if(deess&&p.key==='adaptive'||f.type==='reverb'&&['preDivision','decayDivision'].includes(p.key))continue;
-   const label=f.type==='limiter'&&p.key==='inputGain'?'Gain':deess?(p.key==='range'?'Amount':p.key==='frequency'?'Focus':p.param):p.param;
+   const label=multiband?p.param.replace(/^(Low|Mid|High)\s+(?!(?:Crossover))/i,''):f.type==='limiter'&&p.key==='inputGain'?'Gain':deess?(p.key==='range'?'Amount':p.key==='frequency'?'Focus':p.param):p.param;
    const wrap=E('div','fx-knob-wrap'),lab=E('span','fx-knob-label');wrap.dataset.param=p.key;lab.textContent=label;
    let paintDragRing=null;
    const knobValue=(v)=>p.key==='roomSize'&&v===0?'Legacy':f.type==='dubdelay'&&p.key==='tone'&&v===DELAY_TONE_OFF?'Off':fmt(v,p.unit);
    const val=E('output','fx-knob-value');val.textContent=knobValue(q[p.key]??f.value);
    const knob=E('button','fx-knob');knob.type='button';
+   if(mb&&/(Attack|Release)$/.test(p.key))knob.title='Time to reach 90% of a sustained gain change.';
    if(f.type==='dubcomp'&&['attack','release'].includes(p.key))
     knob.title=(p.key==='attack'?'Attack':'Release')+': time to reach 90% of a sustained gain change.';
    if(f.type==='gate'&&['attack','release'].includes(p.key))
@@ -1469,7 +1500,7 @@ export function renderPremiumFxRack(ctx){
     val.textContent=knobValue(effective);
     if(tempoPick){tempoPick.value=String(q[syncKey]);knob.disabled=synced;wrap.dataset.gridSynced=String(synced);wrap.dataset.effectiveTime=String(effective);}
    };
-   knob.setAttribute('role','slider');knob.setAttribute('aria-label',displayTitle+' '+label);
+   knob.setAttribute('role','slider');knob.setAttribute('aria-label',displayTitle+' '+(mb&&!p.key.endsWith('Crossover')?p.key[0].toUpperCase()+p.key.match(/^(low|mid|high)/)[0].slice(1)+' '+label:label));
    knob.setAttribute('aria-valuemin',p.min);knob.setAttribute('aria-valuemax',p.max);
    const set=v=>setParams({[p.key]:v});
    const init=defaults[p.key];
@@ -1523,9 +1554,9 @@ export function renderPremiumFxRack(ctx){
     if(ev.key==='ArrowUp'||ev.key==='ArrowRight'){set((q[p.key]??f.value)+p.step);ev.preventDefault();}
     if(ev.key==='ArrowDown'||ev.key==='ArrowLeft'){set((q[p.key]??f.value)-p.step);ev.preventDefault();}
     if(ev.key==='Home'||ev.key==='End'){set(ev.key==='Home'?p.min:p.max);ev.preventDefault();}});
-   knobPaints.push(paint);paint();wrap.append(knob,lab,val);if(tempoPick)wrap.append(tempoPick);(deess&&['threshold','release'].includes(p.key)?deessAdvanced:knobs).append(wrap);
+   knobPaints.push(paint);paint();wrap.append(knob,lab,val);if(tempoPick)wrap.append(tempoPick);(mb?(p.key.endsWith('Crossover')?mb.crossovers:mb.bands.get(p.key.match(/^(low|mid|high)/)?.[0])):deess&&['threshold','release'].includes(p.key)?deessAdvanced:knobs).append(wrap);
   }
-  if(!tune)card.append(knobs);
+  if(mb)card.append(mb.shell);else if(!tune)card.append(knobs);
   if(deess){
    const more=E('summary');more.textContent='Advanced';
    const mode=control('','Toggle automatic sibilance threshold',()=>setParams({adaptive:q.adaptive===1?0:1}));
@@ -1646,8 +1677,8 @@ export function renderPremiumFxRack(ctx){
    if(chosen?.type===type&&chosen.params&&Object.entries(chosen.params).some(([k,v])=>q[k]!==v))presetChoice.delete(f);
    const choice=presetChoice.get(f);sel.value=choice?.type===type?choice.name:'';
    if(cutoffView)cutoffView.refreshCutoff?.();
-   else if(type!=='widener'&&!['proSaturation','proDeEsser'].includes(type))disp.firstElementChild?.replaceWith(centerpiece(type,displayParams(),bpm(),sampleRate));
-   scene?.update();paintNodes?.();ro.textContent=readout(type,displayParams(),bpm());if(timing)renderTiming(timing,q,E);
+   else if(!multiband&&type!=='widener'&&!['proSaturation','proDeEsser'].includes(type))disp.firstElementChild?.replaceWith(centerpiece(type,displayParams(),bpm(),sampleRate,embeddedStrip));
+   scene?.update();paintNodes?.();if(!multiband)ro.textContent=readout(type,displayParams(),bpm());if(timing)renderTiming(timing,q,E);
   }});
  }
 }

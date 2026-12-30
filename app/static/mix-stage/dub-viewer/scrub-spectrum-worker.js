@@ -9,17 +9,29 @@ function plan(n){
  const p={rev,win,cos,sin,re:new Float64Array(n),im:new Float64Array(n)};plans.set(n,p);return p;
 }
 let focusWindow=null;const focusReady=fetch('./bass-window65.f32').then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b?.byteLength===32768*4)focusWindow=new Float32Array(b);}).catch(()=>{});
-function fft(channels,side,n,end,custom=false){
- const {rev,win,cos,sin,re,im}=plan(n);const window=custom&&focusWindow?focusWindow:win;im.fill(0);
- for(let i=0;i<n;i++){const j=end-n+i;const a=channels[0][j]??0,b=(channels[1]??channels[0])[j]??0;re[rev[i]]=(side<0?(a+b)*.5:side===0?a:b)*window[i];}
+function transform(n,{cos,sin,re,im}){
  for(let size=2;size<=n;size*=2){const half=size/2,stride=n/size;for(let a=0;a<n;a+=size)for(let j=0;j<half;j++){const i=a+j,k=i+half,v=j*stride,r=re[k]*cos[v]-im[k]*sin[v],m=re[k]*sin[v]+im[k]*cos[v];re[k]=re[i]-r;im[k]=im[i]-m;re[i]+=r;im[i]+=m;}}
- return Float32Array.from(re.subarray(0,n/2),(x,i)=>20*Math.log10(Math.max(1e-15,Math.hypot(x,im[i])/n)));
 }
-function measure(channels,side,rate,end,deep,wantFlat){
- const bass=rate>56000?32768:16384,wide=8192;
- const low=fft(channels,side,bass,end),mid=fft(channels,side,wide,end);
+const db=(r,i,n)=>20*Math.log10(Math.sqrt(r*r+i*i)/n);
+const clock=()=>globalThis.performance?.now?.()??Date.now();
+function fft(channels,side,n,end,custom=false){
+ const p=plan(n),{rev,win,re,im}=p,window=custom&&focusWindow?focusWindow:win,l=channels[0],r=channels[1]??l;im.fill(0);
+ for(let i=0;i<n;i++){const j=end-n+i,a=l[j]??0,b=r[j]??0;re[rev[i]]=(side<0?(a+b)*.5:side===0?a:b)*window[i];}
+ transform(n,p);
+ const result=new Float32Array(n/2);for(let i=0;i<result.length;i++)result[i]=db(re[i],im[i],n);return result;
+}
+// Two real inputs can share one complex FFT. Recover each actual channel's
+// bins using conjugate symmetry; no mono averaging, decimation or smoothing.
+function fftPair(channels,n,end,custom=false){
+ const p=plan(n),{rev,win,re,im}=p,window=custom&&focusWindow?focusWindow:win,l=channels[0],r=channels[1]??l;
+ let lAny=false,rAny=false;
+ for(let i=0;i<n;i++){const j=end-n+i,w=window[i],k=rev[i];re[k]=(l[j]??0)*w;im[k]=(r[j]??0)*w;lAny||=re[k]!==0;rAny||=im[k]!==0;}
+ transform(n,p);const left=new Float32Array(n/2),right=new Float32Array(n/2);
+ for(let i=0;i<left.length;i++){const k=(n-i)%n;left[i]=lAny?db((re[i]+re[k])*.5,(im[i]-im[k])*.5,n):-Infinity;right[i]=rAny?db((im[i]+im[k])*.5,(re[k]-re[i])*.5,n):-Infinity;}
+ return [left,right];
+}
+function binsToMeasure(regions,rate,deep,wantFlat){
  const raw=[],candidates=[],nativeFlat=wantFlat?[]:null;
- const regions=deep?[[fft(channels,side,32768,end,true),32768,20,90],[low,bass,90,180],[mid,wide,180,20000.01]]:[[low,bass,20,180],[mid,wide,180,20000.01]];
  for(const [bins,n,lo,upper] of regions){
   const step=rate/n;
   for(let j=Math.ceil(lo/step),stop=Math.min(bins.length,Math.ceil(upper/step));j<stop;j++){
@@ -32,20 +44,42 @@ function measure(channels,side,rate,end,deep,wantFlat){
  for(const p of candidates){if(peaks.every(q=>Math.max(p[0],q[0])/Math.min(p[0],q[0])>1.065))peaks.push(p);if(peaks.length===3)break;}
  return {raw:new Float32Array(raw),peaks,...(nativeFlat?{nativeFlat:new Float32Array(nativeFlat)}:{})};
 }
-let cacheRevision=null;const measuredCache=new Map();
-self.onmessage=async({data:{id,channels,rate,base,target,stereo,revision,deep,nativeFlat,previewSpan=6}})=>{
+function measureRows(channels,rate,end,deep,wantFlat,stereo){
+ const bass=rate>56000?32768:16384,wide=8192,measure=stereo?(n,custom)=>fftPair(channels,n,end,custom):(n,custom)=>[fft(channels,-1,n,end,custom)];
+ const low=measure(bass),mid=measure(wide),focus=deep?measure(32768,true):null;
+ return low.map((row,side)=>binsToMeasure(deep?[[focus[side],32768,20,90],[row,bass,90,180],[mid[side],wide,180,20000.01]]:[[row,bass,20,180],[mid[side],wide,180,20000.01]],rate,deep,wantFlat));
+}
+let cacheRevision=null;const measuredCache=new Map(),MAX_ROWS=360;
+self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revision,deep,nativeFlat,previewSpan=6,prefetch=0,known=[],maxRows=Infinity,priority=false}})=>{
  try{
   if(deep)await focusReady;
-  const times=[],first=Math.max(0,target-Math.min(6,Math.max(0,previewSpan)));
-  for(let k=Math.ceil(first*15);k/15<target-.001;k++)times.push(k/15);
-  times.push(target);
+  const started=clock(),pad=Math.max(0,Math.min(.5,prefetch)),first=Math.max(0,target-Math.min(6,Math.max(0,previewSpan))-pad),last=target+pad;
+  const times=new Map();
+  for(let k=Math.ceil(first*15);k/15<=last+1e-8;k++)times.set(Math.round(k/15*rate),k/15);
+  times.set(Math.round(target*rate),target);
   if(cacheRevision!==revision){cacheRevision=revision;measuredCache.clear();}
-  const frames=times.map(t=>{
-   const k=(stereo?'s':'m')+(deep?'d':'')+(nativeFlat?'f':'')+':'+Math.round(t*rate);
-   let rows=measuredCache.get(k);
-   if(!rows){rows=(stereo?[0,1]:[-1]).map(side=>measure(channels,side,rate,Math.max(0,Math.round(t*rate)-base),deep,nativeFlat));measuredCache.set(k,rows);if(measuredCache.size>300)measuredCache.delete(measuredCache.keys().next().value);}
-   return {t,rows:rows.map(r=>({raw:r.raw.slice(),peaks:r.peaks,...(r.nativeFlat?{nativeFlat:r.nativeFlat.slice()}:{})}))};
-  });
-  self.postMessage({id,target,stereo,frames},frames.flatMap(f=>f.rows.flatMap(r=>r.nativeFlat?[r.raw.buffer,r.nativeFlat.buffer]:[r.raw.buffer])));
+  const suppliedEnd=base+Math.min(...channels.map(c=>c.length));
+  // If an earlier caller does not declare source extent, only supplied PCM
+  // can prove audio coverage. Never interpret an unprovided sample as silence.
+  const sourceEnd=Number.isInteger(totalFrames)?totalFrames:suppliedEnd;
+  const requiredWindow=deep?32768:rate>56000?32768:16384;
+  const knownSamples=new Set(known),prefix=(stereo?'s':'m')+(deep?'d':'')+(nativeFlat?'f':'')+':'+rate+':';
+  let computed=0,reused=0,skipped=0;
+  const frames=[];
+  for(const [sample,t] of [...times].sort((a,b)=>priority?Math.abs(a[1]-target)-Math.abs(b[1]-target)||a[0]-b[0]:a[0]-b[0])){
+   if(frames.length>=maxRows)break;
+   if(knownSamples.has(sample)){skipped++;continue;}
+   const k=prefix+sample;let rows=measuredCache.get(k);
+   if(rows){measuredCache.delete(k);measuredCache.set(k,rows);reused++;}
+   else{
+    const needStart=Math.max(0,sample-requiredWindow),needEnd=Math.min(sample,sourceEnd);
+    if(needEnd>needStart&&(needStart<base||needEnd>suppliedEnd))continue;
+    rows=measureRows(channels,rate,sample-base,deep,nativeFlat,stereo);computed++;
+    measuredCache.set(k,rows);if(measuredCache.size>MAX_ROWS)measuredCache.delete(measuredCache.keys().next().value);
+   }
+   frames.push({t,sample,rows:rows.map(r=>({raw:r.raw.slice(),peaks:r.peaks,...(r.nativeFlat?{nativeFlat:r.nativeFlat.slice()}: {})}))});
+  }
+  frames.sort((a,b)=>a.sample-b.sample);
+  self.postMessage({id,target,stereo,frames,computed,reused,skipped,workMs:clock()-started},frames.flatMap(f=>f.rows.flatMap(r=>r.nativeFlat?[r.raw.buffer,r.nativeFlat.buffer]:[r.raw.buffer])));
  }catch(e){self.postMessage({id,error:String(e)});}
 };

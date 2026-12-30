@@ -32,7 +32,7 @@ class RoomMedia(unittest.TestCase):
         ref=guide.json()["id"]
         self.assertEqual(self.artist.get(P+"/media").json()["guide"]["grid"]["bpm"],96)
         self.assertEqual(self.stranger.get(P+"/guide/"+ref).status_code,403)
-        self.assertEqual(self.artist.put(P+"/guide",content=sample(),headers=GUIDE).status_code,403)
+        self.assertEqual(self.artist.put(P+"/guide",content=sample(),headers=GUIDE).status_code,409)
         response=self.artist.get(P+"/guide/"+ref)
         self.assertEqual(response.content,sample())
         self.assertIn("no-store",response.headers["cache-control"])
@@ -47,6 +47,39 @@ class RoomMedia(unittest.TestCase):
         self.assertEqual(self.artist.put(P+"/take",content=sample(),headers=headers).status_code,409)
         self.assertEqual(self.host.delete(P+"/take/"+info["id"],headers=GOOD).status_code,204)
         self.assertEqual(self.host.get(P+"/take/"+info["id"]).status_code,404)
+
+    def test_artist_first_atomic_guide_seat_and_room_isolation(self):
+        room=self.artist.get(P+"/media").json()["room"]
+        self.assertEqual(self.stranger.put(P+"/guide",content=sample(),headers=GUIDE).status_code,403)
+        self.assertEqual(self.artist.put(P+"/guide",content=sample(),headers={**GUIDE,"X-Dub-Room":"wrong"}).status_code,409)
+        first=self.artist.put(P+"/guide",content=sample(),headers={**GUIDE,"X-Dub-Room":room})
+        self.assertEqual(first.status_code,201,first.text)
+        ref=first.json()["id"]
+        self.assertEqual(self.host.get(P+"/guide/"+ref).content,sample())
+        self.assertEqual(self.artist.get(P+"/guide/"+ref).content,sample())
+        self.assertEqual(self.host.put(P+"/guide",content=sample(),headers=GUIDE).status_code,409)
+        code=self.stranger.post(P+"/host",json={},headers=GOOD).json()["artistCode"]
+        self.assertTrue(code)
+        self.assertIsNone(self.stranger.get(P+"/media").json()["guide"])
+        self.assertEqual(self.stranger.get(P+"/guide/"+ref).status_code,404)
+
+    def test_take_idempotent_after_receive_and_clear(self):
+        import hashlib,uuid
+        raw=sample();sha=hashlib.sha256(raw).hexdigest()
+        ref=self.host.put(P+"/guide",content=raw,headers=GUIDE).json()["id"]
+        room=self.artist.get(P+"/media").json()["room"]
+        h={**GOOD,"Content-Type":"audio/wav","X-Dub-At":"2.5","X-Dub-Guide":ref,"X-Dub-Room":room,
+           "X-Dub-SHA256":sha,"X-Dub-Take-Id":str(uuid.uuid4())}
+        first=self.artist.put(P+"/take",content=raw,headers=h)
+        self.assertEqual(first.status_code,201)
+        rid=first.json()["id"]
+        self.assertEqual(self.host.get(P+"/take/"+rid).content,raw)
+        self.assertEqual(self.host.delete(P+"/take/"+rid,headers=GOOD).status_code,204)
+        retry=self.artist.put(P+"/take",content=raw,headers=h)
+        self.assertEqual(retry.status_code,200)
+        self.assertEqual(retry.json()["id"],rid)
+        self.assertIsNone(self.host.get(P+"/media").json()["take"])
+        self.assertEqual(self.artist.put(P+"/take",content=raw,headers={**h,"X-Dub-SHA256":"0"*64}).status_code,409)
 
     def test_bad_body_origin_position_and_disabled_pilot(self):
         self.assertEqual(self.host.put(P+"/guide",content=sample(),headers={**GUIDE,"Origin":"https://example.invalid"}).status_code,403)
