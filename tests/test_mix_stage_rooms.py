@@ -1,4 +1,4 @@
-import os, unittest
+import ipaddress, os, unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from fastapi import FastAPI
@@ -68,6 +68,37 @@ class TestStockRooms(unittest.TestCase):
             client=TestClient(self.app,base_url=ORIGIN)
             self.assertEqual(client.post(P+"/host",json={},headers=GOOD).status_code,201)
         self.assertEqual(self.host.post(P+"/host",json={},headers=GOOD).status_code,429)
+    def test_room_bodies_have_size_and_type_boundaries(self):
+        from app.mix_stage_rooms import MAX_BODY_BYTES
+        over_limit = b"x" * (MAX_BODY_BYTES + 1)
+        # Both known-size and streamed bodies use the same cap.
+        for endpoint in ("/host", "/join"):
+            for body in (over_limit, iter([over_limit[:500], over_limit[500:]])):
+                reply = self.host.post(P+endpoint,content=body,headers={**GOOD,"Content-Type":"application/json"})
+                self.assertEqual(reply.status_code,413)
+            invalid=self.host.post(P+endpoint,content=b'{"value":',headers={**GOOD,"Content-Type":"application/json"})
+            self.assertEqual(invalid.status_code,422)
+            self.assertEqual(invalid.json(),{"detail":"Invalid room request."})
+            self.assertEqual(self.host.post(P+endpoint,content=b"{}",headers=GOOD).status_code,415)
+        self.assertEqual(self.host.post(P+"/host",json={},headers=GOOD).status_code,201)
+
+    def test_room_proxy_quota_requires_explicit_peer_trust(self):
+        from app import main
+        app=FastAPI()
+        mount_mix_stage(app, room_client_identity=main.room_client_identity)
+        edge=("192.0.2.10",1234)
+        direct=("192.0.2.20",1234)
+        def start(peer, downstream):
+            return TestClient(app,base_url=ORIGIN,client=peer).post(
+                P+"/host", json={}, headers={**GOOD,"X-Forwarded-For":downstream}
+            ).status_code
+        with patch.object(main,"TRUSTED_PROXY_NETWORKS",(ipaddress.ip_network("192.0.2.10/32"),)):
+            self.assertEqual(start(direct,"198.51.100.1"),201)
+            self.assertEqual(start(direct,"198.51.100.2"),201)
+            self.assertEqual(start(direct,"198.51.100.3"),429)
+            self.assertEqual(start(edge,"198.51.100.10"),201)
+            self.assertEqual(start(edge,"198.51.100.11"),201)
+
     def test_stock_editor_still_loads(self):
         doc=self.host.get("/mix-stage/")
         self.assertEqual(doc.status_code,200)

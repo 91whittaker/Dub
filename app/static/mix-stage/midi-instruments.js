@@ -1,4 +1,4 @@
-import {midiPreview} from './midi-track.js?v=instrument-picker';
+import {midiPreview} from './midi-track.js?v=keith-qa1';
 
 export const MIDI_INSTRUMENTS=Object.freeze([
  ['piano','Piano'],['electric-piano','Electric Piano'],['organ','Organ'],['bass','Bass'],

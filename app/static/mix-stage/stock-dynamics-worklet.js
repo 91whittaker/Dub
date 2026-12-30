@@ -1,4 +1,4 @@
-import {PrecisionCompressor} from './precision-compressor.js?v=legacy1';
+import {PrecisionCompressor} from './precision-compressor.js?v=preview2';
 import {LinkedDynamics} from './stock-dynamics.js?v=gate-snap-verified1';
 class StockDynamics extends AudioWorkletProcessor{
  constructor(o){

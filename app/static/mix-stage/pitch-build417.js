@@ -128,11 +128,18 @@ export class DubPitch {
    if(!this.fastSnap&&this.humanize>=.75&&abrupt&&Math.abs(midi-dest)<.22)this.protectTransition();
   }
   if(this.fastSnap&&!this.hardSnap&&this.target!==null&&Math.abs(dest-this.target)>=2)this.protectTransition();
+  // During the existing dry transition guard, discard stale center/ratio
+  // only when two successive readings confirm an already centered arrival.
+  const centeredArrival=!this.fastSnap&&this.humanize>=.75&&this.n<this.transientUntil&&
+    this.target===dest&&this.detected!=null&&Math.abs(midi-dest)<.035&&
+    Math.abs(this.detected-dest)<.035&&Math.abs(this.center-midi)>.12;
+  if(centeredArrival)this.center=midi;
   this.target=dest;this.detected=midi;
-  const error=dest-base,correction=Math.sign(error)*Math.max(0,Math.abs(error)-this.tolerance/100);
+  const error=dest-(centeredArrival?midi:base),correction=Math.sign(error)*Math.max(0,Math.abs(error)-this.tolerance/100);
   const conf=this.confidence;
   const confidenceWeight=this.hardSnap&&conf>=.55?1:.30+.70*conf*conf*(3-2*conf);
   this.targetRatio=2**(correction*this.amount*confidenceWeight/12);
+  if(centeredArrival)this.ratio=this.targetRatio;
   if(this.hardSnap){this.snapPeriodGoal=period;}
   // Keep the delay heads a whole number of periods apart. Vibrato can barely
   // cross a rounding boundary and repeatedly change the spacing by a full

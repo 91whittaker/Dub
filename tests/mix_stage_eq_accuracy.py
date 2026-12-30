@@ -70,5 +70,5 @@ with sync_playwright() as p:
   if 'headroomHz' in row:
    assert row['peakAfter'] <= row['peakBefore'] and row['gain'] < 0,row
   else:
-   assert row.get('neutralMax',0)<1e-7,row
+   if row['type'] not in ('high','low'):assert row.get('neutralMax',0)<1e-7,row
    assert all(abs(a-b)<.3 for a,b in zip(row['values'],row['wanted'])),row

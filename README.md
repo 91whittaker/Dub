@@ -129,11 +129,15 @@ These tests generate a local signal, exercise all 25 settings and inspect the fi
 | DUB_RATE_WINDOW | 600 | Window length in seconds |
 | DUB_WORKERS | 2 | Simultaneous conversions |
 | DUB_COOKIES_FILE | none | Optional path for private use only. Leave unset on public servers. |
-| DUB_TRUST_PROXY | 0 | Set to 1 behind a reverse proxy to use X-Forwarded-For |
+| DUB_TRUST_PROXY | 0 | Set to 1 only behind controlled proxies listed below |
+| DUB_TRUSTED_PROXY_NETWORKS | none | Comma-separated CIDRs of verified proxies that append or replace the forwarding chain. Never list broad private ranges or all networks. |
 
 ## Notes
 
 - The public deployment requires no account. Leave browser cookies and credentials out of deployments.
+- Rooms are anonymous by design: a one-time artist seat is assigned from the invite, and the two browser seats are stored in secure cookies. Room audio is relayed, not stored on the server.
+- Room quotas use the network peer unless explicitly trusted proxy CIDRs are configured. Verify which peers the deployment uses before enabling proxy handling; a shared edge can otherwise share a quota.
+- Downloads are short-lived capability links; anyone with the link can retrieve the result until it expires. Do not share private download links.
 - Job state is held in memory, so run a single process (no multiple workers).
 - Put it behind HTTPS and a reverse proxy before exposing it publicly.
 

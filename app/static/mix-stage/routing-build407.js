@@ -1,5 +1,5 @@
 import {graphicSectionQ,solveGraphicGains} from './graphic-eq-compensation.js?v=1';
-import {prepareMixStageProDSP,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1-pdc-edge1-tail-deess1';
+import {prepareMixStageProDSP,prepareSaturationDSP,SATURATION_LATENCY,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1-pdc-edge1-tail-deess1-simd8x1';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
 const paramValue=(value,{min,max,init})=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):init;
@@ -14,7 +14,7 @@ export function factoryFxParams(type,edition){
  if(type==='dubdelay')out.division=DELAY_DEFAULT_DIVISION;
  if(type==='reverb'){out.preDivision=1;out.decayDivision=6;}
  if(type==='proDeEsser'){out.adaptive=1;out.range=6;}
- // Keep timing/shape controls usable, but start with zero audible processing.
+ // Most inserts start neutral; cutoff controls start at their least restrictive numeric setting.
  switch(type){
   case 'low':out.value=18000;break;
   case 'high':out.value=20;break;
@@ -33,12 +33,11 @@ export function factoryFxParams(type,edition){
 // Audible unity state, independent of tempo, timing controls and visual settings.
 export function isNeutralInsert(type,q){
  switch(type){
-  case 'low':return q.value===INSERTS.low.max;
-  case 'high':return q.value===INSERTS.high.min;
-  case 'comp':case 'delay':case 'trim':return q.value===0;
-  case 'dubcomp':return q.makeup===0&&(q.ratio===1||q.threshold===0&&q.knee===0);
+  // Numeric cutoff settings always engage their advertised filters.
+  // A bypassed slot, handled separately, remains true unity.
+  case 'delay':case 'trim':return q.value===0;
+  case 'dubcomp':return q.makeup===0&&q.ratio===1;
   case 'gate':return q.range===0||q.threshold===-90;
-  case 'limiter':return q.ceiling===0&&q.inputGain===0;
   case 'reverb':return q.mix===0;
   case 'proSaturation':return q.mix===0&&q.output===0;
   case 'dubdelay':return q.dryLevel===100&&q.wetLevel===0;
@@ -153,7 +152,12 @@ function impulse(ctx,decay,roomSize=0){
    }
   }
  }
- const result={buffer:buf,scale:.00125*(44100/rate)/Math.max(.000125,Math.sqrt(sum/(2*len)))};
+ // The synthesized diffuse IR has about twice as many independent taps
+ // at double the sample rate. Calibrate its energy, not the sum of its taps:
+ // gain falls with sqrt(1/rate), keeping |H(f)|² stable across rates. Preserve
+ // the existing 48 kHz wet level as the reference. Timing and mix are separate.
+ const rateGain=(44100/48000)*Math.sqrt(48000/rate);
+ const result={buffer:buf,scale:.00125*rateGain/Math.max(.000125,Math.sqrt(sum/(2*len)))};
  if(cache&&bytes<=8*1024**2){
   cache.set(key,result);
   let size=[...cache.values()].reduce((n,v)=>n+v.buffer.length*8,0);
@@ -262,7 +266,7 @@ function nativeCompressor(ctx){
  }
  return {node:ctx.createDynamicsCompressor(),manual:false};
 }
-const stockDynamics=new Set(['gate','limiter','dubpitch','proDeEsser','dubcomp','comp']);
+const stockDynamics=new Set(['gate','limiter','dubpitch','proDeEsser','proSaturation','dubcomp','comp']);
 const stockKey=Symbol.for('dub.stockDynamics.v1');
 const needsStock=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&stockDynamics.has(slot.type)));
 const needsPitch=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='dubpitch'));
@@ -270,7 +274,8 @@ const needsDynamics=data=>data?.some(strip=>strip.fx?.some(slot=>slot.on&&['gate
 export async function prepareStockDynamics(ctx,data){
  const pitch=!data||needsPitch(data),dynamics=!data||needsDynamics(data),pro=!data||!!data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='proDeEsser'));
  const align=prepareMixerAlignment(data,ctx.sampleRate);
- if(!pitch&&!dynamics&&!pro){await align;return false;}
+ const sat=!data||!!data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='proSaturation'&&fxParams(slot.type,slot).mix>0));
+ if(!pitch&&!dynamics&&!pro&&!sat){await align;return false;}
  if(!ctx.audioWorklet||!globalThis.AudioWorkletNode){if(data)throw Error('This insert needs browser AudioWorklet support.');return false;}
  const state=ctx[stockKey]??(ctx[stockKey]={});
  const load=(key,url,label)=>{
@@ -280,8 +285,9 @@ export async function prepareStockDynamics(ctx,data){
  };
  const jobs=[align];
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
- if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=gate-snap-verified1','Mixer Dynamics'));
- if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=gate-snap-verified1-pdc-edge1','Dub Tune'));
+ if(sat)jobs.push(prepareSaturationDSP(ctx));
+ if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=preview2','Mixer Dynamics'));
+ if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=claude-audit1','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
  return (await Promise.allSettled(jobs.slice(1))).some(r=>r.status==='fulfilled');
 }
@@ -580,39 +586,15 @@ export function auxMonitorPlan(data,outputs=resolveStripOutputs(data),excluded=n
  }
  return {returns,feeders,outputs:carrying,sources,direct};
 }
-// WaveShaper's 2x native oversampler has a browser-specific impulse center.
-// Probe it once per sample rate, with the same mode used by Saturation.
-const saturationLag=new Map(),saturationLagPending=new Map();
-function needsSaturationAlignment(data){
- return data?.some(strip=>strip.fx?.some(slot=>slot.type==='proSaturation'));
-}
-export async function prepareMixerAlignment(data,rate){
- if(!needsSaturationAlignment(data)||saturationLag.has(rate))return;
- const Offline=globalThis.OfflineAudioContext||globalThis.webkitOfflineAudioContext;
- if(!Offline)return;
- if(!saturationLagPending.has(rate)){
-  const job=(async()=>{
-   try{
-    const length=4096,at=640,c=new Offline(1,length,rate),shape=c.createWaveShaper(),s=c.createBufferSource();
-    shape.curve=new Float32Array([-1,0,1]);shape.oversample='2x';
-    s.buffer=c.createBuffer(1,length,rate);s.buffer.getChannelData(0)[at]=.25;
-    s.connect(shape).connect(c.destination);s.start();
-    const x=(await c.startRendering()).getChannelData(0);let peak=at;
-    for(let i=0;i<x.length;i++)if(Math.abs(x[i])>Math.abs(x[peak]))peak=i;
-    if(Math.abs(x[peak])>.01&&peak-at>=0&&peak-at<=2048)saturationLag.set(rate,peak-at);
-   }catch(_){/* Keep the validated Chromium default if probing is unavailable. */}
-  })().finally(()=>saturationLagPending.delete(rate));
-  saturationLagPending.set(rate,job);
- }
- await saturationLagPending.get(rate);
-}
+// FIR interpolation/decimation delay is exact and sample-rate independent.
+export async function prepareMixerAlignment(data,rate){}
 export function insertAlgorithmicLatencySamples(rate,slot){
  if(!slot?.on||!Object.hasOwn(INSERTS,slot.type))return 0;
  const q=fxParams(slot.type,slot);
  if(isNeutralInsert(slot.type,q))return 0;
  if(slot.type==='dubpitch')return Math.round(rate*.025);
  if(slot.type==='dubcomp'||slot.type==='comp')return Math.floor(rate*.006);
- if(slot.type==='proSaturation'&&q.mix>0)return saturationLag.get(rate)??128;
+ if(slot.type==='proSaturation'&&q.mix>0)return SATURATION_LATENCY;
  // Delay/Reverb predelay, filter phase, and tails are artistic, not PDC.
  return 0;
 }
@@ -767,12 +749,13 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
  }
  function updateChain(d,n){
   const channels=d.kind==='track'&&(d.format==='mono'||d.format==='midi'||((!d.format||d.format==='auto')&&d.clips?.length&&d.clips.every(c=>c.buffer?.numberOfChannels===1)))?1:2;
-  const stockChannels=d.fx.some(s=>s.on&&(stockDynamics.has(s.type)||['widener','dubcomp','reverb'].includes(s.type)))?channels:null;
+
   const tempo=d.tempoBpm??readTempo?.()??120,meter=d.tempoMeter??readMeter?.()??[4,4];
   const gridFx=d.fx.some(s=>s.on&&(s.type==='dubdelay'&&s.params?.division>0||
    s.type==='reverb'&&(s.params?.preDivision>0||s.params?.decayDivision>0)));
-  const key=JSON.stringify([d.fx,stockChannels,gridFx?tempo:null,gridFx?meter:null]);
+  const key=JSON.stringify([d.fx,channels,gridFx?tempo:null,gridFx?meter:null]);
   if(n.fxKey===key)return;
+  let currentChannels=channels;
   const enabled=d.fx.flatMap((s,i)=>{
    if(!s.on||!Object.hasOwn(INSERTS,s.type))return [];
    const params=fxParams(s.type,s);
@@ -782,25 +765,45 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
    // samples through without algorithmic delay; offline unity still skips it.
    const monitorDryPitch=s.type==='dubpitch'&&typeof ctx.startRendering!=='function';
    const neutral=!monitorDryPitch&&isNeutralInsert(s.type,params);
-   return [{id:i+':'+s.type,s,params,neutral,delay:insertAlgorithmicLatencySamples(ctx.sampleRate,s)}];
+   const inputChannels=currentChannels;
+   if(s.type==='reverb'&&!neutral)currentChannels=2;
+   return [{id:i+':'+s.type,s,params,neutral,inputChannels,delay:insertAlgorithmicLatencySamples(ctx.sampleRate,s)}];
   });
-  const sig=enabled.map(x=>[x.id,JSON.stringify(x.params),x.neutral,x.delay]);
-  const prior=n.fxSignature;
-  if(n.stockChannels===stockChannels&&prior?.length===sig.length&&sig.every(([id,p,neutral,delay],i)=>prior[i][0]===id&&prior[i][2]===neutral&&prior[i][3]===delay&&(prior[i][1]===p||typeof n.chain[i].update==='function'))){
-   enabled.forEach((x,i)=>{if(prior[i][1]!==sig[i][1])n.chain[i].update(x.params)});
-  }else{
-   n.preFx.disconnect();for(const part of n.chain)part.disconnect();n.chain=[];
-   let tail=n.preFx;
-   let currentChannels=channels;
-   for(const {s,params,neutral} of enabled){
-    const part=neutral?{...simpleEffect(ctx,ctx.createGain(),()=>{}),readReduction:()=>0}:INSERTS[s.type].make(ctx,params.value??s.value,params,currentChannels);
-    tail.connect(part.input||part);n.chain.push(part);tail=part.output||part;
-    if(s.type==='reverb'&&!neutral)currentChannels=2;
-   }
-   tail.connect(n.output);routeTrackPan(d,n,channels===1&&currentChannels===2);
+  const sig=enabled.map(x=>[x.id,JSON.stringify(x.params),x.neutral,x.delay,x.inputChannels]);
+  const oldChain=n.chain, prior=new Map(n.fxSignature?.map((row,i)=>[row[0],{row,part:oldChain[i]}]));
+  const retained=new Set(),made=[];
+  let chain;
+  try{
+   chain=enabled.map(({s,params,neutral,inputChannels},i)=>{
+    const [id,p,skip,delay,inChannels]=sig[i],old=prior.get(id);
+    const livePitch=s.type==='dubpitch'&&typeof ctx.startRendering!=='function';
+    if(old&&old.row[2]===skip&&(old.row[3]===delay||livePitch)&&old.row[4]===inChannels&&
+      (old.row[1]===p||typeof old.part.update==='function')){
+     retained.add(old.part);return old.part;
+    }
+    const part=neutral?{...simpleEffect(ctx,ctx.createGain(),()=>{}),readReduction:()=>0}:INSERTS[s.type].make(ctx,params.value??s.value,params,inputChannels);
+    made.push(part);return part;
+   });
+  }catch(error){for(const part of made)part.disconnect();throw error;}
+  // Treat slot nodes and the links between them separately. A Trim crossing
+  // unity or another insert changing must not clear downstream delay history.
+  const edges=parts=>{
+   let from=n.preFx;const links=new Map();
+   for(const part of parts){links.set(from,part.input||part);from=part.output||part;}
+   links.set(from,n.output);return links;
+  };
+  const oldLinks=n.fxWired?edges(oldChain):new Map(),nextLinks=edges(chain);
+  for(const [from,to] of oldLinks)if(nextLinks.get(from)!==to)from.disconnect(to);
+  for(const part of oldChain)if(!retained.has(part))part.disconnect();
+  for(const [from,to] of nextLinks)if(oldLinks.get(from)!==to)from.connect(to);
+  for(let i=0;i<chain.length;i++){
+   const old=prior.get(sig[i][0]);
+   if(old?.part===chain[i]&&old.row[1]!==sig[i][1])chain[i].update(enabled[i].params);
   }
-  n.fxSignature=sig;n.fxKey=key;n.stockChannels=stockChannels;
+  n.chain=chain;n.fxSignature=sig;n.fxKey=key;n.fxWired=true;
+  routeTrackPan(d,n,channels===1&&currentChannels===2);
  }
+
  function detachPatches(n){
   for(const path of n.patches){disposePath(path);if(path.gain){n.post.disconnect(path.gain);path.gain.disconnect();}}
   n.patches=[];n.routePath=null;n.sendPaths=[];n.patchMonitor=null;n.sendGains?.clear();

@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -117,15 +117,39 @@ def _in_networks(address, networks) -> bool:
     return address is not None and any(address.version == net.version and address in net for net in networks)
 
 
+def _bounded_forwarded_hops(request: Request) -> list[str]:
+    raw = request.headers.getlist("x-forwarded-for")
+    if len(raw) != 1 or len(raw[0]) > 2048:
+        return []
+    hops = raw[0].split(",")
+    return hops if len(hops) <= 16 else []
+
+
+def _configured_proxy_client(peer, hops):
+    if _in_networks(peer, TRUSTED_PROXY_NETWORKS):
+        for hop in reversed(hops):
+            address = _parse_ip(hop.strip())
+            if address is None:
+                break
+            if not _in_networks(address, TRUSTED_PROXY_NETWORKS):
+                return str(address)
+    return None
+
+
+def room_client_identity(request: Request) -> str:
+    peer_text = request.client.host if request.client else "unknown"
+    peer = _parse_ip(peer_text)
+    return _configured_proxy_client(peer, _bounded_forwarded_hops(request)) or (
+        str(peer) if peer is not None else peer_text
+    )
+
+
 def _client_identity(request: Request) -> tuple[str, str]:
     peer_text = request.client.host if request.client else "unknown"
     peer = _parse_ip(peer_text)
-    forward = request.headers.getlist("x-forwarded-for")
-    hops = ",".join(forward).split(",") if len(forward) <= 2 and sum(map(len, forward)) <= 2048 else []
-    if len(hops) > 16:
-        hops = []
+    hops = _bounded_forwarded_hops(request)
     if (
-        RENDER_EDGE_IPS and hops and len(forward) == 1
+        RENDER_EDGE_IPS and hops
         and _in_networks(peer, RENDER_PRIVATE_PEERS)
         and [h.lower() for h in request.headers.getlist("host")] == [RENDER_EDGE_HOST]
     ):
@@ -138,13 +162,9 @@ def _client_identity(request: Request) -> tuple[str, str]:
         if len(ray) == 1 and re.fullmatch(r"[0-9a-fA-F]{16,32}-[A-Z]{3}", ray[0]):
             if edge_ip is not None and edge_ip.is_global and edge_ip == first_hop:
                 return str(edge_ip), "render_edge"
-    if _in_networks(peer, TRUSTED_PROXY_NETWORKS):
-        for hop in reversed(hops):
-            address = _parse_ip(hop.strip())
-            if address is None:
-                break
-            if not _in_networks(address, TRUSTED_PROXY_NETWORKS):
-                return str(address), "configured_edge"
+    forwarded = _configured_proxy_client(peer, hops)
+    if forwarded:
+        return forwarded, "configured_edge"
     return str(peer) if peer is not None else peer_text, "connection"
 
 
@@ -514,7 +534,7 @@ def info(body: InfoRequest, request: Request) -> dict:
 
 
 @app.post("/api/jobs")
-def create_job(body: JobRequest, request: Request) -> dict:
+def create_job(body: JobRequest, request: Request, response: Response) -> dict:
     url = clean_url(body.url)
     if body.quality not in QUALITIES[body.format]:
         raise HTTPException(400, "Unsupported quality for that format.")
@@ -540,11 +560,12 @@ def create_job(body: JobRequest, request: Request) -> dict:
             active_videos.discard(url)
             jobs.pop(job_id, None)
         raise HTTPException(503, "Dub is restarting. Please try again shortly.") from None
+    response.headers["Cache-Control"] = "private, no-store"
     return {"id": job_id}
 
 
 @app.get("/api/jobs/{job_id}")
-def job_status(job_id: str) -> dict:
+def job_status(job_id: str, response: Response) -> dict:
     with jobs_lock:
         job = jobs.get(job_id)
         if not job:
@@ -552,6 +573,7 @@ def job_status(job_id: str) -> dict:
         result = {k: v for k, v in job.items() if k not in {"created", "finished"}}
     if result.get("error") == LIMITED:
         result["retry_after"] = remaining("media")
+    response.headers["Cache-Control"] = "private, no-store"
     return result
 
 
@@ -565,7 +587,8 @@ def job_file(job_id: str):
     if not path.exists():
         raise HTTPException(404, "File not ready or expired.")
     return FileResponse(
-        path, filename=job["filename"], media_type=MEDIA_TYPES[job["format"]]
+        path, filename=job["filename"], media_type=MEDIA_TYPES[job["format"]],
+        headers={"Cache-Control":"private, no-store", "Referrer-Policy":"no-referrer"}
     )
 
 
@@ -577,5 +600,5 @@ def favicon() -> FileResponse:
     )
 
 
-mount_mix_stage(app)
+mount_mix_stage(app, room_client_identity=room_client_identity)
 app.mount("/", StaticFiles(directory=BASE_DIR / "static", html=True), name="static")

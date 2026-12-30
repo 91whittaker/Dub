@@ -69,7 +69,7 @@ with sync_playwright() as p:
   lock=true;l.fx[0]=slot('comp',{value:-24});if(router.rebuild([l,r,m])!==false||router.latencySamples()!==0)throw Error('recording lock leaked');
   lock=false;if(!router.flushPendingRouting()||router.latencySamples()!==288||router.node(l).post!==post)throw Error('flush or tap failed');
   const comp=router.alignment();l.fx[0].value=-36;if(!router.setInsertParams(l,0)||router.alignment()!==comp)throw Error('active parameter edit changed timing');
-  l.fx[0].value=0;if(!router.setInsertParams(l,0)||router.latencySamples()!==0||router.node(l).post!==post)throw Error('bypass realign failed');
+  l.fx[0].on=false;if(!router.setInsertParams(l,0)||router.latencySamples()!==0||router.node(l).post!==post)throw Error('bypass realign failed');
   results.push({name:'gain/lock/flush/bypass',change,stable:true});await ctx.close();
  }
  return results;

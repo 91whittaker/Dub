@@ -49,7 +49,12 @@ with sync_playwright() as p:
  const sink=new AudioWorkletNode(context,'dub-snap-parity-test');
  sink.connect(context.destination); // Worklet writes only zeros, so private audio is not played.
  const router=ring.createRouter(context,sink);router.rebuild([track,master]);
- const start=Math.ceil((context.currentTime+.16)*rate),end=start+signal.length;
+ const sourceStart=Math.ceil((context.currentTime+.16)*rate);
+ // Direct provider bypasses the session transport's PDC scheduling.
+ // Capture exactly the declared technical delay later; no best-lag search.
+ const delay=router.alignment().outputSamples;
+ if(delay!==Math.round(rate*.025))throw Error('Unexpected DubTune alignment: '+delay);
+ const start=sourceStart+delay,end=start+signal.length;
  const real=new Float32Array(signal.length);
  const live=new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(new Error('Capture timed out')),Math.max(5000,1000*signal.length/rate+3000));
@@ -62,7 +67,7 @@ with sync_playwright() as p:
  });
  const provider=context.createBufferSource();
  provider.buffer=buffer;
- provider.connect(router.node(track).clipInput);provider.start(start/rate);
+ provider.connect(router.node(track).clipInput);provider.start(sourceStart/rate);
  await live;await context.close();
  const out=wet.getChannelData(0);
  let mx=0, sum=0, maxSig=0;

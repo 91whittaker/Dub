@@ -7,15 +7,18 @@ import secrets
 import time
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
+from starlette.requests import ClientDisconnect
 
 P = "/mix-stage/api/room"
 COOKIE = "__Host-dub-stage"
 TTL = 60 * 60
 FRAME = 640
+MAX_BODY_BYTES = 1024
+BODY_TIMEOUT = 5
 MAX_ROOMS = 4
 ORIGIN_DEFAULT = "https://dub-mo3f.onrender.com"
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{24}$")
@@ -39,12 +42,43 @@ class Room:
     sessions: dict[str, str] = field(default_factory=dict)
     sockets: dict[str, Any] = field(default_factory=dict)
 
-def mount_rooms(app: FastAPI) -> None:
+async def bounded_room_json(req: Request, model: type[BaseModel]) -> BaseModel:
+    if req.headers.get("content-type","").split(";",1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, "Use Sessions from Mix Stage.")
+    size = req.headers.get("content-length")
+    if size is not None:
+        try:
+            if not size.isdecimal():
+                raise ValueError
+            if len(size) > 10 or int(size) > MAX_BODY_BYTES:
+                raise HTTPException(413,"Room request is too large.")
+        except ValueError:
+            raise HTTPException(400,"Invalid room request size.") from None
+    payload = bytearray()
+    try:
+        async with asyncio.timeout(BODY_TIMEOUT):
+            async for chunk in req.stream():
+                if len(payload) + len(chunk) > MAX_BODY_BYTES:
+                    raise HTTPException(413,"Room request is too large.")
+                payload.extend(chunk)
+    except TimeoutError:
+        raise HTTPException(408,"Room request timed out.") from None
+    except ClientDisconnect:
+        raise HTTPException(400,"Room request disconnected.") from None
+    try:
+        return model.model_validate_json(payload)
+    except ValidationError:
+        raise HTTPException(422,"Invalid room request.") from None
+
+
+def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | None = None) -> None:
     rooms: dict[str, Room] = {}
     code_quota: dict[str, tuple[int,int]] = {}
     host_quota: dict[str, tuple[int,int]] = {}
     def client_id(req: Request) -> str:
-        # Use the server's peer identity, never arbitrary client-supplied headers.
+        # Trust only deployment-configured proxy identities, otherwise use the peer.
+        if client_identity is not None:
+            return client_identity(req)
         return req.client.host if req.client else "unknown"
     def allow_attempt(req: Request, quota: dict[str, tuple[int,int]], global_max: int, client_max: int) -> bool:
         minute=int(time.monotonic()//60)
@@ -91,11 +125,10 @@ def mount_rooms(app: FastAPI) -> None:
                 "artistCode":room.code,"validForSeconds":max(0,int(room.expires-time.monotonic()))}
 
     @app.post(P + "/host", include_in_schema=False)
-    async def host(req: Request, value: Host):
+    async def host(req: Request):
         require_origin(req)
         if not enabled(): raise HTTPException(503,"Session hosting has not been enabled.")
-        if req.headers.get("content-type","").split(";",1)[0].strip().lower()!="application/json":
-            raise HTTPException(415,"Use Host Session from Mix Stage.")
+        value = await bounded_room_json(req, Host)
         if value.key is not None and not secrets.compare_digest(value.key.encode(),owner_key().encode()):
             raise HTTPException(403,"Host access required.")
         now=time.monotonic()
@@ -119,8 +152,9 @@ def mount_rooms(app: FastAPI) -> None:
         set_seat(out,ident,engineer);return out
 
     @app.post(P + "/join", include_in_schema=False)
-    async def join(req: Request, value: Join):
+    async def join(req: Request):
         require_origin(req)
+        value = await bounded_room_json(req, Join)
         id,dot,token=value.token.partition(".")
         manual=value.token.strip().upper()
         if not dot and SAFE_CODE.fullmatch(manual):
@@ -152,13 +186,13 @@ def mount_rooms(app: FastAPI) -> None:
         if role in room.sockets:
             await ws.close(1008);return
         room.sockets[role]=ws
-        await ws.accept()
-        peer=room.sockets.get(other)
-        with suppress(Exception): await ws.send_json({"action":"relay-ready","peer":peer is not None,"role":role})
-        if peer:
-            with suppress(Exception): await asyncio.wait_for(peer.send_json({"action":"relay-peer","present":True}),.2)
-        quota=70.0;last=time.monotonic()
         try:
+            await ws.accept()
+            peer=room.sockets.get(other)
+            with suppress(Exception): await ws.send_json({"action":"relay-ready","peer":peer is not None,"role":role})
+            if peer:
+                with suppress(Exception): await asyncio.wait_for(peer.send_json({"action":"relay-peer","present":True}),.2)
+            quota=70.0;last=time.monotonic()
             while room.expires>time.monotonic():
                 try: msg=await asyncio.wait_for(ws.receive(),timeout=min(20,max(.01,room.expires-time.monotonic())))
                 except asyncio.TimeoutError: break

@@ -77,3 +77,32 @@ export function paintMidi(canvas,data,from,duration,width,left,right,color,heigh
  }
  g.globalAlpha=1;
 }
+
+// Export the actual editable notes (not a synthesized audio rendition).
+// The timeline stores seconds, including imported tempo changes. A session
+// tempo establishes the PPQ clock while preserving the notes' absolute times.
+export function writeTimelineMidi(clips,bpm=120,meter=[4,4],speed=1,sessionEnd=0){
+ const ppq=960,us=Math.max(1,Math.min(0xffffff,Math.round(60000000/(bpm*speed))));
+ const tick=s=>Math.max(0,Math.round(s/speed*1000000/us*ppq));
+ const bytes=[],u16=(a,n)=>a.push(n>>>8&255,n&255),u32=(a,n)=>a.push(n>>>24&255,n>>>16&255,n>>>8&255,n&255);
+ const text=(a,s)=>a.push(...Array.from(s,c=>c.charCodeAt(0)));
+ const vlq=n=>{const list=[n&127];while((n=Math.floor(n/128))>0)list.unshift((n&127)|128);if(list.length>4)throw Error('MIDI timeline too long');return list;};
+ const events=[];let end=tick(sessionEnd);
+ for(const c of clips){
+  if(!c.midi)continue;
+  const from=c.from??0,limit=from+(c.length??c.midi.duration-from);
+  for(const n of c.midi.events){
+   const start=Math.max(from,n.start),stop=Math.min(limit,n.end);
+   if(stop<=start)continue;
+   const a=tick(c.at+start-from),b=Math.max(a+1,tick(c.at+stop-from)),ch=n.channel&15;
+   events.push([a,1,0x90|ch,n.note&127,Math.max(1,n.velocity&127)],[b,0,0x80|ch,n.note&127,0]);end=Math.max(end,b);
+  }
+ }
+ events.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+ const track=[0,255,81,3,us>>>16&255,us>>>8&255,us&255,0,255,88,4,meter[0]||4,Math.log2(meter[1]||4)|0,24,8];
+ let last=0;for(const [at,_,status,note,velocity] of events){track.push(...vlq(at-last),status,note,velocity);last=at;}
+ track.push(...vlq(end-last),255,47,0);
+ text(bytes,'MThd');u32(bytes,6);u16(bytes,0);u16(bytes,1);u16(bytes,ppq);
+ text(bytes,'MTrk');u32(bytes,track.length);
+ const output=new Uint8Array(bytes.length+track.length);output.set(bytes);output.set(track,bytes.length);return output;
+}

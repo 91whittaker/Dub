@@ -25,7 +25,7 @@ with sync_playwright() as p:
     url=sys.argv[1]
     source=page.request.get(url+"studio-muse-ready.js").text()+"\n"+hooks
     page.route("**/studio-muse-ready.js?*",lambda r:r.fulfill(content_type="text/javascript",body=source))
-    embed=page.request.get(url+"dub-viewer/embed.html").text().replace("window.dubMixViewer=Object.freeze({","window.__viewerYaw=()=>depthYaw;window.dubMixViewer=Object.freeze({",1)
+    embed=page.request.get(url+"dub-viewer/embed.html").text().replace("window.dubMixViewer=Object.freeze({","window.__viewerYaw=()=>depthYaw;window.__viewerMode=()=>({wire:useWireframe,explore:depthExplore});window.dubMixViewer=Object.freeze({",1)
     page.route("**/dub-viewer/embed.html?*",lambda r:r.fulfill(content_type="text/html",body=embed))
     page.goto(url,wait_until="domcontentloaded")
     page.locator("#import").set_input_files({"name":"scrub-chirp.wav","mimeType":"audio/wav","buffer":wav.getvalue()})
@@ -52,6 +52,25 @@ with sync_playwright() as p:
     page.keyboard.press("Meta+ArrowLeft")
     assert abs(chart.evaluate("el=>el.ownerDocument.defaultView.__viewerYaw()")-initial)<1e-8
     print("Command arrows pivot camera from plot and Viewer shell without seeking",flush=True)
+
+    # Exercise both Waterfall and Wireframe directly, then Scope waterfall.
+    # The hosted parent forwards Cmd/Ctrl independently of the playback clock.
+    sel.select_option("depth")
+    expect(f.locator("#audioViewer")).to_have_attribute("data-fit-hosted","depth")
+    for i in range(2):f.locator("#dubWaterfallMode").click()
+    assert chart.evaluate("el=>el.ownerDocument.defaultView.__viewerMode().wire")
+    for mode in ("depth","scope","depth-surface"):
+        if mode!="depth":sel.select_option(mode)
+        chart.focus()
+        page.keyboard.press("Control+ArrowDown")
+        initial=chart.evaluate("el=>el.ownerDocument.defaultView.__viewerYaw()")
+        page.keyboard.press("Control+ArrowRight")
+        before=chart.evaluate("el=>el.ownerDocument.defaultView.__viewerYaw()")
+        assert abs(before-initial-5/360)<1e-8,(mode,initial,before)
+        page.keyboard.press("Control+ArrowDown")
+        assert abs(chart.evaluate("el=>el.ownerDocument.defaultView.__viewerYaw()"))<1e-8
+    print("Ctrl camera pivot and reset verified in Wireframe, Scope and Surface",flush=True)
+
     for mode,key,direction in [("depth-surface","ArrowRight",1),("scope","ArrowLeft",-1),("2d","ArrowRight",1)]:
         page.evaluate("__viewerScrubSeek(8)")
         sel.select_option(mode)

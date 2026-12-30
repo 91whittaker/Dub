@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -39,11 +41,16 @@ class BrowserLocalFiles(StaticFiles):
         response.headers["Content-Security-Policy"] = policy
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-cache"
+        # Render provides the exact checked-out Git SHA. Do not publish an
+        # unverified hash when running the source locally.
+        commit = os.getenv("RENDER_GIT_COMMIT", "").strip().lower()
+        if re.fullmatch(r"[0-9a-f]{40}", commit):
+            response.headers["X-Dub-Revision"] = commit
         return response
 
 
-def mount_mix_stage(app: FastAPI) -> None:
-    mount_rooms(app)
+def mount_mix_stage(app: FastAPI, *, room_client_identity=None) -> None:
+    mount_rooms(app, client_identity=room_client_identity)
     @app.get(PREFIX + "/dub-runtime/{name}", include_in_schema=False)
     def runtime_asset(name: str):
         url = ASSETS.get(name)

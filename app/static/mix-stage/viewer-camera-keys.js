@@ -20,7 +20,7 @@ globalThis.DubViewerKeys=(apply,visible=()=>true)=>{
  }
  return {cancel,release(key){keys.delete(key);},press(e,...motion){
   if(reduced.matches){if(!e.repeat)apply(...motion);return;}
-  if(e.repeat||keys.has(e.key))return;
+  if(keys.has(e.key))return;
   keys.set(e.key,[performance.now(),motion]);
   remaining=motion.map((d,i)=>d+(remaining[i]??0));wake();
  }};

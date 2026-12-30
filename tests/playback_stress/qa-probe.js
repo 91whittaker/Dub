@@ -1,0 +1,2 @@
+class P extends AudioWorkletProcessor {constructor(){super();this.block=0;this.previous=-1;this.batch=[];this.port.onmessage=()=>{};}process(ins,outs){const a=ins[0];let s=0,n=a?.[0]?.length??128;for(let i=0;i<n;i++)s+=(a?.[0]?.[i]??0)**2+(a?.[1]?.[i]??a?.[0]?.[i]??0)**2;this.batch.push([currentFrame,Math.sqrt(s/(2*n)),a?.length??0,this.block++]);if(this.batch.length===16){this.port.postMessage(this.batch);this.batch=[];}for(const o of outs[0]??[])o.fill(0);return true;}}
+registerProcessor('qa-playback-probe',P);

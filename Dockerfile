@@ -22,4 +22,4 @@ RUN python -m unittest discover -s tests -v && touch /tmp/verified
 FROM runtime
 COPY --from=verify /tmp/verified /srv/.verified
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--ws-max-size", "4096"]

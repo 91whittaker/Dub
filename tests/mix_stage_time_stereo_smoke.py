@@ -10,7 +10,7 @@ with sync_playwright() as p:
  page=browser.new_page()
  page.goto(sys.argv[1],wait_until='domcontentloaded')
  metrics=page.evaluate("""async () => {
-const {INSERTS,factoryFxParams}=await import('/mix-stage/routing-build407.js');
+const {INSERTS,factoryFxParams,prepareStockDynamics}=await import('/mix-stage/routing-build407.js');
 const rate=48000,N=rate*2;
 const mono=[Float32Array.from({length:N},(_,i)=>{const t=i/rate;return i<24000||i>=72000?0:.015*Math.sin(2*Math.PI*937.5*t)+.012*Math.sin(2*Math.PI*4687.5*t);})];
 const p=Array.from({length:2},(_,a)=>Float32Array.from({length:N},(_,i)=>i===0 && a===0 ? .25:0));
@@ -18,7 +18,7 @@ async function render(type,q,signals=p){
  const ctx=new OfflineAudioContext(2,N,rate), src=ctx.createBufferSource();
  const buffer=ctx.createBuffer(signals.length,N,rate);
  signals.forEach((x,i)=>buffer.copyToChannel(x,i));src.buffer=buffer;
- if(type){const part=INSERTS[type].make(ctx,q.value??0,q,signals.length);
+ if(type){await prepareStockDynamics(ctx,[{fx:[{on:true,type,value:q.value,params:q}]}]);const part=INSERTS[type].make(ctx,q.value??0,q,signals.length);
  src.connect(part.input);part.output.connect(ctx.destination);
  }
  else src.connect(ctx.destination);

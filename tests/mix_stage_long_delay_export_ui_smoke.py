@@ -36,10 +36,10 @@ with sync_playwright() as p:
     def save(mode):
         page.locator('[aria-controls=commands-file]').click()
         page.locator("#export").click()
-        page.locator("#exportMode").select_option(mode)
+        page.locator("#exportFilename").fill("Long-delay QA")
         page.locator("#exportFormat").select_option("wav")
         with page.expect_download(timeout=45000) as dl:
-            page.locator("#exportStart").click()
+            page.locator("#exportStems" if mode=="stems" else "#exportStart").click()
         return dl.value.path()
     out=save("mix")
     with out.open("rb") as f:

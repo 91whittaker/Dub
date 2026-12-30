@@ -115,7 +115,7 @@ with sync_playwright() as play:
         assert r["clicks"] and r["source"] and r["first"]["pixel"]>0,r
         rate=r["source"]["sampleRate"]
         latency=onset-r["source"]["when"]-(.5-r["source"]["from"])
-        assert abs(latency*rate-128)<=2,r
+        assert abs(latency*rate-80)<=2,r  # 8× matched FIR technical latency, measured independently.
         # At default 120 BPM the second grid click and media pulse meet at Master.
         assert min(abs(click["when"]-onset)*rate for click in r["clicks"])<=2,r
         assert r["readoutAssessment"]["status"]!="fail",r

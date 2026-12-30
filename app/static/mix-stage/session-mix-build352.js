@@ -1,6 +1,6 @@
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds,prepareMixerAlignment,planMixerAlignment} from './routing-build407.js?v=graphic-unified1-pdc-edge1-tail-deess1';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds,prepareMixerAlignment,planMixerAlignment} from './routing-build407.js?v=claude-simd8x1';
 
 export const MAX_MIX_BYTES=128*1024**2;
 export function checkMixSize(frames,rate,{end,tailEnd},stage='render'){
@@ -16,7 +16,7 @@ function insertTail(slot,bpm,meter){
  if(!slot?.on)return 0;
  const q=fxParams(slot.type,slot);
  if(slot.type==='dubpitch')return q.amount>0?.07:0;
- if(slot.type==='delay')return amount(q.value,30,1000,250)/1000;
+ if(slot.type==='delay')return amount(q.value,0,1000,250)/1000;
  if(slot.type==='reverb'){const t=reverbGridTiming(q,bpm,meter);return q.mix>0?reverbImpulseSeconds(t.decay)+t.predelay/1000:0;}
  if(slot.type==='dubdelay'&&q.wetLevel>0){
   const feedback=amount(q.feedback,0,85,42)/100,wet=q.wetLevel/100;

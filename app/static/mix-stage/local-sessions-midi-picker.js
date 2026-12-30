@@ -1,9 +1,12 @@
-import {midiNotesBuffer} from './midi-track.js?v=instrument-picker';
+import {midiNotesBuffer} from './midi-track.js?v=keith-qa1';
 import {clipFade} from './clip-fade.js';
 import {clipGainDb} from './clip-gain.js';
 import {normalizeSessionMarkers} from './session-markers.js';
-import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=graphic-unified1-pdc-edge1-tail-deess1';
-const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2;
+import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=claude-audit1';
+const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2,HISTORY_LIMIT=4;
+const draftHistory=row=>Array.isArray(row?.draftHistory)?row.draftHistory.filter(v=>v&&typeof v.revision==='string'&&restoredBlob(v.draftHeader)&&Array.isArray(v.draftMedia)).slice(0,HISTORY_LIMIT):[];
+function priorDraft(row){if(!row?.draftHeader||!Array.isArray(row.draftMedia))return null;const {draftHistory:history,...revision}=row;return {...revision,revision:row.revision??crypto.randomUUID()};}
+function strictWrite(conn,stores){try{return conn.transaction(stores,'readwrite',{durability:'strict'});}catch{return conn.transaction(stores,'readwrite');}}
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 let dbPromise,draftId;
 const blobSupport=new WeakMap();
@@ -57,24 +60,23 @@ export async function writeLocalSession(id,name,blob,details=null){
  const conn=await db(),now=Date.now(),row={id:id??crypto.randomUUID(),name:title,saved:now,recent:now,bytes:blob.size,...sessionDetails(details,details?.trackCount)};
  const payload=await storeBytes(blob,await canStoreBlob(conn));
  return new Promise((resolve,reject)=>{
-  const tx=conn.transaction(['projects','media'],'readwrite');
+  const tx=strictWrite(conn,['projects','media']);
   tx.oncomplete=()=>resolve(row);tx.onabort=()=>reject(tx.error??Error('Save did not complete.'));
   tx.objectStore('projects').put(row);tx.objectStore('media').put(payload,row.id);
  });
 }
-export async function readLocalSession(id,{recoverDraft=false}={}){
+export async function readLocalSession(id,{recoverDraft=false,revision=null}={}){
  const conn=await db();return new Promise((resolve,reject)=>{
   const tx=conn.transaction(['projects','media'],'readonly'),store=tx.objectStore('media'),meta=tx.objectStore('projects').get(id);
-  let file,parts,source;
+  let file,parts,source,row;
   meta.onsuccess=()=>{
-   const row=meta.result;
+   const root=meta.result;row=revision?draftHistory(root).find(v=>v.revision===revision):root;
    if(row?.draft&&restoredBlob(row.draftHeader)&&Array.isArray(row.draftMedia))
     parts=row.draftMedia.map(key=>store.get(key));
    else if(row?.draft&&row.queuedZip===id+'/source')source=store.get(row.queuedZip);
    else if(row)file=store.get(id);
   };
   tx.oncomplete=()=>{
-   const row=meta.result;
    if(row?.draft&&parts&&(recoverDraft||parts.every(r=>restoredBlob(r.result)))){
     const header=restoredBlob(row.draftHeader),media=parts.map(r=>restoredBlob(r.result));
     const blob=recoverDraft?header:new Blob([header,...media],{type:'application/octet-stream'});
@@ -168,20 +170,25 @@ export async function writeLocalDraft(id,name,setup,tracks,timing,details=null){
   // Convert only new media, not every reusable stem on each autosave.
   for(let i=0;i<draftMedia.length;i++)if(!existing.has(draftMedia[i]))prepared.set(draftMedia[i],await snapshot.deferred[i]().arrayBuffer());
  }
- const row={id,name:title,saved:now,recent:now,bytes:snapshot.header.size+snapshot.media.reduce((n,d)=>n+(d.encoded?d.bytes:d.channels*d.length*4),0),
+ const row={id,name:title,saved:now,recent:now,revision:crypto.randomUUID(),bytes:snapshot.header.size+snapshot.media.reduce((n,d)=>n+(d.encoded?d.bytes:d.channels*d.length*4),0),
   ...sessionDetails(details,tracks.length),draft:true,draftHeader:header,draftMedia};
  return new Promise((resolve,reject)=>{
-  const tx=conn.transaction(['projects','media'],'readwrite'),projects=tx.objectStore('projects'),media=tx.objectStore('media');
+  const tx=strictWrite(conn,['projects','media']),projects=tx.objectStore('projects'),media=tx.objectStore('media');
   tx.oncomplete=()=>resolve(row);tx.onabort=()=>reject(tx.error??Error('Draft save did not complete.'));
   const previous=projects.get(id);
   previous.onsuccess=()=>{
    if(previous.result&&!previous.result.draft){tx.abort();return;}
    if(previous.result?.queuedZip===id+'/source')media.delete(id+'/source');
-   for(const key of previous.result?.draftMedia??[])if(typeof key==='string'&&key.startsWith(prefix)&&!keep.has(key))media.delete(key);
+   const prior=priorDraft(previous.result),history=draftHistory(previous.result);
+   row.draftHistory=[...(prior?[prior]:[]),...history].slice(0,HISTORY_LIMIT);
+   for(const version of row.draftHistory)for(const key of version.draftMedia)keep.add(key);
+   for(const key of [ ...(previous.result?.draftMedia??[]), ...history.flatMap(v=>v.draftMedia) ])
+    if(typeof key==='string'&&key.startsWith(prefix)&&!keep.has(key))media.delete(key);
    draftMedia.forEach((key,i)=>{
-    const existing=media.getKey(key);
+    const existing=media.get(key);
     existing.onsuccess=()=>{
-     if(existing.result!==undefined)return;
+     const d=snapshot.media[i],expected=d.channels*d.length*4;
+     if(restoredBlob(existing.result)?.size===expected)return;
      try{
       const payload=native?snapshot.deferred[i]():prepared.get(key);
       if(!payload)throw Error('Recovery media changed before the draft could be saved.');
@@ -193,13 +200,21 @@ export async function writeLocalDraft(id,name,setup,tracks,timing,details=null){
   };
  });
 }
+export async function archiveLocalDraft(id){
+ if(typeof id!=='string'||!id.startsWith('draft:'))return;
+ const conn=await db();return new Promise((resolve,reject)=>{
+  const tx=strictWrite(conn,['projects']),projects=tx.objectStore('projects'),req=projects.get(id);
+  tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+  req.onsuccess=()=>{if(req.result?.draft)projects.put({...req.result,archived:true});};
+ });
+}
 export async function clearLocalDraft(id){
  if(typeof id!=='string'||!id.startsWith('draft:'))return;
  const conn=await db();return new Promise((resolve,reject)=>{
   const tx=conn.transaction(['projects','media'],'readwrite'),projects=tx.objectStore('projects'),media=tx.objectStore('media');
   tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error??Error('Draft was not removed.'));
   const old=projects.get(id);
-  old.onsuccess=()=>{if(old.result?.draft===true){if(old.result.queuedZip===id+'/source')media.delete(id+'/source');for(const key of old.result.draftMedia??[])if(typeof key==='string'&&key.startsWith(id+'/'))media.delete(key);projects.delete(id);}};
+  old.onsuccess=()=>{if(old.result?.draft===true){if(old.result.queuedZip===id+'/source')media.delete(id+'/source');for(const key of [...(old.result.draftMedia??[]),...draftHistory(old.result).flatMap(v=>v.draftMedia)])if(typeof key==='string'&&key.startsWith(id+'/'))media.delete(key);projects.delete(id);}};
  });
 }
 export async function packSessionCompact(name,setup,tracks,timing,details=null,onProgress=()=>{}){
@@ -296,7 +311,7 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
    if(m.version===2&&d.encoded){
     if(typeof decode!=='function'||typeof d.filename!=='string'||!d.filename)fail();
     const original=new File([payload],d.filename.slice(0,260),{type:String(d.mime??'').slice(0,100)});
-    const decoded=await decode(original);
+    const decoded=await decode(original,{rate});
     if(decoded.numberOfChannels!==channels||decoded.sampleRate!==rate)fail();
     if(decoded.length!==length){
      // Decode padding can differ across browser versions. Accept only a small

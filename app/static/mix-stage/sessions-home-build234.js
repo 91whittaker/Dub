@@ -1,4 +1,4 @@
-import {listLocalSessions,sessionCatalogEntry,sessionDetails,unpackSession,writeLocalSession} from './local-sessions-midi-picker.js?v=webkit-storage-bytes';
+import {listLocalSessions,sessionCatalogEntry,sessionDetails,unpackSession,writeLocalSession} from './local-sessions-midi-picker.js?v=keith-qa1';
 import {readTemplates} from './session-templates-build234.js';
 const $=id=>document.getElementById(id),handoff='dub-session-handoff-v1';
 const note=$('note'),all=$('all'),pick=$('templates');

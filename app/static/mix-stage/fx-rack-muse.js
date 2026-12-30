@@ -6,7 +6,7 @@ import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=gate-snap-verified1-pdc-edge1';
 import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=actual-frequency-ink';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=graphic-unified1-pdc-edge1-tail-deess1';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=claude-simd8x1';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a
@@ -1442,6 +1442,9 @@ export function renderPremiumFxRack(ctx){
    const knob=E('button','fx-knob');knob.type='button';
    if(f.type==='dubcomp'&&['attack','release'].includes(p.key))
     knob.title=(p.key==='attack'?'Attack':'Release')+': time to reach 90% of a sustained gain change.';
+   if(f.type==='gate'&&['attack','release'].includes(p.key))
+    knob.title=(p.key==='attack'?'Attack: time to complete 63% of the opening gain change.':'Release: time to complete 63% of the closing gain change after Hold.')+' About 2.3 times this setting completes 90%.';
+   if(f.type==='gate'&&p.key==='hold')knob.title='Hold: time the gate stays open after the detected signal drops below Threshold.';
    if(f.type==='dubdelay'&&p.key==='tone')knob.title='High Cut affects the wet echoes only. Turn fully clockwise for Off.';
    if(f.type==='reverb'&&p.key==='decay')knob.title='Decay: time for wet energy to fall by 60 dB, independent of Room Size.';
    if(f.type==='dubpitch'&&p.key==='amount')knob.title='Amount 0 passes audio through with no added delay. Active correction uses about 25 ms of buffering.';

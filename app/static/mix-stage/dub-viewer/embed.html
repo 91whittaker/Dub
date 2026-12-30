@@ -672,7 +672,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas">
         <optgroup label="Spectrum">
           <option value="listen">Listening Mode</option>
-          <option value="depth" selected>3D Waterfall / Wireframe</option><option value="2d">2D Spectrogram</option><option value="sideways" hidden>3D Spectrogram</option>
+          <option value="depth" selected>3D Waterfall / Wireframe</option><option value="2d">2D Spectrogram</option><option value="sideways" hidden aria-hidden="true"></option>
           <option value="depth-surface">3D surface</option>
           <option value="scope">Oscilloscope Waterfall</option><option value="scope-trace">Oscilloscope Waveform</option>
         </optgroup>
@@ -1142,7 +1142,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
 </main>
 
 <script src="../listening-hd.js?v=1"></script>
-<script src="../viewer-camera-keys.js?v=1"></script>
+<script src="../viewer-camera-keys.js?v=1-keith-qa1"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const SEGMENTS = 24;
@@ -2448,12 +2448,13 @@ function classifyScopeClip(e){
     depthPoints.clear();
   }
   const canOrbitDepth=()=>!flatMode&&!useColorSurface&&!useWireframe;
+  const canKeyboardDepth=()=>!flatMode&&!useColorSurface&&!scopeTraceOnly&&!listenMode;
   const viewerKeyEase=globalThis.DubViewerKeys;
   const depthKeys=viewerKeyEase((dx,dy,turns)=>{
     if(dx||dy)panDepth(dx,dy);if(turns)orbitDepth(turns);
     showDraggedTrail();
-  },()=>canOrbitDepth()&&!scopeTraceOnly&&canvas.clientHeight>0);
-  canvas.addEventListener('blur',depthKeys.cancel);
+  },()=>canKeyboardDepth()&&canvas.clientHeight>0);
+  window.addEventListener('blur',depthKeys.cancel);
   window.addEventListener('keyup',e=>depthKeys.release(e.key));
 
   let flatSwipe=null,flatCompareFrame=null,flatLiveVariant="surface";
@@ -2704,7 +2705,7 @@ function classifyScopeClip(e){
     const frozen=Boolean(regionView);
     const angled=!flatMode&&useSideways3D;
     const canRotate=canOrbitDepth();
-    if(!canRotate&&depthExplore)resetDepth();
+    if(!canKeyboardDepth()&&depthExplore)resetDepth();
     canvas.classList.toggle('dv-explore',canRotate);
     canvas.classList.toggle('dv-flat-swipe',useColorSurface);
     canvas.classList.toggle('dv-2d-return',flatMode&&!frozen);
@@ -3578,7 +3579,7 @@ function classifyScopeClip(e){
     const label=micActive()?'LIVE · '+fmt(t):fmt(t)+' / '+fmt(dur());
     if(clock.textContent!==label)clock.textContent=label;
   }
-  function clear() {clearSplit();monoReset();resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;wireTrail.length=0;lastWireLinkSample=null;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
+  function clear() {invalidateSurfaceHistory();clearSplit();monoReset();resetStereoComparison();clearScope();onsetTimes.fill(-Infinity);onsetPrevious.fill(0);clearSamplePeakRail();history.length=0;wireTrail.length=0;lastWireLinkSample=null;surfaceHalo.length=0;last=-Infinity;lastPeaks=-Infinity;lastPeakLabel='—';lastBandPeaks=[];meter.textContent='— dBFS';meter.style.color='';peaks.textContent='—';}
   function resetSeek() {
     if(seekDelay)clearTimeout(seekDelay);
     if(previewFrame)cancelAnimationFrame(previewFrame);
@@ -3893,10 +3894,9 @@ function classifyScopeClip(e){
   let surfaceGPU=null,surfaceBoot=null,surfaceUnavailable=false,surfaceKickPending=false,surfaceLayout=null;
   const surfaceTailStart=.77,surfaceTailEnd=.99,surfaceGlassAlpha=.86;
   const surfaceSnowStart=.875,surfaceSnowFrost=.976,surfaceSnowWhite=1;
-  function surfaceTailScale(age){
-    const q=clip((age-surfaceTailStart)/(surfaceTailEnd-surfaceTailStart));
-    return 1-q*q*(3-2*q);
-  }
+  // The rear may fade out of the six-second window, but a historical
+  // measurement never loses height just because it is older.
+  function surfaceTailScale(){return 1;}
   function startSurfaceGPU(){
     if(surfaceGPU||surfaceBoot||surfaceUnavailable)return;
     surfaceBoot=import('./three-r184.module.min.js').then(T=>{
@@ -3925,19 +3925,14 @@ function classifyScopeClip(e){
         const gl=r.getContext(),software=isSoftware(gl);
         const edgeAA=Boolean(gl.getContextAttributes()?.antialias);
         r.setClearColor(0,0);
-        const maxV=65000,maxI=370000,G=new T.BufferGeometry(), attrs={};
+        const maxV=120000,maxI=720000,G=new T.BufferGeometry(), attrs={};
         for(const name of ['position','normal','pigment']){
           attrs[name]=new T.BufferAttribute(new Float32Array(maxV*3),3).setUsage(T.DynamicDrawUsage);
           G.setAttribute(name,attrs[name]);
         }
         const meshSides=new T.BufferAttribute(new Float32Array(maxV),1).setUsage(T.DynamicDrawUsage);
         G.setAttribute('splitSide',meshSides);
-        const index=new T.BufferAttribute(new Uint16Array(maxI),1).setUsage(T.DynamicDrawUsage);
-        const wallBandPixels=new Uint8Array(4096*4);
-        const wallBandPalette=new T.DataTexture(wallBandPixels,4096,1,T.RGBAFormat);
-        wallBandPalette.minFilter=wallBandPalette.magFilter=T.NearestFilter;
-        const lowerWallPalette=new T.DataTexture(new Uint8Array(4096*4),4096,1,T.RGBAFormat);
-        lowerWallPalette.minFilter=lowerWallPalette.magFilter=T.NearestFilter;
+        const index=new T.BufferAttribute(new Uint32Array(maxI),1).setUsage(T.DynamicDrawUsage);
         // Keep frequency and time coordinates identical across channels.
         // The lower front's height is signed before camera projection.
         const SPLIT_PROJECTION=`
@@ -3983,7 +3978,7 @@ function classifyScopeClip(e){
         `;
         const material=new T.ShaderMaterial({
           side:T.DoubleSide,transparent:true,forceSinglePass:true,depthWrite:true,depthTest:true,defines:{...(software?{LOW_SURFACE_GPU:1}:{}),...(surfaceConePreview?{CLOSED_SURFACE_CONE:1}:{})},
-          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},surfaceLegacyBlue:{value:0},wallBandPalette:{value:wallBandPalette},lowerWallPalette:{value:lowerWallPalette},splitViewport:{value:1},stereoHistory:{value:0},frontFlareTime:{value:0},frontCyanEnabled:{value:0},
+          uniforms:{surfaceSlide:{value:0},surfaceBlue:{value:1},surfaceFlat:{value:0},surfaceLegacyBlue:{value:0},splitViewport:{value:1},stereoHistory:{value:0},frontFlareTime:{value:0},frontCyanEnabled:{value:0},
             surfaceCamera:{value:new T.Vector4()},surfacePan:{value:new T.Vector2()},surfacePlane:{value:new T.Vector3()},scopeProjection:{value:new T.Vector4()},scopeReveal:{value:new T.Vector3(1,0,0)},scopeScroll:{value:0},scopeTail:{value:new T.Vector2(2,3)}},
 
           vertexShader:`
@@ -4046,15 +4041,8 @@ function classifyScopeClip(e){
               #else
               clothPosition.z+=surfaceSlide/6.0;
               #endif
-              // At the rear, lower each band onto its own frequency baseline.
-              // Never compress X: that would move the ridges to the wrong Hz.
-              if(surfaceFlat<0.5 && clothPosition.z>${surfaceTailStart}){
-                float tailU=clamp((clothPosition.z-${surfaceTailStart})/(${surfaceTailEnd}-${surfaceTailStart}),0.0,1.0);
-                float taper=1.0-tailU*tailU*(3.0-2.0*tailU);
-                float slope=-6.0*tailU*(1.0-tailU)/(${surfaceTailEnd}-${surfaceTailStart});
-                clothPosition.y=position.y*taper;
-                clothNormal=vec3(taper*normal.x,normal.y,taper*normal.z-slope*position.y*normal.y);
-              }
+              // Fade the far edge in opacity only; leave every measured
+              // frequency height and its normal unchanged as time scrolls.
               clothRay=normalize(vec3(surfaceCamera.w>0.0?surfaceCamera.y*.80:0.0,.59,
                 surfaceCamera.w>0.0?-surfaceCamera.x*.80:-.80));
               #ifdef LOW_SURFACE_GPU
@@ -4110,8 +4098,6 @@ function classifyScopeClip(e){
             uniform vec2 scopeTail;
             uniform float surfaceBlue;
             uniform float frontFlareTime;
-            uniform sampler2D wallBandPalette;
-            uniform sampler2D lowerWallPalette;
             uniform float frontCyanEnabled;
             varying float belowPlane;
             uniform float surfaceLegacyBlue;
@@ -4145,10 +4131,7 @@ function classifyScopeClip(e){
                 gl_FragColor=vec4(trace,1.0);return;
               }
               if(solidWall.x>0.5){
-                vec2 uv=vec2(clamp(clothPosition.x,0.0,1.0),.5);
-                vec4 ink=belowPlane>.5?texture2D(lowerWallPalette,uv):texture2D(wallBandPalette,uv);
-                if(ink.a<.015)discard;
-                gl_FragColor=vec4(ink.rgb,ink.a*${surfaceGlassAlpha});
+                gl_FragColor=vec4(clothPigment,${surfaceGlassAlpha});
                 return;
               }
               #ifdef LOW_SURFACE_GPU
@@ -4235,7 +4218,7 @@ function classifyScopeClip(e){
               age+=surfaceSlide/6.0;
               #endif
               capOpacity=1.0-smoothstep(${surfaceTailStart},${surfaceTailEnd},age);
-              float y=plotHeight(position.y*capOpacity${surfaceWallFront?"":"*(surfaceLegacyBlue>0.5?1.0:smoothstep(0.0,"+waterfallRiseSeconds/6+",age))"}), h=y/0.37;
+              float y=plotHeight(position.y${surfaceWallFront?"":"*(surfaceLegacyBlue>0.5?1.0:smoothstep(0.0,"+waterfallRiseSeconds/6+",age))"}), h=y/0.37;
               vec2 screen;float z;
               if(surfaceCamera.w>0.0){
                 float rx=(position.x-0.5)*surfaceCamera.x+(age-0.5)*surfaceCamera.y;
@@ -4510,237 +4493,8 @@ function classifyScopeClip(e){
     surfaceMidpoints.set(b,{a,p,row});return row;
   }
   const raisedPigmentIndex=v=>measuredColorIndex(rainbow3D?v:.14+.86*v);
-  let wallFineEdges;
-  const extendedWallEdges=new WeakMap();
-  function wallMeasurementGrid(frame){
-    const axis=frame.splitAxis;
-    if(axis){
-      if(!extendedWallEdges.has(axis))extendedWallEdges.set(axis,Float64Array.from({length:145},(_,i)=>frequencyAt(i/144,axis)));
-      return extendedWallEdges.get(axis);
-    }
-    if(!(frame.detail?.length||frame.surfaceFine?.length||frame.upper?.length))return bounds;
-    // This is the same measured partition as the detail raster: three
-    // lower/mid cells per former band and the 28 existing upper cells.
-    return wallFineEdges??=Object.freeze([
-      ...Array.from({length:upperFirstCol*3},(_,i)=>{
-        const low=bounds[Math.floor(i/3)],high=bounds[Math.floor(i/3)+1];
-        return low*(high/low)**((i%3)/3);
-      }),...upperEdges
-    ]);
-  }
-  const wallBlueToneCache=new WeakMap();
-  function wallSwatches(palette){
-    if(palette!==surfaceRaisedBlueRGB&&palette!==surfaceRaisedBluePigment)return palette;
-    const memo=wallBlueToneCache.get(palette);if(memo)return memo;
-    const css=palette===surfaceRaisedBlueRGB;
-    const smooth=(a,b,x)=>{const u=clip((x-a)/(b-a));return u*u*(3-2*u);};
-    const mapped=palette.map((color,i)=>{
-      const level=(i/64-.14)/.86;
-      // Match the bright Blue shoulder on the cloth. Move toward neutral
-      // light in RGB equally, preserving the swatch hue and the ice endpoint.
-      const light=.07*smooth(.59,.73,level)*(1-smooth(.78,.905,level));
-      if(light<=0)return color;
-      const rgb=css?color.split(',').map(Number):color.map(v=>v*255);
-      const next=rgb.map(v=>Math.round(v+(255-v)*light));
-      return css?next.join(','):next.map(v=>v/255);
-    });
-    wallBlueToneCache.set(palette,mapped);return mapped;
-  }
-  function measuredWallBandPalette(frame,palette,edges=wallMeasurementGrid(frame)){
-    const fine=edges!==bounds,count=edges.length-1,split=upperFirstCol*3,measured=new Float32Array(count);
-    if(frame.splitAxis&&frame.splitRaw){
-      const model=splitWallInk(frame,palette);
-      return Array.from({length:count},(_,i)=>model.sample(i,(i+.5)/count).join(','));
-    }
-    const keep=(i,v)=>{if(i>=0&&i<count&&Number.isFinite(v)&&v>measured[i])measured[i]=v;};
-    for(let i=0;i<count;i++){
-      if(!fine){keep(i,frame.v[i]);continue;}
-      if(i>=split){
-        const v=frame.upper?.[i-split];
-        if(Number.isFinite(v))keep(i,v);
-        else keep(i,frame.v[(edges[i]+edges[i+1])/2<bounds[35]?34:35]);
-        continue;
-      }
-      const j=i-bassCols*3,detail=frame.detail?.[i],raw=j>=0?frame.surfaceFine?.[j]:undefined;
-      // 255 means no FFT bin, not silence. Use only this cell's existing
-      // parent measurement at its coarser resolution, not adjacent data.
-      if(detail===255||(!Number.isFinite(raw)&&!Number.isFinite(detail)))keep(i,frame.v[Math.floor(i/3)]);
-      else keep(i,Number.isFinite(raw)?raw:detail/64);
-    }
-    for(const [hz,,db,crest] of frame.frontExtrema??[]){
-      if(!crest||hz<edges[0]||hz>edges[count]||!Number.isFinite(db))continue;
-      let lo=0,hi=count;
-      while(lo+1<hi){const mid=(lo+hi)>>>1;if(edges[mid]<=hz)lo=mid;else hi=mid;}
-      keep(lo,spectrumLevel(db));
-    }
-    const colors=wallSwatches(palette);
-    return Array.from(measured,v=>colors[raisedPigmentIndex(v)]);
-  }
-  // Color-only experiment. Interpolate in exact displayed log Hz between native
-  // nonzero measurements, never across silence or an unmeasured cell.
-  const splitWallKnots=new WeakMap(),splitWallRamps=new WeakMap();
-  function splitWallInk(frame,palette){
-    const {splitAxis:axis,splitRaw:raw}=frame,n=raw.length>>1;
-    let x=splitWallKnots.get(axis);
-    if(!x||x.length!==n){
-      x=Float64Array.from({length:n},(_,i)=>frequencyPosition(raw[2*i],axis));splitWallKnots.set(axis,x);
-    }
-    let ramp=splitWallRamps.get(palette);
-    if(!ramp){
-      // Stereo front ink comes only from the selected measured-level ramp.
-      ramp=palette.map(c=>typeof c==='string'?c.split(',').map(Number):c.map(v=>Math.round(255*v)));
-      splitWallRamps.set(palette,ramp);
-    }
-    const blueTreble=palette===surfaceRaisedBlueRGB||palette===surfaceRaisedBluePigment;
-    const bassEdge=frequencyPosition(bassSplit,axis);
-    const bandCuts=bounds.slice(1,bassCols).map(hz=>frequencyPosition(hz,axis));
-    const bandAt=f=>{let k=0;while(k<bandCuts.length&&f>=bandCuts[k])k++;return k;};
-    const bandPeaks=new Float32Array(bassCols);
-    if(blueTreble)for(let j=0;j<n&&x[j]<bassEdge;j++){
-      const band=bandAt(x[j]),level=raw[2*j+1];
-      if(Number.isFinite(level)&&level>bandPeaks[band])bandPeaks[band]=level;
-    }
-    let i=0;
-    function levelAt(f){
-      if(f<=x[0]){i=0;return f<x[0]?0:raw[1];}
-      if(f>=x[n-1]){i=Math.max(0,n-2);return raw[2*n-1];}
-      if(f<x[i])i=0;
-      // Use the true adjacent measured vertices, not empty fixed-width
-      // buckets. A measured zero remains exactly zero at its coordinate.
-      while(i+1<n-1&&x[i+1]<f)i++;
-      const u=(f-x[i])/(x[i+1]-x[i]);
-      return raw[2*i+1]+(raw[2*i+3]-raw[2*i+1])*u;
-    }
-    function bandLevel(f,pixel=0){
-      levelAt(f);
-      const j=f-x[i]<=x[i+1]-f?i:i+1;
-      let peak=raw[2*j+1];
-      // Narrow treble bins can share one screen pixel. Use the strongest
-      // bin that actually lands in that pixel, not a highlight or a tint.
-      const reach=Math.max(0,pixel)/2;
-      if(reach>0) {
-        for(let k=j-1;k>=0&&x[k]>=f-reach;k--)peak=Math.max(peak,raw[2*k+1]);
-        for(let k=j+1;k<n&&x[k]<=f+reach;k++)peak=Math.max(peak,raw[2*k+1]);
-      }
-      return peak;
-    }
-    function shade(level){
-      const v=clip(level),k=(rainbow3D?v:.14+.86*v)*64,lo=Math.min(63,Math.floor(k)),u=k-lo,a=ramp[lo],b=ramp[lo+1];
-      return [Math.round(a[0]+(b[0]-a[0])*u),Math.round(a[1]+(b[1]-a[1])*u),Math.round(a[2]+(b[2]-a[2])*u)];
-    }
-    function bassStrands(f,pixel){
-      const supported=f>=x[i]&&f<=x[i+1]&&raw[2*i+1]>0&&raw[2*i+3]>0;
-      const j=f-x[i]<=x[i+1]-f?i:i+1;
-      const native=raw[2*j+1]>0?.90*clip((pixel*.72-Math.abs(f-x[j]))/(pixel*.33)):0;
-      if(!supported)return {native,fine:0};
-      const turn=f/(pixel*1.65),gap=Math.abs(turn-Math.round(turn))*1.65;
-      return {native,fine:.12+.68*clip((.56-gap)/.27)};
-    }
-    function sample(_,f,pixel=0){
-      if(f<x[0])return ramp[0];
-      if(blueTreble&&f>=bassEdge)return ramp[raisedPigmentIndex(bandLevel(f,pixel))];
-      const level=levelAt(f);
-      if(blueTreble&&pixel&&n>1){
-        const {native,fine}=bassStrands(f,pixel);
-        // Extra display strands borrow pigment only. Their geometry and
-        // measured support remain the same as the native contour.
-        if(fine>native)return shade(bandPeaks[bandAt(f)]);
-      }
-      return shade(level);
-    }
-    function coverageAt(f,pixel){
-      if(!blueTreble||!pixel||!n)return 1;
-      if(f<x[0])return 0;
-      levelAt(f);
-      if(f<bassEdge){
-        const {native,fine}=bassStrands(f,pixel);
-        return Math.max(native,fine);
-      }
-      const j=f-x[i]<=x[i+1]-f?i:i+1;
-      const gap=Math.min(j>0?x[j]-x[j-1]:Infinity,j+1<n?x[j+1]-x[j]:Infinity);
-      // As adjacent measured bins get closer than screen pixels, their
-      // coverage naturally becomes continuous. Sparse bins stay fine lines.
-      const u=clip((gap/pixel-1.45)/1.4),parts=u*u*(3-2*u);
-      if(parts<=0)return 1;
-      const v=clip((.92*pixel-Math.abs(f-x[j]))/(.45*pixel)),ink=v*v*(3-2*v);
-      const visible=raw[2*j+1]>0;
-      // Preserve a subdued, measured color between two energized bins;
-      // genuine zero endpoints and unmeasured edges never get added fill.
-      const base=f>=x[i]&&f<=x[i+1]&&raw[2*i+1]>0&&raw[2*i+3]>0?.32:0;
-      return (1-parts)+parts*(visible?base+(1-base)*ink:base);
-    }
-    return {sample,levelAt,coverageAt,bandLevel};
-  }
-  function wallInkModel(frame,axis,edges,colors){
-    if(!wallInkLogPreview||axis.linear||frame.splitAxis)return null;
-    const split=upperFirstCol*3,fine=edges!==bounds;
-    const centers=edges.slice(0,-1).map((f,i)=>frequencyPosition(Math.sqrt(f*edges[i+1]),axis));
-    const support=centers.map((_,i)=>{
-      if(!fine)return Number.isFinite(frame.v[i])&&frame.v[i]>0;
-      if(i>=split){const v=frame.upper?.[i-split];return Number.isFinite(v)&&v>0;}
-      const q=frame.detail?.[i],j=i-bassCols*3,v=j>=0?frame.surfaceFine?.[j]:undefined;
-      if(q===255)return false;
-      if(Number.isFinite(v))return v>0;
-      return Number.isFinite(q)&&q>0;
-    });
-    const bytes=colors.map(c=>typeof c==="string"?c.split(",").map(Number):c.map(x=>Math.round(x*255)));
-    const sample=(i,x)=>{
-      const base=bytes[i],j=i+(x<centers[i]?-1:1);
-      if(!support[i]||!support[j])return base;
-      const u=clip((x-centers[i])/(centers[j]-centers[i]));
-      return base.map((v,k)=>Math.round(v+(bytes[j][k]-v)*u));
-    };
-    return {support,centers,sample};
-  }
-  const wallBandSpans=new WeakMap(),wallBandUploads=new WeakMap();
-  const wallLittleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
-  function mapWallBandTexture(frame,axis,palette,texture,pixel=0){
-    if(frame.splitAxis&&frame.splitRaw){
-      const previous=wallBandUploads.get(texture);
-      if(previous?.splitFrame===frame&&previous.palette===palette&&previous.pixel===pixel)return;
-      const model=splitWallInk(frame,palette),words=new Uint32Array(texture.image.data.buffer),n=words.length;
-      let changed=false;
-      for(let i=0;i<n;i++){
-        const x=(i+.5)/n, alpha=Math.round(model.coverageAt(x,pixel)*255);
-        const [r,g,b]=model.sample(0,x,pixel);
-        const next=(wallLittleEndian?(r|g<<8|b<<16|alpha<<24):(r<<24|g<<16|b<<8|alpha))>>>0;
-        if(words[i]!==next){words[i]=next;changed=true;}
-      }
-      wallBandUploads.set(texture,{splitFrame:frame,palette,pixel});
-      if(changed)texture.needsUpdate=true;
-      return;
-    }
-    const edges=wallMeasurementGrid(frame),count=edges.length-1,colors=measuredWallBandPalette(frame,palette,edges),pixels=texture.image.data,n=pixels.length/4;
-    let byAxis=wallBandSpans.get(edges);
-    if(!byAxis){byAxis=new WeakMap();wallBandSpans.set(edges,byAxis);}
-    let spans=byAxis.get(axis);
-    if(!spans){
-      spans=edges.map(hz=>Math.max(0,Math.min(n,Math.ceil(frequencyPosition(hz,axis)*n-.5))));
-      spans[0]=0;spans[count]=n;byAxis.set(axis,spans);
-    }
-    let previous=wallBandUploads.get(texture);
-    if(!previous||!previous.words){previous={ axis:null,edges:null,colors:[],words:new Uint32Array(pixels.buffer) };wallBandUploads.set(texture,previous);}
-    const linearInk=wallInkModel(frame,axis,edges,colors);
-    const sameGrid=previous.axis===axis&&previous.edges===edges;
-    let changed=!sameGrid;
-    for(let i=0;i<count;i++){
-      if(linearInk){
-        const adjacent=[i-1,i,i+1];
-        if(sameGrid&&previous.support&&adjacent.every(j=>previous.colors[j]===colors[j]&&previous.support[j]===linearInk.support[j]))continue;
-        for(let ix=spans[i];ix<spans[i+1];ix++){
-          const [r,g,b]=linearInk.sample(i,(ix+.5)/n);
-          previous.words[ix]=wallLittleEndian?(r|g<<8|b<<16|0xff000000):(r<<24|g<<16|b<<8|255);
-        }
-        changed=true;continue;
-      }
-      if(sameGrid&&previous.colors[i]===colors[i])continue;
-      const [r,g,b]=colors[i].map(x=>Math.round(255*x));
-      const ink=wallLittleEndian?(r|g<<8|b<<16|0xff000000):(r<<24|g<<16|b<<8|255);
-      previous.words.fill(ink,spans[i],spans[i+1]);changed=true;
-    }
-    previous.axis=axis;previous.edges=edges;previous.colors=colors;previous.support=linearInk?.support;
-    if(changed)texture.needsUpdate=true;
-  }
+  // Native front extrema share cached bin positions; no decorative wall-band textures.
+  const splitWallKnots=new WeakMap();
   function surfaceRowData(row,a,b,palette){
     const saved=surfaceRowAttributes.get(row);
     if(saved?.a===a&&saved.b===b&&saved.palette===palette)return saved;
@@ -4756,7 +4510,6 @@ function classifyScopeClip(e){
     const result={a,b,palette,col,normal};surfaceRowAttributes.set(row,result);return result;
   }
   const surfacePreviewQuery=new URLSearchParams(location.search);
-  const wallInkLogPreview=surfacePreviewQuery.get("wall-ink")!=="cell";
   const frontCyanToggle=byId('dubFrontCyanToggle'),frontCyanStorage='dub-front-cyan-v1';
   let frontCyanPreview=surfacePreviewQuery.get("front-trace")==="cyan";
   if(!surfacePreviewQuery.has("front-trace"))try{frontCyanPreview=localStorage.getItem(frontCyanStorage)==='on';}catch(_){}
@@ -4868,6 +4621,7 @@ function classifyScopeClip(e){
     }catch(_){g.el.hidden=true;g.scopeProjection.value.set(0,0,0,0);return false;}
   }
   const adaptiveSurfacePreview=surfacePreviewQuery.get('adaptive-front')!=='no';
+const surfaceHistoryKnots=512;
 function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   const L=raw.length>>1, X=new Float32Array(L),Y=new Float32Array(L);
   for(let i=0;i<L;i++){X[i]=frequencyPosition(raw[2*i],axis);Y[i]=raw[2*i+1];}
@@ -5148,12 +4902,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           if(measuredLower)return;
           if(!bands.length||count+2*n>pos.length/3||faces+6*bands.length>idx.length)return;
           const rim={base:count,x:front.x},floor={base:count+n,x:front.x};
-          const strands=splitStage&&frame.splitRaw&&!rainbow3D&&!heat3D;
-          const pixel=strands?1/Math.max(125,Math.round(Math.abs(project(1,0,0,below)[0]-project(0,0,0,below)[0]))):0;
-          mapWallBandTexture(frame,axis,pigmentRamp,surfaceGPU.material.uniforms[below?'lowerWallPalette':'wallBandPalette'].value,pixel);
+
           for(const scale of [1,0])for(let i=0;i<n;i++){
             const from=(front.base+i)*3,k=3*count++;
-            const ramp=pigmentRamp[raisedPigmentIndex(front.h[i])];
+            const ramp=pigmentRamp[raisedPigmentIndex(0)];
             pos[k]=pos[from];pos[k+1]=pos[from+1]*scale;pos[k+2]=pos[from+2];
             // Mark only the front face; all terrain normals remain measured.
             nor[k]=scale?-2:-3;nor[k+1]=0;nor[k+2]=-1;
@@ -5465,6 +5217,112 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       strip.push([1,end-1,-3]);byBand.set(key,strip);
       return strip;
     }
+    // The Canvas fallback can be expensive with a genuinely dense spectrum.
+    // Keep acquisition and UI on the main thread; rasterize the same measured
+    // rows off-thread. The worker never sees or modifies audio.
+    let surfaceHistoryWorker=null,surfaceHistoryBroken=false,surfaceHistoryBusy=false,
+      surfaceHistoryBitmap=null,surfaceHistoryKey='',surfaceHistoryStamp='',surfaceHistorySerial=0,surfaceHistoryGeneration=0,surfaceHistorySubmittedKey='',surfaceHistoryPresentedAt=-Infinity,surfaceHistoryPresentCount=0;
+    function invalidateSurfaceHistory(stop=false){
+      if(stop&&surfaceHistoryWorker){surfaceHistoryWorker.terminate();surfaceHistoryWorker=null;surfaceHistoryBusy=false;}
+      surfaceHistoryGeneration++;surfaceHistoryPresentedAt=-Infinity;surfaceHistoryStamp='';surfaceHistoryKey='';surfaceHistoryBitmap?.close?.();surfaceHistoryBitmap=null;
+    }
+    function paintSurfaceHistoryWorker({w,h,baseH,rows,fronts,kind,classic,palette,wallPalette,exitStart}){
+      if(depthExplore||regionView||surfaceHistoryBroken||typeof Worker!=='function'||typeof OffscreenCanvas!=='function')return false;
+      const density=Math.max(1,canvas.width/Math.max(1,w));
+      const key=[surfaceHistoryGeneration,kind,w,h,baseH,density,classic,palette3D.value,frontCyanPreview,splitReversed].join('|');
+      if(!surfaceHistoryWorker){
+        try{
+          surfaceHistoryWorker=new Worker('./surface-history-worker.js?v=1');
+          surfaceHistoryWorker.onmessage=({data})=>{
+            surfaceHistoryBusy=false;
+            if(data.error){surfaceHistoryBroken=true;surfaceHistoryWorker?.terminate();surfaceHistoryWorker=null;return;}
+            if(data.stamp!==surfaceHistorySubmittedKey||!data.stamp.startsWith(surfaceHistoryGeneration+'|')){data.bitmap?.close?.();return;}
+            surfaceHistoryBitmap?.close?.();surfaceHistoryBitmap=data.bitmap;surfaceHistoryKey=data.stamp;surfaceHistoryPresentedAt=data.time;surfaceHistoryPresentCount++;
+            if(!viewerRunning())requestAnimationFrame(paint);
+          };
+          surfaceHistoryWorker.onerror=()=>{surfaceHistoryBusy=false;surfaceHistoryBroken=true;surfaceHistoryWorker?.terminate();surfaceHistoryWorker=null;};
+        }catch(_){surfaceHistoryBroken=true;return false;}
+      }
+      const stamp=key+'|'+(rows.at(-1)?.t??0)+'|'+(fronts[0]?.age??0).toFixed(3);
+      if(!surfaceHistoryBusy&&surfaceHistoryStamp!==stamp){
+        surfaceHistoryBusy=true;surfaceHistoryStamp=stamp;surfaceHistorySubmittedKey=key;
+        surfaceHistoryWorker.postMessage({id:++surfaceHistorySerial,stamp:key,w,h,baseH,dpr:density,classic,palette,wallPalette,exitStart,
+          time:rows.at(-1)?.t??0,rows:rows.map(({x,h,t,age})=>({x,h,t,age})),fronts});
+      }
+      if(surfaceHistoryBitmap&&surfaceHistoryKey===key)c.drawImage(surfaceHistoryBitmap,0,0,w,h);
+      return true;
+    }
+    // The same observed-frequency knots used by the stereo surface also drive
+    // the mono Canvas fallback. Connect adjacent captured rows at their common
+    // frequency, rather than making a block out of an entire FFT band.
+    function paintAdaptiveMonoCanvas(w,h,t,frames,project,cy,palette){
+      const rows=[];let last=-Infinity;
+      for(const f of frames){
+        const p=f.adaptiveProfile,age=t-f.t;
+        if(!p||age<-.001||age>span)continue;
+        const step=age>3?.120:age>1.5?.075:1/30;
+        if(f.t-last>=step||f===frames.at(-1)){rows.push({...p,t:f.t,age:Math.max(0,age),source:f});last=f.t;}
+      }
+      if(!rows.length)return false;
+      const lastRow=rows.at(-1),frontEdge=measuredSurfaceEdge(lastRow.source,spectrumAxis(),w)??lastRow;
+      const trace=frontCyanPreview?frontCyanContour(lastRow.source,spectrumAxis()):null;
+      const fronts=lastRow.age<.18?[{x:frontEdge.x,height:frontEdge.h,age:lastRow.age,below:false,wall:true,trace:trace?{x:trace.x,h:trace.h}:null,traceColor:'#78fff0',traceWidth:1.25}]:[];
+      if(paintSurfaceHistoryWorker({w,h,baseH:h,rows,fronts,kind:'mono',classic:!colorRampSelected(),palette,wallPalette:palette[raisedPigmentIndex(0)],exitStart:.99}))return true;
+      c.save();
+      for(let k=1;k<rows.length;k++){
+        const i=cy>=0?k:rows.length-k,a=rows[i-1],b=rows[i];
+        // Thinning affects only drawing; never bridge a capture interruption.
+        if(b.t-a.t>.18)continue;
+        const paths=[];let ai=0,bi=0,prev=null;
+        const at=(row,index,x)=>{
+          if(x<=row.x[0])return row.h[0];
+          if(index>=row.x.length-1)return row.h.at(-1);
+          const lo=row.x[index],hi=row.x[index+1];
+          return row.h[index]+(x-lo)*(row.h[index+1]-row.h[index])/Math.max(1e-10,hi-lo);
+        };
+        for(let x=Math.min(a.x[0],b.x[0]);Number.isFinite(x);){
+          while(ai+1<a.x.length&&a.x[ai+1]<=x)ai++;
+          while(bi+1<b.x.length&&b.x[bi+1]<=x)bi++;
+          const ha=at(a,ai,x),hb=at(b,bi,x),
+            A=project(x,a.age,ha*surfaceTailScale(a.age/span)),
+            B=project(x,b.age,hb*surfaceTailScale(b.age/span));
+          if(prev&&Math.max(ha,hb,prev.ha,prev.hb)>0){
+            const mean=(ha+hb+prev.ha+prev.hb)*.25,crest=Math.max(ha,hb,prev.ha,prev.hb);
+            const ink=Math.min(15,Math.round((mean*.76+crest*.24)*17));
+            const path=paths[ink]??(paths[ink]=new Path2D()),U=prev.A,V=prev.B;
+            const cross=(B[0]-A[0])*(U[1]-A[1])-(B[1]-A[1])*(U[0]-A[0]);
+            path.moveTo(...A);
+            if(cross>=0){path.lineTo(...B);path.lineTo(...V);path.lineTo(...U);}
+            else{path.lineTo(...U);path.lineTo(...V);path.lineTo(...B);}
+            path.closePath();
+          }
+          prev={A,B,ha,hb};x=Math.min(a.x[ai+1]??Infinity,b.x[bi+1]??Infinity);
+        }
+        const u=clip(((a.age+b.age)*.5/span-.99)/.01);
+        c.globalAlpha=surfaceGlassAlpha*(1-u*u*(3-2*u));
+        for(let j=0;j<paths.length;j++)if(paths[j]){c.fillStyle='rgb('+palette[Math.round(j*64/15)]+')';c.fill(paths[j]);}
+      }
+      // The latest wall follows actual selected FFT extrema, without band stripes.
+      const r=rows.at(-1),age=r.age;
+      if(age<.18){
+        const edge=measuredSurfaceEdge(r.source,spectrumAxis(),w)??r;
+        const top=Array.from(edge.x,(x,i)=>project(x,age,edge.h[i])),base=Array.from(edge.x,x=>project(x,age,0));
+        c.globalAlpha=surfaceGlassAlpha;c.fillStyle='rgb('+palette[raisedPigmentIndex(0)]+')';
+        c.beginPath();
+        for(let i=0;i<edge.x.length-1;){
+          while(i<edge.x.length-1&&Math.max(edge.h[i],edge.h[i+1])<=0)i++;
+          if(i===edge.x.length-1)break;
+          let j=i+1;while(j<edge.x.length-1&&Math.max(edge.h[j],edge.h[j+1])>0)j++;
+          c.moveTo(...base[i]);for(let z=i;z<=j;z++)c.lineTo(...top[z]);c.lineTo(...base[j]);c.closePath();i=j;
+        }
+        c.fill();
+        if(frontCyanPreview){const trace=frontCyanContour(r.source,spectrumAxis());if(trace?.bands.length){
+          c.beginPath();for(const i of trace.bands){c.moveTo(...project(trace.x[i],age,trace.h[i]));c.lineTo(...project(trace.x[i+1],age,trace.h[i+1]));}
+          c.globalAlpha=1;c.strokeStyle='#78fff0';c.lineWidth=1.25;c.stroke();
+        }}
+      }
+      c.restore();return true;
+    }
     function paintCloth({t,frames,strips,axis,project,cameraMoved,cy,colorOnly,paletteRGB,target=c}){
       const c=target,classicBlue=!colorOnly&&useSurface&&!colorRampSelected();
       const wallBlue=!colorOnly&&!colorRampSelected(),blueUnlit=!classicBlue&&wallBlue,liveWall=surfaceWallFront;
@@ -5588,9 +5446,6 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
               c.strokeStyle='#78fff0';c.lineJoin='round';c.lineCap='round';c.lineWidth=1.25;c.stroke();c.restore();
             };
             if(!wallBands.length){drawCyan();return;}
-            const wallEdges=wallMeasurementGrid(latestFrame);
-            const paints=measuredWallBandPalette(latestFrame,wallBlue?surfaceRaisedBlueRGB:tint,wallEdges);
-            const linearInk=wallInkModel(latestFrame,axis,wallEdges,paints);
             // Paint the closed wall shape as one clipping path. A solid
             // backing prevents cracks between neighboring projected band
             // regions, while all real valley/edge geometry remains clipped.
@@ -5605,27 +5460,11 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
               c.closePath();k=end;
             }
             c.clip();c.globalAlpha=surfaceGlassAlpha;
-            if(linearInk){
-              for(let i=0;i<wallEdges.length-1;i++){
-                const low=Math.max(axis.lo,wallEdges[i]),high=Math.min(axis.hi,wallEdges[i+1]);
-                if(high<=low)continue;
-                const x0=frequencyPosition(low,axis),x1=frequencyPosition(high,axis);
-                const steps=Math.max(1,Math.ceil((x1-x0)*canvas.clientWidth*.72));
-                for(let k=0;k<steps;k++){
-                  const x=x0+(x1-x0)*k/steps,y=x0+(x1-x0)*(k+1)/steps;
-                  const ink=linearInk.sample(i,(x+y)*.5).join(",");
-                  quad(clothPoint(x,0,1.03),clothPoint(y,0,1.03),clothPoint(y,0,-.03),clothPoint(x,0,-.03),'rgb('+ink+')');
-                }
-              }
-            }else for(let i=0;i<wallEdges.length-1;){
-              let end=i+1;
-              while(end<wallEdges.length-1&&paints[end]===paints[i])end++;
-              const low=Math.max(axis.lo,wallEdges[i]),high=Math.min(axis.hi,wallEdges[end]),ink=paints[i];
-              i=end;
-              if(high<=low)continue;
-              const x=frequencyPosition(low,axis),y=frequencyPosition(high,axis);
-              quad(clothPoint(x,0,1.03),clothPoint(y,0,1.03),clothPoint(y,0,-.03),clothPoint(x,0,-.03),'rgb('+ink+')');
-            }
+            // A uniform palette-base tint marks the closed vertical face; actual
+            // measured heights and valleys remain the contour, not hidden bands.
+            c.fillStyle='rgb('+(wallBlue?surfaceRaisedBlueRGB:tint)[raisedPigmentIndex(0)]+')';
+            const {width:wallW,height:wallH}=canvas.getBoundingClientRect();
+            c.fillRect(-wallW,-wallH,wallW*3,wallH*3);
             c.restore();
             drawCyan();
             return;
@@ -5963,7 +5802,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   // recede still joins the existing compact Surface body; no extra FFT read.
   const surfaceWireProfile=new WeakMap();
   function measuredSurfaceEdge(frame,axis,w){
-    if(surfacePreviewQuery.get('surface-wire-edge')!=='yes'||visibleRuns.length!==1||visibleRuns[0][0]!==0||visibleRuns[0][1]!==cols||!frame?.surfaceEdgeRaw?.length)return null;
+    if(surfacePreviewQuery.get('surface-wire-edge')==='no'||visibleRuns.length!==1||visibleRuns[0][0]!==0||visibleRuns[0][1]!==cols||!frame?.surfaceEdgeRaw?.length)return null;
     const raw=frame.surfaceEdgeRaw, columns=Math.max(1,Math.min(2200,Math.ceil(w*Math.min(1.6,devicePixelRatio||1))));
     const memo=surfaceWireProfile.get(frame);
     if(memo?.axis===axis&&memo.columns===columns)return memo.row;
@@ -6054,7 +5893,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const contourKey=w+':'+h+':'+columns+':'+spans.join(';')+':'+(rainbow3D?'rainbow':heat3D?'heat':'blue');
     const contourOf=profile=>wireContour(profile,w,h,rise,spans,contourKey,columns,ratio,palette);
     const isVisible=x=>spans.some(([a,b])=>x>=a&&x<=b);
-    const project=aligned?originalRaisedProjection(w,h,false):(f,age,level)=>{
+    const project=depthExplore?exploreProjection(w,h,Math.cos(depthYaw*2*Math.PI),Math.sin(depthYaw*2*Math.PI)):aligned?originalRaisedProjection(w,h,false):(f,age,level)=>{
       const a=clip(age/wireSpan),zoom=1-taper*a;
       return [w*(.5+(f-.5)*zoom),home-depth*a-rise*zoom*level];
     };
@@ -6064,9 +5903,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const floorTint=c.createLinearGradient(0,home,0,h);
     floorTint.addColorStop(0,'#c675f8');floorTint.addColorStop(.25,'#ad4af5');floorTint.addColorStop(1,'#9e49ec');
     c.strokeStyle=palette?'#486783':floorTint;c.globalAlpha=palette?.40:.76;c.lineWidth=w<=660?.75:.95;c.beginPath();
-    for(let i=-N;!aligned&&i<=N;i++){const x=i*gap;line([cx+x*.22,home],[cx+x,h]);}
+    for(let i=-N;!aligned&&!depthExplore&&i<=N;i++){const x=i*gap;line([cx+x*.22,home],[cx+x,h]);}
     c.stroke();
-    for(let i=1;!aligned&&i<=19;i++){
+    for(let i=1;!aligned&&!depthExplore&&i<=19;i++){
       const t=i/19,y=home+floor*t*t;
       c.globalAlpha=palette?.35:.43+t*.33;c.beginPath();line([0,y],[w,y]);c.stroke();
     }
@@ -6076,7 +5915,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(palette){c.strokeStyle='#7794af';c.globalAlpha=.62;c.lineWidth=1.35;c.beginPath();line(project(0,0,0),project(1,0,0));c.stroke();}c.globalAlpha=1;
 
     const main=c;
-    if(aligned)paintSpectralGrid(w,project,frequencyTicks(axis).map(([hz,label])=>[frequencyPosition(hz,axis),label]));
+    if(aligned||depthExplore)paintSpectralGrid(w,project,frequencyTicks(axis).map(([hz,label])=>[frequencyPosition(hz,axis),label]));
     const frontStored=!ended&&latestWaterfallCapture&&latestWaterfallCapture.frame===frames.at(-1)?wireProfiles.get(latestWaterfallCapture.frame):null;
     if(frontStored){
       c=wireHistoryContext(w,h,Math.min(1.25,main.getTransform().a));
@@ -6103,7 +5942,18 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(bucket){
         const p=links[bucket],shape=contourOf(stored);
         c.globalAlpha=alpha*.49;
-        c.drawImage(shape.strip,left,zY-(rise+shape.pad)*zScale,w*zoom,shape.stripH*zScale);
+        // Cached flat strips work only at the original camera. Rotating the
+        // actual retained contours preserves their measured positions and gaps.
+        if(depthExplore){
+          c.lineWidth=.85;c.lineJoin='round';c.lineCap='round';
+          const q=shape.contour,at=(f,v)=>project(f,age,v);
+          if(palette)wireStrokePalette(c,wirePalettePaths(q,at),palette);
+          else{
+            const path=new Path2D();
+            for(let k=0;k<q.length;k+=3){const xy=at(q[k],q[k+1]);if(q[k+2])path.moveTo(...xy);else path.lineTo(...xy);}
+            c.strokeStyle='rgb('+wgbWireCore+')';c.stroke(path);
+          }
+        }else c.drawImage(shape.strip,left,zY-(rise+shape.pad)*zScale,w*zoom,shape.stripH*zScale);
         // Join only consecutive captures, even when history display is thinned.
         // Do not bridge an intervening silent, skipped or incompatible row.
         const previous=stored.previous,current=stored.sample;
@@ -6116,7 +5966,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
             const i=from[column],j=to[column];if(i<0||j<0)continue;
             const x0=previous.layout.positions[i],x1=current.layout.positions[j];
             if(!fullSpan&&(!isVisible(x0)||!isVisible(x1)))continue;
-            joinWireRows(p,prevLeft+prevW*x0,prevY-prevRise*previous.raw[i*2+1],
+            if(depthExplore){
+              const A=project(x0,prevAge,previous.raw[i*2+1]),B=project(x1,age,current.raw[j*2+1]);
+              p.moveTo(...A);p.lineTo(...B);
+            }else joinWireRows(p,prevLeft+prevW*x0,prevY-prevRise*previous.raw[i*2+1],
               left+(right-left)*x1,zY-rise*zScale*current.raw[j*2+1]);
           }
         }
@@ -6128,7 +5981,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     c.globalAlpha=1;
     if(frontStored){
-      softenWireOverlap(c,contourOf(frontStored),project);
+      if(!depthExplore)softenWireOverlap(c,contourOf(frontStored),project);
       c.restore();c=main;
       c.drawImage(wireHistoryLayer,0,0,w,h);
     }
@@ -6137,7 +5990,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const stored=wireProfiles.get(latestWaterfallCapture.frame);
       if(stored){
         const shape=contourOf(stored);
-        const key=[shape.contour,w,h,palette];
+        const key=[shape.contour,w,h,palette,depthExplore,depthYaw,depthScale,depthX,depthY];
         let ridge=wireRidgeMemo?.key.every((v,i)=>v===key[i])?wireRidgeMemo.path:null;
         if(!ridge){
           ridge=new Path2D();
@@ -6278,7 +6131,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const axis=spectrumAxis();
     const ticks=frequencyTicks(axis).map(([hz,label])=>[frequencyPosition(hz,axis),label]);
     const edges=spectrumEdges,centers=spectrumCenters;
-    if(hostedPlotBackdrop()&&!useSideways3D)paintSpectralGrid(w,project,ticks,!useSurface);
+    if(hostedPlotBackdrop()&&!useSideways3D)paintSpectralGrid(w,project,ticks,true,useSurface);
     else{
     c.lineWidth=1;c.font=wireframeLabelFont;
     for(const age of [6,4,2,0]){
@@ -6324,9 +6177,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       surfaceLayout={w,h,strips,project,cameraMoved,cy,sy,axis,hasFrames:frames.length>0};
       if(surfaceGPU||frames.length){
         const drawn=paintSurfaceGPU(w,h,t,frames,strips,project,cameraMoved,cy,sy);
+        if(drawn&&surfaceHistoryWorker)invalidateSurfaceHistory(true);
         // Keep measured history visible on Canvas while WebGL starts or
         // when the device cannot render WebGL. The first GPU frame takes over.
-        if(!drawn&&frames.length)paintCloth({t,frames,strips,axis,project,cameraMoved,cy,colorOnly:useColorSurface,paletteRGB});
+        if(!drawn&&frames.length){
+          const measured=!useColorSurface&&surfaceWallFront&&visibleRuns.length===1&&visibleRuns[0][0]===0&&visibleRuns[0][1]===cols&&paintAdaptiveMonoCanvas(w,h,t,frames,project,cy,colorRampSelected()?paletteRGB:surfaceRaisedBlueRGB);
+          if(!measured)paintCloth({t,frames,strips,axis,project,cameraMoved,cy,colorOnly:useColorSurface,paletteRGB});
+        }
       }
     }
     else visitCameraRows((age,lo,hi,k,loUpper,hiUpper,run)=>{
@@ -6877,7 +6734,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     // branch. The sink is exactly zero gain and never routes back to the mix.
     muted.connect(ctx.destination);
     const bins=taps.map(pair=>pair.map(a=>new Float32Array(a.frequencyBinCount)));
-    const axis=Object.freeze({lo:bassFloor,hi:(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize});
+    const axis=Object.freeze({lo:bassFloor,hi:Math.min(trebleTop,(taps[0][1].frequencyBinCount-1)*ctx.sampleRate/taps[0][1].fftSize)});
     return splitInput={source,stereo,divider,taps,muted,bins,axis,ready:ctx.currentTime+.028};
   }
   function sampleSplit(t){
@@ -6906,7 +6763,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           }
         }
       }
-      const observed=measuredProfile(raw,256,2,axis,250);
+      const observed=measuredProfile(raw,surfaceHistoryKnots,2,axis,250);
       if(!observed)return null;
       const profile={x:observed.x,h:observed.h};
       candidates.sort((a,b)=>b[1]-a[1]);
@@ -7013,7 +6870,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const mids=w<290?[20,200,2000]:[20,100,500,2000,10000];
     return [[axis.lo,'≥'+label(axis.lo)+' Hz'],...mids.filter(f=>f>axis.lo*1.35&&f<axis.hi*.79).map(f=>[f,label(f)]),[axis.hi,label(axis.hi)]];
   }
-  function paintSpectralGrid(w,project,ticks,showLines=true){
+  function paintSpectralGrid(w,project,ticks,showLines=true,surfaceFloor=false){
     c.save();
     c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();c.textAlign='left';c.textBaseline='alphabetic';
     c.strokeStyle=pearlPlot()?'#486783':'#526e89';c.lineWidth=1;
@@ -7025,7 +6882,14 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     if(showLines){
       for(const [f] of ticks)line(project(f,span,0),project(f,0,0));
-      c.stroke();
+      if(surfaceFloor){
+        // The ruler grid exists only at zero height, behind the measured
+        // terrain. It never pigments or partitions the raised frequency face.
+        c.globalAlpha=.48;c.stroke();c.beginPath();
+        for(const age of [1,3,5])line(project(0,age,0),project(1,age,0));
+        for(let i=1;i<ticks.length;i++){const f=(ticks[i-1][0]+ticks[i][0])*.5;line(project(f,span,0),project(f,0,0));}
+        c.globalAlpha=.20;c.lineWidth=.7;c.stroke();
+      }else c.stroke();
     }
     c.restore();
   }
@@ -7077,7 +6941,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       paintCloudSurfaceFloor(project);
       if(surfaceFrontPanels)paintCloudSplitApron(project);
     }
-    if(hostedPlotBackdrop())paintSpectralGrid(w,project,exactSplitTicks(axis,w).map(([hz,label])=>[frequencyPosition(hz,axis),label]),false);
+    if(hostedPlotBackdrop())paintSpectralGrid(w,project,exactSplitTicks(axis,w).map(([hz,label])=>[frequencyPosition(hz,axis),label]),true,true);
     else{
     // Sparse zero-plane reference for standalone Surface.
     c.beginPath();
@@ -7111,6 +6975,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         if(!presented&&surfaceGPU)surfaceGPU.el.hidden=true;
       }else startSurfaceGPU();
       if(presented){
+        if(surfaceHistoryWorker)invalidateSurfaceHistory(true);
         paintLevel(t,frames);
         // Keep the original Now/age/frequency ruler behind the mesh, just as in mono.
         c.font=wireframeLabelFont;c.fillStyle=wireframeLabelInk();
@@ -7119,6 +6984,20 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         return;
       }
       const fallbackTrail=trail;
+      const workerRows=fallbackTrail.map(frame=>{const row=frame===front?tips[upper]:frame.rows[upper];return {x:row.x,h:row.h,t:frame.t,age:frame===front?0:Math.max(0,t-frame.t)};});
+      const workerFronts=[-1,1].map(sign=>{
+        const side=sign>0?upper:lower,row=tips[side],measuredLower=sign<0&&!colorRampSelected();
+        const raw=front.rows[side].raw;let trace;
+        if(frontCyanPreview||measuredLower){
+          const x=[],h=[];for(let j=0;j<raw.length;j+=2){x.push(frequencyPosition(raw[j],axis));h.push(raw[j+1]);}trace={x,h};
+        }else trace={x:row.x,h:row.h,gap:colorRampSelected()?0:1.45/Math.max(125,w*.87)};
+        return {x:row.x,height:row.h,age:0,below:sign<0,wall:!measuredLower,trace,
+          traceColor:frontCyanPreview?'#6ff9ef':measuredLower?'#7dcafa':'rgba(160,219,255,.32)',traceWidth:frontCyanPreview||measuredLower?1.25:.65};
+      });
+      if(paintSurfaceHistoryWorker({w,h,baseH,rows:workerRows,fronts:workerFronts,kind:'stereo:'+upper,classic:!colorRampSelected(),
+        palette,wallPalette:(colorRampSelected()?palette:surfaceRaisedBlueRGB)[raisedPigmentIndex(0)],exitStart:splitExitStart})){
+        drawSplitTicks(w,base,axis);paintLevel(t,frames);return;
+      }
       for(const sign of [-1,1]){
         const side=sign>0?Number(splitReversed):Number(!splitReversed);
         const slices=(sign>0?fallbackTrail:[front]).map(frame=>{
@@ -7168,10 +7047,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         recent.xy=Array.from(recent.x,(x,i)=>project(x,age,recent.h[i],sign<0));
         // Close just the live edge down to the common reference plane.
         const planePoint=x=>project(x,age,0,sign<0),inkPixel=1/Math.max(125,Math.round(Math.abs(planePoint(1)[0]-planePoint(0)[0])));
-        const frame=front.rows[side].frame,edges=wallMeasurementGrid(frame),measuredLower=sign<0&&!colorRampSelected();
+        const measuredLower=sign<0&&!colorRampSelected();
         if(!measuredLower){
-        const paints=measuredWallBandPalette(frame,colorRampSelected()?palette:surfaceRaisedBlueRGB,edges);
-        const linear=frame.splitAxis?splitWallInk(frame,colorRampSelected()?palette:surfaceRaisedBlueRGB):wallInkModel(frame,axis,edges,paints);
         c.save();c.beginPath();
         for(let first=0;first<recent.x.length-1;){
           while(first<recent.x.length-1&&Math.max(recent.h[first],recent.h[first+1])<=0)first++;
@@ -7184,19 +7061,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           c.lineTo(B[0],B[1]);c.closePath();first=end;
         }
         c.clip();c.globalAlpha=surfaceGlassAlpha;
-        for(let j=0;j<edges.length-1;j++){
-          const lo=frequencyPosition(Math.max(axis.lo,edges[j]),axis),hi=frequencyPosition(Math.min(axis.hi,edges[j+1]),axis);
-          if(hi<=lo)continue;
-          const n=linear?Math.max(1,Math.ceil((hi-lo)*w*(colorRampSelected()?.72:2.15))):1;
-          for(let k=0;k<n;k++){
-            const u=lo+(hi-lo)*k/n,v=lo+(hi-lo)*(k+1)/n;
-            const A=project(u,age,1.03,sign<0),B=project(v,age,1.03,sign<0),U=planePoint(u),V=planePoint(v);
-            c.beginPath();c.moveTo(...U);c.lineTo(...A);c.lineTo(...B);c.lineTo(...V);c.closePath();
-            const x=(u+v)*.5;
-            if(linear?.coverageAt&&!colorRampSelected())c.globalAlpha=surfaceGlassAlpha*linear.coverageAt(x,inkPixel);
-            c.fillStyle='rgb('+(linear?linear.sample(j,x,inkPixel).join(','):paints[j])+')';c.fill();
-          }
-        }
+        c.fillStyle='rgb('+(colorRampSelected()?palette:surfaceRaisedBlueRGB)[raisedPigmentIndex(0)]+')';
+        c.fillRect(-w,-h,w*3,h*3);
         c.restore();
         }
         const trace=front.rows[side].raw;
@@ -7223,7 +7089,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const t=viewerTime();
     const stageLufs=stageState().lufs;
     if(stageLufs&&Number.isFinite(stageLufs.m))lufsValue={...stageLufs,tp:lufsValue?.tp};
-    if(refreshAfterSeek||t<last){clear();refreshAfterSeek=false;}
+    if(refreshAfterSeek||t<last-.060){clear();refreshAfterSeek=false;}
+    else if(t<last){
+      // getOutputTimestamp may briefly wobble backward by a few milliseconds.
+      // Wait for one real new sample instead of clearing six seconds of history
+      // or inventing a row. Real seeks have epochs; loop wraps exceed this guard.
+      raf=requestAnimationFrame(draw);return;
+    }
     recordScope(t);
     const stereoSurface=splitActive();
     if(stereoSurface){
@@ -7250,12 +7122,12 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         // The raised Canvas wall uses the same measured fine extrema as WebGL.
         if(useSurface&&!useColorSurface&&(!surfaceUnavailable||surfaceWallFront))frame.frontExtrema=readFrontExtrema();
         // Same current analyser read as the wall, with no extra FFT or future frame.
-        const adaptiveCapture=adaptiveSurfacePreview&&surfaceGPU&&!surfaceUnavailable&&surfaceWallFront;
-        const surfaceEdgeCapture=surfacePreviewQuery.get('surface-wire-edge')==='yes'&&surfaceWallFront&&!splitActive()&&visibleRuns.length===1&&visibleRuns[0][0]===0&&visibleRuns[0][1]===cols;
+        const adaptiveCapture=adaptiveSurfacePreview&&surfaceWallFront&&!splitActive();
+        const surfaceEdgeCapture=surfacePreviewQuery.get('surface-wire-edge')!=='no'&&surfaceWallFront&&!splitActive()&&visibleRuns.length===1&&visibleRuns[0][0]===0&&visibleRuns[0][1]===cols;
         if((frontCyanPreview||adaptiveCapture||surfaceEdgeCapture)&&useSurface&&!useColorSurface){
-          const raw=captureFrontCyanBins();
+          const raw=captureFrontCyanBins(adaptiveCapture);
           if(surfaceEdgeCapture)frame.surfaceEdgeRaw=raw;
-          if(adaptiveCapture&&raw?.length){const p=measuredProfile(raw,192,2);if(p)frame.adaptiveProfile={x:p.x,h:p.h};}
+          if(adaptiveCapture&&raw?.length){const p=measuredProfile(raw,surfaceHistoryKnots,2,spectrumAxis(),250);if(p)frame.adaptiveProfile={x:p.x,h:p.h};}
           if(frontCyanPreview)latestFrontCyanCapture={frame,raw};
         }
         if(useSurface||flatMode)frame.nativeFlat=captureFrontCyanBins(true,true);
@@ -8009,8 +7881,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const knownMono=!micActive()&&Boolean(localFile)&&listenFile===localFile&&listenDecodedChannels===1;
     listenUI.correlation.textContent=knownMono?'Mono':rho===null?'—':rho.toFixed(2);
     const gain=Math.min(3,.82/Math.max(.12,Math.sqrt((ll+rr)/(2*l.length))));
-    g.fillStyle='#8be7f299';
-    for(let i=0;i<l.length;i+=3)g.fillRect(x0+A*Math.max(-1,Math.min(1,(l[i]-r[i])*gain*.5)),y0-A*Math.max(-1,Math.min(1,(l[i]+r[i])*gain*.5)),1.2,1.2);
+    if(ll+rr<=1e-7)return;
+    g.save();g.strokeStyle=listenInk(.76);g.globalAlpha=.75;g.lineWidth=1;g.lineJoin='round';g.beginPath();
+    for(let i=0;i<l.length;i++){const x=x0+A*Math.max(-1,Math.min(1,(l[i]-r[i])*gain*.5)),y=y0-A*Math.max(-1,Math.min(1,(l[i]+r[i])*gain*.5));if(i===0)g.moveTo(x,y);else g.lineTo(x,y);}
+    g.stroke();g.restore();
   }
   const listenOverviewEngine=globalThis.DubListeningHD.engine;
   async function listenLoadWhole(){
@@ -8120,7 +7994,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   let activePaintMode=null,viewPaintGeneration=0;
   function clearViewSurface(){
-    viewPaintGeneration++;
+    invalidateSurfaceHistory(true);viewPaintGeneration++;
     if(raf){cancelAnimationFrame(raf);raf=0;}
     if(listenMeshRaf){cancelAnimationFrame(listenMeshRaf);listenMeshRaf=0;}
     scopePaintStamp=null;
@@ -8804,11 +8678,11 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   seek.addEventListener('change',()=>scrub(true));
   seek.addEventListener('pointercancel',()=>{if(dragging)scrub(true);});
   seek.addEventListener('blur',()=>{if(dragging)scrub(true);});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else{if(viewerTime()-last>.35)clear();paint();begin();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else{if(viewerTime()-last>span||viewerTime()<last-.060)clear();paint();begin();}});
   if('IntersectionObserver' in window)new IntersectionObserver(entries=>{
     visible=entries.some(e=>e.isIntersecting);
     if(!visible)cancel();
-    else{if(viewerTime()-last>.35)clear();paint();begin();}
+    else{if(viewerTime()-last>span||viewerTime()<last-.060)clear();paint();begin();}
   },{rootMargin:'80px 0px'}).observe(byId('audioViewer'));
   if('ResizeObserver' in window)new ResizeObserver(paint).observe(canvas);
   else window.addEventListener('resize',paint);
@@ -8938,11 +8812,12 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     },
     toggleCyan(){if(!frontCyanToggle.hidden)frontCyanToggle.click();},
     pivotCamera(direction,repeat=false){
-      if(![1,-1].includes(direction)||listenMode||scopeTraceOnly||!canOrbitDepth()||!canvas.clientHeight)return false;
+      if(![1,-1].includes(direction)||!canKeyboardDepth()||!canvas.clientHeight)return false;
       engageDepth();
       depthKeys.press({key:direction===1?'CommandArrowRight':'CommandArrowLeft',repeat},0,0,direction*5/360);
       return true;
     },
+    resetCamera(){if(!canKeyboardDepth())return false;resetDepth();scopePaintStamp=null;paint();return true;},
     releaseCameraPivot(direction){
       if(direction>=0)depthKeys.release('CommandArrowRight');
       if(direction<=0)depthKeys.release('CommandArrowLeft');
