@@ -1,8 +1,12 @@
 /* Rendering only: actual measured FFT knots. No access to the audio graph. */
 let canvas=null,raster=null,words=null;
-const clip=x=>Math.max(0,Math.min(1,x)),span=6,glass=.86;
-// History maintains measured heights; only far-edge opacity fades.
-function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitStart}){
+const pairCache=new Map(),rowCache=new Map();let geometryStamp=null,pairsBuilt=0,pairsReused=0;
+const clip=x=>Math.max(0,Math.min(1,x)),span=6,glass=1;
+// Original rear taper is projection-only; source spectral values stay unchanged.
+function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitStart,stamp,reflectionScale=1}){
+ if(stamp!==geometryStamp){pairCache.clear();rowCache.clear();geometryStamp=stamp;}pairsBuilt=0;pairsReused=0;
+ const active=new Set(rows.map(r=>r.t));for(const t of rowCache.keys())if(!active.has(t))rowCache.delete(t);
+ rows=rows.map(r=>{if(r.x&&r.h){rowCache.set(r.t,{x:r.x,h:r.h});return r;}const cached=rowCache.get(r.t);if(!cached)throw Error('Missing measured history row');return {...r,...cached};});
  const W=Math.max(1,Math.round(w*dpr)),H=Math.max(1,Math.round(h*dpr));
  if(!canvas)canvas=new OffscreenCanvas(W,H);
  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
@@ -32,52 +36,75 @@ function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitS
   }
  }
  const project=(x,age,y,below=false)=>{
-  const a=age/span,width=1-.53*a;
-  return [w*(.50+(x-.50)*.87*width+.045*a),baseH*(.84-.58*a-(below?-y:y)*(classic?.38-.15*a:.38*width))];
+  const a=age/span,width=1-.53*a,q=clip((a-.77)/(.99-.77));y*=1-q*q*(3-2*q);
+  return [w*(.50+(x-.50)*.87*width+.045*a),baseH*(.84-.58*a-(below?-y*reflectionScale:y)*(classic?.38-.15*a:.38*width))];
  };
  function point(row,i,x){if(x<=row.x[0])return row.h[0];if(i>=row.x.length-1)return row.h.at(-1);
   const lo=row.x[i],hi=row.x[i+1];return row.h[i]+(x-lo)*(row.h[i+1]-row.h[i])/Math.max(1e-10,hi-lo);}
- for(let k=1;k<rows.length;k++){
-  const a=rows[k-1],b=rows[k];if(a.age>span||b.t-a.t>.18||b.t<a.t)continue;
-  let ai=0,bi=0,prev=null;
-  const u=clip(((a.age+b.age)*.5/span-exitStart)/(1-exitStart)),alpha=glass*(1-u*u*(3-2*u));
-  const colors=Array.from({length:16},(_,j)=>ink(palette[Math.round(j*64/15)],alpha));
-  
+ const colors=Array.from({length:16},(_,j)=>ink(palette[Math.round(j*64/15)],glass));
+ function pair(a,b){
+  const key=a.t+'|'+b.t;
+  let cells=pairCache.get(key);if(cells){pairsReused++;return cells;}
+  pairsBuilt++;let ai=0,bi=0,prev=null;const out=[];
   for(let x=Math.min(a.x[0],b.x[0]);Number.isFinite(x);){
    while(ai+1<a.x.length&&a.x[ai+1]<=x)ai++;while(bi+1<b.x.length&&b.x[bi+1]<=x)bi++;
-   const ha=point(a,ai,x),hb=point(b,bi,x),A=project(x,a.age,ha),B=project(x,b.age,hb);
+   const ha=point(a,ai,x),hb=point(b,bi,x);
    if(prev&&Math.max(ha,hb,prev.ha,prev.hb)>0){
     const mean=(ha+hb+prev.ha+prev.hb)*.25,crest=Math.max(ha,hb,prev.ha,prev.hb);
-    const j=Math.min(15,Math.round((mean*.76+crest*.24)*17)),U=prev.A,V=prev.B;
-    triangle(A,B,V,colors[j]);triangle(A,V,U,colors[j]);
+    out.push(prev.x,prev.ha,prev.hb,x,ha,hb,Math.min(15,Math.round((mean*.76+crest*.24)*17)));
    }
-   prev={A,B,ha,hb};x=Math.min(a.x[ai+1]??Infinity,b.x[bi+1]??Infinity);
+   prev={x,ha,hb};x=Math.min(a.x[ai+1]??Infinity,b.x[bi+1]??Infinity);
+  }
+  cells=Float64Array.from(out);pairCache.set(key,cells);
+  if(pairCache.size>360)pairCache.delete(pairCache.keys().next().value);
+  return cells;
+ }
+ for(let k=1;k<rows.length;k++){
+  const a=rows[k-1],b=rows[k];if(a.age>span||b.t-a.t>.18||b.t<a.t)continue;
+  const cells=pair(a,b);
+  let priorX=NaN,U,V;
+  for(let p=0;p<cells.length;p+=7){
+   const x0=cells[p],x1=cells[p+3];
+   if(priorX!==x0){U=project(x0,a.age,cells[p+1]);V=project(x0,b.age,cells[p+2]);}
+   const A=project(x1,a.age,cells[p+4]),B=project(x1,b.age,cells[p+5]),color=colors[cells[p+6]];
+   triangle(A,B,V,color);triangle(A,V,U,color);U=A;V=B;priorX=x1;
   }
  }
  g.putImageData(raster,0,0);
  for(const front of fronts){
-  const {x,height,age,below,wall,trace,traceColor,traceWidth}=front;
+  const {x,height,age,below,wall,trace,traceColor,traceRamp,traceRainbow,traceWidth}=front;
   if(wall){
-   g.globalAlpha=glass;g.fillStyle='rgb('+wallPalette+')';g.beginPath();
+   g.globalAlpha=1;
+   const ramp=traceRamp??palette, color=h=>'rgb('+ramp[Math.round(clip(traceRainbow?h:.14+.86*h)*64)]+')';
+   const valid=i=>Number.isFinite(height[i])&&Number.isFinite(height[i+1])&&x[i+1]>x[i]&&Math.max(height[i],height[i+1])>0;
    for(let i=0;i<x.length-1;){
-    while(i<x.length-1&&Math.max(height[i],height[i+1])<=0)i++;if(i===x.length-1)break;
-    let j=i+1;while(j<x.length-1&&Math.max(height[j],height[j+1])>0)j++;
-    g.moveTo(...project(x[i],age,0,below));
+    while(i<x.length-1&&!valid(i))i++;if(i===x.length-1)break;
+    let j=i+1;while(j<x.length-1&&valid(j))j++;
+    const A=project(x[i],age,0,below),B=project(x[j],age,0,below);
+    let pigment=color(height[i]);
+    if(A[0]!==B[0]||A[1]!==B[1]){
+     pigment=g.createLinearGradient(...A,...B);
+     for(let z=i;z<=j;z++)pigment.addColorStop((x[z]-x[i])/(x[j]-x[i]),color(height[z]));
+    }
+    g.fillStyle=pigment;g.beginPath();g.moveTo(...A);
     for(let z=i;z<=j;z++)g.lineTo(...project(x[z],age,height[z],below));
-    g.lineTo(...project(x[j],age,0,below));g.closePath();i=j;
+    g.lineTo(...B);g.closePath();g.fill();i=j;
    }
-   g.fill();
   }
   if(trace?.x?.length){
-   g.globalAlpha=1;g.strokeStyle=traceColor;g.lineWidth=traceWidth;g.lineJoin='round';g.lineCap='round';g.beginPath();
+   g.globalAlpha=1;g.lineWidth=traceWidth;g.lineJoin='round';g.lineCap='round';
+   const color=h=>'rgb('+traceRamp[Math.round(clip(traceRainbow?h:.14+.86*h)*64)]+')';
    for(let j=1;j<trace.x.length;j++){
-    if(Math.max(trace.h[j-1],trace.h[j])<=0)continue;
-    if(trace.gap&&trace.x[j]-trace.x[j-1]>trace.gap)continue;
-    g.moveTo(...project(trace.x[j-1],age,trace.h[j-1],below));g.lineTo(...project(trace.x[j],age,trace.h[j],below));
-   }g.stroke();
+    const a=trace.h[j-1],b=trace.h[j];
+    if(!Number.isFinite(a)||!Number.isFinite(b)||Math.max(a,b)<=0||trace.x[j]<=trace.x[j-1]||(trace.gap&&trace.x[j]-trace.x[j-1]>trace.gap))continue;
+    const A=project(trace.x[j-1],age,a,below),B=project(trace.x[j],age,b,below);
+    let ink=traceColor;
+    if(!ink&&traceRamp){const x=color(a),y=color(b);ink=x;if(x!==y&&(A[0]!==B[0]||A[1]!==B[1])){ink=g.createLinearGradient(...A,...B);ink.addColorStop(0,x);ink.addColorStop(1,y);}}
+    if(!ink)continue;g.strokeStyle=ink;g.beginPath();g.moveTo(...A);g.lineTo(...B);g.stroke();
+   }
   }
  }
  g.globalAlpha=1;
  return canvas.transferToImageBitmap();
 }
-self.onmessage=({data})=>{try{const bitmap=draw(data);self.postMessage({id:data.id,bitmap,stamp:data.stamp,time:data.time},[bitmap]);}catch(e){self.postMessage({id:data.id,error:e.message});}};
+self.onmessage=({data})=>{try{const bitmap=draw(data);self.postMessage({id:data.id,bitmap,stamp:data.stamp,time:data.time,pairsBuilt,pairsReused},[bitmap]);}catch(e){self.postMessage({id:data.id,error:e.message});}};

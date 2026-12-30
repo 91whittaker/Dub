@@ -1,22 +1,22 @@
-import {midiInstrument} from './midi-instruments.js';
+import {midiInstrument,midiRenderRate} from './midi-instruments.js?v=midi-render-recovery2';
 let worker,sequence=0;
 const jobs=new Map(),cache=new WeakMap();
 function offlineWorker(){
  if(worker)return worker;
- worker=new Worker(new URL('./midi-instrument-worker.js',import.meta.url),{type:'module'});
+ worker=new Worker(new URL('./midi-instrument-worker.js?v=midi-render-recovery2',import.meta.url),{type:'module'});
  worker.onmessage=({data:{id,samples,error}})=>{
   const job=jobs.get(id);if(!job)return;
   jobs.delete(id);
   if(error)job.reject(Error(error));else job.resolve(samples);
  };
- worker.onerror=()=>{
+ worker.onerror=worker.onmessageerror=()=>{
   worker?.terminate();worker=null;
   for(const job of jobs.values())job.reject(Error('The MIDI instrument could not start.'));
   jobs.clear();
  };
  return worker;
 }
-export function prepareMidiInstrument(notes,instrument,rate=24000){
+export function prepareMidiInstrument(notes,instrument,rate=midiRenderRate(notes)){
  const choice=midiInstrument(instrument), key=choice+'@'+rate, prior=cache.get(notes);
  if(prior?.key===key)return prior.promise;
  // Keep only the latest voice per source in the cache, to limit decoded PCM use.

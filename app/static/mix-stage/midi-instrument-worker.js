@@ -1,4 +1,4 @@
-import {renderMidiInstrument} from './midi-instruments.js';
+import {renderMidiInstrument} from './midi-instruments.js?v=midi-render-recovery2';
 self.onmessage=({data:{id,notes,instrument,rate}})=>{
  try{
   const samples=renderMidiInstrument(notes,instrument,rate);

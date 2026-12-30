@@ -2,7 +2,7 @@ import {midiNotesBuffer} from './midi-track.js?v=keith-qa1';
 import {clipFade} from './clip-fade.js';
 import {clipGainDb} from './clip-gain.js';
 import {normalizeSessionMarkers} from './session-markers.js';
-import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=claude-audit1';
+import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=dec30-batch1528-r1';
 const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2,HISTORY_LIMIT=4;
 const draftHistory=row=>Array.isArray(row?.draftHistory)?row.draftHistory.filter(v=>v&&typeof v.revision==='string'&&restoredBlob(v.draftHeader)&&Array.isArray(v.draftMedia)).slice(0,HISTORY_LIMIT):[];
 function priorDraft(row){if(!row?.draftHeader||!Array.isArray(row.draftMedia))return null;const {draftHistory:history,...revision}=row;return {...revision,revision:row.revision??crypto.randomUUID()};}
@@ -118,7 +118,7 @@ function sessionParts(name,setup,tracks,timing,details,compressed,checkpoint=fal
   return i;
  }
  const clips=tracks.map(t=>t.clips.map(c=>({
-  name:String(c.name).slice(0,260),at:c.at,from:c.from??0,length:c.length??c.buffer.duration,
+  name:String(c.name).slice(0,260),...(/^#[0-9a-f]{6}$/i.test(c.color??'')?{color:c.color}:{}),at:c.at,from:c.from??0,length:c.length??c.buffer.duration,
   media:c.buffer.midiNotesOnly?null:mediaIndex(c),midi:c.midi??null,...(clipGainDb(c)?{gainDb:clipGainDb(c)}:{}),...(clipFade(c)?{fade:clipFade(c)}:{})
  })));
  const meta=encoder.encode(JSON.stringify({version:2,name:templateName(name),setup,media,clips,timing,details:sessionDetails(details,tracks.length)}));
@@ -353,7 +353,7 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
    if(available<=0)return skip();
    if(length>available){length=available;adjusted++;}
   }
-  return [{name:c.name.slice(0,260),at:c.at,from:c.from,length,buffer,gainDb:clipGainDb(c),...(clipFade(c)?{fade:clipFade(c)}:{}),...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})}];
+  return [{name:c.name.slice(0,260),...(/^#[0-9a-f]{6}$/i.test(c.color??'')?{color:c.color}:{}),at:c.at,from:c.from,length,buffer,gainDb:clipGainDb(c),...(clipFade(c)?{fade:clipFade(c)}:{}),...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})}];
  }));
  if(storedParts&&skipped&&!clips.some(list=>list.length))throw Error('This recovery copy has no readable clips. The saved data was left untouched.');
  const t=m.timing??{},beatMap=Array.isArray(t.beatMap)&&t.beatMap.length>=2&&t.beatMap.length<=32000&&t.beatMap.every((n,i)=>ok(n)&&Math.abs(n)<86400&&(!i||n>t.beatMap[i-1]))?t.beatMap:null;
@@ -365,7 +365,7 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
   instrumentalImportUsed:typeof t.instrumentalImportUsed==='boolean'?t.instrumentalImportUsed:null,
   barOneEstablished:typeof t.barOneEstablished==='boolean'?t.barOneEstablished:null,
   gridOrigin:ok(t.gridOrigin)?t.gridOrigin:0,gridPinned:t.gridPinned===true,gridPinAt:ok(t.gridPinAt)?t.gridPinAt:null,
-  followBeat:t.followBeat!==false,userMeterSet:t.userMeterSet===true,snap:t.snap!==false,
+  followBeat:t.followBeat!==false,userMeterSet:t.userMeterSet===true,userTempoSet:typeof t.userTempoSet==='boolean'?t.userTempoSet:null,snap:t.snap!==false,
   editCursor:ok(t.editCursor)?t.editCursor:null,offset:ok(t.offset)?t.offset:0,
   zoom:ok(t.zoom)?t.zoom:92,fitView:t.fitView===true
  }};

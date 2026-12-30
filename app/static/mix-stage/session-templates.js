@@ -1,4 +1,4 @@
-import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs,resolveStripSends} from './routing.js?v=35';
+import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs,resolveStripSends} from './routing.js?v=dec30-batch1528-r1';
 
 export const TEMPLATE_KEY='dub-session-templates-v1';
 export const templateName=value=>String(value??'').trim().replace(/\s+/g,' ').slice(0,56);

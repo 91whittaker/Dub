@@ -1,5 +1,5 @@
 import {effectHistory} from './fx-history.js?v=10';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS} from './routing.js?v=35';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,NODE_BANDS} from './routing.js?v=dec30-batch1528-r1';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a

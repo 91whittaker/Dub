@@ -1,3 +1,5 @@
+import {installRoomMediaPilot} from './room-media-pilot.js?v=lossless-localrtc1';
+import {installRoomRtcPilot} from './room-webrtc-pilot.js?v=local-rtc-health1';
 const ROOT='/mix-stage/api/room',HASH='#dub-room=';
 function tokenFromLink(value){
  const code=value.trim().toUpperCase();
@@ -16,7 +18,7 @@ const api=async (name,body)=>{
   throw e;
  }finally{clearTimeout(timeout);}
 };
-export async function installRoomSession({prepareArtistTrack,announce}={}){
+export async function installRoomSession({prepareArtistTrack,announce,printSelected,acceptClip}={}){
  const menu=document.querySelector('#commands-sessions');if(!menu)return;
  const dlg=document.createElement('dialog');dlg.id='dub-room-dialog';dlg.className='export-dialog';
  dlg.setAttribute('aria-labelledby','dub-room-title');
@@ -79,6 +81,7 @@ export async function installRoomSession({prepareArtistTrack,announce}={}){
    invite=await api('host',{});inviteUntil=Date.now()+Math.max(0,invite.validForSeconds)*1000;
    if(dlg.open&&phase==='hosting')show('host');
    watchPresence(invite.validForSeconds);
+   void refreshMedia('engineer');void api('state').then(refreshRtc).catch(()=>{});
   }catch(e){if(dlg.open&&phase==='hosting')message(e.message);}
   finally{busy=false;}
  }
@@ -91,6 +94,7 @@ export async function installRoomSession({prepareArtistTrack,announce}={}){
    const track=await prepareArtistTrack?.();
    if(dlg.open&&phase==='join')dlg.close();
    notify('Joined the session.'+(track?' '+track+' is armed.':''));
+   void refreshMedia('artist');void api('state').then(refreshRtc).catch(()=>{});
   }catch(e){if(!dlg.open)show('join');message(e.message);}
   finally{busy=false;submit.disabled=false;}
  }
@@ -98,6 +102,8 @@ export async function installRoomSession({prepareArtistTrack,announce}={}){
   const el=document.createElement('button');el.type='button';el.textContent=label;el.onclick=action;return el;
  }
  menu.prepend(button('Host Session',host),button('Join Session',()=>{if(!busy){input.value='';show('join');}}));
+ const refreshRtc=installRoomRtcPilot({menu,announce});
+ const refreshMedia=printSelected&&acceptClip?installRoomMediaPilot({menu,announce,printSelected,acceptClip}):()=>{};
  dlg.addEventListener('click',e=>{
   if(e.target!==dlg)return;
   const r=dlg.getBoundingClientRect();
@@ -119,5 +125,5 @@ export async function installRoomSession({prepareArtistTrack,announce}={}){
  if(location.hash.startsWith(HASH)){
   const fragment=location.href;history.replaceState(null,'',location.pathname+location.search);
   void join(fragment);
- }
+ }else void api('state').then(s=>{refreshRtc(s);if(s.role)refreshMedia(s.role);}).catch(()=>{});
 }

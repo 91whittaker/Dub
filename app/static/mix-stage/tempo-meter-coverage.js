@@ -25,3 +25,27 @@ export function coverageConflict(primary,sections){
  }
  return null;
 }
+
+// Recurring octave ambiguity is not a meter decision. Preserve both
+// measured tempo families with their independent section support.
+export function octaveFamilyEvidence(primary,sections){
+ const credible=sections.filter(s=>s.length>=18&&valid(s.result?.bpm));
+ if(!valid(primary?.bpm)||credible.length<4)return null;
+ // Compound pulse conventions can involve 3:2, not just half/double.
+ if([primary,...credible.map(s=>s.result)].some(r=>clean(readMeter(r).meter)&&!readMeter(r).meter.endsWith('/4')))return null;
+ const center=primary.bpm, near=(a,b)=>Math.abs(a-b)/Math.max(a,b)<=.025;
+ if(credible.some(s=>![.5,1,2].some(k=>near(s.result.bpm,center*k))))return null;
+ const match=scale=>credible.filter(s=>near(s.result.bpm,center*scale));
+ const base=match(1),slow=match(.5),fast=match(2),other=slow.length>=2?slow:fast.length>=2?fast:[];
+ if(base.length<2||other.length<2||slow.length>=2&&fast.length>=2)return null;
+ const median=a=>{const v=a.slice().sort((x,y)=>x-y),k=v.length>>1;return v.length%2?v[k]:(v[k-1]+v[k])/2;};
+ const summarize=rows=>{
+  const bpm=median(rows.map(s=>s.result.bpm)),votes=new Map();
+  for(const s of rows){const m=readMeter(s.result);if(clean(m.meter))votes.set(m.meter,(votes.get(m.meter)||0)+1);}
+  const order=[...votes].sort((a,b)=>b[1]-a[1]);const meter=order[0]?.[1]>=2&&order[0]?.[1]>=(rows.length*.67)&&(!order[1]||order[0][1]>order[1][1])?order[0][0]:null;
+  return {bpm:Math.round(bpm*100)/100,sections:rows.length,meter,meterSections:meter?order[0][1]:0};
+ };
+ const [lower,higher]=[summarize(base),summarize(other)].sort((a,b)=>a.bpm-b.bpm);
+ if(!near(higher.bpm,lower.bpm*2))return null;
+ return {lower,higher,observedSections:credible.length,ambiguous:true};
+}

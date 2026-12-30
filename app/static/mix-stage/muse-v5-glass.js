@@ -446,11 +446,12 @@ gate:function(s){
     +'<path d="M302 '+(y+leafHeight/2).toFixed(2)+'h36" stroke="#add1db" stroke-opacity=".48" stroke-width="1.5"/>';
   }
   const db=v=>Number.isFinite(v)?Math.round(v)+' dBFS':'—';
-  const state=LIVE?.bypassed?'BYPASSED':open?'OPEN':'CLOSED';
+  const measured=typeof LIVE?.gateOpen==='boolean';
+  const state=LIVE?.bypassed?'BYPASSED':!measured?'NO LIVE SIGNAL':open?'OPEN':'CLOSED';
   sc+=txt(54,88,"INPUT","start","#bccbd5",13,700)+txt(586,88,"OUTPUT","end","#a5f3fc",13,700)
    +txt(54,289,db(LIVE?.inDb),"start","#bccbd5",12)+txt(586,289,db(LIVE?.outDb),"end","#a5f3fc",12)
    +pill(320,41,state,"middle",open)
-   +txt(320,327,"Opens above "+Math.round(s.threshold??-45)+" dBFS","middle","#b3c4ce",14,600);
+   +txt(320,327,(s.threshold===-90||s.range===0)?"Unity · raise Threshold or Range to gate":"Opens above "+Math.round(s.threshold??-45)+" dBFS","middle","#b3c4ce",14,600);
   paintScene("gate",sc);
 },
 sat:function(s){

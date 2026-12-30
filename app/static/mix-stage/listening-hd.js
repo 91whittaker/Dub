@@ -1,9 +1,9 @@
 // Shared transport-independent Listening Mode spectrogram components.
 (()=>{
  const FFT_SIZE=8192, DB_FLOOR=-83;
-  function listenRulers(g,w,h,timeLabels=[]){
+  function listenRulers(g,w,h,timeLabels=[],light=false){
     g.save();g.font='9px ui-monospace';g.textBaseline='middle';
-    const put=(s,x,y)=>{g.lineWidth=2.5;g.strokeStyle='#0a1120';g.strokeText(s,x,y);g.fillStyle='#dce8f7';g.fillText(s,x,y);};
+    const put=(s,x,y)=>{g.lineWidth=2.5;g.strokeStyle=light?'#edf4fa':'#0a1120';g.strokeText(s,x,y);g.fillStyle=light?'#172d4b':'#dce8f7';g.fillText(s,x,y);};
     for(const [name,hz] of [['20k',20000],['10k',10000],['1k',1000],['100',100],['20',20]])put(name,4,Math.max(7,Math.min(h-6,(1-Math.log(hz/20)/Math.log(1000))*h)));
     for(const [label,x] of timeLabels){
       g.textAlign=x===1?'right':'left';put(label,x===1?w-4:x*w,h-6);

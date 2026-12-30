@@ -125,7 +125,11 @@ export class DubPitch {
    // around a note boundary. The detector updates every 12 ms in these modes.
    const abrupt=this.detected!=null&&Math.abs(midi-this.detected)>.24;
    // Let substantially detuned arrivals keep correcting instead of holding an off-target dry note.
-   if(!this.fastSnap&&this.humanize>=.75&&abrupt&&Math.abs(midi-dest)<.22)this.protectTransition();
+   // A tolerant Natural-style target can change only after the smoothed
+   // center catches up. If the actual pitch has already arrived cleanly,
+   // use the existing aligned dry guard instead of correcting a stale center.
+   const centeredSlowArrival=this.tolerance>0&&this.detected!=null&&this.confidence>=.98&&Math.abs(midi-dest)<.035&&Math.abs(this.detected-dest)>.18;
+   if(!this.fastSnap&&this.humanize>=.75&&(abrupt&&Math.abs(midi-dest)<.22||centeredSlowArrival))this.protectTransition();
   }
   if(this.fastSnap&&!this.hardSnap&&this.target!==null&&Math.abs(dest-this.target)>=2)this.protectTransition();
   // During the existing dry transition guard, discard stale center/ratio

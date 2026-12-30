@@ -8,7 +8,10 @@ const allowed=new Set(MIDI_INSTRUMENTS.map(([id])=>id));
 export const midiInstrument=(id,fallback='basic')=>allowed.has(id)?id:fallback;
 export const midiInstrumentName=id=>MIDI_INSTRUMENTS.find(([key])=>key===id)?.[1]??'Basic Tone';
 const TAU=Math.PI*2;
-export function renderMidiInstrument(data,choice,rate=24000){
+// Preserve the established 24 kHz timbre except where the upper notes exceed
+// its oscillator anti-alias guard (note 126 as well as the Nyquist-limited 127).
+export const midiRenderRate=data=>data.events.some(n=>440*2**((n.note-69)/12)>=24000*.47)?48000:24000;
+export function renderMidiInstrument(data,choice,rate=midiRenderRate(data)){
  const kind=midiInstrument(choice);
  if(kind==='basic')return midiPreview(data,rate);
  if(data.duration>900)throw Error('MIDI audio preview is limited to 15 minutes');

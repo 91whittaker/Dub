@@ -23,9 +23,15 @@ class Capture extends AudioWorkletProcessor {
   if(this.mode==='take')this.port.postMessage({samples},[samples.buffer]);
   this.size=0;
  }
- process(inputs){
-  const input=inputs[0]?.[0];if(!input||this.mode==='idle'&&this.next===null)return true;
-  for(let i=0;i<input.length;i++){
+ process(inputs,outputs){
+  const input=inputs[0]?.[0];
+  // An already-started take follows the context's sample clock. If the
+  // upstream source temporarily has no channels, preserve elapsed time with
+  // silence instead of silently pulling every later sample forward. Never
+  // confirm a new microphone take without actual input.
+  if((!input&&this.mode!=='take')||this.mode==='idle'&&this.next===null)return true;
+  const quantum=input?.length??outputs[0]?.[0]?.length??128;
+  for(let i=0;i<quantum;i++){
    const frame=currentFrame+i;
    if(this.next!==null&&frame>=this.next){
     if(this.mode==='buffer')this.flush();
@@ -35,7 +41,7 @@ class Capture extends AudioWorkletProcessor {
    if(this.size&&frame!==this.frame+this.size)this.flush();
    if(!this.size)this.frame=frame;
    if(this.mode==='buffer'&&!this.announced){this.announced=true;this.port.postMessage({buffering:true,epoch:this.epoch});}
-   this.buf[this.size++]=input[i];if(this.size===this.buf.length)this.flush();
+   this.buf[this.size++]=input?.[i]??0;if(this.size===this.buf.length)this.flush();
   }
   return true;
  }

@@ -31,7 +31,7 @@ def run_dub(duration, use_golden=False):
         result = analyze_path(source, duration, True, preview=True)
         result.update(meter=result["experimental_preview"].get("meter"), tempo_model="dub-standard", meter_model="dub-standard-meter", model="dub-standard-meter")
     # Keep the product fields; frequency_analysis is not needed by the editor.
-    return json.dumps({k:result.get(k) for k in ("bpm","meter","tempo_model","meter_model","model","experimental_preview")}, default=str)
+    return json.dumps({k:result.get(k) for k in ("bpm","meter","tempo_model","meter_model","model","experimental_preview","beats_per_bar")}, default=str)
 
 def run_dub_section():
     # The continuity pass only needs tempo and meter, not the primary

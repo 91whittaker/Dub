@@ -1,2 +1,7 @@
+/* The workspace, not the page, owns scrolling. Keep the browser edge from
+   moving/reloading the app on a downward swipe; nested scroll still works. */
+html,body{overscroll-behavior:none}
+body{position:fixed;inset:0;overflow:hidden}
+.studio>.command-bar{position:sticky;top:0}
 #scroll{overscroll-behavior:none;isolation:isolate}
 #scroll .track,#scroll .ruler>div:first-child{left:0;position:sticky}

@@ -1,5 +1,5 @@
 import {midiInstrument} from './midi-instruments.js';
-import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs,resolveStripSends} from './routing-build407.js?v=claude-simd8x1';
+import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs,resolveStripSends} from './routing-build407.js?v=dec30-batch1528-r1';
 
 export const TEMPLATE_KEY='dub-session-templates-v1';
 export const templateName=value=>String(value??'').trim().replace(/\s+/g,' ').slice(0,56);
@@ -35,7 +35,7 @@ export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalI
   d.mute=t?.mute===true;d.pan=clamp(t?.pan,-1,1,0);
   d.level=clamp(t?.level,-60,kind==='main'?3.5:12,0);
   const route=routes.get(t?.id),output=route==='none'?'none':ids.get(route);
-  if(kind==='track'&&typeof output==='number'||(kind==='track'||kind==='aux')&&typeof output==='string'&&(output==='none'||output.startsWith('bus-')))d.output=output;
+  if(kind==='track'&&typeof output==='number'||(kind==='track'||kind==='aux')&&typeof output==='string'&&(output==='none'||output.startsWith('bus-')||output.startsWith('aux-')))d.output=output;
   d.fx=d.fx.map((unused,i)=>slot(t?.fx?.[i]));
   if(kind==='track'||kind==='aux'){
    d.sends=d.sends.map((unused,i)=>{

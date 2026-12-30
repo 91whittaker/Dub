@@ -1,9 +1,17 @@
 .midi-instrument-picker{
  display:block;width:100%;min-width:0;max-width:100%;font:inherit;font-size:.72rem;
  color:inherit;background:transparent;border:0;text-overflow:ellipsis;padding:1px 0;
+ min-height:18px;height:18px;line-height:16px;
 }
 #scroll #tracks .row[data-midi-track] .lane>.midi-clip canvas{display:block;top:50%;transform:translateY(-50%)}
-#scroll #tracks .row[data-midi-expanded] .lane{height:154px;min-height:154px}
+#scroll #tracks .row[data-midi-expanded]{--row-height:154px}
+@media(max-width:700px){
+ /* Reserve the actual 99px vertical insert/send rack below the MIDI controls.
+    The generic critical layout reserves only 43px and lets the rack overlap the picker. */
+ #scroll #tracks .row[data-midi-track]:not([data-midi-expanded]){--row-height:192px}
+ #scroll #tracks .row[data-midi-track][data-midi-expanded]{--row-height:218px}
+ #scroll #tracks .row[data-midi-track] .track.has-timeline-hardware{grid-template-rows:minmax(0,1fr) 99px}
+}
 #scroll #tracks .row[data-midi-track] .lane>.midi-clip{inset-block:4px 3px;height:auto;max-height:none;background-color:color-mix(in srgb,var(--clip-light,var(--clip-dark)) 28%,transparent)}
 #scroll #tracks .row[data-midi-track] .lane>.midi-clip.selected{background-color:color-mix(in srgb,var(--clip-light,var(--clip-dark)) 38%,transparent)}
 :root[data-finish=glass] #scroll #tracks .row[data-midi-track] .lane>.midi-clip{background:var(--clip-dark);border-color:var(--clip-dark)}

@@ -38,7 +38,7 @@ with sync_playwright() as p:
     sel=page.locator("#dubDockView")
     f=page.frame_locator("#dubMixView")
     chart=f.locator("#dubViewerCanvas")
-    assert sel.locator('option[value="sideways"]').get_attribute('hidden') is not None
+    assert sel.locator('option[value="sideways"]').count()==0
     sel.select_option("depth-surface")
     expect(f.locator("#audioViewer")).to_have_attribute("data-fit-hosted","depth-surface")
     chart.focus()
@@ -78,7 +78,13 @@ with sync_playwright() as p:
         chart.focus()
         expect(chart).to_be_focused()
         page.keyboard.down(key)
-        page.wait_for_function("n=>{const a=__viewerScrubQA();return a.viewer&&a.grains>0&&a.preview!==null&&(a.preview-a.from)*n>.4&&a.peak>.012;}",arg=direction,timeout=7000)
+        
+        for _ in range(12):
+            page.wait_for_timeout(200)
+            d=page.evaluate("__viewerScrubQA()")
+            print("TRACE",mode,key,d,flush=True)
+            if d["viewer"] and d["grains"]>0 and d["preview"] is not None and (d["preview"]-d["from"])*direction>.4 and d["peak"]>.012: break
+        else: raise AssertionError("scrub conditions not met")
         mid=page.evaluate("__viewerScrubQA()")
         page.keyboard.up(key)
         end=page.evaluate("__viewerScrubQA()")
@@ -101,8 +107,8 @@ with sync_playwright() as p:
     expect(f.locator("#audioViewer")).to_have_attribute("data-fit-hosted","2d")
     assert 'option "3D Spectrogram"' not in sel.aria_snapshot()
     chart.click(position={"x":100,"y":120})
-    expect(sel).to_have_value("sideways")
-    expect(f.locator("#audioViewer")).to_have_attribute("data-fit-hosted","sideways")
+    expect(sel).to_have_value("depth-surface")
+    expect(f.locator("#audioViewer")).to_have_attribute("data-fit-hosted","depth-surface")
     sel.select_option("2d")
     expect(f.locator("#audioViewer")).to_have_attribute("data-fit-hosted","2d")
-    print("Side-view entry hidden; HD canvas still opens it and menu can return to HD",flush=True)
+    print("Retired Sideways absent; HD canvas opens Surface and menu can return to HD",flush=True)

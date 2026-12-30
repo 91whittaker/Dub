@@ -1,4 +1,4 @@
-import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends} from './routing.js?v=35';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends} from './routing.js?v=dec30-batch1528-r1';
 
 export const MAX_MIX_BYTES=128*1024**2;
 const gain=db=>10**(db/20);

@@ -251,7 +251,30 @@ function ambiguousTripleGrouping(strengths, first, phase){
  return Math.max(normal,inverted)>=Math.ceil(.8*pairs);
 }
 
-export function alignKnownTempo(flux,accent,bpm,meter,tick,kick=null,offer=false){
+// The review candidate remains available even when the stronger automatic
+// lock gate abstains. No single early accent can satisfy this gate.
+export function strongGridEvidence({quality,evidence,found,strengths,group,start,firstObserved,timing}){
+ const fail=reason=>({strong:false,reason});
+ if(!(group>=2)||!(quality>=.60)||firstObserved<0||start!==firstObserved)return fail('Opening bar not established');
+ const support=evidence.filter(v=>v===1).length,conflict=evidence.filter(v=>v<0).length;
+ if(support<2||conflict||support/evidence.length<.75)return fail('Beat phase not independently repeated');
+ const active=found.slice(firstObserved);
+ if(active.length<group*6||active.filter(Boolean).length/active.length<.75)return fail('Too few observed pulses');
+ const bars=[];
+ for(let i=start;i+group<=strengths.length;i+=group){
+  const row=strengths.slice(i,i+group),max=Math.max(...row);
+  if(max>0)bars.push({max,strong:row[0]>=1.25*Math.max(...row.slice(1))&&row[0]>=.00012});
+ }
+ if(bars.length<6)return fail('Too few complete accent groups');
+ const levels=bars.map(x=>x.max).sort((a,b)=>a-b),floor=levels[Math.floor(levels.length*.5)]*.25,live=bars.filter(x=>x.max>=floor);
+ if(live.length<6)return fail('Too few active accent groups');
+ const mid=Math.floor(live.length/2),parts=[live.slice(0,mid),live.slice(mid)];
+ const amplitudeAccent=parts.every(p=>p.filter(x=>x.strong).length>=Math.ceil(p.length*.75));
+ // Repeated normalized transient spectra are checked in traceGrid next.
+ // Do not require the opening kick to be louder than every snare.
+ return {strong:true,amplitudeAccent,quality,phaseSections:evidence.length,supportSections:support,observedFraction:active.filter(Boolean).length/active.length,bars:live.length,firstObserved,clockPoints:timing?.points??null};
+}
+export function alignKnownTempo(flux,accent,bpm,meter,tick,kick=null,offer=false,quietIntro=null){
  const period=60/bpm/tick, n=flux.length;
  if(!Number.isFinite(period)||period<10||period>250||n<period*8)return null;
  const count=Math.min(n,Math.round(16/tick)),stride=Math.round(6/tick);
@@ -355,6 +378,8 @@ export function alignKnownTempo(flux,accent,bpm,meter,tick,kick=null,offer=false
  const firstObservedBeatIndex=found.findIndex((hit,i)=>hit&&found.slice(i,i+4).filter(Boolean).length>=3);
  if(downbeat&&meter==='3/4'&&firstObservedBeatIndex>=0&&ambiguousTripleGrouping(strengths,firstObservedBeatIndex,start))
   return offer?{firstObservedBeatIndex,origin:map[start]*tick,map:null,downbeat:false,uncertain:true,reason:'3/4 or 6/8: confirm the grouping'}:null;
+ if(downbeat&&pattern&&quietIntro&&firstObservedBeatIndex>start&&(firstObservedBeatIndex-start)%+pattern[1]===0&&quietIntro(map[firstObservedBeatIndex]*tick,pulsePeriod*tick)){start=firstObservedBeatIndex;}
  // With a clear repeating phase but no accent we can align beats, not identify a downbeat.
- return {firstObservedBeatIndex:firstObservedBeatIndex>=0?firstObservedBeatIndex:null,origin:map[start]*tick,map:map.slice(start).map(i=>i*tick),fullMap:map.map(i=>i*tick),barBeatIndex:start,downbeat,clockFit:timing?{bpm:60/(pulsePeriod*tick),points:timing.points,residual:timing.residual}:null,halfBeatCorrected:!!supported?.halfBeat};
+ const lock=downbeat&&pattern?strongGridEvidence({quality,evidence,found,strengths,group:+pattern[1],start,firstObserved:firstObservedBeatIndex,timing}):{strong:false,reason:'Downbeat unconfirmed'};
+ return {firstObservedBeatIndex:firstObservedBeatIndex>=0?firstObservedBeatIndex:null,origin:map[start]*tick,map:map.slice(start).map(i=>i*tick),fullMap:map.map(i=>i*tick),barBeatIndex:start,downbeat,clockFit:timing?{bpm:60/(pulsePeriod*tick),points:timing.points,residual:timing.residual}:null,halfBeatCorrected:!!supported?.halfBeat,lock};
 }

@@ -28,3 +28,14 @@
  border-color:var(--smoke-button-edge);color:var(--smoke-button-ink);
  box-shadow:var(--smoke-button-bevel);
 }
+
+/* All expanded Smoke Glass shells share the Channel Strip material.
+   Leave light mode, individual module fronts and spectrum colors alone. */
+:root[data-finish=glass] #dubViewDock[data-expanded]>.dub-dock-head,
+:root[data-finish=glass] #dubViewDock[data-expanded]:has(#dubMixerConsole:not([hidden])) #dubMixerConsole,
+:root[data-finish=glass] #dubViewDock[data-expanded] #dubOrbit{
+ background:var(--sub);
+}
+:root[data-finish=glass] #dubViewDock[data-expanded] #dubOrbit{
+ background-image:radial-gradient(ellipse at 48% 82%,var(--strip-top),transparent 74%);
+}

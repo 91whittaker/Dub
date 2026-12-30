@@ -2,13 +2,13 @@ import {installRoomSession} from './room-session.js?v=1';
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession} from './audio-export.js?v=7';
-import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=17';
+import {exportSession} from './audio-export.js?v=dec30-batch1528-r1';
+import {listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,clearLocalDraft,stageLocalZipRecovery} from './local-sessions.js?v=dec30-batch1528-r1';
 import {isMidiFile,readMidi,midiPreview,paintMidi} from './midi-track.js?v=1';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration} from './import-budget.js?v=2';
-import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=11';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=15';
-import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=12';
+import {sessionMixBounds,renderSessionMix} from './session-mix.js?v=dec30-batch1528-r1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates.js?v=dec30-batch1528-r1';
+import {cachedPlan,renderTrackEntry} from './master-spec-cache.js?v=dec30-batch1528-r1';
 import {mountOrbit} from './dub-orbit.js?v=3';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js';
 import {listPluginPackages} from './plugin-inventory.js';
@@ -16,8 +16,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=59';
 import {createMasterSpectrogram,spectrogramWindow} from './master-spectrogram.js?v=54';
 import {paintWave,prepareWaveform} from './waveform.js?v=49';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend} from './routing.js?v=35';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=58';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,DESK_EQ_BANDS,deskEqValues,canRouteTrackOutput,trackSoloPlan,canRouteAuxSend} from './routing.js?v=dec30-batch1528-r1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack.js?v=dec30-batch1528-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function lockWorkspaceGestures(doc){
@@ -1260,7 +1260,7 @@ $('projectNameForm').onsubmit=e=>{e.preventDefault();const name=$('projectName')
 $('projectNameCancel').onclick=()=>{if(!projectBusy)closeProjectHub();};
 $('projectQuit').onclick=()=>{
  if(!quietProjectAction())return;
- needProjectLeave(()=>{rememberProjectTab(null);projectLeaving=true;location.href='./sessions.html';},'Quit Session opens the separate Sessions page.');
+ needProjectLeave(()=>{rememberProjectTab(null);projectLeaving=true;location.href='./sessions.html?v=dec30-batch1528-r1';},'Quit Session opens the separate Sessions page.');
 };
 $('projectCancelLeave').onclick=()=>{if(!projectBusy)closeProjectHub();};
 $('projectDiscardLeave').onclick=()=>{const next=projectAction;if(!projectBusy&&next)next();};

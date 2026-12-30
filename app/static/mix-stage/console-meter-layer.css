@@ -1,11 +1,13 @@
 #consoleBank .console-deck .console-db-layer{isolation:isolate}
-#consoleBank .console-deck .console-db-layer .dbfill{height:100%;inset:0;background-size:100% 100%}
-#consoleBank .console-deck .console-db-layer .console-db-cover{
- position:absolute;inset:0;background:#090b0a;pointer-events:none;
- transform:translate3d(0,0,0);transition:transform 31ms linear;will-change:transform
+#consoleBank .console-deck .console-db-layer::before{content:none}
+/* Clip the actual green gradient rather than drawing an opaque moving cover.
+   Separate rounded-rail clipping on both layers leaked green corner pixels. */
+#consoleBank .console-deck .console-db-layer .dbfill{
+ height:100%;inset:0;background-size:100% 100%;
+ clip-path:inset(100% 0 0);transition:clip-path 31ms linear;will-change:clip-path
 }
 #consoleBank .console-deck .console-db-layer .dbhold{z-index:1}
-@media(prefers-reduced-motion:reduce){#consoleBank .console-deck .console-db-cover{transition:none}}
+@media(prefers-reduced-motion:reduce){#consoleBank .console-deck .console-db-layer .dbfill{transition:none}}
 
 /* Visual attack/release runs in JS. Transform-driven rails don't change layout. */
 .trackdb .dbrail:not(.console-db-layer) .dbfill{

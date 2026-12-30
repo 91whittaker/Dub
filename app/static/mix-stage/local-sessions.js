@@ -1,4 +1,4 @@
-import {checkedTemplate,templateName} from './session-templates.js?v=15';
+import {checkedTemplate,templateName} from './session-templates.js?v=dec30-batch1528-r1';
 const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 let dbPromise,draftId;

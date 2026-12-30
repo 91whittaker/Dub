@@ -5,3 +5,4 @@
 [data-insert-drop].insert-drop-target{outline:2px solid #4fd6e8;outline-offset:-2px}
 
 .insert-drag-preview{position:fixed;top:0;left:0;z-index:10000;pointer-events:none;max-inline-size:min(168px,calc(100vw - 8px));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 8px;border:1px solid #4fd6e8;border-radius:4px;background:var(--sub,#152331);color:var(--ink,#e7edfa);box-shadow:0 2px 8px #0005;font:650 11px/16px system-ui,sans-serif}
+[data-console-send-drop].insert-drop-target{outline:2px solid #4fd6e8;outline-offset:-2px}

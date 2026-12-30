@@ -1,8 +1,9 @@
 /* Original Dub analysis in a private, local worker. Runtime assets are GET only. */
-import {traceGrid,shortPulseTempo,shortBarSupport,MAX_GRID_SECONDS} from './beat-worker.js?v=59';
-import {coverageWindows,coverageConflict} from './tempo-meter-coverage.js?v=1';
+import {traceGrid,traceModelGrid,shortPulseTempo,shortBarSupport,MAX_GRID_SECONDS} from './beat-worker.js?v=60-auto-grid-private2-silent-entrance1';
+import {familyBandEvents,fitFamilySubdivision} from './pulse-family-phase.js?v=1';
+import {coverageWindows,coverageConflict,octaveFamilyEvidence} from './tempo-meter-coverage.js?v=2';
 const engineRoot=new URL('./dub-runtime/',self.location.href).href;
-const modules=['tempo','frequency','meter_preview','beat_bars','golden_tempo_preview'];
+const modules=['tempo','frequency','meter_preview','beat_bars','golden_tempo_preview','anchor_r7'];
 const input=['-protocol_whitelist','file','-format_whitelist','wav,mp3,flac,mov,aac,aiff,ogg,matroska,webm'];
 let boot=null;
 async function start(){
@@ -12,7 +13,7 @@ async function start(){
   loadPyodide({indexURL:engineRoot,lockFileURL:engineRoot+'pyodide-lock.json'}).then(async p=>{self.postMessage({stage:'Loading Dub’s analysis libraries…'});await p.loadPackage(['numpy','scipy']);return p;}),
   createFFmpegCore({mainScriptUrlOrBlob:engineRoot+'ffmpeg-core.js#'+btoa(JSON.stringify({wasmURL:engineRoot+'ffmpeg-core.wasm'}))}).then(f=>{self.postMessage({stage:'Audio decoder ready; loading Dub…'});return f;}),
   Promise.all([...modules,'local_files','runner'].map(async f=>{
-   const r=await fetch('./dub-source/'+f+'.txt'+(f==='runner'?'?v=2':''));if(!r.ok)throw Error('Dub runtime source is unavailable.');return [f,await r.text()];
+   const r=await fetch('./dub-source/'+f+'.txt'+(f==='runner'?'?v=4':''));if(!r.ok)throw Error('Dub runtime source is unavailable.');return [f,await r.text()];
   }))
  ]);
  py.FS.mkdir('/app');py.FS.mkdir('/dubjob');py.FS.writeFile('/app/__init__.py','');
@@ -56,8 +57,13 @@ export async function analyze(file,{ff,py},useGolden=false,includeGrid=false,ses
     sections.push({...w,result:measured});
    }
    if(windows.length){
-    result.modelCoverage={windows:windows.length,read:sections.filter(s=>s.result).length};
+    result.modelCoverage={windows:windows.length,read:sections.filter(s=>s.result).length,
+     // Auto lock must not silently choose one side of a half/double tempo
+     // disagreement that is acceptable for a manual review candidate.
+     exactAgreement:sections.every(s=>Number.isFinite(s.result?.bpm)&&Number.isFinite(result.bpm)&&Math.abs(s.result.bpm-result.bpm)/result.bpm<=.035&&
+      s.result.experimental_preview?.meter===result.experimental_preview?.meter&&s.result.experimental_preview?.confidence==='high')};
     const reason=coverageConflict(result,sections);
+    if(!reason)result.tempoFamily=octaveFamilyEvidence(result,sections);
     if(reason){result.grid={uncertain:true,reason};return result;}
     if(!sections.every(s=>s.result)){result.grid={uncertain:true,reason:'Tempo and meter could not be checked across the full file'};return result;}
    }
@@ -73,11 +79,12 @@ export async function analyze(file,{ff,py},useGolden=false,includeGrid=false,ses
    // grouping, only fall back to the current session meter in quarter notes.
    const fallback=/^[2-9]\/4$/.test(sessionMeter??'')?sessionMeter:null;
    const detected=Number.isFinite(result.bpm),bpm=detected?result.bpm:shortPulseTempo(channels,12000);
-   const candidate=traceGrid(channels,12000,bpm,meter,meter??fallback);
-   if(detected)result.grid=candidate;
+   const candidate=detected?null:traceGrid(channels,12000,bpm,meter,meter??fallback);
+   if(detected){const validated=traceModelGrid(channels,12000,bpm,meter,meter??fallback,result.experimental_preview?.confidence);result.bpm=validated.bpm;result.grid=validated.grid;if(validated.compoundPulse){result.rawBpm=validated.rawBpm;result.compoundPulse=true;}}
    else if(shortBarSupport(channels,12000,candidate,meter??fallback)){
     result.bpm=bpm;result.grid=candidate;result.tempo_model='dub-short-pulse';result.shortPulse=true;
    }
+   if(result.tempoFamily){const lattice=fitFamilySubdivision(familyBandEvents(channels,12000),count/12000,result.tempoFamily);if(lattice)result.tempoFamily.lattice=lattice;}
    result.gridAnalysisSeconds=count/12000;
   }catch{result.grid=null;}
   return result;

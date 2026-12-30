@@ -11,13 +11,25 @@ export class LinkedDynamics {
    this.gateTime=0;this.bassHalfMin=Math.floor(rate*.004);this.bassHalfMax=Math.ceil(rate*.027);
    this.bassTracks=Array.from({length:2},()=>({prev:0,step:0,last:-Infinity,half:0,high:0,peak:0,cycles:0,cos:1,invSin:0}));
   }
-  this.set(params);if(type==='gate')this.gain=this.floor;}
+  this.set(params);if(type==='gate'&&!this.gateNeutral)this.gain=this.floor;}
  set(p){
   const pole=ms=>Math.exp(-1000/(ms*this.rate));
   this.release=pole(clamp(p.release,5,2000,this.type==='gate'?120:80));
   this.attack=pole(clamp(p.attack,.1,100,2));
   this.hold=Math.round(this.rate*clamp(p.hold,0,500,35)/1000);
-  this.threshold=db(clamp(p.threshold,-90,0,-45));this.floor=db(-clamp(p.range,0,90,60));
+  const threshold=clamp(p.threshold,-90,0,-45),range=clamp(p.range,0,90,60);
+  this.threshold=db(threshold);this.floor=db(-range);
+  if(this.type==='gate'){
+   const neutral=threshold===-90||range===0;
+   // A live threshold/range edit must not create a new audio node. Reset
+   // only the detector when returning to unity; preserve unity gain when
+   // leaving neutral, so a loud sound never gets a second fade-in.
+   if(neutral&&!this.gateNeutral){
+    this.clock=this.gateTime=0;this.gain=1;
+    for(const track of this.bassTracks)Object.assign(track,{prev:0,step:0,last:-Infinity,half:0,high:0,peak:0,cycles:0,cos:1,invSin:0});
+   }
+   this.gateNeutral=neutral;
+  }
   this.ceiling=db(clamp(p.ceiling,-24,0,-1));this.inputGain=db(clamp(p.inputGain,-24,24,0));
  }
  bassGatePeak(input,at,peak){
@@ -64,6 +76,7 @@ export class LinkedDynamics {
   this.peakHead=h;this.peakTail=t;return level[h];
  }
  process(a,b,scope){
+  if(this.type==='gate'&&this.gateNeutral){for(let c=0;c<b.length;c++)b[c].set(a[c]);return;}
   for(let i=0;i<b[0].length;i++){
    let peak=0;
    for(let c=0;c<a.length;c++)peak=Math.max(peak,Math.abs(a[c][i]));
@@ -87,5 +100,6 @@ export class LinkedDynamics {
    }
   }
  }
+ get gateOpen(){return this.gateNeutral||this.clock>0;}
  get reductionDb(){return -20*Math.log10(Math.max(1e-12,this.gain));}
 }

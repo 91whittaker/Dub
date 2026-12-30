@@ -1,12 +1,14 @@
 import {makeVst3TestPilot} from './vst3-test-pilot.js?v=hosted-fixture1';
+import {canAutoLockGrid} from './auto-grid-lock.js?v=1-family2';
 import {HOSTED_SESSION_RATE,hostedRenderRate,createHostedAudioContext} from './hosted-rate.js?v=1';
 import {sourceTransients,nextClipTransient} from './transient-navigation.js?v=2-keith-qa1';
 import {createSessionRecoveryLog,recoveryLogSnapshot} from './session-recovery-log.js?v=1';
-import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simple1-menu1-reopen2';
+import {roomFloatWav,decodeRoomWav,ROOM_MEDIA_LIMIT} from './room-lossless-wav.js';
+import {installRoomSession} from './room-session.js?v=oneclick1-joinready1-simple1-menu1-reopen2-takepilot1-lossless-localrtc1';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
-import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=claude-audit1';
+import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=claude-audit1-natural-arrival1';
 import {PRO_SUITE,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {readSessionPreview,writeSessionPreview} from './session-hd-preview.js?v=2';
 import {eqComparisonTap} from './eq-overlap.js';
@@ -16,20 +18,20 @@ import {resolvedPrintInput,attachPrintInput} from './printed-input.js?v=pdc1';
 import {clipFade,fadeForRange,resizeClipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainDb,clipGainAmplitude,clipGainLabel} from './clip-gain.js';
 import {DEFAULT_CLOCK_FORMAT,validClockFormat,displayClockTime,CLOCK_FORMATS} from './clock-formats-build297.js';
-import {analyzeBeatTaps,medianTap,wrappedTap,alignTappedOrigin,tapEvidence,fitTapAudioPhase} from './beat-tap.js?v=2-keith-qa1';
+import {analyzeBeatTaps,medianTap,wrappedTap,alignTappedOrigin,tapEvidence,fitTapAudioPhase,MIN_TAP_INTERVAL_MS} from './beat-tap.js?v=dec30-batch1528-r1';
 import {chooseMarkerColor,MARKER_LIMIT,markerColor,markerName,markerTime,normalizeSessionMarkers} from './session-markers.js?v=285';
 import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from './capture-lead-in.js';
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession,floatWav} from './audio-export-build352.js?v=keith-qa1';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,archiveLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=keith-qa1';
+import {exportSession,floatWav} from './audio-export-build352.js?v=dec30-batch1528-r1';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,writeLocalDraft,archiveLocalDraft,stageLocalZipRecovery} from './local-sessions-midi-picker.js?v=dec30-batch1528-r1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=keith-qa1';
-import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName} from './midi-instruments.js';
-import {prepareMidiInstrument} from './midi-instrument-client.js';
+import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName,midiRenderRate} from './midi-instruments.js?v=midi-render-recovery2';
+import {prepareMidiInstrument} from './midi-instrument-client.js?v=midi-render-recovery2';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=claude-simd8x1';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=claude-audit1';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dec30-batch1528-r1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dec30-batch1528-r1';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=listen-hd2';
 import {mountOrbit} from './dub-orbit-build378.js?v=selected-depth';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=live-center-full-width';
@@ -38,8 +40,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=live-empty-master';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=track-color-smoke-reload1';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=claude-simd8x1';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=claude-audit1';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec30-batch1528-r1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec30-batch1528-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -87,7 +89,7 @@ function nextTrackColor(existing){
  const start=existing.length%palette.length,min=Math.min(...counts.values());
  return Array.from({length:palette.length},(_,i)=>palette[(start+i)%palette.length]).find(color=>counts.get(color)===min);
 }
-let importing=false, playAfterImport=false, decoder, router, analysisWorker, analysisTicket=0, tempoEdit=0, meterEdit=0, originEdit=0, gridOrigin=0, barOneEstablished=false, pendingBeat=null, beatMap=null, beatMapZero=0, followBeat=true, gridPinned=false, gridPinAt=null, userMeterSet=false, gridOffer=null, gridPreview=null, beatBusy=false, analysisRun=0;
+let importing=false, playAfterImport=false, decoder, router, analysisWorker, analysisTicket=0, tempoEdit=0, meterEdit=0, originEdit=0, gridOrigin=0, barOneEstablished=false, pendingBeat=null, beatMap=null, beatMapZero=0, followBeat=true, gridPinned=false, gridPinAt=null, userMeterSet=false, userTempoSet=false, gridOffer=null, gridPreview=null, beatBusy=false, analysisRun=0;
 const mainStrip=stripData('main','Master','main'), auxes=[], buses=[];
 const routingData=()=>[mainStrip,...buses,...auxes,...tracks];
 const printInput=t=>resolvedPrintInput(routingData(),t,resolveStripOutputs);
@@ -113,7 +115,7 @@ function timelineClipIntent(kind,dx,dy,elapsed){
  if(!held&&!sideways&&!vertical&&distance<8)return 'wait';
  return held?'drag':'pan';
 }
-let playGeneration=0,tailUntil=0,ringingTail=false;
+let playGeneration=0,playStartPending=null,tailUntil=0,ringingTail=false;
 let midiAccess=null,midiCapture=null,midiArming=null;
 let activePrecisionDismiss=null,activePrecisionStrip=null,precisionOverviewPending=false,precisionRecoveryPending=false,precisionSpecFramePending=null,precisionSpecPaintPending=false;
 let tracks=[], instrumentalTrackId=1, active=0, audio, master, monoNode, analyserL, analyserR, mic, worklet, running=false, recording=null, saving=false, origin=0, offset=0, scheduled=new Map(), nodes=new Map(), snap=true, id=0, outlines=[];
@@ -125,6 +127,7 @@ function clockTime(t,places=2){const f=10**places,total=Math.max(0,Math.floor(t*
 const signedGridTime=(t,places=3)=>(t<0?'−':'')+clockTime(Math.abs(t),places);
 function gridSpec(){if(rulerMode==='bars')return {major:bar(),minor:beat(),places:0,origin:gridOrigin};const major=[.25,.5,1,2,5,10,15,30,60,120,300,600].find(s=>s*px()>=68)||600;const minor=major===2||major===.5||major===.25?major/4:major/5;return {major,minor,places:major<1?2:0,origin:0}}
 const channelAccent=t=>/^#[0-9a-f]{6}$/i.test(t?.color??'')?t.color:t?.id==='main'?'#cb641a':'#148974';
+const clipPaintColor=(clip,track)=>/^#[0-9a-f]{6}$/i.test(clip.color??'')?clip.color:channelAccent(track);
 function clipContrastInk(hex){
  const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;
  const linear=v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
@@ -298,7 +301,9 @@ function chooseRoutingStrip(channel){
  timelineTrackSelection=null;setSelection([]);
  if(channel.kind==='track'){active=channel.id;stripOverride=null;}
  else stripOverride={id:channel.id,track:active};
- paintSelection();renderViewerStrip();
+ // Selecting a strip changes only selection/focus, not mixer routing or
+ // insert/send metadata. The Console already receives its highlight below.
+ paintSelection();if(viewMode!=='mixer-console'||!consoleControls.has(channel.id))renderViewerStrip();
 }
 function paintTimelineRowSelection(){
  const id=String(stripOverride?.id??active);
@@ -353,8 +358,13 @@ function midiMoveBuffers(jobs,commit){
  status('Preparing the destination MIDI instrument…');
  void (async()=>{
   try{
-   const converted=new Map();
-   for(const job of required)converted.set(job,await prepareMidiInstrument(job.c.midi,job.target.midiInstrument,job.c.buffer.sampleRate));
+   const converted=new Map(),retained=retainedImportBytes();let pendingBytes=0;
+   for(const job of required){
+    const rate=midiRenderRate(job.c.midi);
+    assertImportBudget(Math.ceil((job.c.midi.duration+.015)*rate)*8,retained+pendingBytes);
+    const buffer=await prepareMidiInstrument(job.c.midi,job.target.midiInstrument,rate);
+    pendingBytes+=bufferBytes(buffer);converted.set(job,buffer);
+   }
    if(!valid()){status('The track changed while preparing the move. Try again.');return;}
    commit(converted);
   }catch(e){status('MIDI clip not moved: '+e.message);}
@@ -362,7 +372,7 @@ function midiMoveBuffers(jobs,commit){
 }
 function applyGroupedClipMove(plan,converted=new Map()){
  for(const {t,c} of plan){const i=t.clips.indexOf(c);if(i>=0)t.clips.splice(i,1);}
- for(const item of plan){const {target,c,at}=item;target.clips.push({...c,buffer:converted.get(item)??c.buffer,at:Math.max(0,at)});}
+ for(const item of plan){const {target,t,c,at}=item;target.clips.push({...c,...(target!==t?{color:clipPaintColor(c,t)}:{}),buffer:converted.get(item)??c.buffer,at:Math.max(0,at)});}
 }
 function nudgeSelectedClips(dx,dy){
  // Row selection alone must not accidentally move every clip on a track.
@@ -491,8 +501,8 @@ function liveEditPoint(){
  return Math.max(0,running&&editCursor>=editPosition()?beatAt(Math.round(indexAt(editCursor))):editCursor);
 }
 let pendingLiveEdit=null;
-function queueLiveEdit(prior){
- if(!pendingLiveEdit)pendingLiveEdit={prior,at:nextLiveEditBoundary()};
+function queueLiveEdit(prior,immediate=false){
+ if(!pendingLiveEdit)pendingLiveEdit={prior,at:immediate?loopLocalTime(Math.max(0,audio.currentTime+.018-origin+playbackAlignment)):nextLiveEditBoundary()};
 }
 const railTools=[...document.querySelectorAll("#editRail [data-tool]")];
 function syncEditRail(){for(const b of railTools){const source=$(b.dataset.tool),pressed=source.getAttribute("aria-pressed");b.disabled=source.disabled;if(pressed!==null)b.setAttribute("aria-pressed",pressed);}}
@@ -566,8 +576,8 @@ function editSnapshot(){return {tracks:new Map(tracks.map(t=>[t.id,t.clips.map(c
 function restore(s){releaseShiftEdit();for(const t of tracks){const clips=s.tracks.get(t.id);if(clips)t.clips=clips.map(c=>({...c}))}selection=s.selection;groupSelection=new Set(s.groupSelection??[]);timelineTrackSelection=s.trackSelection?new Set(s.trackSelection):null;active=tracks.some(t=>t.id===s.active)?s.active:tracks[0]?.id;editCursor=s.editCursor??null;homeViewPending=false;}
 function pushEditHistory(prior){undoStack.push(prior);if(undoStack.length>40)undoStack.shift();redoStack=[];}
 const midiVoiceRequests=new WeakMap(),expandedMidiRows=new WeakSet();
-function midiVoiceHistory(t){return {midiVoice:{id:t.id,instrument:midiInstrument(t.midiInstrument),clips:t.clips.map(c=>({id:clipId(c),buffer:c.buffer}))}};}
-async function setMidiVoice(t,value){
+function midiVoiceHistory(t){return {midiVoice:{id:t.id,instrument:midiInstrument(t.midiInstrument),clips:t.clips.map(c=>({id:clipId(c),buffer:c.buffer,length:c.length}))}};}
+async function setMidiVoice(t,value,{renderTake=false}={}){
  const choice=midiInstrument(value),same=choice===midiInstrument(t.midiInstrument);
  const needsRender=c=>c.midi&&(!same||c.buffer.midiNotesOnly);
  if(!editOK()||!tracks.includes(t)||t.format!=='midi'||(same&&!t.clips.some(needsRender))||midiVoiceRequests.has(t))return;
@@ -577,7 +587,7 @@ async function setMidiVoice(t,value){
   const replacements=new Map(),retained=retainedImportBytes();
   let pendingBytes=0;
   for(const c of initial)if(needsRender(c)){
-   const rate=c.buffer.sampleRate,estimated=Math.ceil((c.midi.duration+.015)*rate)*8;
+   const rate=midiRenderRate(c.midi),estimated=Math.ceil((c.midi.duration+.015)*rate)*8;
    assertImportBudget(estimated,retained+pendingBytes);
    const buffer=await prepareMidiInstrument(c.midi,choice,rate);
    pendingBytes+=bufferBytes(buffer);replacements.set(c,buffer);
@@ -585,12 +595,12 @@ async function setMidiVoice(t,value){
   if(!editOK()||!tracks.includes(t)||midiVoiceRequests.get(t)!==ticket||t.clips.length!==initial.length||t.clips.some((c,i)=>c!==initial[i])){
    if(tracks.includes(t))status('Track changed while the instrument was loading. Try again.');return;
   }
-  pushEditHistory(midiVoiceHistory(t));
+  if(!renderTake)pushEditHistory(midiVoiceHistory(t));
   const before=editSnapshot();
   t.midiInstrument=choice;
-  t.clips=t.clips.map(c=>replacements.has(c)?{...c,...(c.buffer.midiNotesOnly?{length:clipTime(c)}:{}),buffer:replacements.get(c)}:c);
-  if(running)queueLiveEdit(before);
-  scheduleLocalRecovery();status(t.name+' · '+midiInstrumentName(choice)+(same?' · MIDI audio rendered':''));
+  t.clips=t.clips.map(c=>{const buffer=replacements.get(c);return buffer?{...c,length:Math.min(clipTime(c),buffer.duration-sourceTime(c)),buffer}:c;});
+  if(running)queueLiveEdit(before,true);
+  scheduleLocalRecovery(0);status(t.name+' · '+midiInstrumentName(choice)+(same?' · MIDI audio rendered':''));
  }catch(error){if(tracks.includes(t))status((same?'MIDI audio could not be rendered: ':'Instrument not changed: ')+error.message);}
  finally{if(midiVoiceRequests.get(t)===ticket)midiVoiceRequests.delete(t);if(tracks.includes(t))draw();}
 }
@@ -754,14 +764,14 @@ function splitClip(hits=selectedClips(),cursor=liveEditPoint()){
  });
  if(!jobs.length){status(nearEdge?'Too close to the clip edge. Zoom in or move the cursor to split.':'Put the edit cursor inside a selected clip first.');return}
  edit(()=>{const ids=[];for(const {t,c,at,length} of jobs){
-  const first={...c,length:at},second={...c,cid:++clipSequence,at:c.at+at,from:sourceTime(c)+at,length:length-at};
+  const color=clipPaintColor(c,t),first={...c,color,length:at},second={...c,color,cid:++clipSequence,at:c.at+at,from:sourceTime(c)+at,length:length-at};
   t.clips.splice(t.clips.indexOf(c),1,first,second);ids.push(second.cid);
  }timelineTrackSelection=null;setSelection(ids);},jobs.length===1?'Clip split at the edit cursor':jobs.length+' clips split');
 }
 function copyClip(cut){
  const hits=selectedClips();if(!hits.length||!editOK())return;
  const base=Math.min(...hits.map(h=>h.c.at)),row=Math.min(...hits.map(h=>tracks.indexOf(h.t)));
- clipboard=hits.map(({t,c})=>({clip:{...c},dt:c.at-base,di:tracks.indexOf(t)-row,track:t.id,instrument:t.midiInstrument}));
+ clipboard=hits.map(({t,c})=>({clip:{...c,color:clipPaintColor(c,t)},dt:c.at-base,di:tracks.indexOf(t)-row,track:t.id,instrument:t.midiInstrument}));
  if(cut)edit(()=>{for(const {t,c} of hits)t.clips.splice(t.clips.indexOf(c),1);timelineTrackSelection=null;setSelection([]);},hits.length===1?'Clip cut. Choose a track and Paste.':hits.length+' clips cut');
  else{status(hits.length===1?'Clip copied':hits.length+' clips copied');syncEdit();}
 }
@@ -823,11 +833,11 @@ function stepHistory(back){
  if(prior.midiVoice){
   const t=tracks.find(t=>t.id===prior.midiVoice.id);
   if(!t||midiVoiceRequests.has(t))return;
-  const before=editSnapshot(),buffers=new Map(prior.midiVoice.clips.map(c=>[c.id,c.buffer]));
+  const before=editSnapshot(),buffers=new Map(prior.midiVoice.clips.map(c=>[c.id,c]));
   src.pop();dest.push(midiVoiceHistory(t));
   t.midiInstrument=prior.midiVoice.instrument;
-  t.clips=t.clips.map(c=>buffers.has(clipId(c))?{...c,buffer:buffers.get(clipId(c))}:c);
-  if(running)queueLiveEdit(before);
+  t.clips=t.clips.map(c=>{const saved=buffers.get(clipId(c));return saved?{...c,buffer:saved.buffer,length:saved.length}:c;});
+  if(running)queueLiveEdit(before,true);
   scheduleLocalRecovery();draw();status(t.name+' · '+midiInstrumentName(t.midiInstrument));return;
  }
  if(prior.tempo){
@@ -896,6 +906,13 @@ function stepHistory(back){
   if(t?.fx[entry.i]?.type!==entry.type){status('That plug-in is no longer in this slot.');return;}
   src.pop();const current=restoreFxControls(t,entry.i,entry);dest.push(current);
   syncEdit();status(back?'Plug-in setting undone.':'Plug-in setting redone.');return;
+ }
+ if(prior.sendCopy){
+  const {id,i,state}=prior.sendCopy,rows=routingData(),t=rows.find(d=>d.id===id),slot=t?.sends[i];
+  if(!slot||state.target&&!canRouteAuxSend(id,state.target,rows)){status('That send slot or route is unavailable.');return;}
+  src.pop();dest.push({sendCopy:{id,i,state:{...slot}}});Object.assign(slot,state);
+  syncRouting();draw();scheduleLocalRecovery();if($('mixerDialog').open)renderMixer();
+  status(back?'Send copy undone.':'Send copy redone.');return;
  }
  if(prior.insertTransfer){
   const rows=routingData(),targets=prior.insertTransfer.map(x=>({t:rows.find(t=>t.id===x.id),i:x.i,state:x.state}));
@@ -1182,10 +1199,10 @@ function trackDisplay(t,passive=false,consoleMeter=false){
  const count=trackMeterChannels(t),u=E('div','trackdb'), rails=E('div','dbrails'), ticks=E('div','dbticks'), gr=E('output','track-gr'), parts=[];
  u.dataset.channels=String(count);u.setAttribute('role','group');u.setAttribute('aria-label',t.name+(count===1?' mono':' stereo')+' peak meter, dBFS');
  for(let i=0;i<count;i++){
-  const rail=E('div','dbrail'),fill=E('div','dbfill'),hold=E('div','dbhold'),cap=E('div','dbclip-cap'),cover=consoleMeter?E('div','console-db-cover'):null;
+  const rail=E('div','dbrail'),fill=E('div','dbfill'),hold=E('div','dbhold'),cap=E('div','dbclip-cap');
   cap.setAttribute('aria-hidden','true');rail.append(cap);
-  if(cover){rail.classList.add('console-db-layer');rail.append(fill,cover,hold);}else rail.append(fill,hold);
-  rails.append(rail);parts.push({rail,fill,hold,cover});
+  if(consoleMeter)rail.classList.add('console-db-layer');rail.append(fill,hold);
+  rails.append(rail);parts.push({rail,fill,hold});
  }
  ticks.append(...[0,-12,-30,-60].map(meterScaleLabel));
  const value=E('output','dbvalue');value.textContent='−∞';value.title='Smoothed peak level in dBFS; ticks hold raw recent peaks';
@@ -1224,25 +1241,29 @@ function drawTrackDb(id,e){
   if(p.clipped!==clipped){p.clipped=clipped;p.rail.toggleAttribute('data-clipped',clipped);}p.db=meterEnvelope(p.db,db,dt,live);
   instant=Math.max(instant,p.db);
   const h=meterPct(p.db).toFixed(1)+'%',held=meterPct(state.hold[i]).toFixed(1)+'%',hidden=!Number.isFinite(state.hold[i]);
-  if(p.h!==h){p.h=h;if(p.cover)p.cover.style.transform='translate3d(0,-'+h+',0)';else p.fill.style.transform='scaleY('+(parseFloat(h)/100)+')';}
+  if(p.h!==h){p.h=h;if(e.consoleMeter)p.fill.style.clipPath='inset('+(100-parseFloat(h)).toFixed(1)+'% 0 0)';else p.fill.style.transform='scaleY('+(parseFloat(h)/100)+')';}
   if(p.held!==held){p.held=held;p.hold.style.bottom=held;}
   if(p.hold.hidden!==hidden)p.hold.hidden=hidden;
  }
- if(!live||t-state.readAt>=95||e.value.textContent==='−∞'){
+ if(!live||t-state.readAt>=95||e.meterText===undefined||e.meterText==='−∞'){
   const readout=formatMeterPeak(instant,e.parts.some(part=>part.clipped));
-  if(e.value.textContent!==readout)e.value.textContent=readout;
+  if(e.meterText!==readout){e.meterText=readout;e.value.textContent=readout;}
   state.readAt=t;
  }
- const enabled=e.track.fx.flatMap((slot,i)=>slot.on&&slot.type==='dubcomp'?[i]:[]);
- if(e.gr.hidden!==!enabled.length)e.gr.hidden=!enabled.length;
- if(enabled.length){
-  const db=running&&audio?.state==='running'?Math.max(0,...enabled.map(i=>router?.insertEffect(id,i)?.readReduction?.()||0)):0;
+ let compressor=false,db=0;
+ const reductionLive=running&&audio?.state==='running';
+ for(const [i,slot] of e.track.fx.entries())if(slot.on&&slot.type==='dubcomp'){
+  compressor=true;
+  if(reductionLive)db=Math.max(db,router?.insertEffect(id,i)?.readReduction?.()||0);
+ }
+ if(e.grEnabled!==compressor){e.grEnabled=compressor;e.gr.hidden=!compressor;}
+ if(compressor){
   const text=db>.05?'−'+db.toFixed(1)+' dB':'0.0 dB';
-  if(e.gr.textContent!==text)e.gr.textContent=text;
+  if(e.grTitle!==text)e.gr.textContent=text;
   if(e.grRed!==(db>.05)){e.grRed=db>.05;e.gr.classList.toggle('is-reducing',e.grRed);}
   if(e.grTitle!==text){e.grTitle=text;e.gr.title=e.track.name+' compressor gain reduction: '+text;}
  }
- const clip=String(e.parts.some(part=>part.clipped));if(e.reset.isConnected&&e.reset.getAttribute('aria-pressed')!==clip)e.reset.setAttribute('aria-pressed',clip);if(e.u.dataset.clip!==clip)e.u.dataset.clip=clip;state.last=t;trackHolds.set(meterKey,state);
+ const clip=String(e.parts.some(part=>part.clipped));if(e.meterClip!==clip){e.meterClip=clip;if(e.reset.isConnected)e.reset.setAttribute('aria-pressed',clip);e.u.dataset.clip=clip;}state.last=t;trackHolds.set(meterKey,state);
 }
 const auxMeterBank=new Map();
 function auxMeter(id){
@@ -1366,12 +1387,24 @@ function disposeVoice(v,when,fade=0){
  v.s.stop(when+fade);}catch{}
  if(!fade){v.s.disconnect();v.level.disconnect();v.envelope?.disconnect();v.g.disconnect();}
 }
-function prepareVoice(t,c,playhead,fade=0,regionEnd=Infinity){
+// Native looping is sample-exact for clips covering the entire loop, with no
+// source envelope and integral source/context frame boundaries. Let Web Audio
+// repeat these voices without waiting for the UI timer. All other clips keep
+// the original bounded scheduling path.
+function nativeLoopRange(c,playhead,start,end){
+ if(c.buffer.midiNotesOnly||clipFade(c)||c.buffer.sampleRate!==audio.sampleRate||c.at>start||c.at+clipTime(c)<end)return null;
+ const from=sourceTime(c),a=from+start-c.at,b=from+end-c.at,p=from+playhead-c.at,rate=audio.sampleRate;
+ const integral=v=>Number.isFinite(v)&&Math.abs(v*rate-Math.round(v*rate))<1e-6;
+ if(a<0||b>c.buffer.duration+1e-9||p<a||p>=b||![a,b,p,end-start,end-playhead].every(integral))return null;
+ return [Math.round(a*rate)/rate,Math.round(b*rate)/rate];
+}
+function prepareVoice(t,c,playhead,fade=0,regionEnd=Infinity,nativeRange=null){
  if(c.buffer.midiNotesOnly)return null;
  const over=Math.max(0,playhead-c.at);if(over>=clipTime(c))return null;
  const delay=Math.max(0,c.at-playhead),len=Math.min(clipTime(c)-over,regionEnd-Math.max(playhead,c.at)),from=sourceTime(c)+over;
  if(len<=0)return null;
  const s=audio.createBufferSource(),g=audio.createGain(),level=audio.createGain(),id=clipId(c),v={s,g,level,id};s.buffer=c.buffer;level.gain.value=clipGainAmplitude(c);
+ if(nativeRange){s.loop=true;[s.loopStart,s.loopEnd]=nativeRange;}
  const envelope=clipFade(c)?audio.createGain():null;v.envelope=envelope;
  s.connect(level);if(envelope)level.connect(envelope).connect(g);else level.connect(g);g.connect(trackNode(t).input);
  s.onended=()=>{s.disconnect();level.disconnect();envelope?.disconnect();g.disconnect();if(scheduled.get(id)===v)scheduled.delete(id);loopVoices.delete(v);};
@@ -1380,7 +1413,7 @@ function prepareVoice(t,c,playhead,fade=0,regionEnd=Infinity){
   if(fade){g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(1,at+Math.min(fade,len));}
   if(regionEnd===Infinity)scheduled.set(id,v);else loopVoices.add(v);
   if(envelope)scheduleClipFade(envelope.gain,c,at,from,len);
-  s.start(at,from,len);
+  if(nativeRange)s.start(at,from);else s.start(at,from,len);
  };
 }
 function startVoice(t,c,when,playhead,fade=0){prepareVoice(t,c,playhead,fade)?.(when);}
@@ -1416,7 +1449,7 @@ function stopSources(){
  scheduled.clear();loopVoices.clear();loopPlayback=null;
 }
 function scheduleLoopPass(when,start,end){
- for(const tr of tracks)for(const c of tr.clips)prepareVoice(tr,c,start,0,end)?.(when);
+ for(const tr of tracks)for(const c of tr.clips)if(!loopPlayback?.nativeClips.has(clipId(c)))prepareVoice(tr,c,start,0,end)?.(when);
 }
 function maintainLoopPlayback(){
  const loop=loopPlayback;
@@ -1424,6 +1457,9 @@ function maintainLoopPlayback(){
  const now=audio.currentTime;
  // Ahead of time, queue the next bounded slices at the same audio-clock
  // frame. Do not restart the main router or effects on a repeat.
+ if(!loop.scheduledCount&&loop.next<now+loop.lookAhead){
+  loop.next+=Math.ceil((now+loop.lookAhead-loop.next)/loop.span)*loop.span;
+ }
  while(loop.next<now+loop.lookAhead){
   if(loop.next+loop.span>now+.008){
    const late=Math.max(0,now+.008-loop.next);
@@ -1448,7 +1484,12 @@ function engine(t,onSchedule=null){
  if(playedAudioContexts.has(audio))router?.resetTimeEffects?.(routingData());
  const looping=loopEnabled&&validLoop()&&!recording&&!recStarting;
  if(looping&&(t<loopStart||t>=loopEnd))t=loopStart;
- const voices=[];for(const tr of tracks)for(const c of tr.clips){const voice=prepareVoice(tr,c,t,0,looping?loopEnd:Infinity);if(voice)voices.push(voice);}
+ const voices=[],nativeClips=new Set();
+ for(const tr of tracks)for(const c of tr.clips){
+  const range=looping?nativeLoopRange(c,t,loopStart,loopEnd):null;
+  const voice=prepareVoice(tr,c,t,0,looping?loopEnd:Infinity,range);
+  if(voice){voices.push(voice);if(range)nativeClips.add(clipId(c));}
+ }
  // Build the graph before taking the clock stamp; give the audio worker
  // two render blocks without a device-independent 35 ms start penalty.
  offset=t;const now=audio.currentTime,block=audio.renderQuantumSize||128,rate=audio.sampleRate;
@@ -1470,12 +1511,12 @@ function engine(t,onSchedule=null){
   const span=loopEnd-loopStart;
   let loopVoiceCount=0;
   for(const tr of tracks)for(const c of tr.clips)
-   if(!c.buffer.midiNotesOnly&&c.at<loopEnd&&c.at+clipTime(c)>loopStart)loopVoiceCount++;
+   if(!c.buffer.midiNotesOnly&&c.at<loopEnd&&c.at+clipTime(c)>loopStart&&!nativeClips.has(clipId(c)))loopVoiceCount++;
   // Keep at most ~128 additional source starts queued across a busy loop.
   // A longer audio-clock horizon survives visual/background scheduling stalls
   // while retaining the existing baseline for unusually dense short loops.
   const lookAhead=Math.max(.28,Math.min(.95,128*span/Math.max(1,loopVoiceCount)));
-  loopPlayback={start:loopStart,end:loopEnd,span,lookAhead,next:sourceWhen+loopEnd-t};
+  loopPlayback={start:loopStart,end:loopEnd,span,lookAhead,next:sourceWhen+loopEnd-t,nativeClips,scheduledCount:loopVoiceCount};
  }
  playedAudioContexts.add(audio);running=true;if(!recording&&!recStarting&&!looping)restartMicLeadIn();maintainLoopPlayback();tickMetro();buttons();paintTransport();}
 // Rows stay sorted vertically. Resolve the current pointer in the actual
@@ -1506,7 +1547,7 @@ function trackDropTarget(x,y){
 function choose(t){timelineTrackSelection=null;if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
 let homeViewPending=false,specCue=false,timelineEnded=false;
 function loc(t,fromSpec=false){releaseShiftEdit();timelineEnded=false;viewerEpoch++;homeViewPending=false;specCue=fromSpec;offset=limit(t,0,end());specSeekAt=offset;specWheelUntil=0;if(running){engine(offset);paintTransport();}paint()}
-function stop(){finishMidiCapture();if(arrowScrub){closeScrubGrains(arrowScrub);clearTimeout(arrowScrub.timer);cancelAnimationFrame(arrowScrub.frame);arrowScrub=null;}endQuickPass();endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;playAfterImport=false;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;if(recording.batch)stopMultitrack(recording);else stopSingleCapture(recording);status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
+function stop(){finishMidiCapture();if(arrowScrub){closeScrubGrains(arrowScrub);clearTimeout(arrowScrub.timer);cancelAnimationFrame(arrowScrub.frame);arrowScrub=null;}endQuickPass();endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;playStartPending=null;playAfterImport=false;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;if(recording.batch)stopMultitrack(recording);else stopSingleCapture(recording);status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
 }
@@ -2038,7 +2079,7 @@ function draw(){
   };
   const lane=E('div','lane'+(tracing?' mapped':''));lane.dataset.track=t.id;lane.style.cssText='width:'+w+'px;--beat:'+px()*grid.minor+'px;--bar:'+majorWidth+'px;--origin:'+grid.origin*px()+'px';lane.onclick=e=>{if(e.target!==lane||recording||performance.now()<suppressTimelineTapUntil)return;selectLaneTime(t.id,(e.clientX-lane.getBoundingClientRect().left)/px());$('track-'+t.id)?.firstElementChild?.focus({preventScroll:true});};
   if(tracing)appendGrid(lane,w,lines);if(previewLines)appendGrid(lane,w,previewLines,true);
-  for(const c of t.clips){const clip=E('div','clip'+(isSelected(clipId(c))?' selected':''));clip.dataset.clipId=clipId(c);clip.title=c.midi?'Drag to snap to the beat · hold Control to move freely':'Gain-responsive waveform with visual headroom · drag to snap to the beat · hold Control to move freely';clip.tabIndex=0;clip.setAttribute('role','button');clip.setAttribute('aria-pressed',String(isSelected(clipId(c))));clip.setAttribute('aria-label',c.midi?'MIDI clip '+c.name+', '+c.midi.events.length+' notes':'Audio clip '+c.name+' · '+(c.buffer.numberOfChannels===1?'Mono':'Stereo, left and right'));if(c.midi)clip.classList.add('midi-clip');const sourceColor=channelAccent(t),contrast=clipContrastInk(sourceColor),glassAudio=document.documentElement.dataset.finish==='glass',color=glassAudio?'#000000':contrast;if(glassAudio&&contrast==='#ffffff')clip.dataset.waveContrast='light';clip.style.cssText='left:'+c.at*px()+'px;width:'+Math.max(2,clipTime(c)*px())+'px;--clip-dark:'+sourceColor+';--clip-light:'+sourceColor+';--clip-ink:'+contrast;const n=E('span');n.textContent=c.name;const previousWave=priorWaves.get(clipId(c));const cv=previousWave?.c.buffer===c.buffer?previousWave.cv:E('canvas','clipwave');const fallback=previousWave?.c.buffer===c.buffer?previousWave.fallback:null;const wave={el:clip,cv,c,color,preview:null,fallback};waveItems.push(wave);clip.append(n,cv);if(fallback)clip.append(fallback);priorWaves.delete(clipId(c));if(previousWave&&previousWave.cv!==cv){previousWave.cv.width=0;previousWave.cv.height=0;}addClipTrimHandles(clip,c,t,wave);
+  for(const c of t.clips){const clip=E('div','clip'+(isSelected(clipId(c))?' selected':''));clip.dataset.clipId=clipId(c);clip.title=c.midi?'Drag to snap to the beat · hold Control to move freely':'Gain-responsive waveform with visual headroom · drag to snap to the beat · hold Control to move freely';clip.tabIndex=0;clip.setAttribute('role','button');clip.setAttribute('aria-pressed',String(isSelected(clipId(c))));clip.setAttribute('aria-label',c.midi?'MIDI clip '+c.name+', '+c.midi.events.length+' notes':'Audio clip '+c.name+' · '+(c.buffer.numberOfChannels===1?'Mono':'Stereo, left and right'));if(c.midi)clip.classList.add('midi-clip');const sourceColor=clipPaintColor(c,t),contrast=clipContrastInk(sourceColor),glassAudio=document.documentElement.dataset.finish==='glass',color=glassAudio?'#000000':contrast;if(glassAudio&&contrast==='#ffffff')clip.dataset.waveContrast='light';clip.style.cssText='left:'+c.at*px()+'px;width:'+Math.max(2,clipTime(c)*px())+'px;--clip-dark:'+sourceColor+';--clip-light:'+sourceColor+';--clip-ink:'+contrast;const n=E('span');n.textContent=c.name;const previousWave=priorWaves.get(clipId(c));const cv=previousWave?.c.buffer===c.buffer?previousWave.cv:E('canvas','clipwave');const fallback=previousWave?.c.buffer===c.buffer?previousWave.fallback:null;const wave={el:clip,cv,c,color,preview:null,fallback};waveItems.push(wave);clip.append(n,cv);if(fallback)clip.append(fallback);priorWaves.delete(clipId(c));if(previousWave&&previousWave.cv!==cv){previousWave.cv.width=0;previousWave.cv.height=0;}addClipTrimHandles(clip,c,t,wave);
    function focusClip(redraw){timelineTrackSelection=null;setSelection([clipId(c)]);active=t.id;stripOverride=null;if(redraw)draw();else{paintSelection();renderViewerStrip();}}
    clip.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(e.shiftKey||timelineGroupModifier(e))toggleClipSelection(clipId(c));else focusClip(false);}};
    clip.onpointerdown=e=>{
@@ -2142,7 +2183,7 @@ function draw(){
        if(!target)target=newTrack(undefined,c.midi?'midi':'auto');
        const job={c,source:t,from:t.midiInstrument,target};
        midiMoveBuffers([job],converted=>{
-        const move=()=>{t.clips.splice(t.clips.indexOf(c),1);movedClip={...c,buffer:converted.get(job)??c.buffer,at:next};target.clips.push(movedClip);active=target.id;};
+        const move=()=>{t.clips.splice(t.clips.indexOf(c),1);movedClip={...c,...(target!==t?{color:clipPaintColor(c,t)}:{}),buffer:converted.get(job)??c.buffer,at:next};target.clips.push(movedClip);active=target.id;};
         edit(move,'Moved to '+target.name+(running?' · playback continues':''));
         if(target===instrumentalTrack()&&t!==target)analyzeNewInstrumentalClip(movedClip);
        });
@@ -2523,7 +2564,7 @@ function loadNamedTemplate(name){
   auxes.splice(0,auxes.length,...data.auxes);buses.splice(0,buses.length,...data.buses);
   Object.assign(mainStrip,data.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;
   resetSessionLoop();timelineOpenEnd=0;releaseShiftEdit();offset=0;specCue=false;editCursor=null;timelineMarkers=[];markerSerial=0;markerColorSerial=0;instrumentalImportUsed=false;timelineTrackSelection=null;setSelection([]);gridOrigin=0;gridPinned=false;gridPinAt=null;barOneEstablished=false;gridOffer=null;gridPreview=null;beatMap=null;beatMapZero=0;
-  $('bpm').value=data.bpm;committedTimelineBpm=bpm();$('meter').value=data.meter;lastMeterUnit=sig()[1];userMeterSet=true;
+  $('bpm').value=data.bpm;committedTimelineBpm=bpm();$('meter').value=data.meter;lastMeterUnit=sig()[1];userMeterSet=true;userTempoSet=true;
   draw();$('scroll').scrollLeft=$('scroll').scrollTop=0;templateDialog.close();status(item.name+' template loaded · no audio copied.');
  }catch(e){templateMessage.textContent=e.message||'Template could not be loaded.';if(!templateDialog.open)status(templateMessage.textContent);}
 }
@@ -2535,13 +2576,13 @@ let currentProject=null,projectBusy=false,projectMode='start',projectLeaving=fal
 const projectBufferKeys=new WeakMap();let projectBufferSeq=0;
 function projectSetup(){return captureTemplate({tracks,auxes,buses,main:mainStrip,bpm:bpm(),meter:$('meter').value,instrumentalIndex:instrumentalIndex()},{maxTracks:Infinity});}
 function projectTiming(){
- return {timelineLayout:savedTimelineLayout(),markers:timelineMarkers.map(m=>({...m})),markerColorSerial,beatMap,beatMapZero,gridOrigin,gridPinned,gridPinAt,barOneEstablished,followBeat,userMeterSet,snap,instrumentalImportUsed,editCursor,offset:audiblePosition(),zoom:+$('zoom').value,fitView};
+ return {timelineLayout:savedTimelineLayout(),markers:timelineMarkers.map(m=>({...m})),markerColorSerial,beatMap,beatMapZero,gridOrigin,gridPinned,gridPinAt,barOneEstablished,followBeat,userMeterSet,userTempoSet,snap,instrumentalImportUsed,editCursor,offset:audiblePosition(),zoom:+$('zoom').value,fitView};
 }
 function projectStamp(){
  try{return JSON.stringify([projectSetup(),tracks.map(t=>t.clips.map(c=>{
   if(!projectBufferKeys.has(c.buffer))projectBufferKeys.set(c.buffer,++projectBufferSeq);
   return [projectBufferKeys.get(c.buffer),c.name,c.at,c.from,c.length,clipGainDb(c),clipFade(c),c.midi??null];
- })),savedTimelineLayout(),timelineMarkers,beatMap,gridOrigin,gridPinned,gridPinAt,beatMapZero,followBeat,userMeterSet,snap,barOneEstablished,instrumentalImportUsed,markerColorSerial,editCursor,+$('zoom').value,fitView,projectDetails]);}catch{return null;}
+ })),savedTimelineLayout(),timelineMarkers,beatMap,gridOrigin,gridPinned,gridPinAt,beatMapZero,followBeat,userMeterSet,userTempoSet,snap,barOneEstablished,instrumentalImportUsed,markerColorSerial,editCursor,+$('zoom').value,fitView,projectDetails]);}catch{return null;}
 }
 function projectIsDirty(){const now=projectStamp();return now===null||now!==(projectSavedStamp??projectFreshStamp);}
 function quietProjectAction(){
@@ -2559,21 +2600,26 @@ function showProjectHub(which,title,caption){
  if(!projectHub.open)projectHub.showModal();
 }
 async function openProjectHub(start=false){
- showProjectHub(start?'start':'open',start?'Mix Stage':'Open Session','Choose a saved session below, or tap Open Session File to open a .dub file from Files.');
+ showProjectHub(start?'start':'open',start?'Mix Stage':'Open Session','Choose a named browser save below. For a .dub file downloaded to your device, tap Open Session File to add it here.');
  const recent=$('projectRecent'),all=$('projectAll');
  recent.replaceChildren();all.replaceChildren();$('projectAllOpen').disabled=all.disabled=true;projectMessage.textContent='Looking for sessions saved in this browser…';
  try{
   const rows=await listLocalSessions();
   if(projectMode!==(start?'start':'open')||!projectHub.open)return;
-  for(const row of rows){
-   const o=E('option');o.value=row.id;o.textContent=row.name+(row.archived?' · earlier autosave':'');all.append(o);
-   for(const version of row.draftHistory??[]){
-    if(!version.revision)continue;
-    const v=E('option');v.value=row.id+'|'+version.revision;v.textContent='↳ '+row.name+' · '+new Date(version.saved).toLocaleString();all.append(v);
+  const saved=rows.filter(row=>!row.draft),recoveries=rows.filter(row=>row.draft);
+  for(const [label,group] of [['Named saves',saved],['Browser recovery copies',recoveries]]){
+   if(!group.length)continue;
+   const choices=E('optgroup');choices.label=label;all.append(choices);
+   for(const row of group){
+    const o=E('option');o.value=row.id;o.textContent=row.name+(row.archived?' · earlier autosave':'');choices.append(o);
+    for(const version of row.draftHistory??[]){
+     if(!version.revision)continue;
+     const v=E('option');v.value=row.id+'|'+version.revision;v.textContent='↳ '+row.name+' · '+new Date(version.saved).toLocaleString();choices.append(v);
+    }
    }
   }
   $('projectAllOpen').disabled=all.disabled=!rows.length;projectMessage.textContent='';
-  for(const row of rows.slice(0,5)){
+  for(const row of (saved.length?saved:recoveries).slice(0,5)){
    const li=E('li'),b=control(row.name,'Open '+row.name,()=>requestProjectOpen({id:row.id}));
    const d=E('time');d.textContent=new Date(row.saved).toLocaleDateString();li.append(b,d);recent.append(li);
   }
@@ -2813,7 +2859,7 @@ async function installProject(data,row,preview=null,{keepRecoveryPointer=false,c
  releaseShiftEdit();offset=Math.max(0,timing.offset);specCue=false;editCursor=timing.editCursor;timelineTrackSelection=null;setSelection([]);
  instrumentalImportUsed=timing.instrumentalImportUsed??!!instrumentalTrack()?.clips.length;
  gridOrigin=timing.gridOrigin;gridPinned=timing.gridPinned;gridPinAt=timing.gridPinAt;
- beatMap=timing.beatMap;beatMapZero=timing.beatMapZero;barOneEstablished=timing.barOneEstablished??(!!beatMap||gridPinned||gridOrigin!==0||instrumentalImportUsed);followBeat=timing.followBeat;userMeterSet=timing.userMeterSet;
+ beatMap=timing.beatMap;beatMapZero=timing.beatMapZero;barOneEstablished=timing.barOneEstablished??(!!beatMap||gridPinned||gridOrigin!==0||instrumentalImportUsed);followBeat=timing.followBeat;userMeterSet=timing.userMeterSet;userTempoSet=timing.userTempoSet??(setup.bpm!==120||barOneEstablished);
  offerGrid(null);snap=timing.snap;$('snap').setAttribute('aria-pressed',String(snap));$('snap').textContent=snap?'Snap on':'Snap off';
  $('bpm').value=setup.bpm;committedTimelineBpm=bpm();$('meter').value=setup.meter;lastMeterUnit=sig()[1];
  $('zoom').value=limit(timing.zoom,zoomStops[0],zoomStops.at(-1));fitView=timing.fitView;
@@ -2834,7 +2880,7 @@ async function installProject(data,row,preview=null,{keepRecoveryPointer=false,c
 }
 function blankDraftProject(){
  const tracks=[{...stripData(1,'Instrumental','track'),format:'auto',gain:1},{...stripData(2,'Track 2','track'),format:'mono',gain:1}];
- return {name:'Unsaved Session',setup:captureTemplate({tracks,auxes:[],buses:[],main:stripData('main','Master','main'),bpm:120,meter:'4/4'}),clips:[[],[]],details:{},timing:{gridOrigin:0,gridPinned:false,gridPinAt:null,beatMap:null,beatMapZero:0,followBeat:true,snap:true,offset:0,editCursor:null,zoom:92,fitView:false}};
+ return {name:'Unsaved Session',setup:captureTemplate({tracks,auxes:[],buses:[],main:stripData('main','Master','main'),bpm:120,meter:'4/4'}),clips:[[],[]],details:{},timing:{gridOrigin:0,gridPinned:false,gridPinAt:null,beatMap:null,beatMapZero:0,followBeat:true,userTempoSet:false,snap:true,offset:0,editCursor:null,zoom:92,fitView:false}};
 }
 function prepareZipRecovery(list){
  if(recoveryRepairReview||list.length!==1||!isStemZip(list[0])||tracks.some(t=>t.clips.length))return;
@@ -2866,7 +2912,7 @@ async function loadProject(input){
    stored??=partial;
   }
   if(!stored)throw firstError??Error('Could not read session.');
-  const {row,queuedZip,data:parsed}=stored;
+  let {row}=stored;const {queuedZip,data:parsed}=stored;
   if(queuedZip){
    await installProject(blankDraftProject(),row);
    recoveryUi('Recovering saved archive…');
@@ -2878,7 +2924,13 @@ async function loadProject(input){
   // A repaired draft opens as a new local copy rather than writing back
   // into the incomplete row. Its original parts remain available to recover.
   const review=!!parsed.recovery||!!fallbackRevision;
-  await installProject(parsed,review?null:row,preview,{keepRecoveryPointer:review,checkpoint:!!input.file});
+  // An imported .dub session already has a name. List it as a named local
+  // save after validating the full file, rather than only making a draft.
+  if(input.file&&!review){
+   try{row=await writeLocalSession(null,parsed.name,input.file,sessionDetails(parsed.details,parsed.setup.tracks.length));}
+   catch{} // A full/blocked catalog must not prevent opening the selected file.
+  }
+  await installProject(parsed,review?null:row,preview,{keepRecoveryPointer:review,checkpoint:!!input.file&&!row});
   if(fallbackRevision){
    const text='Opened an earlier intact local version · '+new Date(row.saved).toLocaleString()+'. Latest copy untouched. Use File → Save As to keep this version.';
    recoveryRepairNotice=text;recoveryUi(text);status(text);sessionJournal.note('Recovered',text,currentLogSnapshot());
@@ -2959,7 +3011,7 @@ $('projectQuit').onclick=()=>{
   if(cloudProjectEndpoint){
    try{await cloudProjectAction('end');}catch(e){status(e.message);return;}
   }
-  rememberProjectTab(null);projectLeaving=true;location.href='./sessions.html';
+  rememberProjectTab(null);projectLeaving=true;location.href='./sessions.html?v=dec30-batch1528-r1';
  },cloudProjectEndpoint?'Quit ends this test and clears uploaded stems unless saved.':'Quit Session opens the separate Sessions page.');
 };
 $('projectCancelLeave').onclick=()=>{if(!projectBusy)closeProjectHub();};
@@ -3018,7 +3070,7 @@ function transportStop(){
 async function transportPlay(){
  if(running||recording||saving||recStarting)return;
  if(importing){status('Finish importing before playback starts.');return;}
- const ticket=++playGeneration;
+ const ticket=++playGeneration;playStartPending=ticket;
  $('previewAudio').pause();pauseViewer();
  const clips=arranged().filter(c=>!c.buffer.midiNotesOnly);
  try{
@@ -3044,7 +3096,9 @@ async function transportPlay(){
   status(!audible.length?'Playing silently · raise a fader or check Mute and Solo.':
    Number.isFinite(next)&&next>prior+1e-6?'Playing from the playhead · audio starts at '+clockTime(next)+'.':'Now playing');
  }catch(e){if(ticket===playGeneration)status(e.message||'Playback could not start');}
+ finally{if(playStartPending===ticket)playStartPending=null;}
 }
+function cancelPendingPlayback(){if(playStartPending===null)return false;playGeneration++;playStartPending=null;status('Playback start canceled.');return true;}
 function prewarmPlayback(){
  if(recording||recStarting||saving||micLoading||micActive()||audio?.state==='running')return;
  if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return;
@@ -3056,7 +3110,7 @@ function releaseTransportTap(event){
  const focused=document.activeElement;
  if(focused===$('play')||focused===$('stop'))focused.blur();
 }
-$('play').onclick=e=>{releaseTransportTap(e);return running||recording?transportPause():void transportPlay();};
+$('play').onclick=e=>{releaseTransportTap(e);return running||recording?transportPause():cancelPendingPlayback()||void transportPlay();};
 $('stop').onclick=e=>{releaseTransportTap(e);transportStop();};
 $('loopStartHere').onclick=()=>{setLoopBoundary('start');closeCommands();};
 $('loopEndHere').onclick=()=>{setLoopBoundary('end');closeCommands();};
@@ -3113,6 +3167,7 @@ $('bpm').onchange=()=>{
  if(changed&&editOK())pushEditHistory({tempo:tempoUndoState()});
  $('bpm').value=committedTimelineBpm=next;
  if(changed){
+  userTempoSet=true;
   // Keep beat zero unchanged when detaching a detected map for manual BPM.
   if(mapped())gridOrigin=mappedBeatAt(beatMap,beatMapZero,60/next*4/sig()[1]);
   tempoEdit++;beatMap=null;beatMapZero=0;
@@ -3140,7 +3195,7 @@ function localLearnedGrid(r){
 }
 function countCyanSwitch(r,p){
  const data=readCyanChoices(),choices=Object.fromEntries(Object.entries(data.choices??{}).slice(-99));
- if(feedbackOn&&r?.identity&&p.option!=='cursor'&&!/^(tempo|meter)-/.test(p.option))choices[r.identity]={option:p.option,bpm:p.bpm,meter:p.meter};
+ if(feedbackOn&&r?.identity&&p.option!=='cursor'&&!/^(tempo|meter|family)-/.test(p.option))choices[r.identity]={option:p.option,bpm:p.bpm,meter:p.meter};
  const total=(Number.isSafeInteger(data.total)?data.total:0)+1;
  try{localStorage.setItem(localGridChoiceKey,JSON.stringify({total,choices}));}catch{}
  return total;
@@ -3155,12 +3210,18 @@ function applyBeatResult(result){
  pendingBeat=null;
  result=recallGridCorrection(result);
  const {bpmValue,meterValue,source,name,run,meterEstimated}=result;
- // Detection is advisory. Even a confident downbeat, or a remembered
- // choice for the same audio, cannot move the active grid or its Bar 1.
+ // Only a fresh, untouched session can automatically adopt strong evidence.
+ // Existing/manual grids remain protected even if the candidate is strong.
+ const safe=canAutoLockGrid(result,{editOK:editOK(),recording,running,gridPinned,barOneEstablished,userMeterSet,userTempoSet,tempoEdit,meterEdit,originEdit});
  offerGrid(result);
- const timing=' · Active grid unchanged · Bar 1 at '+clockTime(beatAt(0),3)+(gridOffer?' · Compare Grids':'');
- beatStatus(bpmValue?name+' · '+bpmValue+' BPM'+(source==='windows'||result.shortPulse?' estimated':'')+(source==='dub-original'?' · original file':source==='dub-clip-excerpt'?' · clip excerpt':'')+' · '+(meterValue?(meterValue+(meterEstimated?' estimated':'')):'meter unclear')+(result.recalled?' · your saved start is available to review':'')+timing:name+' · tempo unclear; try a steady section of at least 6 seconds',bpmValue?'done':'unclear',run?'Analyze Again':'Analyze Beat');
- if(result.gridReason)status(result.gridReason+' · current grid kept.');
+ const selected=safe?resolveGridChoice(result,'0'):null;
+ if(selected){commitActiveGrid(selected);gridOffer.needsBarOneReview=false;$('reviewGrid').textContent='Compare Grids';}
+ const family=result.tempoFamily;
+ const familyText=family?' · Pulse options '+family.lower.bpm+' / '+family.higher.bpm+' BPM (octave unresolved)':'';
+ const timing=(selected?' · Auto grid locked':' · Active grid unchanged')+' · Bar 1 at '+clockTime(beatAt(0),3)+(gridOffer?' · Compare Grids':'');
+ beatStatus(bpmValue?name+' · '+bpmValue+' BPM'+(source==='windows'||result.shortPulse?' estimated':'')+(source==='dub-original'?' · original file':source==='dub-clip-excerpt'?' · clip excerpt':'')+' · '+(meterValue?(meterValue+(meterEstimated?' estimated':'')):'meter unclear')+(result.recalled?' · your saved start is available to review':'')+familyText+timing:name+' · tempo unclear; try a steady section of at least 6 seconds',bpmValue?'done':'unclear',run?'Analyze Again':'Analyze Beat');
+ if(selected)status('Tempo, meter and repeated bar accents verified · grid locked.');
+ else if(result.gridReason)status(result.gridReason+' · current grid kept.');
  tickMetro();draw();
 }
 function candidateClock(at,values,step,count,zero=0){
@@ -3177,7 +3238,7 @@ function makeCandidateLines(clock,endTime,startTime=0){
 function offerGrid(r){
  closeGridReview(false);gridOffer=r?.bpmValue&&Number.isFinite(r?.suggested)?r:null;
  if(gridOffer)gridOffer.needsBarOneReview=gridOffer.downbeat!==true;
- const button=$('reviewGrid');button.hidden=!gridOffer;button.textContent=gridOffer?.needsBarOneReview?'Compare Grids · Bar 1 needs a tap':'Compare Grids';renderStatus();
+ const button=$('reviewGrid');button.hidden=!gridOffer;button.textContent=gridOffer?.tempoFamily?'Compare Grids · two pulse rates':gridOffer?.needsBarOneReview?'Compare Grids · Bar 1 needs a tap':'Compare Grids';renderStatus();
 }
 function resolveGridChoice(r,option){
  if(!r||typeof option!=='string')return null;
@@ -3201,6 +3262,16 @@ function resolveGridChoice(r,option){
   const tempo=Math.round(r.bpmValue*unit/den*100)/100;
   if(tempo<30||tempo>320)return null;
   return {...base,option,meter:alternate,bpm:tempo,clock:candidateClock(base.at,base.map,step,beats,base.zero)};
+ }
+ if(option==='family-low'||option==='family-low-other'||option==='family-high'){
+  const f=r.tempoFamily?.[option==='family-high'?'higher':'lower'];
+  if(!f)return null;
+  // Audition measured section consensus, not a confirmed musical meter or Bar 1.
+  const lattice=r.tempoFamily?.lattice,chosenMeter=f.meter||(meter.endsWith('/4')?meter:'4/4'),[beats,den]=chosenMeter.split('/').map(Number);
+  const tempo=lattice?(option==='family-high'?lattice.bpm:lattice.bpm/2):f.bpm,alt=60/tempo*4/den;
+  let at=r.suggested;
+  if(lattice&&Number.isFinite(r.shift)){const reference=r.shift+lattice.phase,p=60/lattice.bpm;at=reference+Math.round((r.suggested-reference)/p)*p;if(option==='family-low-other')at+=p;}
+  return {option,at,map:null,zero:0,meter:chosenMeter,bpm:tempo,family:true,measuredSubdivision:!!lattice,clock:candidateClock(at,null,alt,beats)};
  }
  if(option==='tempo-half'||option==='tempo-double'){
   const base=resolveGridChoice(r,'0'),tempo=r.bpmValue*(option==='tempo-half'?.5:2);
@@ -3237,7 +3308,7 @@ function selectGridPreview(){
   gridPreview={...p,option:'cursor',at,map,clock:candidateClock(at,map,step,count,p.zero)};
  }
  $('gridBarOne').value=String(Math.round(gridPreview.at*1000)/1000);
- $('gridHint').textContent='Cyan: '+gridPreview.bpm+' BPM · '+gridPreview.meter+' · Bar 1 '+signedGridTime(gridPreview.at)+' · turn on the metronome to audition. The active grid stays in place until you switch.';
+ $('gridHint').textContent='Cyan: '+gridPreview.bpm+' BPM · '+gridPreview.meter+(gridPreview.family?(gridPreview.measuredSubdivision?' (subdivision phase measured; meter and Bar 1 provisional) · Reference ':' (pulse option; phase, meter and Bar 1 provisional) · Reference '):' · Bar 1 ')+signedGridTime(gridPreview.at)+' · turn on the metronome to audition. The active grid stays in place until you switch.';
  metronome.clear();tickMetro();draw();
 }
 function closeGridReview(refresh=true){
@@ -3250,6 +3321,7 @@ $('reviewGrid').onclick=()=>{
  const bars=Number((gridOffer.meterValue||$('meter').value).split('/')[0])||4;
  const items=[[0,gridOffer.suggestionMeasured?'Dub candidate':'Clip start (not detected)'],[.5,'Other half-beat (cyan)'],[-2,'Bar 1 two beats earlier'],[-1,'Bar 1 one beat earlier'],[1,'Bar 1 one beat later'],[2,'Bar 1 two beats later'],[-bars,'Bar 1 one bar earlier'],[bars,'Bar 1 one bar later']];
  if(gridOffer.fullMap?.length>=2)items.push(['cursor','Nearest beat to edit cursor']);
+ if(gridOffer.tempoFamily){for(const [option,key] of [['family-low','lower'],['family-high','higher']]){const f=gridOffer.tempoFamily[key];items.push([option,f.bpm+' BPM · '+f.sections+' sections'+(f.meter?' · '+f.meter+' suggested':' · meter unclear')]);}if(gridOffer.tempoFamily.lattice)items.push(['family-low-other','Lower pulse · alternate phase']);}
  for(const [option,label] of [['tempo-half','Half tempo'],['tempo-double','Double tempo']]){const p=resolveGridChoice(gridOffer,option);if(p)items.push([option,label+' · '+p.bpm+' BPM']);}
  if(gridOffer.recalled)items[0][1]='Your saved start';
  else if(gridOffer.compareBeatIndex!=null)items[0][1]='First detected beat (bar 1 unconfirmed)';
@@ -3290,7 +3362,7 @@ function originalForDub(c){
  return new File([pcm16(Array.from({length:k},(_,i)=>b.getChannelData(i).subarray(start,start+n)),b.sampleRate)],base+' — '+(n<available||c.original?'analysis excerpt':'analysis clip')+'.wav',{type:'audio/wav'});
 }
 let dubTimer;
-function dubWorker(){return analysisWorker??=new Worker('./dub-exact-worker.js?v=62',{type:'module'});}
+function dubWorker(){return analysisWorker??=new Worker('./dub-exact-worker.js?v=64',{type:'module'});}
 function warmDub(){
  if(analysisWorker||beatBusy)return;
  try{
@@ -3342,9 +3414,10 @@ async function beatCheck(c,manual=false,instrumentalInput=null){
    const observed=grid?.firstObservedBeatIndex,firstObservedAt=fullMap?.[observed];
    const compareBeatIndex=!grid?.downbeat&&!grid?.uncertain&&Number.isInteger(observed)&&Number.isFinite(firstObservedAt)&&current&&firstObservedAt>=current.at-.001&&firstObservedAt<current.at+clipTime(current)?observed:null;
    if(meterValue&&/^[2-9]\/([248]|16)$/.test(meterValue)&&!Array.from($('meter').options).some(o=>o.value===meterValue)){const option=E('option');option.value=meterValue;option.textContent=meterValue;$('meter').append(option);}
-   $('analysis').title=[file.name,file.size+' bytes',(original?'Original file':excerpt?'Clip excerpt':'Recorded take'),r?.tempo_model||'Dub',r?.bpm==null?'Raw BPM unclear':'Raw BPM '+r.bpm,Number.isFinite(r?.gridAnalysisSeconds)?'Grid scanned '+clockTime(r.gridAnalysisSeconds):null,r?.modelCoverage?'Tempo/meter windows '+r.modelCoverage.read+'/'+r.modelCoverage.windows:null].filter(Boolean).join(' · ');
+   $('analysis').title=[file.name,file.size+' bytes',(original?'Original file':excerpt?'Clip excerpt':'Recorded take'),r?.tempo_model||'Dub',r?.bpm==null?'Raw BPM unclear':'Raw BPM '+(r.rawBpm??r.bpm)+(r.compoundPulse?' dotted-quarter pulse':''),Number.isFinite(r?.gridAnalysisSeconds)?'Grid scanned '+clockTime(r.gridAnalysisSeconds):null,r?.modelCoverage?'Tempo/meter windows '+r.modelCoverage.read+'/'+r.modelCoverage.windows:null].filter(Boolean).join(' · ');
    lastDub={bpm:bpmValue,meter:meterValue,model:r?.tempo_model||'dub-original',feedbackId:Math.random().toString(36).slice(2)};
-   beatBusy=false;setTimeout(nextCopy,0);const found={instrumentalAuto:!!instrumentalInput,shortPulse:r?.shortPulse===true,compareBeatIndex,identity,feedbackFile:original?file:null,shift,bpmValue,meterValue,origin,bpmWas,meterWas,originWas,map,fullMap,barBeatIndex,gridReason:grid?.uncertain?grid.reason:partial?'Only part of this clip was analyzed':null,name:original?file.name:name,run,suggested:suggested??current?.at??c.at,suggestionMeasured:suggested!==null,clockFit:grid?.clockFit??null,downbeat:!!grid?.downbeat,source:c.generatedAnalysisFile?'dub-all-trackouts':original?'dub-original':excerpt?'dub-clip-excerpt':'dub-recorded-take',meterEstimated:r?.experimental_preview?.confidence==='estimated'};
+   beatBusy=false;setTimeout(nextCopy,0);const found={instrumentalAuto:!!instrumentalInput,shortPulse:r?.shortPulse===true,compareBeatIndex,identity,feedbackFile:original?file:null,shift,bpmValue,meterValue,origin,bpmWas,meterWas,originWas,map,fullMap,barBeatIndex,gridReason:grid?.uncertain?grid.reason:partial?'Only part of this clip was analyzed':null,name:original?file.name:name,run,suggested:suggested??current?.at??c.at,suggestionMeasured:suggested!==null,clockFit:grid?.clockFit??null,downbeat:!!grid?.downbeat,source:c.generatedAnalysisFile?'dub-all-trackouts':original?'dub-original':excerpt?'dub-clip-excerpt':'dub-recorded-take',meterEstimated:r?.experimental_preview?.confidence==='estimated',meterConfidence:r?.experimental_preview?.confidence??null,meterCorroborated:Number.isInteger(r?.beats_per_bar)&&meterValue===r.beats_per_bar+'/4',gridLock:grid?.lock??null,modelCoverage:r?.modelCoverage??null,tempoFamily:r?.tempoFamily??null,
+    completeSource:compatible&&!partial&&sourceTime(current)<=.001&&Math.abs(clipTime(current)-current.buffer.duration)<.03};
    if(recording){pendingBeat=found;beatStatus(bpmValue?name+' · '+bpmValue+' BPM · ready to review after recording':name+' · tempo unclear','done','Analyze Again');buttons();}
    else applyBeatResult(found);
   };
@@ -4061,7 +4134,7 @@ function paintConsolePatch(){
    }
    jack.classList.toggle('desk-send-target',consolePatchIndex!==null&&t.kind==='aux'&&canRouteAuxSend(consolePatchSource,t,strips));
    const source=consolePatchSource;
-   jack.classList.toggle('desk-output-target',consolePatchIndex===null&&!!source&&(t.id==='main'||t.kind==='bus'||t.kind==='track'&&canRouteTrackOutput(source.id,t.id,strips)));
+   jack.classList.toggle('desk-output-target',consolePatchIndex===null&&!!source&&(t.id==='main'||t.kind==='bus'||(t.kind==='track'||t.kind==='aux')&&canRouteTrackOutput(source.id,t.id,strips)));
   }
   for(const [i,{sendJack}] of sendButtons.entries())sendJack.setAttribute('aria-pressed',String(consolePatchSource===t&&consolePatchIndex===i));
   if(!patch)continue;
@@ -4073,7 +4146,7 @@ function paintConsolePatch(){
 const outputChannelName=channel=>channel.id==='main'&&channel.name==='Main Master'?'Master':channel.name;
 function trackOutputChoices(t){
  const strips=routingData();
- return [['main',outputChannelName(mainStrip)],...buses.map(b=>[String(b.id),b.name]),...tracks.filter(d=>canRouteTrackOutput(t.id,d.id,strips)).map(d=>[String(d.id),d.name]),['none','No Output']];
+ return [['main',outputChannelName(mainStrip)],...buses.map(b=>[String(b.id),b.name]),...[...tracks,...auxes].filter(d=>canRouteTrackOutput(t.id,d.id,strips)).map(d=>[String(d.id),d.name]),['none','No Output']];
 }
 function deskRouteValue(source,index){
  return index===null?(source.output||'main'):(source.sends[index]?.target||'');
@@ -4103,8 +4176,8 @@ function patchConsoleOutput(t,dest){
  if(!editOK()||!t||!routingData().includes(t)||!['track','aux'].includes(t.kind))return false;
  const target=routingData().find(c=>String(c.id)===String(dest));if(!target)return false;
  dest=target.id;
- if(target.kind==='aux'){status('Use a Send jack to patch into an Aux Return.');return false;}
- if(target.kind==='track'){if(!canRouteTrackOutput(t.id,dest,routingData())){showPatchFeedback(dest);return false;}}
+ if(target.kind==='aux'&&t.sends.some(s=>s.target===dest)){status('Turn off the send to '+target.name+' before routing the output there.');return false;}
+ if(target.kind==='track'||target.kind==='aux'){if(!canRouteTrackOutput(t.id,dest,routingData())){showPatchFeedback(dest);return false;}}
  else if(dest!=='main'&&target.kind!=='bus')return false;
  rememberDeskRoute(t,null,dest);clearDeskPatchGesture();syncRouting();draw();scheduleLocalRecovery();
  status(t.name+' OUT → '+outputChannelName(target));return true;
@@ -4126,6 +4199,7 @@ function patchArmedConsoleInput(t,dest,index=consolePatchIndex){
  const aux=auxes.find(a=>String(a.id)===String(dest)),slot=t?.sends[index];
  if(!slot||!routingData().includes(t)||!['track','aux'].includes(t.kind)||!editOK())return false;
  if(!aux){status('Drop a send on an Aux Return input.');return false;}
+ if(t.output===aux.id){status(t.name+' already outputs to '+aux.name+'.');return false;}
  if(!canRouteAuxSend(t.id,aux.id,routingData())){showPatchFeedback(aux.id);return false;}
  rememberDeskRoute(t,index,aux.id);selectedDeskSend.set(t.id,index);clearDeskPatchGesture();
  syncRouting();draw();scheduleLocalRecovery();status(t.name+' Send '+String.fromCharCode(65+index)+' → '+aux.name);return true;
@@ -4143,6 +4217,54 @@ function locateConsoleDrop(x,y,pointerType){
   if(d<distance){distance=d;target=jack.dataset.consoleInput;}
  }
  return target;
+}
+const deskSendDropBindings=new WeakMap();
+function deskSendDropTarget(node){return deskSendDropBindings.get(node?.closest('[data-console-send-drop]'));}
+function copyDeskSend(from,fi,to,ti){
+ const source=from?.sends[fi],dest=to?.sends[ti],strips=routingData();
+ if(!editOK()||!source?.target||!dest||!strips.includes(from)||!strips.includes(to)||from===to&&fi===ti)return false;
+ if(dest.target){status('Choose an empty send slot.');return false;}
+ if(!canRouteAuxSend(to.id,source.target,strips)){status('That send would cause feedback.');return false;}
+ pushEditHistory({sendCopy:{id:to.id,i:ti,state:{...dest}}});Object.assign(dest,source);
+ selectedDeskSend.set(to.id,ti);syncRouting();draw();scheduleLocalRecovery();
+ if($('mixerDialog').open)renderMixer();
+ status('Copied '+from.name+' Send '+String.fromCharCode(65+fi)+' to '+to.name+' Send '+String.fromCharCode(65+ti));return true;
+}
+function wireDeskSendCopy(handle,t,index){
+ let d=null,skipClick=false;
+ handle.addEventListener('pointerdown',e=>{
+  skipClick=false;
+  if(e.button!==0||!e.isPrimary||!e.shiftKey||!t.sends[index]?.target||!editOK())return;
+  e.preventDefault();e.stopImmediatePropagation();
+  d={id:e.pointerId,x:e.clientX,y:e.clientY,badge:null,target:null};
+  handle.setPointerCapture(e.pointerId);
+ },true);
+ handle.addEventListener('pointermove',e=>{
+  if(d?.id!==e.pointerId)return;
+  e.stopImmediatePropagation();
+  if(!d.badge){
+   if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<5)return;
+   d.badge=E('span','insert-drag-preview');d.badge.textContent='Copy Send '+String.fromCharCode(65+index);
+   d.badge.setAttribute('aria-hidden','true');document.body.append(d.badge);
+  }
+  d.badge.style.transform='translate3d('+limit(e.clientX+14,4,Math.max(4,innerWidth-174))+'px,'+limit(e.clientY-28,4,Math.max(4,innerHeight-31))+'px,0)';
+  const hit=deskSendDropTarget(document.elementFromPoint(e.clientX,e.clientY));
+  const target=hit&&!hit.track.sends[hit.index].target&&canRouteAuxSend(hit.track.id,t.sends[index].target,routingData())?hit.row:null;
+  if(d.target!==target){d.target?.classList.remove('insert-drop-target');target?.classList.add('insert-drop-target');d.target=target;}
+ },true);
+ const end=(e,commit)=>{
+  if(d?.id!==e.pointerId)return;
+  e.stopImmediatePropagation();
+  const {badge,target}=d;d=null;badge?.remove();target?.classList.remove('insert-drop-target');
+  if(!badge)return;
+  skipClick=true;
+  const hit=commit&&deskSendDropTarget(document.elementFromPoint(e.clientX,e.clientY));
+  if(hit)copyDeskSend(t,index,hit.track,hit.index);
+ };
+ handle.addEventListener('pointerup',e=>end(e,true),true);
+ handle.addEventListener('pointercancel',e=>end(e,false),true);
+ handle.addEventListener('lostpointercapture',e=>end(e,false),true);
+ handle.addEventListener('click',e=>{if(skipClick&&e.detail){e.preventDefault();e.stopImmediatePropagation();skipClick=false;}},true);
 }
 function wireConsolePatch(plug,t,index=null){
  let held=null,swallow=false;
@@ -4229,7 +4351,7 @@ function deskCableCanMove(connection,target,strips=routingData()){
  const {source,index}=connection;
  if(!strips.includes(source)||!strips.includes(target))return false;
  if(index!==null)return target.kind==='aux'&&canRouteAuxSend(source.id,target.id,strips);
- return target.id==='main'||target.kind==='bus'||target.kind==='track'&&canRouteTrackOutput(source.id,target.id,strips);
+ return target.id==='main'||target.kind==='bus'||(target.kind==='track'||target.kind==='aux')&&canRouteTrackOutput(source.id,target.id,strips);
 }
 function repatchDeskEnd(connection,destination,target){
  const current=deskInputConnections(destination).some(c=>c.source===connection.source&&c.index===connection.index);
@@ -4463,7 +4585,9 @@ function renderMixerConsole(){
     };
     const row=E('div','desk-send-row');
     const sendJack=control('',t.name+' patch Send '+String.fromCharCode(65+i));
-    sendJack.type='button';sendJack.className='desk-send-jack';sendJack.title='Drag to an Aux Return input';sendJack.dataset.sendJack=String(i);
+    sendJack.type='button';sendJack.className='desk-send-jack';sendJack.title='Drag to an Aux Return input · Shift-drag to copy to an empty send slot';sendJack.dataset.sendJack=String(i);
+    row.dataset.consoleSendDrop='';deskSendDropBindings.set(row,{track:t,index:i,row});
+    for(const handle of [letter,trigger,sendJack])wireDeskSendCopy(handle,t,i);
     wireConsolePatch(sendJack,t,i);row.append(sendControl,sendJack);sendRack.append(row);return {slot,sendJack,row,letter,trigger};
    }):[];
    const flip=sendButtons.length?control('Flip','Flip '+t.name+' fader between channel and selected send',()=>{
@@ -4489,8 +4613,10 @@ function renderMixerConsole(){
    };
    const nudgeChannelLevel=(delta,reset=false)=>{
     if(!editOK())return;
-    const before=readChannelLevel(),next=reset?0:limit(Math.round((before+delta)*10)/10,-60,channelMax);
-    if(next!==before)applyMixerGesture(t,isTrack?'gain':'level',()=>writeChannelLevel(next));
+    const flipped=deskHasFlip(t),before=flipped?deskSendSelected(t).db:readChannelLevel();
+    const next=reset?(flipped?-18:0):limit(Math.round((before+delta)*10)/10,-60,flipped?0:channelMax);
+    if(next!==before)applyMixerGesture(t,flipped?selectedDeskSend.get(t.id):isTrack?'gain':'level',()=>flipped?writeDeskSendLevel(t,next):writeChannelLevel(next));
+    if(flipped)refreshChannelFaders(t.id);
    };
    const outputSelect=(isTrack||t.kind==='aux')?selectField('Output',t.output,trackOutputChoices(t),(v,select)=>{
     if(!setTrackOutput(t,v))select.value=String(t.output||'main');
@@ -4513,7 +4639,7 @@ function renderMixerConsole(){
    }
    if(isMaster||t.kind==='bus'||t.kind==='aux'||isTrack){
     jack=control('','Patch into '+t.name,()=>patchArmedConsoleInput(consolePatchSource,t.id));
-    jack.dataset.consoleInput=t.id;wireDeskInputUnplug(jack,t);patchBay.append(jackWrap(jack,isMaster?'MASTER IN':t.kind==='aux'?'SEND IN':t.kind==='bus'?'BUS IN':'IN','in'));
+    jack.dataset.consoleInput=t.id;wireDeskInputUnplug(jack,t);patchBay.append(jackWrap(jack,isMaster?'MASTER IN':t.kind==='aux'?'AUX IN':t.kind==='bus'?'BUS IN':'IN','in'));
    }
    hardware.append(insLabel,inserts);
    const deck=E('div','console-deck'),db=trackDisplay(t,true,true),largeLabel=E('span','desk-large-fader-label');
@@ -4788,12 +4914,12 @@ function paintStripReorder(d){
 function wireStripReorder(handle,cell,track,from){
  if(!handle)return;
  handle.classList.add('strip-reorder-handle');
- handle.title='Drag to reorder this plug-in';
+ handle.title='Drag to reorder this plug-in · Shift-drag to copy to an empty insert';
  handle.addEventListener('dragstart',e=>e.preventDefault());
  handle.addEventListener('pointerdown',e=>{
   if(e.button!==0||!e.isPrimary||e.target.closest('button,input,select,a,[role=slider]')||!editOK())return;
   e.preventDefault();clearStripReorder();
-  stripReorder={id:e.pointerId,track,from,cell,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,frame:0,target:null,preview:null};
+  stripReorder={id:e.pointerId,track,from,copy:e.shiftKey,cell,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,frame:0,target:null,preview:null};
   handle.setPointerCapture(e.pointerId);
  });
  handle.addEventListener('pointermove',e=>{
@@ -4812,7 +4938,7 @@ function wireStripReorder(handle,cell,track,from){
   const d=stripReorder;if(d?.cell!==cell||d.id!==e.pointerId)return;
   const to=drop&&d.preview?stripReorderTarget(e.clientX,e.clientY):null;
   clearStripReorder();
-  if(to)reorderStripInsert(track,from,+to.dataset.fitInsert);
+  if(to){const i=+to.dataset.fitInsert;if(d.copy||e.shiftKey)insertTransfer(track,from,track,i,true);else reorderStripInsert(track,from,i);}
  };
  handle.addEventListener('pointerup',e=>end(e,true));
  handle.addEventListener('pointercancel',e=>end(e,false));
@@ -4972,7 +5098,7 @@ viewerView.onchange=()=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=shared-view-backdrop1-wire-labels1-topline1-clearticks1-gridfit1-heatkey1-palettefloor1-flatanchor1-visiblefloor1-rampbase1-flooralpha1-cyan-toolbar1-scope-palette1-hd-3d-tap1-camera-pivot1-measured-wire-links1-keith-qa1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec30-batch1528-r2-listen-pearl1-meters1-same-blue1-all-plot1-hd-exact-legend1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -5003,17 +5129,49 @@ viewerColor.onchange=()=>{
  viewerApi()?.setColor(viewerSpectrumSelection);
 };
 
+// Private rendered-mix cache keyed by actual clips, routing and controls.
+// Never pre-render while recording; coalesce requests without uploading PCM.
+const viewerBufferIds=new WeakMap();let viewerBufferSeq=0,viewerMixCache=null,viewerMixRender=null,viewerMixRevision=0;
+function viewerMixKey(strips){
+ return JSON.stringify(strips,(key,value)=>{
+  if(value instanceof AudioBuffer){if(!viewerBufferIds.has(value))viewerBufferIds.set(value,++viewerBufferSeq);return {bufferId:viewerBufferIds.get(value)};}
+  return key==='meter'||key==='selected'?undefined:value;
+ });
+}
+function viewerReadyRevision(){
+ if(!viewerMixCache)return null;
+ const rate=sessionRenderRate(),key=rate+'|'+viewerMixKey(audioRenderRouting());
+ return viewerMixCache.key===key?viewerMixCache.revision:null;
+}
+async function viewerSeekPCM(target){
+ if(recording||recStarting||saving||sweepVoice)return null;
+ const strips=audioRenderRouting(),rate=sessionRenderRate(),key=rate+'|'+viewerMixKey(strips);
+ if(!viewerMixCache||viewerMixCache.key!==key){
+  if(viewerMixRender&&viewerMixRender.key!==key)return null;
+  if(!viewerMixRender){
+   const snapshot=previewMixWindow(strips,0,Infinity,Infinity),render={key,promise:renderSessionMix(snapshot,rate)};
+   viewerMixRender=render;
+   render.promise.then(mix=>{if(viewerMixRender===render)viewerMixCache={key,mix,revision:++viewerMixRevision};},()=>{}).finally(()=>{if(viewerMixRender===render)viewerMixRender=null;});
+  }
+  try{await viewerMixRender.promise;}catch{return null;}
+ }
+ if(!viewerMixCache||viewerMixCache.key!==key||key!==rate+'|'+viewerMixKey(audioRenderRouting()))return null;
+ const mix=viewerMixCache.mix,base=Math.max(0,Math.floor((target-6-.8)*rate)),end=Math.min(mix.length,Math.ceil(target*rate)+1);
+ if(end<=base)return null;
+ return {rate,base,revision:viewerMixCache.revision,channels:Array.from({length:mix.numberOfChannels},(_,i)=>mix.getChannelData(i).slice(base,end))};
+}
 function viewerApi(){try{return viewerFrame.contentWindow?.dubMixViewer;}catch{return null;}}
 function linkDubViewer(){
  if(viewerDock.hidden||viewerFrame.hidden||viewerSwitchPending||dockLocalView(viewMode)||!audio||!master||!viewerApi())return;
  if(!viewerLinked){
-  viewerApi().attach({tap:master,clock:()=>{
+  viewerApi().attach({tap:master,preview:viewerSeekPCM,clock:()=>{
    const sweepOnly=sweepVoice&&!running;
-   return {seconds:sweepOnly?Math.max(0,audio.currentTime-sweepVoice.startedAt):(arrowScrub?.viewer?arrowScrub.position:undefined)??audiblePosition(),duration:sessionTail(),running:!!(running||sweepVoice)&&audio.state==='running',epoch:sweepOnly?viewerEpoch+':sweep':viewerEpoch};
+   return {seconds:sweepOnly?Math.max(0,audio.currentTime-sweepVoice.startedAt):(arrowScrub?.viewer?arrowScrub.position:undefined)??audiblePosition(),duration:sessionTail(),scrubbing:!!(arrowScrub?.viewer&&arrowScrub.position!==undefined),running:!!(running||sweepVoice)&&audio.state==='running',epoch:sweepOnly?viewerEpoch+':sweep':viewerEpoch};
   }});viewerLinked=true;
  }
  const key=[viewerEpoch,running,!!sweepVoice,sessionTail(),audio.state,running?0:position()].join("|");
  if(key!==viewerSyncKey){viewerSyncKey=key;viewerApi().sync();}
+ if(arrowScrub?.viewer&&arrowScrub.position!==undefined)viewerApi().scrubAt?.(arrowScrub.position,arrowScrub.previewRevision);
 }
 function pauseViewer(){} // a passive visualizer, never an independent transport
 function hideViewer(){
@@ -5304,7 +5462,10 @@ function verticalFader(track,max,read,update,hardMute=false,reset=()=>0,precisio
   popupCap.style.top='0px';popupCap.style.willChange='transform';
   if(!p.console){cap.style.top='0px';cap.style.willChange='transform';}
   paintFinePosition(p,p.anchor);
-  lastTap=null;paint();
+  lastTap=null;
+  // Playback already has a visual frame scheduled. Do not synchronously
+  // sample every Console meter inside the fader's pointer-down handler.
+  if(!p.console||!running)paint();else wakeSessionClock();
  }
  function followPrecisionTouch(p,y,native=false){
   if(!p||!p.precision||!Number.isFinite(y))return;
@@ -5589,7 +5750,7 @@ async function importFiles(list,targetId,dropAt=null){
     if(midi){
      if(f.size>2*1024*1024)throw Error('MIDI files must be 2 MB or smaller');
      notes=readMidi(await f.arrayBuffer());
-     const rate=24000;
+     const rate=midiRenderRate(notes);
      try {
       assertImportBudget(Math.ceil((notes.duration+.015)*rate)*8,retainedImportBytes());
       buffer=await prepareMidiInstrument(notes,target?midiInstrument(target.midiInstrument):'piano',rate);
@@ -6068,9 +6229,12 @@ function finishMidiCapture(){
   if(!take.notes.length||!tracks.includes(take.track))continue;
   const events=take.notes.sort((a,b)=>a.start-b.start),duration=events.reduce((m,n)=>Math.max(m,n.end),0);
   const midi={format:0,ppq:960,tracks:1,tempos:[{tick:0,us:Math.round(60000000/bpm())}],events,duration};
-  take.track.clips.push({at:capture.at,buffer:midiNotesBuffer(midi),midi,name:'MIDI take'});
+  take.track.clips.push({at:capture.at,buffer:midiNotesBuffer(midi,midiRenderRate(midi)),midi,name:'MIDI take'});
+  // Preserve the captured note data immediately, even if synthesis cannot finish.
+  // Run after Stop completes so the resulting PCM cannot restart the transport.
+  queueMicrotask(()=>{if(tracks.includes(take.track))void setMidiVoice(take.track,take.track.midiInstrument,{renderTake:true});});
  }
- scheduleLocalRecovery();draw();
+ scheduleLocalRecovery(0);draw();
 }
 function pressTrackArm(t,keyboard=false){
  if(t.format==='midi'){void armMidi(t);return;}
@@ -6587,7 +6751,7 @@ function addAuxReturn(name){
 }
 function auxRemovalReason(d){
  if(d.kind!=='aux'||!auxes.includes(d))return 'Aux return is unavailable.';
- if(tracks.some(t=>t.sends.some(s=>s.target===d.id)))return 'Set its sends to Off before removing this aux.';
+ if(routingData().some(t=>t.output===d.id||t.sends?.some(s=>s.target===d.id)))return 'Disconnect its input routes before removing this aux.';
  if(d.fx.some(f=>f.type))return 'Remove its inserts before removing this aux.';
  return '';
 }
@@ -6771,7 +6935,7 @@ function eqComparisonSource(track,other,owner){
  };
 }
 const compareProEQ={holdBand:holdProEQBand,tracks:()=>tracks,connect:eqComparisonSource,edit(track){const slot=track.fx.findIndex(f=>f.type==='peq');if(slot>=0)openPluginWindow(track,slot);}};
-const pendingRackParams=new Map();let pendingRackStructure=false,fxOverviewTimer=0;
+const pendingRackParams=new Map();let pendingRackStructure=false;
 function syncRackRouting(channel,slot){
  if(channel&&Number.isInteger(slot))pendingRackParams.set(channel.id+':'+slot,{channel,slot});
  else pendingRackStructure=true;
@@ -6782,7 +6946,9 @@ function syncRackRouting(channel,slot){
   const full=pendingRackStructure;pendingRackStructure=false;
   if(full||router&&changes.some(({channel,slot})=>!router.setInsertParams(channel,slot)))syncRouting();
   else{
-   followMixerAlignment();clearTimeout(fxOverviewTimer);fxOverviewTimer=setTimeout(queueMasterOverview,160);
+   // This overview contains pre-insert PCM and routing gains only.
+   // An insert-knob edit cannot invalidate its image.
+   followMixerAlignment();
    scheduleLocalRecovery();
   }
  });
@@ -7172,8 +7338,12 @@ function fxFields(f,write){const def=INSERTS[f.type];if(!def)return[];
  if(!def.params)return[valueField(def.param,f.value,def.min,def.max,def.step,def.unit,v=>{f.value=v;refreshPremiumFx(f);write()})];
  Object.assign(f.params??={},fxParams(f.type,f));
  return def.params.map(q=>valueField(q.param,f.params[q.key],q.min,q.max,q.step,q.unit,v=>{f.params[q.key]=v;if(f.type==='dubpitch'&&['root','scale','noteMask'].includes(q.key))f.followSongKey=false;f.value=f.params[def.params[0].key];refreshPremiumFx(f);write()}));}
-function initFx(f,type,edition){delete f.unavailable;delete f.edition;delete f.followSongKey;f.type=type;if(edition==='pro')f.edition='pro';f.on=true;
+function initFx(f,type,edition,kind){delete f.unavailable;delete f.edition;delete f.followSongKey;f.type=type;if(edition==='pro')f.edition='pro';f.on=true;
  const def=INSERTS[type],defaults=factoryFxParams(type,edition);
+ // A new return effect should be heard immediately without duplicating dry.
+ // Track inserts and the explicit Reset action retain their neutral defaults.
+ if(kind==='aux'&&type==='reverb')defaults.mix=100;
+ if(kind==='aux'&&type==='dubdelay')Object.assign(defaults,{dryLevel:0,wetLevel:100});
  f.params=def?.params?defaults:undefined;
  f.value=def?.params?defaults[def.params[0].key]:defaults.value??0;
  if(type==='dubpitch'){f.followSongKey=true;applySongKeyToInsert(f);}
@@ -7191,7 +7361,7 @@ async function applyFlyout(type,action,edition){
   try{await prepareStockDynamics(audio,[{fx:[{on:true,type:requested}]}]);}catch(error){status(error.message);return;}
   if(fly!==pending)return;
  }
- if(!editInsert(track,i,slot=>{if(action==='bypass')slot.on=!slot.on;else initFx(slot,type,edition);}))return;
+ if(!editInsert(track,i,slot=>{if(action==='bypass')slot.on=!slot.on;else initFx(slot,type,edition,track.kind);}))return;
  const inViewer=!!anchor.closest('#dubChannelStrip');
  closeInsertMenu(false);syncRouting();draw();if(inMixer)renderMixer();
  if(inViewer){
@@ -7369,7 +7539,7 @@ function showSlot(t,key,i){
  $('slotTitle').textContent=t.name+' · '+(key==='insert'?'Insert ':'Send ')+(i+1);
  const update=()=>{syncRouting();draw();if(key==='send')scheduleLocalRecovery();showSlot(t,key,i)};
  if(key==='insert'){
-  const f=t.fx[i];box.append(selectField('Effect',f.type,[['','Empty'],...Object.entries(INSERTS).filter(([k])=>!['comp','delay','nodeEq'].includes(k)||f.type===k).map(([k,v])=>[k,k==='peq'?proPickerItems.get(k)[1]:v.title])],v=>{if(editInsert(t,i,slot=>initFx(slot,v,v==='peq'?'pro':undefined)))update()}));
+  const f=t.fx[i];box.append(selectField('Effect',f.type,[['','Empty'],...Object.entries(INSERTS).filter(([k])=>!['comp','delay','nodeEq'].includes(k)||f.type===k).map(([k,v])=>[k,k==='peq'?proPickerItems.get(k)[1]:v.title])],v=>{if(editInsert(t,i,slot=>initFx(slot,v,v==='peq'?'pro':undefined,t.kind)))update()}));
   const def=INSERTS[f.type];if(def){box.append(...fxFields(f,syncRouting));
   const b=control(f.on?'Bypass':'Enable','Toggle insert bypass',()=>{if(editInsert(t,i,slot=>{slot.on=!slot.on;}))update()});b.setAttribute('aria-pressed',!f.on);box.append(b)}
  }else{
@@ -7813,7 +7983,7 @@ function tapDubBeat(e){
  const ms=e?panEventTime(e):performance.now(),playing=running&&audio?.state==='running',clock=playing?origin:null;
  const last=beatTaps.at(-1);
  if(last&&(ms-last.ms>2600||clock!==beatTapClock||beatTapUnit!==sig()[1])){beatTaps=[];beatTapClock=null;}
- if(beatTaps.length&&ms-beatTaps.at(-1).ms<100)return;
+ if(beatTaps.length&&ms-beatTaps.at(-1).ms<MIN_TAP_INTERVAL_MS)return;
  beatTapClock=clock;beatTapUnit=sig()[1];
  beatTaps.push({ms,at:playing?audiblePosition(ms):null,downbeat:!!e?.shiftKey});if(beatTaps.length>48)beatTaps.shift();
  $('beatTapPad').classList.add('tapped');clearTimeout(beatTapFlash);
@@ -7843,7 +8013,7 @@ function applyBeatTap(align){
   const clips=source.map(c=>({buffer:c.buffer,at:c.at,from:sourceTime(c),length:clipTime(c)}));
   // A user-pinned bar origin is stronger evidence than musical accent
   // heuristics. An explicit Shift-tap can intentionally choose a new phase.
-  const correction=fitTapAudioPhase(clips,r.beats.phase,step);
+  const correction=fitTapAudioPhase(clips,r.beats.phase,step,beatTaps.map(t=>t.at));
   const phase=r.beats.phase+(correction??0);
   const audioAccentAt=markedAt===null&&!marks.length&&!gridPinned?tapEvidence(clips,phase,step,group):null;
   barEvidence=markedAt!==null?'marked downbeat':audioAccentAt!==null?'repeated accent (inferred)':gridPinned?'pinned bar phase retained':'bar accent unconfirmed';
@@ -7852,7 +8022,7 @@ function applyBeatTap(align){
  }else{
   gridOrigin=oldOrigin;if(gridPinned)gridPinAt=gridOrigin;
  }
- beatMap=null;beatMapZero=0;gridPreview=null;tempoEdit++;$('bpm').value=String(newBpm);committedTimelineBpm=bpm();
+ beatMap=null;beatMapZero=0;gridPreview=null;userTempoSet=true;tempoEdit++;$('bpm').value=String(newBpm);committedTimelineBpm=bpm();
  if(metroPractice!==null&&audio)metroPractice=audio.currentTime+.022;
  metronome.clear();tickMetro();restoreTempoAnchor(anchor);renderBeatTap();
  status((align?'Grid aligned from your taps · '+barEvidence:'Tapped tempo applied')+' · '+newBpm.toFixed(2)+' BPM · meter unchanged');
@@ -8174,7 +8344,7 @@ function handleTransportKeys(e){
  if(enter)transportStop();
  else if(running||recording)transportPause();
  else if(!running&&importing){playAfterImport=!playAfterImport;if(playAfterImport)prewarmPlayback();status(playAfterImport?'Play queued for when import finishes.':'Queued playback canceled.');}
- else if(!running){if(target?.id==='import')importTransportFocus();void transportPlay();}
+ else if(!running&&!cancelPendingPlayback()){if(target?.id==='import')importTransportFocus();void transportPlay();}
  return true;
 }
 const ARROW_SCRUB_HOLD=195,ARROW_SCRUB_RATE=6,ARROW_SCRUB_GRAIN=.074;
@@ -8240,7 +8410,7 @@ function startArrowScrub(e,viewer=false){
  const direction=deskArrowDirection(e.key)||deskArrowDirection(e.code);
  if(!direction||e.repeat||arrowScrub?.direction===direction)return;
  if(arrowScrub)finishArrowScrub(false);
- const hold={key:e.key,direction,viewer,timer:0,frame:0};
+ const hold={key:e.key,direction,viewer,timer:0,frame:0,previewRevision:viewer?viewerReadyRevision():null};
  arrowScrub=hold;
  hold.timer=setTimeout(()=>{
   if(arrowScrub!==hold||!editOK()||(viewer?(viewerDock.hidden||!running||dockLocalView(viewMode)):!viewerDock.hidden)){if(arrowScrub===hold)finishArrowScrub(false);return;}
@@ -8613,4 +8783,45 @@ function prepareArtistTrack(){
  artistPrearm.add(track);toggleTrackRecordArm(track);
  return track.arm?track.name:'';
 }
-void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,announce:announceRoom})).catch(()=>{});
+const roomGuideClips=new WeakSet(),roomReceivedTakeIds=new Set();
+function printRoomSelected(kind){
+ if(!editOK()||running||projectBusy||importing)throw Error('Pause the session before transferring a clip.');
+ const clips=selectedClips();
+ if(clips.length!==1)throw Error('Select one audio clip on the timeline first.');
+ const {c}=clips[0];
+ if(c.midi||c.buffer.midiNotesOnly||kind==='take'&&roomGuideClips.has(c))throw Error('Select the recorded audio, not the guide or a MIDI region.');
+ const rate=c.buffer.sampleRate,first=Math.max(0,Math.round((c.from??0)*rate));
+ const last=Math.min(c.buffer.length,first+Math.round(clipTime(c)*rate)),count=c.buffer.numberOfChannels;
+ if(![1,2].includes(count))throw Error('Room transfer accepts mono or stereo clips; no channels were discarded.');
+ if(last<=first||44+(last-first)*count*4>ROOM_MEDIA_LIMIT)throw Error('This pilot supports lossless WAV clips up to 64 MiB.');
+ const chans=Array.from({length:count},(_,i)=>c.buffer.getChannelData(i).subarray(first,last));
+ return {wav:roomFloatWav(chans,rate),at:c.at,bpm:bpm(),meter:$('meter').value,barOne:beatAt(0)};
+}
+async function acceptRoomClip(kind,meta,wav){
+ if(!editOK()||running||projectBusy||importing)throw Error('Pause the session before loading room audio.');
+ if(kind==='guide'&&arranged().length)throw Error('Open a blank session before loading the room beat; the current session was not changed.');
+ const project=currentProject,epoch=recoveryEpoch;
+ if(kind==='take'&&roomReceivedTakeIds.has(meta.id))return;
+ const name=kind==='guide'?'Shared beat':'Artist dry take';
+ const buffer=await decodeRoomWav(wav,bytes=>assertImportBudget(bytes,retainedImportBytes()));
+ if(project!==currentProject||epoch!==recoveryEpoch||!editOK()||running||projectBusy||importing||
+    kind==='guide'&&arranged().length)throw Error('Session changed during transfer. No clip was added.');
+ if(kind==='guide'&&meta.grid){
+  const {bpm:tempo,meter,barOne}=meta.grid;
+  if(Number.isFinite(tempo)&&Number.isFinite(barOne)&&[...$('meter').options].some(o=>o.value===meter)){
+   $('bpm').value=String(tempo);committedTimelineBpm=bpm();$('meter').value=meter;lastMeterUnit=sig()[1];
+   gridOrigin=barOne;gridPinned=true;gridPinAt=barOne;barOneEstablished=true;followBeat=false;userMeterSet=true;
+   beatMap=null;beatMapZero=0;
+  }
+ }
+ const c={name,buffer,at:meta.at,from:0,length:buffer.duration};
+ if(kind==='guide')roomGuideClips.add(c);
+ edit(()=>{
+  const target=kind==='guide'?instrumentalTrack()??newTrack(name,'stereo'):newTrack(name,buffer.numberOfChannels===1?'mono':'stereo');
+  target.clips.push(c);
+  if(kind==='guide')instrumentalImportUsed=true;else{roomReceivedTakeIds.add(meta.id);active=target.id;setSelection([clipId(c)]);}
+ },name+' placed on the timeline');
+ scheduleLocalRecovery(0);
+ return {current:()=>currentProject===project&&arranged().some(x=>x.buffer===buffer)};
+}
+void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,announce:announceRoom,printSelected:printRoomSelected,acceptClip:acceptRoomClip})).catch(()=>{});

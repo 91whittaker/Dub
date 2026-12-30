@@ -27,6 +27,8 @@ for(const [name,get,set] of [
  ['engine',()=>engine,f=>engine=f],['saveLocalRecovery',()=>saveLocalRecovery,f=>saveLocalRecovery=f]
 ]){const old=get();set(function(...args){if(!qaStudio.enabled)return old(...args);const before=performance.now();try{return old(...args)}finally{const v=qaStudio.stats[name]??={count:0,ms:0,max:0};const dt=performance.now()-before;v.count++;v.ms+=dt;v.max=Math.max(v.max,dt);}});}
 '''
+if os.getenv('DUB_QA_NEUTRAL_GATES')=='1':
+ inject=inject.replace("t.format='stereo';t.gain=1;","t.format='stereo';t.gain=1;initFx(t.fx[0],'gate');")
 class H(SimpleHTTPRequestHandler):
  def __init__(self,*a,**k):super().__init__(*a,directory=static,**k)
  def log_message(self,*a):pass
@@ -71,7 +73,8 @@ with sync_playwright() as p:
   q.wait_for_timeout(max(0,4000-int((time.monotonic()-t)*1000)));z=snapshot()
   samples=[v for v in z['signal'] if v[0]/z['rate']>a['clock']+.1 and v[0]/z['rate']<z['clock']-.1]
   gaps=sum((r[0]-l[0])!=128 for l,r in zip(samples,samples[1:]))
-  rec={'name':name,'clockRatio':(z['clock']-a['clock'])/(.001*(z['wall']-a['wall'])),'samples':len(samples),'zeroBlocks':sum(x[1]<.0001 for x in samples),'minRMS':min((x[1] for x in samples),default=0),'maxRMS':max((x[1] for x in samples),default=0),'gaps':gaps,'running':z['running'],'scheduled':z['scheduled'],'meters':z['meterCount'],'analyserReads':z['analyserReads']-a['analyserReads'],'stats':z['stats'],'errors':err}
+  sequenceGaps=sum((r[3]-l[3])!=1 for l,r in zip(samples,samples[1:]))
+  rec={'name':name,'clockRatio':(z['clock']-a['clock'])/(.001*(z['wall']-a['wall'])),'samples':len(samples),'zeroBlocks':sum(x[1]<.0001 for x in samples),'minRMS':min((x[1] for x in samples),default=0),'maxRMS':max((x[1] for x in samples),default=0),'timestampDiscontinuities':gaps,'missedCallbackSequence':sequenceGaps,'running':z['running'],'scheduled':z['scheduled'],'meters':z['meterCount'],'analyserReads':z['analyserReads']-a['analyserReads'],'stats':z['stats'],'errors':err}
   print(json.dumps(rec),flush=True);phases.append(rec)
  phase('timeline')
  q.locator('#dubViewBtn').click();q.locator('#dubMixerConsole').wait_for(state='visible')

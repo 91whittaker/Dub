@@ -8,3 +8,9 @@
  .muse-console #consoleBank .console-deck{grid-template-rows:3.6cqh minmax(0,1fr) clamp(6px,2.5cqh,9px)}
  #consoleBank .console-deck .desk-channel-number{font-size:clamp(6px,2.35cqh,8px)}
 }
+
+/* Keep contrasting ink on the Smoke Glass fader deck. */
+:root:not([data-finish=pearl]) #dubMixerConsole .muse-console #consoleBank .console-deck :is(.desk-channel-number,.desk-large-fader-label){
+ color:var(--engrave,#cad6e5);
+ text-shadow:0 .6px #0008;
+}

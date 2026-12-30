@@ -1,5 +1,5 @@
 import {normalize8k,predictGolden,pulseSupported} from './golden-tempo.js';
-import {validateGrouping,followOnsets,alignKnownTempo} from './dub-grid.js?v=56';
+import {validateGrouping,followOnsets,alignKnownTempo} from './dub-grid.js?v=57-silent-entrance1';
 import {kickAttacks} from './kick-phase.js?v=48';
 export const MAX_GRID_SECONDS=300;
 const STEP=.01, UNKNOWN={bpm:null,meter:null,origin:null};
@@ -146,12 +146,64 @@ export function shortBarSupport(channels,rate,grid,meter){
  return [0,group].every(i=>hits[i]>=Math.max(.0005,1.32*Math.max(...hits.slice(i+1,i+group))));
 }
 
+export function effectivelySilentIntro(channels,rate,start,period){const before=Math.max(0,Math.floor((start-.035)*rate)),after=Math.min(channels[0].length,Math.ceil((start+period*4)*rate));if(before<=0||after<=Math.floor(start*rate))return false;let prefixPeak=0,prefixPower=0,n=0,entryPeak=0,entryPower=0,m=0;for(const x of channels){for(let i=0;i<before;i++){const v=Math.abs(x[i]||0);prefixPeak=Math.max(prefixPeak,v);prefixPower+=v*v;n++;}for(let i=Math.floor(start*rate);i<after;i++){const v=Math.abs(x[i]||0);entryPeak=Math.max(entryPeak,v);entryPower+=v*v;m++;}}return entryPeak>.006&&prefixPeak<=Math.min(.001,entryPeak*.01)&&Math.sqrt(prefixPower/Math.max(1,n))<=Math.min(.00025,Math.sqrt(entryPower/Math.max(1,m))*.01);}
 export function traceGrid(channels,rate,tempo,meter,barMeter=meter){
  if(!tempo)return null;
  const {flux,accent}=onsetEnvelope(channels,rate),unit=Number(meter?.split('/')[1])||4;
- return alignKnownTempo(flux,accent,tempo*unit/4,barMeter,Math.round(rate*STEP)/rate,kickAttacks(channels,rate),true);
+ const grid=alignKnownTempo(flux,accent,tempo*unit/4,barMeter,Math.round(rate*STEP)/rate,kickAttacks(channels,rate),true,(start,period)=>effectivelySilentIntro(channels,rate,start,period));
+ if(grid?.lock?.strong){const shape=corroborateTransientShapes(channels,rate,grid,barMeter);grid.lock={...grid.lock,...shape,strong:shape.strong};}
+ return grid;
 }
 if(typeof self!=='undefined'&&typeof document==='undefined'&&self.location.pathname?.endsWith('/beat-worker.js'))self.onmessage=({data})=>{
  try{const {channels,rate,tempo,meter}=data;self.postMessage(tempo?traceGrid(channels,rate,tempo,meter):analyze(channels,rate));}
  catch{self.postMessage({error:'Analysis could not process this clip'});}
 };
+
+// Independent of attack loudness: compare normalized low / middle / high
+// spectral-band energy and attack decay shape around each fitted beat.
+// A prominent backbeat alone is not evidence of an opening downbeat.
+export function corroborateTransientShapes(channels,rate,grid,meter){
+ const group=Number(meter?.split('/')[0]),start=grid?.barBeatIndex,map=grid?.fullMap;
+ if(!grid?.lock?.strong||!map||!Number.isInteger(start)||!(group>=2))return {strong:false,reason:'No established opening accent'};
+ const rows=[],half=group*Math.min(16,Math.floor((map.length-start)/group)),pre=.025,post=.075;
+ const a=Math.exp(-2*Math.PI*150/rate),b=Math.exp(-2*Math.PI*1500/rate);
+ for(let k=start;k<start+half;k++){
+  const time=map[k],from=Math.max(0,Math.floor((time-pre)*rate)),mid=Math.floor(time*rate),to=Math.min(channels[0].length,Math.floor((time+post)*rate));
+  let low=0,midBand=0,high=0,early=0,late=0;
+  for(const data of channels){let l=0,m=0;
+   for(let i=from;i<to;i++){const x=data[i]||0;l=a*l+(1-a)*x;m=b*m+(1-b)*x;
+    if(i<mid)continue;
+    low+=l*l;midBand+=(m-l)**2;high+=(x-m)**2;
+    if(i-mid<rate*.025)early+=x*x;else late+=x*x;
+   }
+  }
+  const total=low+midBand+high;
+  rows.push(total>1e-7?[low/total,midBand/total,high/total,early/Math.max(1e-8,early+late)]:null);
+ }
+ const bars=[];
+ for(let i=0;i+group<=rows.length;i+=group){const row=rows.slice(i,i+group);if(row.every(Boolean))bars.push(row);}
+ if(bars.length<6)return {strong:false,reason:'Too few complete transient-shape groups'};
+ const split=Math.floor(bars.length/2),parts=[bars.slice(0,split),bars.slice(split)];
+ const avg=(part,pos)=>Array.from({length:4},(_,j)=>mean(part.map(row=>row[pos][j])));
+ const distance=(x,y)=>Math.hypot(...x.map((v,j)=>v-y[j]));
+ const scores=parts.map(part=>{const first=avg(part,0),other=Array.from({length:group-1},(_,i)=>avg(part,i+1)),hits=part.filter(r=>distance(r[0],first)<.20).length;
+  return {first,separation:Math.min(...other.map(r=>distance(first,r))),lowAdvantage:first[0]-Math.max(...other.map(r=>r[0])),agreement:hits/part.length};
+ });
+ const [x,y]=scores;
+ const strong=distance(x.first,y.first)<=.12&&scores.every(v=>v.first[0]>=.32&&v.separation>=.085&&v.agreement>=.75);
+ return {strong,reason:strong?'Repeated opening low-band transient shape':'Opening transient type unclear',shapeBars:bars.length,shapeSeparation:Math.min(x.separation,y.separation),lowAdvantage:Math.min(x.lowAdvantage,y.lowAdvantage)};
+}
+
+// A 6/8 model reading can denote dotted-quarter pulse instead of quarter-note
+// BPM. Try both interpretations, but only convert when the grid's independent
+// phase and opening-shape checks corroborate exactly one.
+export function traceModelGrid(channels,rate,bpm,meter,barMeter=meter,meterConfidence=null){
+ const primary=traceGrid(channels,rate,bpm,meter,barMeter);
+ if(meter!=='6/8'||meterConfidence!=='high'||!Number.isFinite(bpm))return {bpm,grid:primary};
+ const converted=bpm*1.5;
+ if(converted>320)return {bpm,grid:primary};
+ const alternate=traceGrid(channels,rate,converted,meter,barMeter);
+ if(primary?.lock?.strong&&alternate?.lock?.strong)return {bpm,grid:{...primary,lock:{strong:false,reason:'Quarter or dotted-quarter pulse ambiguous'}}};
+ if(!primary?.lock?.strong&&alternate?.lock?.strong)return {bpm:converted,grid:alternate,rawBpm:bpm,compoundPulse:true};
+ return {bpm,grid:primary};
+}

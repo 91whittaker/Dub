@@ -1,3 +1,5 @@
+// 320 quarter-note BPM in /8 meter has a 93.75 ms pulse. Allow that range without accepting immediate duplicate taps.
+export const MIN_TAP_INTERVAL_MS=85;
 export const medianTap=a=>{const q=[...a].sort((x,y)=>x-y),i=q.length>>1;return !q.length?NaN:q.length%2?q[i]:(q[i-1]+q[i])/2;};
 export const wrappedTap=(v,p)=>((v+p/2)%p+p)%p-p/2;
 export function analyzeBeatTaps(input){
@@ -5,11 +7,21 @@ export function analyzeBeatTaps(input){
  if(taps.length<3)return blank;
  let start=0;for(let i=1;i<taps.length;i++){const g=taps[i].ms-taps[i-1].ms;if(g>2600||g<=0)start=i;}
  const run=taps.slice(start);if(run.length<3)return blank;
- const intervals=run.slice(1).map((t,i)=>t.ms-run[i].ms),valid=intervals.filter(n=>n>=115&&n<=2000),seed=medianTap(valid);
+ const intervals=run.slice(1).map((t,i)=>t.ms-run[i].ms),valid=intervals.filter(n=>n>=MIN_TAP_INTERVAL_MS&&n<=2000),seed=medianTap(valid);
  if(!Number.isFinite(seed))return blank;
- const tol=Math.max(26,seed*.20),inliers=valid.filter(g=>Math.abs(g-seed)<=tol),tempo=medianTap(inliers);
+ const tol=Math.max(26,seed*.20),inliers=valid.filter(g=>Math.abs(g-seed)<=tol),rough=medianTap(inliers);
  if(inliers.length<2||inliers.length/intervals.length<.5)return blank;
- const mad=medianTap(inliers.map(g=>Math.abs(g-tempo))),stable=inliers.length>=4&&inliers.length/intervals.length>=.67&&mad/tempo<=.075;
+ const mad=medianTap(inliers.map(g=>Math.abs(g-rough))),stable=inliers.length>=4&&inliers.length/intervals.length>=.67&&mad/rough<=.075;
+ // Fit across several beats, not independent gaps: a single early/late tap
+ // otherwise biases both adjacent gaps and magnifies BPM drift.
+ const steps=[0];
+ for(const gap of intervals)steps.push(steps.at(-1)+Math.max(1,Math.round(gap/rough)));
+ const slopes=[];
+ if(stable)for(let a=0;a<run.length;a++)for(let b=a+3;b<run.length;b++){
+  const slope=(run[b].ms-run[a].ms)/(steps[b]-steps[a]);
+  if(Math.abs(slope-rough)<=tol*.65)slopes.push(slope);
+ }
+ const tempo=slopes.length?medianTap(slopes):rough;
  const period=tempo/1000,pulseBpm=60000/tempo,last=run.at(-1);let phase=null,phaseError=null;
  if(stable&&run.length>=5&&run.every(t=>Number.isFinite(t.at))&&run.slice(1).every((t,i)=>t.at>run[i].at&&Math.abs((t.at-run[i].at)-intervals[i]/1000)<.09)){
   const ref=last.at,raw=run.map(t=>wrappedTap(t.at-ref,period)),shift=medianTap(raw);
@@ -84,15 +96,20 @@ export function tapEvidence(clips,phase,period,group){
 // Fit the small common phase error of repeated attacks near the listener's
 // taps. Do not infer a beat from a swing subdivision farther away than this
 // window, and don't change phase if the near-tap evidence is inconsistent.
-export function fitTapAudioPhase(clips,phase,period){
- const win=Math.min(.075,period*.16),shifts=[];let inspected=0;
+export function fitTapAudioPhase(clips,phase,period,tappedTimes=null){
+ // Fit near where the user tapped, rather than reusing the first 96 beats
+ // of an unrelated intro. Human reaction is generally late; keep the
+ // near-tap window symmetric but permit plausible offsets under half a beat.
+ const win=Math.min(.175,period*.37),shifts=[];let inspected=0;
+ const times=Array.isArray(tappedTimes)?tappedTimes.filter(Number.isFinite):[];
+ const bounds=times.length>=5?[Math.min(...times)-period*.5,Math.max(...times)+period*.5]:[-Infinity,Infinity];
  if(!(win>0))return null;
  for(const c of clips){
   const b=c.buffer,rate=b.sampleRate,hop=Math.max(1,Math.round(rate*.0015)),data=Array.from({length:Math.min(2,b.numberOfChannels)},(_,i)=>b.getChannelData(i));
-  const begin=Math.ceil((c.at+win-phase)/period),end=Math.floor((c.at+c.length-win-phase)/period);
+  const begin=Math.ceil((Math.max(c.at+win,bounds[0])-phase)/period),end=Math.floor((Math.min(c.at+c.length-win,bounds[1])-phase)/period);
   for(let k=begin;k<=end&&inspected<96;k++,inspected++){
    const at=phase+k*period,center=c.from+at-c.at,from=Math.max(hop,Math.floor((center-win)*rate)),to=Math.min(b.length-hop,Math.floor((center+win)*rate));
-   let best=0,found=null;const samples=[];
+   let best=0,found=null;const samples=[],peaks=[];
    for(let j=from;j<to;j+=hop){let rms=0,edge=0;
     for(let i=j;i<j+hop;i++)for(const ch of data){rms+=ch[i]*ch[i];edge+=(ch[i]-ch[i-1])**2;}
     const v=Math.sqrt(rms/(hop*data.length)),e=Math.sqrt(edge/(hop*data.length));samples.push({j,v,e});
@@ -101,13 +118,16 @@ export function fitTapAudioPhase(clips,phase,period){
     const s=samples[i],before=samples.slice(i-3,i),floor=Math.max(...before.map(x=>x.v)),edgeFloor=Math.max(...before.map(x=>x.e));
     const rise=s.v-floor,edge=s.e-edgeFloor;
     const strength=Math.max(rise>Math.max(.002,floor*.65)?rise:0,edge>Math.max(.001,edgeFloor*1.5)?edge*2:0);
-    if(strength>best){best=strength;found=s.j/rate-center;}
+    const time=s.j/rate-center;
+    if(strength>0)peaks.push([time,strength]);
+    if(strength>best){best=strength;found=time;}
    }
-   if(found!==null)shifts.push(found);
+   if(found!==null&&!peaks.some(([t,strength])=>Math.abs(t-found)>.026&&strength>=best*.75))shifts.push(found);
   }
  }
- if(shifts.length<6||shifts.length/Math.max(1,inspected)<.40)return null;
+ const required=times.length>=5?Math.min(6,times.length):6;
+ if(shifts.length<required||shifts.length/Math.max(1,inspected)<.60)return null;
  const center=medianTap(shifts),tol=Math.min(.014,period*.03),keep=shifts.filter(v=>Math.abs(v-center)<=tol);
- if(keep.length<6||keep.length/shifts.length<.70||Math.abs(center)>win*.85)return null;
+ if(keep.length<required||keep.length/shifts.length<.75||Math.abs(center)>win*.94)return null;
  return medianTap(keep);
 }

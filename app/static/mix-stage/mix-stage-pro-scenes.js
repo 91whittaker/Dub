@@ -1,5 +1,5 @@
 import {proInsertInsight} from './dub-pro-insights.js?v=1';
-import {renderMuseGlass,renderMusePitchMeter} from './muse-v5-glass.js?v=room-size-model';
+import {renderMuseGlass,renderMusePitchMeter} from './muse-v5-glass.js?v=dec30-batch1528-r1';
 let museSerial=0;
 /* Native Mix Stage Pro v5 scenes: pitch stairs, terrain, canyon, room,
    press, ceiling, door, tube, stage and S shield. The art is an illustration;
@@ -195,12 +195,12 @@ export function mountProScene(E,host,sceneKey,readParams,options={}){
   }
   const [art,description]=renderers[key](q,live);
   let curves='';
-  if(Array.isArray(live?.waves))for(const [index,samples] of live.waves.entries()){
+  if(!options.muse&&Array.isArray(live?.waves))for(const [index,samples] of live.waves.entries()){
    if(!samples?.length)continue;
    const line=samples.map((v,i)=>(i?'L':'M')+(12+296*i/(samples.length-1)).toFixed(1)+' '+(69-cap(v,-1,1)*54).toFixed(1)).join('');
    curves+=p(line,index?'pro-live-after':'pro-live-before');
   }
-  let ink=svg(art+curves,TITLE[key][1]+(curves?' with measured input and output traces':''));
+  let ink=options.muse?'':svg(art+curves,TITLE[key][1]+(curves?' with measured input and output traces':''));
   if(options.muse){
    const now=performance.now();
    if(key==='tune'&&now-lastPitch>=65){
@@ -217,6 +217,7 @@ export function mountProScene(E,host,sceneKey,readParams,options={}){
     }else if(!live){sibilanceHistory.length=0;sibilanceId=0;}
    }
    if(key==='gate'){
+    section.dataset.gateState=options.enabled?.()===false?'bypassed':typeof live?.gateOpen==='boolean'?(live.gateOpen?'open':'closed'):'idle';
     const target=live?.gateOpen&&options.enabled?.()!==false?1:0;
     const duration=target?(Number(q.attack)||2)+44:(Number(q.release)||120)*.55+36;
     doorOpenAmount=reduceMotion?.matches?target:doorOpenAmount+(target-doorOpenAmount)*(1-Math.exp(-(now-doorTime)/Math.min(280,duration)));

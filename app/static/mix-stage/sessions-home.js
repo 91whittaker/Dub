@@ -1,5 +1,5 @@
-import {listLocalSessions,sessionCatalogEntry,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=17';
-import {readTemplates} from './session-templates.js?v=15';
+import {listLocalSessions,sessionCatalogEntry,sessionDetails,unpackSession,writeLocalSession} from './local-sessions.js?v=dec30-batch1528-r1';
+import {readTemplates} from './session-templates.js?v=dec30-batch1528-r1';
 const $=id=>document.getElementById(id),handoff='dub-session-handoff-v1';
 const note=$('note'),all=$('all'),pick=$('templates');
 function go(value){

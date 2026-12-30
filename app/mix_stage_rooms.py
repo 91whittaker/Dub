@@ -1,6 +1,12 @@
-"""Same-origin, two-seat stock Mix Stage sessions. No recordings are stored here."""
+"""Same-origin, two-seat Mix Stage sessions with an opt-in, bounded temporary-file media pilot."""
 from __future__ import annotations
 import asyncio
+import json as json_codec
+import hashlib
+import struct
+import tempfile
+import threading
+import math
 import os
 import re
 import secrets
@@ -9,7 +15,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Callable
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 from starlette.requests import ClientDisconnect
 
@@ -19,7 +25,10 @@ TTL = 60 * 60
 FRAME = 640
 MAX_BODY_BYTES = 1024
 BODY_TIMEOUT = 5
+ROOM_MEDIA_LIMIT = 64 * 1024 * 1024
+MEDIA_CHUNK = 64 * 1024
 MAX_ROOMS = 4
+ROOM_MEDIA_STORAGE_LIMIT = MAX_ROOMS * 2 * ROOM_MEDIA_LIMIT
 ORIGIN_DEFAULT = "https://dub-mo3f.onrender.com"
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{24}$")
 SAFE_KEY = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -33,6 +42,25 @@ class Join(BaseModel):
     token: str = Field(max_length=80)
 
 @dataclass
+class RoomAudio:
+    ident: str
+    data: Any  # Anonymous temporary file, closed when its final room/stream reference goes away.
+    size: int
+    sha256: str
+    at: float
+    guide: str | None = None
+    grid: dict[str, Any] | None = None
+    release: Any = None
+
+    def __del__(self):
+        # A streaming response holds its own reference; keep the anonymous
+        # file valid until that response/room drops the last reference.
+        with suppress(Exception):
+            self.data.close()
+        if self.release:
+            with suppress(Exception): self.release(self.size)
+
+@dataclass
 class Room:
     engineer: str
     artist: str
@@ -41,6 +69,10 @@ class Room:
     creator: str
     sessions: dict[str, str] = field(default_factory=dict)
     sockets: dict[str, Any] = field(default_factory=dict)
+    signaling: dict[str, Any] = field(default_factory=dict)
+    guide: RoomAudio | None = None
+    take: RoomAudio | None = None
+    media_busy: bool = False
 
 async def bounded_room_json(req: Request, model: type[BaseModel]) -> BaseModel:
     if req.headers.get("content-type","").split(";",1)[0].strip().lower() != "application/json":
@@ -73,6 +105,17 @@ async def bounded_room_json(req: Request, model: type[BaseModel]) -> BaseModel:
 
 def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | None = None) -> None:
     rooms: dict[str, Room] = {}
+    stored_bytes = 0
+    storage_lock = threading.Lock()
+    def reserve_storage(size: int) -> bool:
+        nonlocal stored_bytes
+        with storage_lock:
+            if stored_bytes+size>ROOM_MEDIA_STORAGE_LIMIT:return False
+            stored_bytes+=size
+            return True
+    def free_storage(size: int) -> None:
+        nonlocal stored_bytes
+        with storage_lock:stored_bytes-=size
     code_quota: dict[str, tuple[int,int]] = {}
     host_quota: dict[str, tuple[int,int]] = {}
     def client_id(req: Request) -> str:
@@ -118,6 +161,7 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         payload = {"available":enabled(),"role":ctx[2] if ctx else None}
         if ctx and ctx[2] == "engineer":
             payload["artistJoined"] = "artist" in ctx[1].sessions
+        payload["webrtcPilot"] = bool(ctx and enabled() and os.environ.get("DUB_ROOM_WEBRTC_PILOT") == "1")
         return json(payload)
 
     def room_invite(room: Room) -> dict[str, Any]:
@@ -148,6 +192,7 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
             if all(r.code!=code for r in rooms.values()): break
         room=Room(secrets.token_urlsafe(32),artist,code,now+TTL,client,{"engineer":engineer})
         rooms[ident]=room
+        asyncio.get_running_loop().call_later(TTL, rooms.pop, ident, None)
         out=json(room_invite(room),201)
         set_seat(out,ident,engineer);return out
 
@@ -175,6 +220,159 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
             raise HTTPException(409,"Open the artist link on the second device.")
         auth=secrets.token_urlsafe(32);r.sessions["artist"]=auth
         out=json({"role":"artist"});set_seat(out,id,auth);return out
+
+    def media_seat(req: Request, role: str) -> Room:
+        if os.environ.get("DUB_ROOM_MEDIA_PILOT") != "1" or not enabled():
+            raise HTTPException(404, "Room media pilot is not enabled.")
+        ctx = resolve(req.cookies.get(COOKIE))
+        if not ctx or ctx[2] != role:
+            raise HTTPException(403, "This action requires your own session seat.")
+        return ctx[1]
+
+    def audio_info(media: RoomAudio | None):
+        return {"id":media.ident,"size":media.size,"sha256":media.sha256,"at":media.at,"guide":media.guide,"grid":media.grid} if media else None
+
+    @app.get(P + "/media", include_in_schema=False)
+    async def media_state(req: Request):
+        ctx = resolve(req.cookies.get(COOKIE))
+        if not ctx:
+            raise HTTPException(403, "Join the session first.")
+        room = media_seat(req,ctx[2])
+        return json({"role":ctx[2],"guide":audio_info(room.guide),
+                     "take":audio_info(room.take) if ctx[2]=="engineer" else None})
+
+    async def receive_room_audio(req: Request, room: Room, guide: str | None) -> RoomAudio:
+        if req.headers.get("content-type","").strip().lower()!="audio/wav":
+            raise HTTPException(415, "Send a lossless WAV from Mix Stage.")
+        try:
+            size = int(req.headers.get("content-length","0"))
+            at = float(req.headers.get("x-dub-at",""))
+        except (ValueError, OverflowError):
+            raise HTTPException(400,"Missing media size or position.") from None
+        if not 44<size<=ROOM_MEDIA_LIMIT:
+            raise HTTPException(413,"This pilot supports lossless WAV clips up to 64 MiB.")
+        if not math.isfinite(at) or not 0<=at<=86400:
+            raise HTTPException(400,"Invalid timeline position.")
+        claimed = req.headers.get("x-dub-sha256")
+        if claimed is not None and not re.fullmatch(r"[0-9a-f]{64}",claimed):
+            raise HTTPException(400,"Invalid audio checksum.")
+        # Anonymous file: bounded disk size, no audio in application memory after
+        # each small request chunk, no user-supplied filename, no persistent URL.
+        if not reserve_storage(size):
+            raise HTTPException(429,"Room audio storage is full. Receive pending takes or retry later.")
+        try:
+            audio = tempfile.TemporaryFile(mode="w+b")
+        except OSError:
+            free_storage(size)
+            raise HTTPException(507,"Temporary room audio storage is unavailable.") from None
+        keep = False
+        received = 0
+        digest = hashlib.sha256()
+        try:
+            try:
+                async with asyncio.timeout(150):
+                    async for chunk in req.stream():
+                        if received+len(chunk)>size:
+                            raise HTTPException(413,"Audio exceeds its declared size.")
+                        audio.write(chunk);digest.update(chunk);received+=len(chunk)
+            except TimeoutError:
+                raise HTTPException(408,"Media transfer timed out.") from None
+            if received!=size:
+                raise HTTPException(400,"Incomplete WAV transfer.")
+            audio.seek(0);header=audio.read(44)
+            try:
+                riff,length,wave,fmt,fmtlen,encoding,channels,rate,byte_rate,align,bits,data,pcm_size=struct.unpack("<4sI4s4sIHHIIHH4sI",header)
+                if (riff,wave,fmt,data)!=(b"RIFF",b"WAVE",b"fmt ",b"data") or length!=size-8 or pcm_size!=size-44 or fmtlen!=16:
+                    raise ValueError("invalid WAV chunks")
+                if channels not in (1,2) or not 8000<=rate<=96000 or not (encoding==3 and bits==32 or encoding==1 and bits in (16,24)):
+                    raise ValueError("unsupported audio")
+                if align!=channels*(bits//8) or byte_rate!=rate*align or pcm_size%align:
+                    raise ValueError("audio alignment")
+            except (struct.error,ValueError):
+                raise HTTPException(415,"The clip must contain valid float32 or PCM WAV audio.") from None
+            sha=digest.hexdigest()
+            if claimed is None and encoding!=1:
+                raise HTTPException(400,"Lossless float audio requires a SHA-256 checksum.")
+            if claimed is not None and not secrets.compare_digest(sha,claimed):
+                raise HTTPException(400,"Audio checksum mismatch; the room copy was not saved.")
+            if room.expires<=time.monotonic():
+                raise HTTPException(410,"The private room expired.")
+            audio.flush()
+            result=RoomAudio(secrets.token_urlsafe(18),audio,size,sha,at,guide,release=free_storage)
+            keep=True
+            return result
+        except OSError:
+            raise HTTPException(507,"Temporary room audio storage is unavailable.") from None
+        finally:
+            if not keep:
+                audio.close();free_storage(size)
+
+    @app.put(P + "/guide", include_in_schema=False)
+    async def put_guide(req: Request):
+        require_origin(req)
+        room=media_seat(req,"engineer")
+        if room.media_busy or room.take:
+            raise HTTPException(409,"Finish the current transfer or receive the pending take first.")
+        try:
+            bpm=float(req.headers.get("x-dub-bpm",""))
+            zero=float(req.headers.get("x-dub-bar-one",""))
+            meter=req.headers.get("x-dub-meter","")
+            if not 20<=bpm<=400 or not -86400<=zero<=86400 or not re.fullmatch(r"(?:[1-9]|1[0-6])/(?:2|4|8|16)",meter):
+                raise ValueError("invalid grid")
+        except ValueError:
+            raise HTTPException(400,"Invalid guide tempo, meter, or Bar 1.") from None
+        room.media_busy=True
+        try:
+            room.guide=await receive_room_audio(req,room,None)
+            room.guide.grid={"bpm":bpm,"meter":meter,"barOne":zero}
+            return json(audio_info(room.guide),201)
+        finally:
+            room.media_busy=False
+
+    @app.put(P + "/take", include_in_schema=False)
+    async def put_take(req: Request):
+        require_origin(req)
+        room=media_seat(req,"artist")
+        guide=req.headers.get("x-dub-guide")
+        if not room.guide or guide!=room.guide.ident or room.media_busy or room.take:
+            raise HTTPException(409,"Load the current guide and wait for the previous take to be received.")
+        room.media_busy=True
+        try:
+            room.take=await receive_room_audio(req,room,guide)
+            return json(audio_info(room.take),201)
+        finally:
+            room.media_busy=False
+
+    def deliver_audio(media: RoomAudio | None, ident: str):
+        if not media or ident!=media.ident:
+            raise HTTPException(404,"This room clip is no longer available.")
+        def chunks():
+            # Each download gets an independent offset; concurrent downloads
+            # and a room expiry cannot move another reader's file pointer.
+            offset=0
+            while offset<media.size:
+                block=os.pread(media.data.fileno(),min(MEDIA_CHUNK,media.size-offset),offset)
+                if not block:raise RuntimeError("Room audio ended unexpectedly")
+                offset+=len(block)
+                yield block
+        return StreamingResponse(chunks(),media_type="audio/wav",headers={
+            "Content-Length":str(media.size),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+
+    @app.get(P + "/guide/{ident}", include_in_schema=False)
+    async def get_guide(req: Request, ident: str):
+        return deliver_audio(media_seat(req,"artist").guide,ident)
+
+    @app.get(P + "/take/{ident}", include_in_schema=False)
+    async def get_take(req: Request, ident: str):
+        return deliver_audio(media_seat(req,"engineer").take,ident)
+
+    @app.delete(P + "/take/{ident}", include_in_schema=False)
+    async def clear_take(req: Request, ident: str):
+        require_origin(req)
+        room=media_seat(req,"engineer")
+        if room.take and room.take.ident==ident:
+            room.take=None
+        return Response(status_code=204,headers={"Cache-Control":"private, no-store"})
 
     @app.websocket(P + "/voice")
     async def voice(ws: WebSocket):
@@ -214,4 +412,56 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
             peer=room.sockets.get(other)
             if peer:
                 with suppress(Exception): await asyncio.wait_for(peer.send_json({"action":"relay-peer","present":False}),.2)
+            with suppress(Exception): await ws.close(1000)
+
+    # Opt-in signaling only. Audio packets never transit this route and cannot
+    # enter the PCM guide/take store. RTC ICE configuration is client-local.
+    @app.websocket(P + "/rtc")
+    async def rtc(ws: WebSocket):
+        ctx=resolve(ws.cookies.get(COOKIE))
+        if (os.environ.get("DUB_ROOM_WEBRTC_PILOT")!="1" or not enabled()
+                or ws.headers.get("origin")!=origin() or not ctx):
+            await ws.close(1008);return
+        _,room,role=ctx
+        other="artist" if role=="engineer" else "engineer"
+        if role in room.signaling:
+            await ws.close(1008);return
+        room.signaling[role]=ws
+        await ws.accept()
+        async def send(peer, value):
+            if peer:
+                with suppress(Exception): await asyncio.wait_for(peer.send_json(value),.4)
+        peer=room.signaling.get(other)
+        await send(ws,{"action":"ready","role":role,"peer":bool(peer)})
+        await send(peer,{"action":"peer","present":True})
+        tokens=60.;last=time.monotonic()
+        try:
+            while room.expires>time.monotonic():
+                try: message=await asyncio.wait_for(ws.receive(),timeout=min(25,max(.01,room.expires-time.monotonic())))
+                except asyncio.TimeoutError:break
+                if message["type"]=="websocket.disconnect":break
+                raw=message.get("text")
+                if not isinstance(raw,str) or len(raw)>65536:break
+                now=time.monotonic();tokens=min(60.,tokens+(now-last)*12);last=now
+                if tokens<1:break
+                tokens-=1
+                try: v=json_codec.loads(raw)
+                except (ValueError,TypeError):break
+                if not isinstance(v,dict):break
+                action=v.get("action")
+                if action=="ping":
+                    await send(ws,{"action":"pong"});continue
+                if action in ("offer","answer"):
+                    if (role=="engineer")!=(action=="offer") or set(v)!={"action","sdp"} or not isinstance(v.get("sdp"),str) or len(v["sdp"])>60000:break
+                elif action=="ice":
+                    if set(v)!={"action","candidate"}:break
+                    candidate=v.get("candidate")
+                    if not isinstance(candidate,dict) or set(candidate)-{"candidate","sdpMid","sdpMLineIndex","usernameFragment"} or not isinstance(candidate.get("candidate"),str) or len(candidate["candidate"])>4096:break
+                    if any(x is not None and not isinstance(x,(str,int)) for x in candidate.values()):break
+                else:break
+                await send(room.signaling.get(other),v)
+        except (WebSocketDisconnect,RuntimeError):pass
+        finally:
+            if room.signaling.get(role) is ws: del room.signaling[role]
+            await send(room.signaling.get(other),{"action":"peer","present":False})
             with suppress(Exception): await ws.close(1000)

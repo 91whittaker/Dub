@@ -1,0 +1,51 @@
+// Actual PCM only. Trailing Blackman FFTs use the same window and dB
+// normalization as an AnalyserNode, without smoothing across seek boundaries.
+const clip=x=>Math.max(0,Math.min(1,x)),plans=new Map();
+function plan(n){
+ if(plans.has(n))return plans.get(n);
+ const rev=new Uint32Array(n),win=new Float64Array(n),cos=new Float64Array(n/2),sin=new Float64Array(n/2);
+ for(let i=0;i<n;i++){let j=i,k=0;for(let b=n;b>1;b>>=1){k=k*2+(j&1);j>>=1;}rev[i]=k;win[i]=.42-.5*Math.cos(2*Math.PI*i/n)+.08*Math.cos(4*Math.PI*i/n);}
+ for(let i=0;i<n/2;i++){cos[i]=Math.cos(2*Math.PI*i/n);sin[i]=-Math.sin(2*Math.PI*i/n);}
+ const p={rev,win,cos,sin,re:new Float64Array(n),im:new Float64Array(n)};plans.set(n,p);return p;
+}
+let focusWindow=null;const focusReady=fetch('./bass-window65.f32').then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b?.byteLength===32768*4)focusWindow=new Float32Array(b);}).catch(()=>{});
+function fft(channels,side,n,end,custom=false){
+ const {rev,win,cos,sin,re,im}=plan(n);const window=custom&&focusWindow?focusWindow:win;im.fill(0);
+ for(let i=0;i<n;i++){const j=end-n+i;const a=channels[0][j]??0,b=(channels[1]??channels[0])[j]??0;re[rev[i]]=(side<0?(a+b)*.5:side===0?a:b)*window[i];}
+ for(let size=2;size<=n;size*=2){const half=size/2,stride=n/size;for(let a=0;a<n;a+=size)for(let j=0;j<half;j++){const i=a+j,k=i+half,v=j*stride,r=re[k]*cos[v]-im[k]*sin[v],m=re[k]*sin[v]+im[k]*cos[v];re[k]=re[i]-r;im[k]=im[i]-m;re[i]+=r;im[i]+=m;}}
+ return Float32Array.from(re.subarray(0,n/2),(x,i)=>20*Math.log10(Math.max(1e-15,Math.hypot(x,im[i])/n)));
+}
+function measure(channels,side,rate,end,deep,wantFlat){
+ const bass=rate>56000?32768:16384,wide=8192;
+ const low=fft(channels,side,bass,end),mid=fft(channels,side,wide,end);
+ const raw=[],candidates=[],nativeFlat=wantFlat?[]:null;
+ const regions=deep?[[fft(channels,side,32768,end,true),32768,20,90],[low,bass,90,180],[mid,wide,180,20000.01]]:[[low,bass,20,180],[mid,wide,180,20000.01]];
+ for(const [bins,n,lo,upper] of regions){
+  const step=rate/n;
+  for(let j=Math.ceil(lo/step),stop=Math.min(bins.length,Math.ceil(upper/step));j<stop;j++){
+   const hz=j*step,db=bins[j],x=(db+83)/69,height=deep&&x>.8?.8+.2*(-Math.expm1(-(x-.8)/.2)):clip(x);
+   raw.push(hz,height);if(nativeFlat)nativeFlat.push(hz,db);
+   if(height>0&&db>=(bins[j-1]??-Infinity)&&db>(bins[j+1]??-Infinity))candidates.push([hz,db]);
+  }
+ }
+ candidates.sort((a,b)=>b[1]-a[1]);const peaks=[];
+ for(const p of candidates){if(peaks.every(q=>Math.max(p[0],q[0])/Math.min(p[0],q[0])>1.065))peaks.push(p);if(peaks.length===3)break;}
+ return {raw:new Float32Array(raw),peaks,...(nativeFlat?{nativeFlat:new Float32Array(nativeFlat)}:{})};
+}
+let cacheRevision=null;const measuredCache=new Map();
+self.onmessage=async({data:{id,channels,rate,base,target,stereo,revision,deep,nativeFlat,previewSpan=6}})=>{
+ try{
+  if(deep)await focusReady;
+  const times=[],first=Math.max(0,target-Math.min(6,Math.max(0,previewSpan)));
+  for(let k=Math.ceil(first*15);k/15<target-.001;k++)times.push(k/15);
+  times.push(target);
+  if(cacheRevision!==revision){cacheRevision=revision;measuredCache.clear();}
+  const frames=times.map(t=>{
+   const k=(stereo?'s':'m')+(deep?'d':'')+(nativeFlat?'f':'')+':'+Math.round(t*rate);
+   let rows=measuredCache.get(k);
+   if(!rows){rows=(stereo?[0,1]:[-1]).map(side=>measure(channels,side,rate,Math.max(0,Math.round(t*rate)-base),deep,nativeFlat));measuredCache.set(k,rows);if(measuredCache.size>300)measuredCache.delete(measuredCache.keys().next().value);}
+   return {t,rows:rows.map(r=>({raw:r.raw.slice(),peaks:r.peaks,...(r.nativeFlat?{nativeFlat:r.nativeFlat.slice()}:{})}))};
+  });
+  self.postMessage({id,target,stereo,frames},frames.flatMap(f=>f.rows.flatMap(r=>r.nativeFlat?[r.raw.buffer,r.nativeFlat.buffer]:[r.raw.buffer])));
+ }catch(e){self.postMessage({id,error:String(e)});}
+};

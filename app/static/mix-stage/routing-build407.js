@@ -286,8 +286,8 @@ export async function prepareStockDynamics(ctx,data){
  const jobs=[align];
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
  if(sat)jobs.push(prepareSaturationDSP(ctx));
- if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=preview2','Mixer Dynamics'));
- if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=claude-audit1','Dub Tune'));
+ if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=dec30-batch1528-r1','Mixer Dynamics'));
+ if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=claude-audit1-natural-arrival1','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
  return (await Promise.allSettled(jobs.slice(1))).some(r=>r.status==='fulfilled');
 }
@@ -471,18 +471,14 @@ export function orbitCoefficients(width=1,depth=0){
  return [a*(1+w)/2,a*(1-w)/2];
 }
 const stripId=d=>d&&typeof d==='object'?d.id:d;
-const trackDestination=(source,dest)=>source?.kind==='track'&&dest?.kind==='track'&&source.id!==dest.id;
+const outputDestination=(source,dest)=>['track','aux'].includes(source?.kind)&&
+ (dest?.kind==='aux'||source.kind==='track'&&dest?.kind==='track')&&source.id!==dest.id;
 export function canRouteTrackOutput(source,dest,strips){
  const ids=strips instanceof Map?strips:new Map(strips.filter(Boolean).map(d=>[d.id,d]));
- const from=ids.get(stripId(source));let next=ids.get(stripId(dest));
- if(!trackDestination(from,next))return false;
- const seen=new Set([from.id]);
- while(next?.kind==='track'){
-  if(seen.has(next.id))return false;
-  seen.add(next.id);
-  next=ids.get(next.output);
- }
- return true;
+ const from=ids.get(stripId(source)),target=ids.get(stripId(dest));
+ if(!outputDestination(from,target)||from.sends?.some(s=>s.target===target.id))return false;
+ const outputs=resolveStripOutputs(ids);
+ return !routeReaches(target.id,from.id,resolveStripSends(ids,outputs),outputs);
 }
 // Build a safe topology in one pass. Corrupted imported cycles are never
 // wired: every participant falls back to Main, while incoming edges survive.
@@ -491,13 +487,13 @@ export function resolveStripOutputs(strips){
  for(const d of ids.values()){
   const target=ids.get(d.output);
   out.set(d.id,d.kind==='main'?null:d.output==='none'&&(d.kind==='track'||d.kind==='aux')?'none':
-   trackDestination(d,target)||target?.kind==='bus'&&(d.kind==='track'||d.kind==='aux')?target.id:'main');
+   outputDestination(d,target)||target?.kind==='bus'&&(d.kind==='track'||d.kind==='aux')?target.id:'main');
  }
  const visited=new Set();
  for(const d of ids.values()){
-  if(d.kind!=='track'||visited.has(d.id))continue;
+  if(!['track','aux'].includes(d.kind)||visited.has(d.id))continue;
   const path=[],index=new Map();let current=d.id;
-  while(ids.get(current)?.kind==='track'&&!visited.has(current)){
+  while(['track','aux'].includes(ids.get(current)?.kind)&&!visited.has(current)){
    if(index.has(current)){for(const id of path.slice(index.get(current)))out.set(id,'main');break;}
    index.set(current,path.length);path.push(current);current=out.get(current);
   }
@@ -505,23 +501,24 @@ export function resolveStripOutputs(strips){
  }
  return out;
 }
-function sendReaches(source,goal,accepted){
+function routeReaches(source,goal,accepted,outputs){
  const seen=new Set(),stack=[source];
  while(stack.length){
   const id=stack.pop();if(id===goal)return true;if(seen.has(id))continue;seen.add(id);
+  const output=outputs.get(id);if(output!=null&&output!=='none')stack.push(output);
   for(const send of accepted.get(id)??[])if(send)stack.push(send.target);
  }
  return false;
 }
 // Keep slot numbers stable. If an imported/corrupted session already has
 // a loop, drop the edge that closes it in strip/slot order (never wire it).
-export function resolveStripSends(strips){
+export function resolveStripSends(strips,outputs=resolveStripOutputs(strips)){
  const ids=strips instanceof Map?strips:new Map(strips.filter(Boolean).map(d=>[d.id,d])),accepted=new Map();
  for(const d of ids.values()){
   if(d.kind!=='track'&&d.kind!=='aux')continue;
   const sends=[];accepted.set(d.id,sends);
   for(const [i,s] of (d.sends??[]).slice(0,SLOT_COUNT).entries()){
-   if(ids.get(s?.target)?.kind!=='aux'||(d.kind==='aux'&&sendReaches(s.target,d.id,accepted)))continue;
+   if(ids.get(s?.target)?.kind!=='aux'||outputs.get(d.id)===s.target||routeReaches(s.target,d.id,accepted,outputs))continue;
    sends[i]={target:s.target,db:Number.isFinite(s.db)?Math.max(-60,Math.min(0,s.db)):-18};
   }
  }
@@ -530,9 +527,9 @@ export function resolveStripSends(strips){
 export function canRouteAuxSend(source,dest,strips){
  const ids=strips instanceof Map?strips:new Map(strips.filter(Boolean).map(d=>[d.id,d]));
  const from=ids.get(stripId(source)),to=ids.get(stripId(dest));
- if(!from||!to||to.kind!=='aux')return false;
- if(from.kind==='track')return true;
- return from.kind==='aux'&&!sendReaches(to.id,from.id,resolveStripSends(ids));
+ if(!from||!to||to.kind!=='aux'||from.output===to.id)return false;
+ const outputs=resolveStripOutputs(ids);
+ return ['track','aux'].includes(from.kind)&&!routeReaches(to.id,from.id,resolveStripSends(ids,outputs),outputs);
 }
 export function trackSoloPlan(strips,outputs=resolveStripOutputs(strips)){
  const tracks=strips.filter(d=>d.kind==='track'),byId=new Map(tracks.map(d=>[d.id,d]));
@@ -566,7 +563,7 @@ export function auxMonitorPlan(data,outputs=resolveStripOutputs(data),excluded=n
  const sendPlan=resolveStripSends(data),reverse=new Map();
  const connect=(from,to)=>{const list=reverse.get(to)??[];list.push(from);reverse.set(to,list);};
  for(const d of data){
-  if(d.kind==='track')connect(d.id,outputs.get(d.id));
+  if(d.kind==='track'||d.kind==='aux')connect(d.id,outputs.get(d.id));
   for(const send of sendPlan.get(d.id)??[])if(send)connect(d.id,send.target);
  }
  const chain=new Set(),stack=[...returns];
@@ -580,8 +577,19 @@ export function auxMonitorPlan(data,outputs=resolveStripOutputs(data),excluded=n
   const manual=trackSoloPlan(data,outputs),fx=[...manual.outputs],seen=new Set(fx);
   for(const id of manual.sources)sources.add(id);
   for(const id of manual.outputs){carrying.add(id);direct.add(id);}
-  while(fx.length)for(const s of sendPlan.get(fx.pop())??[]){
-   if(!s||seen.has(s.target))continue;seen.add(s.target);direct.add(s.target);fx.push(s.target);
+  while(fx.length){
+   const id=fx.pop(),targets=[outputs.get(id),...(sendPlan.get(id)??[]).map(s=>s?.target)];
+   for(const target of targets){
+    if(!data.some(d=>d.id===target&&d.kind==='aux')||seen.has(target))continue;
+    seen.add(target);direct.add(target);fx.push(target);
+   }
+  }
+ }
+ // Preserve the path to Master when a soloed return outputs into another Aux.
+ for(const id of returns){
+  let downstream=outputs.get(id);
+  while(data.some(d=>d.id===downstream&&d.kind==='aux')&&!direct.has(downstream)){
+   direct.add(downstream);downstream=outputs.get(downstream);
   }
  }
  return {returns,feeders,outputs:carrying,sources,direct};
@@ -764,7 +772,11 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
    // Live Tune keeps detecting notes at Amount 0. Its worklet passes
    // samples through without algorithmic delay; offline unity still skips it.
    const monitorDryPitch=s.type==='dubpitch'&&typeof ctx.startRendering!=='function';
-   const neutral=!monitorDryPitch&&isNeutralInsert(s.type,params);
+   // Gate preserves the same zero-latency node at unity and while
+   // attenuating. Replacing it at -90 dB used to restart its Attack and
+   // momentarily shave loud playback, even when it should stay open.
+   const liveGate=s.type==='gate'&&typeof ctx.startRendering!=='function';
+   const neutral=!monitorDryPitch&&!liveGate&&isNeutralInsert(s.type,params);
    const inputChannels=currentChannels;
    if(s.type==='reverb'&&!neutral)currentChannels=2;
    return [{id:i+':'+s.type,s,params,neutral,inputChannels,delay:insertAlgorithmicLatencySamples(ctx.sampleRate,s)}];

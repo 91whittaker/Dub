@@ -1,4 +1,4 @@
-import {prepareStockDynamics,resolveStripOutputs} from './routing.js?v=35';
+import {prepareStockDynamics,resolveStripOutputs} from './routing.js?v=dec30-batch1528-r1';
 const RATE=48000;
 // Cache ephemeral unmuted stereo contributions in the worker, limited by
 // actual occupied span (not by the entire timeline for short clips).

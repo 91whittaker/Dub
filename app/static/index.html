@@ -495,8 +495,7 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
 #dubFrontCyanToggle[aria-pressed="true"]{border-color:#78fff0;color:#b8fff6;box-shadow:inset 0 0 0 1px #78fff066}
 </style>
 <style>
-#dubSurfaceOrder{font-size:.85rem;color:#b2c4db}
-#dubSurfaceOrder[hidden],#dubSurfaceSplit[hidden],#dubSurfaceFlip[hidden]{display:none}
+#dubSurfaceSplit[hidden],#dubSurfaceFlip[hidden]{display:none}
 #dubStereoPanel{margin:12px 0;padding:14px;border:1px solid #314761;border-radius:12px;background:#101b2a;color:#edf5ff}
 #dubStereoPanel header{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
 #dubStereoPanel header button{min-height:40px}
@@ -662,7 +661,6 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
       </select>
       <button id="dubWaterfallMode" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden><span id="dubWaterfallModeText">Waterfall + Wireframe</span> <span aria-hidden="true">↻</span></button>
       <button id="dubFullMono" class="dv-surface-shape" type="button" aria-expanded="false" aria-controls="dubFullMonoPanel">Full Detail</button>
-      <button id="dubFrontCyanToggle" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" title="Trace the newest measured spectrum on the front of 3D Surface." hidden>Cyan trace</button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
           <option value="blue">Blue</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option>
@@ -797,9 +795,10 @@ legend { font: 600 1rem var(--display); padding: 0; margin-bottom: 10px; }
     <div id="dubSurfaceActions" class="dv-files" hidden>
       <button id="dubSurfaceSplit" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="true">Switch to mono sum</button>
       <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip channels</button>
+      <button id="dubFrontCyanToggle" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" title="Trace the newest measured spectrum on the front of 3D Surface." hidden>Cyan Trace</button>
       <select id="dubPeakGuide" class="dv-view" aria-label="Peak guide" hidden><option value="0">Peak guide off</option><option value="1">Guide: strongest peak</option><option value="2">Guide: second peak</option><option value="3">Guide: third peak</option></select>
       <output id="dubPeakGuideReadout" hidden aria-live="off" style="font-size:.85rem;color:#c4efff"></output>
-      <output id="dubSurfaceOrder" aria-live="polite" hidden>Left: 3D history · Right: live front only</output>
+
     </div>
     <section id="dubFullMonoPanel" aria-label="Full detail spectrum" hidden>
       <header><strong id="dubDetailTitle">Full Detail · Mono sum</strong><button id="dubMonoHold" type="button" class="quiet" aria-pressed="false" disabled>Freeze frame</button><button id="dubMonoClose" class="quiet" type="button">Close</button><output id="dubMonoInfo">No frame yet</output></header>
@@ -6560,7 +6559,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   });
   if(typeof ResizeObserver==='function')new ResizeObserver(paintMonoDetail).observe(monoPanel);
 
-  const splitButton=byId('dubSurfaceSplit'),splitFlip=byId('dubSurfaceFlip'),splitStatus=byId('dubSurfaceOrder');
+  const splitButton=byId('dubSurfaceSplit'),splitFlip=byId('dubSurfaceFlip');
   const splitOverride=new URLSearchParams(location.search).get('surface-channels');
   let splitEnabled=splitOverride!=='mono',splitReversed=false,splitInput=null,splitFront=null,splitRows=[],splitLastPaint=-Infinity,splitLastSample=-Infinity;
   const splitSampling=()=>splitEnabled&&useSurface&&!flatMode&&!scopeMode;
@@ -6794,10 +6793,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     peakGuideControl.hidden=!active;
     if(!active){peakGuideLayer.hidden=true;peakGuideLayer.style.display='none';peakGuideReadout.hidden=true;}
     splitRoom.hidden=splitOverlay.hidden=!active;
-    splitButton.hidden=!raised;splitFlip.hidden=!active;splitStatus.hidden=!active;
+    splitButton.hidden=!raised;splitFlip.hidden=!active;
     splitButton.textContent=active?'Switch to mono sum':'Show stereo front';
     splitButton.setAttribute('aria-pressed',String(active));
-    splitStatus.textContent=splitReversed?'Right: 3D history · Left: live front only':'Left: 3D history · Right: live front only';
+
     if(!splitSampling()){detachSplit();clearSplit();}
     syncDetailChannel();
     if(!monoPanel.hidden)paintMonoDetail();

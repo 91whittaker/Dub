@@ -134,7 +134,7 @@ export async function prepareStockDynamics(ctx,data){
  if(ctx[stockKey]?.ready)return true;
  if(!ctx.audioWorklet||!globalThis.AudioWorkletNode)throw Error('Noise Gate and Peak Limiter need browser AudioWorklet support.');
  const state=ctx[stockKey]??(ctx[stockKey]={});
- state.loading??=ctx.audioWorklet.addModule('./stock-dynamics-worklet.js?v=1').then(()=>{state.ready=true;return true;}).catch(()=>{state.loading=null;throw Error('Noise Gate and Peak Limiter could not load. No audio was rendered without them.');});
+ state.loading??=ctx.audioWorklet.addModule('./stock-dynamics-worklet.js?v=dec30-batch1528-r1').then(()=>{state.ready=true;return true;}).catch(()=>{state.loading=null;throw Error('Noise Gate and Peak Limiter could not load. No audio was rendered without them.');});
  return state.loading;
 }
 function stockEffect(ctx,type,controls,channels){
