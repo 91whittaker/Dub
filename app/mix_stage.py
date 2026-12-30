@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from .mix_stage_rooms import mount_rooms
+from .mix_stage_vst3_pilot import mount_vst3_pilot
 
 
 PREFIX = "/mix-stage"
@@ -51,6 +52,7 @@ class BrowserLocalFiles(StaticFiles):
 
 def mount_mix_stage(app: FastAPI, *, room_client_identity=None) -> None:
     mount_rooms(app, client_identity=room_client_identity)
+    mount_vst3_pilot(app)
     @app.get(PREFIX + "/dub-runtime/{name}", include_in_schema=False)
     def runtime_asset(name: str):
         url = ASSETS.get(name)

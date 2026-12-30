@@ -1,3 +1,4 @@
+import {makeVst3TestPilot} from './vst3-test-pilot.js?v=hosted-fixture1';
 import {HOSTED_SESSION_RATE,hostedRenderRate,createHostedAudioContext} from './hosted-rate.js?v=1';
 import {sourceTransients,nextClipTransient} from './transient-navigation.js?v=2-keith-qa1';
 import {createSessionRecoveryLog,recoveryLogSnapshot} from './session-recovery-log.js?v=1';
@@ -7154,6 +7155,7 @@ document.addEventListener('keydown',e=>{
  const w=[...pluginWindows.values()].find(w=>w.root===target);
  if(w){e.preventDefault();closePluginWindow(w.key,true)}
 });
+const vst3TestPilot=makeVst3TestPilot();
 const effectCatalog=[
  {name:'EQ & Filters',accent:'#62def7',essentials:['graphicEq','high','low'],pro:['peq']},
  {name:'Pitch',accent:'#7fa7ff',essentials:['dubpitch'],pro:['dubpitch']},
@@ -7242,6 +7244,11 @@ function renderInsertMenu(){
    const [,title,scene]=proPickerItems.get(id);
    row(e,title,()=>applyFlyout(id,'choose','pro'),f.type===id&&!!proInsert(f));
    e.lastElementChild.dataset.proInsert='';e.lastElementChild.title=scene+' · Mix Stage Pro';
+  }
+  if(cat.name==='Dynamics'){
+   row(e,'Dub VST3 Fixture · Offline Test',()=>{const anchor=fly?.anchor;closeInsertMenu(false);vst3TestPilot.open(anchor)});
+   e.lastElementChild.dataset.vst3Test='';e.lastElementChild.title='Native VST3 · fixed synthetic test only; no live insert';
+   e.lastElementChild.setAttribute('aria-label','Dub fixture · offline VST3 test');
   }
  }
  root.append(columns);const help=E('div','fx-help');help.textContent='Track inserts · Essentials and Pro';root.append(help);positionInsertMenu();

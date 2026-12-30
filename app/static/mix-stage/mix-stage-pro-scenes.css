@@ -54,3 +54,5 @@
 [data-pro-insert]::after{content:'PRO';margin-inline-start:auto;padding-inline-start:6px;color:var(--accent);font:700 9px system-ui}
 .tune-river-actions .tune-river-snap{min-height:23px;padding:0 6px;border:1px solid #597382;border-radius:4px;white-space:nowrap;font:750 10px system-ui}
 .tune-river-actions .tune-river-snap[aria-pressed=true]{color:#c1f4ff;background:#173f52;border-color:#50cade}
+
+[data-vst3-test]::after{content:'VST3';margin-inline-start:auto;padding-inline-start:6px;color:var(--accent);font:700 9px system-ui}
