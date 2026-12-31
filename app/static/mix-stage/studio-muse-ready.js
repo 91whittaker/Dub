@@ -42,7 +42,7 @@ import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationT
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec30-followup-r8';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec30-followup-r8';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-blue-plugin-r1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-universal-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -5147,7 +5147,7 @@ function renderViewerStrip(){
    const category=effectCategoryByType.get(f.type);
    if(category){
     bypass.dataset.effectCategory=category.name;
-    bypass.style.setProperty('--fx-accent',category.accent);
+    bypass.style.setProperty('--fx-accent','var(--dub-plugin-primary,#76b6ff)');
    }
    chassis.append(bypass);
   }
@@ -5207,7 +5207,7 @@ function syncViewerControls(state,intent=false){
  $('dubChannelPicker').hidden=viewMode!=='channel-strip';
  $('dubOrbitStyleWrap').hidden=viewMode!=='orbit';
  $('dubDockWaterfallStyleWrap').hidden=true;if(isWaterfallView(viewMode))waterfallStyle.value=viewMode;
- const colorWrap=$('dubDockColorWrap');colorWrap.hidden=dockLocalView(viewMode)||viewMode==='listen';
+ const colorWrap=$('dubDockColorWrap');colorWrap.hidden=viewMode==='listen';
  $('dubDockListenColorWrap').hidden=viewMode!=='listen';
  if(dockLocalView(viewMode)||!state)return;
  if(state.listeningColor&&viewMode==='listen')viewerListenColor.value=state.listeningColor;
@@ -5268,7 +5268,7 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-reference-r1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-universal-r1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -5293,18 +5293,30 @@ waterfallStyle.onchange=()=>{if(!isWaterfallView(viewMode))return;viewMode=water
 returnMenuFocusOnChange(waterfallStyle,focusViewerWorkspace);
 for(const name of ['masterSpecZoom'])returnMenuFocusOnChange($(name),()=>{if(!viewerDock.hidden)focusViewerWorkspace();else $('scroll').focus({preventScroll:true});});
 
-let viewerSpectrumSelection=null;
-try{const saved=localStorage.getItem('dub-viewer-spectrum-color');if([...viewerColor.options].some(o=>o.value===saved)){viewerSpectrumSelection=saved;viewerColor.value=saved;}}catch{}
-viewerColor.onchange=()=>{
- viewerSpectrumSelection=viewerColor.value;
- try{localStorage.setItem('dub-viewer-spectrum-color',viewerSpectrumSelection);}catch{}
- viewerApi()?.setColor(viewerSpectrumSelection);
-};
-viewerListenColor.onchange=()=>{
- try{localStorage.setItem('dubListenPalette',viewerListenColor.value);}catch{}
- viewerApi()?.setListeningPalette?.(viewerListenColor.value);
-};
-
+const UNIVERSAL_PALETTES=['blue','warm','heat','rainbow'];
+const PLUGIN_PALETTES={blue:['#76b6ff','#155fbd'],warm:['#ffc078','#965315'],heat:['#b8de55','#39751c'],rainbow:['#5db9d5','#166989']};
+let viewerSpectrumSelection='blue',paletteSyncing=false;
+try{const previous=localStorage.getItem('dub-universal-palette')??localStorage.getItem('dub-viewer-spectrum-color')??localStorage.getItem('dubListenPalette');if(UNIVERSAL_PALETTES.includes(previous))viewerSpectrumSelection=previous;}catch{}
+function setUniversalPalette(value,fromFrame=false){
+ if(!UNIVERSAL_PALETTES.includes(value)||paletteSyncing)return;
+ paletteSyncing=true;
+ try{
+  viewerSpectrumSelection=value;
+  try{for(const key of ['dub-universal-palette','dub-viewer-spectrum-color','dubListenPalette','dub-master-spec-palette','dub-master-spec-palette-pearl'])localStorage.setItem(key,value);}catch{}
+  viewerColor.value=viewerListenColor.value=value;
+  const p=$('masterSpecPalette');if(p)p.value=value;
+  document.documentElement.dataset.universalPalette=value;
+  document.documentElement.style.setProperty('--dub-plugin-primary',PLUGIN_PALETTES[value][document.documentElement.dataset.finish==='pearl'?1:0]);
+  masterSpectrogram.setPalette(value);liveMasterSpectrogram.setPalette(value);queueMicrotask(()=>paint());
+  const api=viewerApi();
+  if(api){if(api.getControls?.()?.color!==value)api.setColor(value);api.setListeningPalette?.(value);}
+  dispatchEvent(new CustomEvent('dub-palette-change',{detail:value}));
+ }finally{paletteSyncing=false;}
+}
+viewerColor.value=viewerListenColor.value=viewerSpectrumSelection;
+viewerColor.onchange=()=>setUniversalPalette(viewerColor.value);
+viewerListenColor.onchange=()=>setUniversalPalette(viewerListenColor.value);
+window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===viewerFrame.contentWindow&&e.data?.type==='dub-user-palette')setUniversalPalette(e.data.palette,true);});
 // Private rendered-mix cache keyed by actual clips, routing and controls.
 // Never pre-render while recording; coalesce requests without uploading PCM.
 const viewerBufferIds=new WeakMap();let viewerBufferSeq=0,viewerMixCache=null,viewerMixRender=null,viewerMixRevision=0,viewerWindowCache=null,viewerWindowJob=null,viewerDryKey=null,viewerDryRevision=null;
@@ -5514,7 +5526,7 @@ function readyViewerFrame(){
  // defaults; loading must never override a tap made on the host.
  api.setTheme?.(document.documentElement.dataset.finish);
  commitViewerFrame(api);
- if(viewMode==='listen')api.setListeningPalette?.(viewerListenColor.value);
+ api.setListeningPalette?.(viewerSpectrumSelection);
  registerViewerControls();if(viewerSpectrumSelection)api.setColor(viewerSpectrumSelection);linkDubViewer();
 }
 viewerFrame.onload=readyViewerFrame;
@@ -8902,8 +8914,9 @@ document.addEventListener('keydown',e=>{
  if(target?.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role=slider],#dubViewDock,#metroSound,.plugin-window'))return;
  if(step&&!mod&&!e.altKey){
   e.preventDefault();
-  const focused=target?.closest('.clip')?.dataset.clipId;
-  if(nudgeAudioClipGain(step)&&focused)document.querySelector('[data-clip-id="'+focused+'"]')?.focus({preventScroll:true});
+  const focused=target?.closest('.clip')?.dataset.clipId,hits=selectedClips();
+  if(hits.length){if(nudgeAudioClipGain(step,hits)&&focused)document.querySelector('[data-clip-id="'+focused+'"]')?.focus({preventScroll:true});}
+  else if(viewerDock.hidden&&editOK())zoomBy(step);
   return;
  }
  if(!mod&&!e.altKey&&!e.shiftKey){
@@ -8988,21 +9001,9 @@ setAudioMode('playback');
 addEventListener('pageshow',()=>{if(!micActive()&&!micLoading){try{if(navigator.audioSession)navigator.audioSession.type='auto';}catch{}setAudioMode('playback');}});
 
 const masterSpecPalette=$('masterSpecPalette');
-function applyMasterPaletteForFinish(){
- const pearl=document.documentElement.dataset.finish==='pearl';
- let value=pearl?'blue':'warm';
- if(pearl)try{
-  const saved=localStorage.getItem('dub-master-spec-palette-pearl')??localStorage.getItem('dub-master-spec-palette');
-  if([...masterSpecPalette.options].some(o=>o.value===saved))value=saved;
- }catch{}
- masterSpecPalette.value=value;masterSpectrogram.setPalette(value);
-}
+function applyMasterPaletteForFinish(){setUniversalPalette(viewerSpectrumSelection);}
 applyMasterPaletteForFinish();
-masterSpecPalette.onchange=()=>{
- masterSpectrogram.setPalette(masterSpecPalette.value);liveMasterSpectrogram.setPalette(masterSpecPalette.value);
- if(document.documentElement.dataset.finish==='pearl')try{localStorage.setItem('dub-master-spec-palette-pearl',masterSpecPalette.value);}catch{}
- paint();
-};
+masterSpecPalette.onchange=()=>setUniversalPalette(masterSpecPalette.value);
 let masterOverviewNote='Import audio to see layers',overviewSpan=0;
 let importHdPriority=null;
 function finishImportedHd(reason){const job=importHdPriority;if(!job)return;clearTimeout(job.timer);importHdPriority=null;masterSpecCanvas.dataset.importHdState=reason;

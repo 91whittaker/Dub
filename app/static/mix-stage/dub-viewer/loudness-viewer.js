@@ -7,7 +7,7 @@
  const num=n=>Number.isFinite(n)?n.toFixed(1).replace('-','−'):'—';
  const lufsLabel=n=>Number.isFinite(n)&&n<-100?'≤−100':num(n);
  const color=(kind,v)=>{
-   const palette=kind==='blue'?'blue':kind==='heat'?'heat':'rainbow';
+   const palette=kind==='blue'?'blue':kind==='warm'?'warm':kind==='heat'?'heat':'rainbow';
    // Geometry remains -60..0 LUFS, but pigment uses the same absolute
    // numeric palette ruler as Listening Mode, so a value has one color.
    const floor=globalThis.DubListeningHD?.DB_FLOOR??-83;
@@ -220,7 +220,7 @@
   new ResizeObserver(()=>{if(visible)drawBase()}).observe(chart.parentElement);
   return {setActive(active){if(visible===active)return;visible=active;panel.hidden=!active;if(!active){clearInterval(timer);timer=0;requestId++;pending=false;return;}if(data&&data.isCurrent&&!data.isCurrent())clearData();drawBase();sync(true);if(!data&&!pending)request(true);timer=setInterval(()=>sync(),120);},
     reset(){requestId++;pending=false;windowStart=0;windowSpan=1;setFollow(true);clearData();changeStatus('empty');if(visible){sync(true);request(true);}},
-    setPalette(value){if(!['blue','heat','rainbow'].includes(value)||palette===value)return;palette=value;updateRamp();drawBase();sync(true);},
+    setPalette(value){if(!['blue','warm','heat','rainbow'].includes(value)||palette===value)return;palette=value;updateRamp();drawBase();sync(true);},
     repaint(){drawBase();sync(true)},sync};
  }
  globalThis.DubLoudnessView=Object.freeze({mount});

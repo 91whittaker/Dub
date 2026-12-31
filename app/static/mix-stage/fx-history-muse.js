@@ -8,7 +8,11 @@ const FILTER_COLORS={
  glass:{before:'#9eb7dc',after:'#69aaff',fill:'#69aaff29'},
  pearl:{before:'#4d6294',after:'#155fbd',fill:'#155fbd24'}
 };
-export const spectrumInk=pearl=>FILTER_COLORS[pearl?'pearl':'glass'];
+const pluginSpectra={warm:['#ffc078','#965315'],heat:['#b8de55','#39751c'],rainbow:['#5db9d5','#166989']};
+export function spectrumInk(pearl){
+ const base=FILTER_COLORS[pearl?'pearl':'glass'],p=globalThis.document?.documentElement?.dataset?.universalPalette??'blue',other=pluginSpectra[p]?.[pearl?1:0];
+ return other?{...base,after:other,fill:other+'29'}:base;
+}
 // Shared cutoff chart styling. The caller supplies measured data and axis coordinates.
 export const cutoffChartStyle=pearl=>({
  ...spectrumInk(pearl), reducedFill:pearl?'#42bccb35':'#45dfff24', minor:pearl?'#40546a16':'#b5c9de14',
@@ -155,12 +159,12 @@ const display=(n,cfg)=>n===null?'—':cfg.kind==='phase'?(n>0?'+':'')+n.toFixed(
 function render(view,now,values,subtitle){
  const {canvas,cfg,rows,notes,read,valuesText,layered}=view;
  const pearl=document.documentElement.dataset.finish==='pearl',ink=pearl?'#334b66':'#afc5dc',color=c=>pearl?(pearlInk[c]??'#334b66'):c;
- const tracePearl=pearl; // Use the same measured Before/After ink as the cutoff graphs.
+ const tracePearl=pearl,paletteKey=String(pearl)+':'+document.documentElement.dataset.universalPalette; // Same measured Before/After ink as cutoff graphs.
  const d=Math.min(cfg.kind==='filter'||cfg.kind==='trim'?3:2,devicePixelRatio||1),w=Math.round(canvas.clientWidth*d),h=Math.round(canvas.clientHeight*d);
  if(w<1||h<1)return;
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
- if(cfg.spectrum&&view.palettePearl!==tracePearl){
-  view.palettePearl=tracePearl;
+ if(cfg.spectrum&&view.palettePearl!==paletteKey){
+  view.palettePearl=paletteKey;
   const {before,after}=spectrumInk(tracePearl);
   view.wrap.style.setProperty('--spectrum-before',before);
   view.wrap.style.setProperty('--spectrum-after',after);

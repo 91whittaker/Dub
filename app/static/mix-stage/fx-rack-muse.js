@@ -6,7 +6,7 @@ import {createProSignalReader,compressorLookaheadSamples} from './pro-insert-sig
 import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=gate-snap-verified1-pdc-edge1-natural-arrival1';
-import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=dec31-blue-plugin-r1';
+import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=dec31-universal-r1';
 import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=dec30-followup-r8';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 import {createMultibandUI} from './multiband-ui.js?v=dec30-followup-r8';
@@ -1178,7 +1178,7 @@ export function renderPremiumFxRack(ctx){
   const stamp=(before,token=null)=>{if(before)recordFxControls?.(c,i,before,token);};
   let tune=null,tuneKeyRow=null,scene=null,cutoffView=null,snap=null,museGlass=null,museGraphButton=null,selectedMuseBand=2;
   if(edition){card.dataset.proEdition=edition[3];card.dataset.museV5='';card.classList.add('muse-v5-face');}
-  card.style.setProperty('--fx-accent',ACCENT[f.type]||'#9ac6ff');
+  card.style.setProperty('--fx-accent','var(--dub-plugin-primary,#76b6ff)');
   card.dataset.fx=f.type;
   const screws=E('div','fx-screws');screws.setAttribute('aria-hidden','true');
   screws.append(E('i'),E('i'),E('i'),E('i'));card.append(screws);
@@ -1187,7 +1187,7 @@ export function renderPremiumFxRack(ctx){
   const brand=E('span','fx-brand');brand.textContent=edition?'MIX STAGE PRO · '+edition[2]:'DUB · MIX STAGE';
   const led=control('','Toggle '+displayTitle+' bypass on '+c.name,()=>toggleInsert?toggleInsert(c,i):(f.on=!f.on,sync(),draw()));
   const category=effectCategoryByType?.get(f.type);
-  led.className='fx-led'+(f.on?' on':'');led.setAttribute('aria-pressed',String(!f.on));led.style.setProperty('--fx-accent',ACCENT[f.type]||'#76b6ff');
+  led.className='fx-led'+(f.on?' on':'');led.setAttribute('aria-pressed',String(!f.on));led.style.setProperty('--fx-accent','var(--dub-plugin-primary,#76b6ff)');
   if(category)led.dataset.effectCategory=category.name;
   led.title=f.on?'Bypass':'Enable';
   if(f.type==='peq'&&!edition)brand.textContent='DUB / PRO EQ';

@@ -255,6 +255,7 @@ html[data-mix-finish=pearl] .dub-viewer #dubViewerCanvas:focus-visible{outline-c
 .dub-viewer .dv-region-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px;padding:6px 9px;background:#0c1729;border-bottom:1px solid #25364d;color:#cee3f4;font-size:.68rem;line-height:1.35}
 .dub-viewer .dv-region-scale{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:#c7d9ec}
 .dub-viewer .dv-region-scale i{display:inline-block;width:76px;height:6px;border-radius:4px;background:linear-gradient(90deg,#172d58,#205fb5 38%,#20b8e8 65%,#92d9ff 90%,#f5fcff 98%,#fff)}
+.dub-viewer #dubRegionLegend.dv-warm-scale :is(.dv-2d-key,.dv-region-scale) i{background:linear-gradient(90deg,#090e19,#28143d,#7f1955,#ce3853,#f47f42,#ffd264,#fff9d5)}
 .dub-viewer #dubRegionLegend.dv-rainbow-scale :is(.dv-2d-key,.dv-region-scale) i{background:linear-gradient(90deg,#06054e,#061ebf 11%,#00aad1 29%,#00c461 42%,#32bc12 52%,#cbd112 62%,#d18000 72%,#d13500 82%,#c20707 92%,#6b0000)}
 .dub-viewer #dubRegionLegend.dv-heat-scale :is(.dv-2d-key,.dv-region-scale) i{background:linear-gradient(90deg,#070f0f,#137c31 43%,#34a440 64%,#c3db35 77%,#ffd32e 85%,#ff651c 92%,#ff2317)}
 @media(max-width:430px){.dub-viewer .dv-region-on + .dv-band-axis small{display:none}.dub-viewer .dv-region-on + .dv-band-axis{height:35px}.dub-viewer .dv-region-on + .dv-band-axis button{min-height:35px}}
@@ -697,7 +698,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
       <button id="dubFullMono" class="dv-surface-shape" type="button" aria-expanded="false" aria-controls="dubFullMonoPanel">Full Detail</button>
       <label class="dv-3d-colors" id="dub3DColorGroup"><span>Color</span>
         <select id="dub3DColors" aria-label="3D frequency color palette" aria-describedby="dub3DColorMeaning">
-          <option value="blue">Blue</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option>
+          <option value="blue">Blue</option><option value="warm">Warm</option><option value="heat">Heat</option><option value="rainbow">Rainbow</option>
         </select>
         <small id="dub3DColorMeaning" hidden>Red = strongest frequencies, not clipping.</small>
       </label>
@@ -1276,7 +1277,7 @@ html,body{overscroll-behavior:none}
 <script src="../listening-hd.js?v=rainbow-consistency1"></script>
 <script src="../viewer-camera-keys.js?v=dec30-followup-r8"></script>
 <link rel="stylesheet" href="./loudness-viewer.css?v=dec31-reference-r1">
-<script src="./loudness-viewer.js?v=fixes-release1"></script>
+<script src="./loudness-viewer.js?v=universal1"></script>
 <script src="./bass-window-data.js?v=dec31-window-r1"></script>
 <script>
 const $ = (s) => document.querySelector(s);
@@ -2375,11 +2376,11 @@ function classifyScopeClip(e){
     });
   }
   const scopeBlueAge=makeScopeAgePalette(q=>[21+34*q,58+137*q,115+140*q]);
-  let scopeHeatAge,scopeRainbowAge;
+  let scopeHeatAge,scopeWarmAge,scopeRainbowAge;
   const scopeWaterfallAge=()=>rainbow3D
     ? (scopeRainbowAge??=makeScopeAgePalette(q=>rainbowRGB[Math.round(q*64)].split(',').map(Number)))
     : heat3D
-      ? (scopeHeatAge??=makeScopeAgePalette(q=>heatRGB[Math.round(q*64)].split(',').map(Number)))
+      ? (warm3D?(scopeWarmAge??=makeScopeAgePalette(q=>warmRGB[Math.round(q*64)].split(',').map(Number))):(scopeHeatAge??=makeScopeAgePalette(q=>heatRGB[Math.round(q*64)].split(',').map(Number))))
       : scopeBlueAge;
   function scopeAgeShadeIndex(age,edge){
     const q=clip((age-edge-scopeShadeBegin)/(scopeShadeFull-scopeShadeBegin));
@@ -2628,7 +2629,7 @@ function classifyScopeClip(e){
   const regionClear=byId('dubRegionClear'),regionInfo=byId('dubRegionInfo');
   const spectrumStage=canvas.closest('.dv-stage');
   const palette3D=byId('dub3DColors'),paletteGroup3D=byId('dub3DColorGroup'),paletteMeaning3D=byId('dub3DColorMeaning');
-  let useWireframe=false,useHybrid=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false,rainbow3D=false;
+  let useWireframe=false,useHybrid=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false,rainbow3D=false,warm3D=false;
   const colorRampSelected=()=>heat3D||rainbow3D;
   const depthPoints=new Map(),depthCommitted=new Map();let depthGestureFrame=0,depthGesturePan=false,cameraPaintPending=false;
   const depthTapSlop=8,depthTapTime=420;
@@ -2938,7 +2939,8 @@ function classifyScopeClip(e){
     regionSnapshot.disabled=!frozen&&!snapshot().frames.length;
     regionInfo.hidden=!flatMode||(!regionBounds()&&!flatCompareFrame);
     regionLegend.hidden=!!flatCompareFrame||!flatMode&&!useColorSurface;
-    regionLegend.classList.toggle('dv-heat-scale',(flatMode||useColorSurface)&&heat3D);
+    regionLegend.classList.toggle('dv-heat-scale',(flatMode||useColorSurface)&&heat3D&&!warm3D);
+    regionLegend.classList.toggle('dv-warm-scale',(flatMode||useColorSurface)&&warm3D);
     regionLegend.classList.toggle('dv-rainbow-scale',(flatMode||useColorSurface)&&rainbow3D);
     canvas.classList.toggle('dv-region-on',frozen);
     if(flatMode)canvas.setAttribute('aria-describedby','dubRegionLegend');
@@ -3017,7 +3019,8 @@ function classifyScopeClip(e){
     return a.slice(1).map((x,k)=>Math.round(Math.round(x+(b[k+1]-x)*blend)*.82)).join(',');
   });
   // Consistent display-only rainbow pigment; measured level indexes are unchanged.
-  const selectedSpectrumRGB=()=>rainbow3D?rainbowRGB:heat3D?heatRGB:spectralRGB;
+  const warmRGB=Array.from({length:65},(_,i)=>globalThis.DubListeningHD.color('warm',i/64).join(','));
+  const selectedSpectrumRGB=()=>rainbow3D?rainbowRGB:warm3D?warmRGB:heat3D?heatRGB:spectralRGB;
   const regionColors=spectralRGB.map(rgb=>'rgb('+rgb+')');
   const detailRGB=spectralRGB.map(rgb=>rgb.split(',').map(Number));
   // Use identical colors for measured bins everywhere. Only unobserved time
@@ -4552,6 +4555,7 @@ function classifyScopeClip(e){
     return surfaceBlueFaceRGB[Math.min(shade,63)][Math.round(clip(height)*24)];
   }
   const surfaceHeatPigment=heatRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
+  const surfaceWarmPigment=warmRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   const surfaceRainbowPigment=rainbowRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   function presentSurfaceGPU(time,force=false){
     const g=surfaceGPU;
@@ -4836,7 +4840,7 @@ function classifyScopeClip(e){
       const pairs=new Map();
       for(const run of runs)for(let k=1;k<run.length;k++)pairs.set(run[k].row,[run[k-1],run[k]]);
       if(!pairs.size){el.hidden=true;return false;}
-      const dirty=[],palette=rainbow3D?surfaceRainbowPigment:heat3D?surfaceHeatPigment:surfaceRaisedBluePigment;
+      const dirty=[],palette=rainbow3D?surfaceRainbowPigment:warm3D?surfaceWarmPigment:heat3D?surfaceHeatPigment:surfaceRaisedBluePigment;
       for(const [row,slot] of used)if(!pairs.has(row)||ring.ms!==ms||ring.vertical!==vertical||ring.palette!==palette){
         p.fill(0,slot*block*3,(slot+1)*block*3);mask.fill(0,slot*cells,(slot+1)*cells);dirty.push(slot);free.push(slot);used.delete(row);
       }
@@ -5262,7 +5266,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(run.length>1||(surfaceConePreview&&!colorOnly&&run.length===1&&run[0]===tip))runs.push({rows:run,tip,side});
       }
       const pos=attrs.position.array,col=attrs.pigment.array,nor=attrs.normal.array,idx=index.array;
-      let count=0,faces=0;const topology=[],stitches=[];const pigmentRamp=rainbow3D?surfaceRainbowPigment:heat3D?surfaceHeatPigment:colorOnly?surfacePigment:surfaceRaisedBluePigment;
+      let count=0,faces=0;const topology=[],stitches=[];const pigmentRamp=rainbow3D?surfaceRainbowPigment:warm3D?surfaceWarmPigment:heat3D?surfaceHeatPigment:colorOnly?surfacePigment:surfaceRaisedBluePigment;
       surfaceGPU.blue.value=rainbow3D?-1:heat3D?0:1;
       surfaceGPU.flat.value=colorOnly?1:0;
       const cone=surfaceConePreview&&!colorOnly&&strips.length===1;
@@ -6212,7 +6216,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const ratio=Math.min(1.6,c.getTransform().a);
     const columns=Math.max(1,Math.min(2200,Math.ceil(w*ratio)));
     const palette=wireRetro()?null:selectedSpectrumRGB();
-    const contourKey=w+':'+h+':'+columns+':'+spans.join(';')+':'+(wireRetro()?'retro:'+pearlPlot():rainbow3D?'rainbow':heat3D?'heat':'blue');
+    const contourKey=w+':'+h+':'+columns+':'+spans.join(';')+':'+(wireRetro()?'retro:'+pearlPlot():rainbow3D?'rainbow':warm3D?'warm':heat3D?'heat':'blue');
     const contourOf=profile=>wireContour(profile,w,h,rise,spans,contourKey,columns,ratio,palette);
     const isVisible=x=>spans.some(([a,b])=>x>=a&&x<=b);
     const project=depthExplore?exploreProjection(w,h,Math.cos(depthYaw*2*Math.PI),Math.sin(depthYaw*2*Math.PI)):aligned?originalRaisedProjection(w,h,false):(f,age,level)=>{
@@ -8365,13 +8369,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
   });
   listenUI.channel.addEventListener('change',paint);
-  listenUI.palette.addEventListener('change',()=>{
+  listenUI.palette.addEventListener('change',event=>{
     try{localStorage.setItem('dubListenPalette',listenUI.palette.value);}catch(_){}
     listenHeatColumns=new WeakMap();listenStrip=null;
     listenUpdateSpecKey();
     recolorListenOverview();listenMeshInvalidate();
     listenPaintAt=listenScrollAt=-Infinity;
-    reportStageControls();paint();
+    reportStageControls();paint();if(event.isTrusted&&parent!==window)parent.postMessage({type:'dub-user-palette',palette:listenUI.palette.value},location.origin);
   });
   const listenLevelEls=Array.from(byId('dlLevels').querySelectorAll('.dl-lr-level')).map(el=>({well:el.querySelector('.dl-level-well'),peak:el.querySelector('output')}));
   let listenMeterPalette=null;
@@ -8584,12 +8588,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     surfaceFlatMode=!surfaceFlatMode;useColorSurface=surfaceFlatMode;
     updateSplitControls();flatControls();reportStageControls();paint();
   }
-  palette3D.addEventListener('change',()=>{
+  palette3D.addEventListener('change',event=>{
     syncSharedRailPalette();
-    heat3D=palette3D.value==='heat';rainbow3D=palette3D.value==='rainbow';paletteMeaning3D.hidden=!colorRampSelected();
-    regionLegend.classList.toggle('dv-heat-scale',(flatMode||useColorSurface)&&heat3D);
+    warm3D=palette3D.value==='warm';heat3D=palette3D.value==='heat'||warm3D;rainbow3D=palette3D.value==='rainbow';paletteMeaning3D.hidden=!colorRampSelected();
+    regionLegend.classList.toggle('dv-heat-scale',(flatMode||useColorSurface)&&heat3D&&!warm3D);
+    regionLegend.classList.toggle('dv-warm-scale',(flatMode||useColorSurface)&&warm3D);
     regionLegend.classList.toggle('dv-rainbow-scale',(flatMode||useColorSurface)&&rainbow3D);
-    flatControls();paint();
+    flatControls();paint();if(event.isTrusted&&parent!==window)parent.postMessage({type:'dub-user-palette',palette:palette3D.value},location.origin);
   });
   const signalPanel=byId('dubSignalGenerator'),signalSweep=byId('dubSignalSweep'),signalHz=byId('dubSignalHz'),
     signalLoad=byId('dubSignalLoad'),signalStop=byId('dubSignalStop'),signalMonitor=byId('dubSignalMonitor'),signalStatus=byId('dubSignalStatus');
@@ -9577,9 +9582,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       paint();paintMonoDetail();if(listenMode)listenMeshInvalidate();
     },
     setColor(value){
-      if(!['blue','heat','rainbow'].includes(value))throw RangeError('Unknown palette');
+      if(!['blue','warm','heat','rainbow'].includes(value))throw RangeError('Unknown palette');
       if(loudnessMode)loudnessUI.setPalette(value);
-      palette3D.value=value;palette3D.dispatchEvent(new Event('change'));reportStageControls();
+      if(palette3D.value!==value){palette3D.value=value;palette3D.dispatchEvent(new Event('change'));}reportStageControls();
     },
     setListeningPalette(value){
       if(!listenPalettes.includes(value))throw RangeError('Unknown Listening palette');
