@@ -404,7 +404,7 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
  return {name:templateName(m.name)||'Imported Session',setup,details:sessionDetails(m.details,setup.tracks.length),clips,mediaBuffers:buffers,mediaOriginals:originals,
   recovery:storedParts&&(issues.length||frameDrift.size||skipped)?{issues,skipped,adjusted,decoderChanges:frameDrift.size,missingClips}:null,timing:{
   loopStart,loopEnd,loopEnabled:t.loopEnabled===true&&loopStart!==null&&loopEnd!==null&&loopEnd-loopStart>=.125-1e-9,
-  timelineLayout:Array.isArray(t.timelineLayout)?t.timelineLayout.slice(0,134).filter(id=>typeof id==='string'&&/^(?:main|aux-[1-5]|[1-9]\d{0,3})$/.test(id)):[],
+  timelineLayout:Array.isArray(t.timelineLayout)?t.timelineLayout.slice(0,139).filter(id=>typeof id==='string'&&/^(?:main|aux-[1-5]|bus-[1-5]|[1-9]\d{0,3})$/.test(id)):[],
   markers:normalizeSessionMarkers(t.markers),markerColorSerial:Number.isSafeInteger(t.markerColorSerial)&&t.markerColorSerial>=0&&t.markerColorSerial<1e7?t.markerColorSerial:0,
   beatMap,beatMapZero:Number.isInteger(t.beatMapZero)&&Math.abs(t.beatMapZero)<32000?t.beatMapZero:0,
   instrumentalImportUsed:typeof t.instrumentalImportUsed==='boolean'?t.instrumentalImportUsed:null,
