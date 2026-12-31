@@ -28,3 +28,25 @@
 .trackdb .dbrail[data-clipped] .dbclip-cap{opacity:1}
 #consoleBank .console-deck .db-passive[data-clip=true] .dbvalue{color:inherit}
 .trackdb .dbreset[aria-pressed=true]{background:transparent;border-color:currentColor;color:inherit}
+
+/* Shared color selection affects only the meter pigment. Heat retains the
+   existing mixer green ramp; clipping, peak holds and dB geometry stay separate. */
+:root{
+ --dub-db-fill:linear-gradient(to top,#1e814e,#54d784 80%,#81eaa5);
+ --dub-db-out:linear-gradient(90deg,#218458,#71dc98);
+}
+:root[data-universal-palette=blue]{
+ --dub-db-fill:linear-gradient(to top,#17458d,#207fda 42%,#20b8e8 78%,#dff5ff);
+ --dub-db-out:linear-gradient(90deg,#17458d,#20b8e8,#dff5ff);
+}
+:root[data-universal-palette=warm]{
+ --dub-db-fill:linear-gradient(to top,#40203d,#7f1955 30%,#ce3853 52%,#f47f42 74%,#fff9d5);
+ --dub-db-out:linear-gradient(90deg,#7f1955,#f47f42,#fff9d5);
+}
+:root[data-universal-palette=rainbow]{
+ --dub-db-fill:linear-gradient(to top,#07065f 0%,#0724e9 11%,#00cfff 29%,#00ef76 42%,#3de516 52%,#f8ff16 62%,#ff9c00 72%,#ff4100 82%,#ed0808 92%,#820000 100%);
+ --dub-db-out:linear-gradient(90deg,#07065f,#00cfff 29%,#00ef76 42%,#f8ff16 62%,#ff4100 82%,#820000);
+}
+#consoleBank .console-deck .console-db-layer .dbfill,
+.trackdb .dbrail .dbfill,#tracks .track .trackdb .dbrail .dbfill{background-image:var(--dub-db-fill)}
+.watch-meter meter:not([data-level=near]):not([data-level=clip]){--out-fill:var(--dub-db-out)}

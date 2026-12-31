@@ -1032,6 +1032,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
 #dubSurfaceTop .dv-listen-top[hidden]{display:none!important}
 #audioViewer[data-fit-hosted] .dl-palette-control{display:none!important}
 #dubSurfaceTop #dubScopeReading{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+#audioViewer[data-fit-hosted] #dubSurfaceTop select{text-align:center;text-align-last:center}
 #audioViewer[data-fit-hosted] #dubSurfaceTop :is(button,select){height:25px;min-height:25px;padding:2px 6px;font:650 11px system-ui}
 @media(max-height:430px){
  #audioViewer[data-fit-hosted] #dubSurfaceTop :is(button,select){min-height:23px;padding:2px 5px}
@@ -1274,7 +1275,7 @@ html,body{overscroll-behavior:none}
   <p class="fine">YouTube downloads expire after about 30 minutes. Only use Dub for media you own, that is licensed for reuse, or that you have permission to download. You are responsible for following YouTube's Terms of Service and copyright law.</p>
 </main>
 
-<script src="../listening-hd.js?v=dec31-rainbow-restore-r1"></script>
+<script src="../listening-hd.js?v=dec31-meter-link-r1"></script>
 <script src="../viewer-camera-keys.js?v=dec30-followup-r8"></script>
 <link rel="stylesheet" href="./loudness-viewer.css?v=dec31-reference-r1">
 <script src="./loudness-viewer.js?v=universal1"></script>
@@ -2393,7 +2394,7 @@ function classifyScopeClip(e){
   function scopeTraceInk(absolute){
     const D=globalThis.DubListeningHD,floor=D?.DB_FLOOR??-83;
     const db=absolute>0?20*Math.log10(absolute):-Infinity;
-    return 'rgb('+D.color(palette3D.value,clip((db-floor)/-floor),1).join(',')+')';
+    return 'rgb('+D.meterColor(palette3D.value,clip(palette3D.value==='heat'?(db+60)/60:(db-floor)/-floor)).join(',')+')';
   }
   function flatScopeTraceRamp(g,top,bottom,vertical){
     const key=[palette3D.value,top,bottom,vertical].join(':');
@@ -2544,7 +2545,7 @@ function classifyScopeClip(e){
   let sharedRailPalette=null;
   function meterPaletteInk(db){
     const D=globalThis.DubListeningHD,floor=D.DB_FLOOR;
-    return 'rgb('+D.color(palette3D.value,clip((db-floor)/-floor),1).join(',')+')';
+    return 'rgb('+D.meterColor(palette3D.value,clip(palette3D.value==='heat'?(db+60)/60:(db-floor)/-floor)).join(',')+')';
   }
   function syncSharedRailPalette(){
     const name=palette3D.value;if(sharedRailPalette===name)return;
@@ -2983,7 +2984,7 @@ function classifyScopeClip(e){
     flatControls();paint();canvas.focus({preventScroll:true});
   }
   const regionMinHz=20,regionMaxHz=20000,regionHzSpan=regionMaxHz-regionMinHz;
-  const regionRect=(w,h)=>({x:47,y:13,w:Math.max(1,w-59),h:Math.max(1,h-39)});
+  const regionRect=(w,h)=>({x:47,y:13,w:Math.max(1,w-49),h:Math.max(1,h-39)});
   const regionY=(p,f,axis=spectrumAxis())=>p.y+p.h*(1-frequencyPosition(f,axis));
   const regionX=(p,t,time,from=t-span,end=t)=>p.x+p.w*regionClamp((time-from)/Math.max(.001,end-from),0,1);
   function regionPoint(e){
@@ -4383,7 +4384,7 @@ function classifyScopeClip(e){
                 screen=vec2(0.5,0.47)+surfaceCamera.z*vec2(rX*0.82,-(rZ*0.55+viewY*0.83516465)*1.12)/distance+surfacePan;
                 z=0.87*rZ-0.20*height;
               }else{
-                screen=vec2(0.50+(x-0.50)*0.87*(1.0-0.53*age)+0.045*age,
+                screen=vec2(0.50+(x-0.50)*0.98*(1.0-0.53*age)+0.045*age,
                     0.84-0.58*age-height*(surfaceLegacyBlue>0.5?0.38-0.15*age:0.38*(1.0-0.53*age)));
                 z=1.30*(age-0.5)-0.20*height;
               }
@@ -4540,7 +4541,7 @@ function classifyScopeClip(e){
                 screen=vec2(0.5,0.47)+surfaceCamera.z*vec2(rx*0.82,-(rz*0.55+y*0.83516465)*1.12)/distance+surfacePan;
                 z=0.87*rz-0.20*h;
               }else{
-                screen=vec2(0.50+(position.x-0.50)*0.87*(1.0-0.53*age)+0.045*age,
+                screen=vec2(0.50+(position.x-0.50)*0.98*(1.0-0.53*age)+0.045*age,
                     0.84-0.58*age-h*(surfaceLegacyBlue>0.5?0.38-0.15*age:0.38*(1.0-0.53*age)));
                 z=1.30*(age-0.5)-0.20*h;
               }
@@ -4630,7 +4631,7 @@ function classifyScopeClip(e){
           float f=sourceHz.z>.5?(frequency-sourceHz.x)/(sourceHz.y-sourceHz.x)
             :log(frequency/sourceHz.x)/log(sourceHz.y/sourceHz.x);
           if(age<0.0||age>1.0||sourceAge<0.0||sourceAge>1.0||f<0.0||f>1.0){gl_FragColor=vec4(0.0);return;}
-          vec2 angled=vec2(.50+(f-.50)*.87*(1.0-.53*sourceAge)+.045*sourceAge,.16+.58*sourceAge);
+          vec2 angled=vec2(.50+(f-.50)*.98*(1.0-.53*sourceAge)+.045*sourceAge,.16+.58*sourceAge);
           vec4 px=texture2D(raster,angled);
           if(shift>0.0)px.a*=(1.0-smoothstep(.99,1.0,age))/max(.0001,1.0-smoothstep(.99,1.0,sourceAge));
           gl_FragColor=px;
@@ -5652,7 +5653,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const key=surfaceHistoryJobKey(w,h,baseH,kind,classic,reflectionScale);
       if(!surfaceHistoryWorker){
         try{
-          surfaceSentKey='';surfaceSentRows.clear();surfaceHistoryWorker=new Worker('./surface-history-worker.js?v=dec30-followup-r8');
+          surfaceSentKey='';surfaceSentRows.clear();surfaceHistoryWorker=new Worker('./surface-history-worker.js?v=dec31-log-width-r1');
           surfaceHistoryWorker.onmessage=({data})=>{
             surfaceHistoryBusy=false;
             if(data.error){surfaceHistoryBroken=true;surfaceHistoryWorker?.terminate();surfaceHistoryWorker=null;return;}
@@ -6032,7 +6033,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function originalRaisedProjection(w,h,classicBlue){
     return (x,age,y)=>{
       const a=age/span,width=1-.53*a;
-      return [w*(.50+(x-.50)*.87*width+.045*a),h*(.84-.58*a-y*(classicBlue?.38-.15*a:.38*width))];
+      return [w*(.50+(x-.50)*.98*width+.045*a),h*(.84-.58*a-y*(classicBlue?.38-.15*a:.38*width))];
     };
   }
   function spectralProjection(w,h,cy,sy,classicBlue=false){
@@ -7327,7 +7328,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         const raw=front.rows[side].raw;let trace;
         if(frontCyanPreview||measuredLower){
           const x=[],h=[];for(let j=0;j<raw.length;j+=2){x.push(frequencyPosition(raw[j],axis));h.push(raw[j+1]);}trace={x,h};
-        }else trace={x:row.x,h:row.h,gap:colorRampSelected()?0:1.45/Math.max(125,w*.87)};
+        }else trace={x:row.x,h:row.h,gap:colorRampSelected()?0:1.45/Math.max(125,w*.98)};
         return {x:row.x,height:row.h,age:0,below:sign<0,wall:true,trace,
           traceColor:frontCyanPreview?'#6ff9ef':null,traceRamp:colorRampSelected()?palette:surfaceRaisedBlueRGB,traceRainbow:rainbow3D,traceWidth:1.15};
       });
@@ -7956,6 +7957,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   const listenPalettes=['warm','blue','heat','rainbow'];
   try{const saved=localStorage.getItem('dubListenPalette');if(listenPalettes.includes(saved))listenUI.palette.value=saved;}catch(_){}
   function listenInk(v){return 'rgb('+globalThis.DubListeningHD.color(listenUI.palette.value,Number.isFinite(v)?clip(v):0,1).join(',')+')';}
+  function listenMeterInk(v){return 'rgb('+globalThis.DubListeningHD.meterColor(listenUI.palette.value,Number.isFinite(v)?clip(v):0).join(',')+')';}
   function listenSpectralInk(v){return 'rgb('+globalThis.DubListeningHD.color(listenUI.palette.value,Number.isFinite(v)?clip(v):0,.82).join(',')+')';}
   function listenCanvas(el){
     const w=el.clientWidth,h=el.clientHeight,d=Math.min(2,devicePixelRatio||1);
@@ -8101,26 +8103,27 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   // Reuse the gradient for unchanged pane geometry and palette; rendering
   // live independent L/R channels need not rebuild 128 stops every frame.
   const listenSpectrumRamps=new WeakMap();
-  function listenSpectrumRamp(g,base,amplitude){
-    const palette=listenUI.palette.value,key=palette+':'+base+':'+amplitude;
+  function listenSpectrumRamp(g,base,amplitude,meter=false){
+    const palette=listenUI.palette.value,key=palette+':'+base+':'+amplitude+':'+meter,ink=meter?listenMeterInk:listenSpectralInk;
     let cache=listenSpectrumRamps.get(g);
     if(!cache){cache=new Map();listenSpectrumRamps.set(g,cache);}
     if(cache.has(key))return cache.get(key);
     if(cache.size>=12)cache.clear();
     const ramp=g.createLinearGradient(0,base,0,base-amplitude);
-    ramp.addColorStop(0,listenSpectralInk(0));
-    if(palette==='warm'){
-      for(let k=1;k<6;k++)ramp.addColorStop(k/6,listenSpectralInk(k/6));
+    ramp.addColorStop(0,ink(0));
+    if(meter&&palette==='heat'){ramp.addColorStop(.8,ink(.8));}
+    else if(palette==='warm'){
+      for(let k=1;k<6;k++)ramp.addColorStop(k/6,ink(k/6));
     }else{
-      ramp.addColorStop(1e-8,listenSpectralInk(1e-8));
+      ramp.addColorStop(1e-8,ink(1e-8));
       for(let k=0;k<63;k++){
         const v=(k+.5)/64;
-        ramp.addColorStop(v,listenSpectralInk(k===0?1e-8:k/64));
-        ramp.addColorStop(v,listenSpectralInk((k+1)/64));
+        ramp.addColorStop(v,ink(k===0?1e-8:k/64));
+        ramp.addColorStop(v,ink((k+1)/64));
       }
-      ramp.addColorStop(1,listenSpectralInk(63/64));
+      ramp.addColorStop(1,ink(63/64));
     }
-    ramp.addColorStop(1,listenSpectralInk(1));cache.set(key,ramp);return ramp;
+    ramp.addColorStop(1,ink(1));cache.set(key,ramp);return ramp;
   }
   function listenSpectrum(frame){
     const b=listenCanvas(listenUI.spectrum);if(!b)return;
@@ -8143,7 +8146,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         g.beginPath();const present=visitNativeLine(raw,fixedSpectrumAxis,(f,db,begin)=>{const x=f*plotW,y=base-amplitude*listenLevel(db);if(begin)g.moveTo(x,y);else g.lineTo(x,y);});
         if(present){g.strokeStyle=ramp;g.lineWidth=1.15;g.lineJoin='round';g.stroke();}
       }
-      g.fillStyle=ramp;g.fillRect(railX,base-amplitude,railW,amplitude);g.lineWidth=.7;g.strokeStyle=pearlPlot()?'#63758b':'#65758c';g.strokeRect(railX,base-amplitude,railW,amplitude);
+      g.fillStyle=listenSpectrumRamp(g,base,amplitude,true);g.fillRect(railX,base-amplitude,railW,amplitude);g.lineWidth=.7;g.strokeStyle=pearlPlot()?'#63758b':'#65758c';g.strokeRect(railX,base-amplitude,railW,amplitude);
       g.font=wireframeLabelFont;g.textBaseline='middle';g.fillStyle=wireframeLabelInk();g.strokeStyle=pearlPlot()?'#edf4fa':'#0a1120';g.lineWidth=3;
       for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.strokeText(String(db),railX+railW+3,y);g.fillText(String(db),railX+railW+3,y);}
     });
@@ -8426,18 +8429,19 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const unit=db=>clip((db-listenDbFloor)/-listenDbFloor);
     const pos=v=>(v*(-listenDbFloor)+listenDbFloor+60)/60*100;
     const css=(ink,x)=>ink+' '+x.toFixed(6)+'%';
-    let stops=[css(listenInk(unit(-60)),0)];
+    let stops=[css(listenMeterInk(unit(-60)),0)];
+    if(palette==='heat'){byId('dlLevels').style.setProperty('--listening-db-ramp','linear-gradient(to top,rgb(30,129,78) 0%,rgb(84,215,132) 80%,rgb(129,234,165) 100%)');return;}
     if(palette==='warm'){
-      for(let k=1;k<6;k++){const v=k/6,x=pos(v);if(x>0&&x<100)stops.push(css(listenInk(v),x));}
+      for(let k=1;k<6;k++){const v=k/6,x=pos(v);if(x>0&&x<100)stops.push(css(listenMeterInk(v),x));}
     }else{
       for(let k=0;k<63;k++){
-        const x=pos((k+.5)/64);if(x>0&&x<100)stops.push(css(listenInk(k/64),x),css(listenInk((k+1)/64),x));
+        const x=pos((k+.5)/64);if(x>0&&x<100)stops.push(css(listenMeterInk(k/64),x),css(listenMeterInk((k+1)/64),x));
       }
       // The spectrum maps exactly 0 dBFS to its final color, with all
       // lower levels quantized to at most LUT bin 63.
-      stops.push(css(listenInk(63/64),100));
+      stops.push(css(listenMeterInk(63/64),100));
     }
-    stops.push(css(listenInk(1),100));
+    stops.push(css(listenMeterInk(1),100));
     const dir=CSS.supports('background-image','linear-gradient(to top in srgb,red,blue)')?'to top in srgb':'to top';
     byId('dlLevels').style.setProperty('--listening-db-ramp','linear-gradient('+dir+','+stops.join(',')+')');
   }
@@ -8450,7 +8454,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(samples)for(const value of samples){if(Number.isFinite(value)){energy+=value*value;max=Math.max(max,Math.abs(value));count++;}}
       const measured=count>0,rms=measured&&energy>0?10*Math.log10(energy/count):-Infinity,pk=measured&&max>0?20*Math.log10(max):-Infinity;
       well.style.setProperty('--rms',scale(rms)+'%');well.style.setProperty('--peak',scale(pk)+'%');
-      well.style.setProperty('--listening-peak-ink',listenInk(clip((pk-listenDbFloor)/-listenDbFloor)));
+      well.style.setProperty('--listening-peak-ink',listenMeterInk(clip(listenUI.palette.value==='heat'?(pk+60)/60:(pk-listenDbFloor)/-listenDbFloor)));
       well.toggleAttribute('data-measured',measured&&max>0);well.toggleAttribute('data-clip',pk>=0);
       well.setAttribute('aria-valuenow',String(Number.isFinite(rms)?Math.max(-60,Math.min(0,rms)):-60));
       well.setAttribute('aria-valuetext',measured?label(rms)+' dBFS RMS':'No reading');
@@ -8460,7 +8464,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const rail=byId('dlLoudnessRail');
     rail.style.setProperty('--lufs',m===null?'0%':scale(m)+'%');
     rail.style.setProperty('--short-lufs',s===null?'0%':scale(s)+'%');
-    rail.style.setProperty('--listening-short-lufs-ink',s===null?'transparent':listenInk(clip((s-listenDbFloor)/-listenDbFloor)));
+    rail.style.setProperty('--listening-short-lufs-ink',s===null?'transparent':listenMeterInk(clip(listenUI.palette.value==='heat'?(s+60)/60:(s-listenDbFloor)/-listenDbFloor)));
     rail.toggleAttribute('data-short-measured',s!==null);
     rail.setAttribute('aria-valuenow',String(m===null?-60:Math.max(-60,Math.min(0,m))));
     rail.setAttribute('aria-valuetext',m===null?'No reading':label(m)+' LUFS momentary'+(s===null?'':', '+label(s)+' LUFS short-term'));

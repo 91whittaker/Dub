@@ -5268,7 +5268,7 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-scrub-rainbow-r3';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-meter-link-r1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -5306,6 +5306,9 @@ function setUniversalPalette(value,fromFrame=false){
   viewerColor.value=viewerListenColor.value=value;
   const p=$('masterSpecPalette');if(p)p.value=value;
   document.documentElement.dataset.universalPalette=value;
+  const meterStyle=document.documentElement.style,colors=globalThis.DubListeningHD;
+  if(value==='heat'){meterStyle.removeProperty('--dub-db-fill');meterStyle.removeProperty('--dub-db-out');}
+  else if(colors){const stops=Array.from({length:65},(_,i)=>'rgb('+colors.color(value,i/64,1).join(',')+') '+(i*100/64)+'%').join(',');meterStyle.setProperty('--dub-db-fill','linear-gradient(to top,'+stops+')');meterStyle.setProperty('--dub-db-out','linear-gradient(90deg,'+stops+')');}
   document.documentElement.style.setProperty('--dub-plugin-primary',PLUGIN_PALETTES[value][document.documentElement.dataset.finish==='pearl'?1:0]);
   masterSpectrogram.setPalette(value);liveMasterSpectrogram.setPalette(value);queueMicrotask(()=>paint());
   const api=viewerApi();

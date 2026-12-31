@@ -1029,3 +1029,12 @@ html[data-dub-viewer-lock] body{position:fixed;inset:0;width:100%;height:100%;ov
 @media(max-width:570px){
  #dubViewDock .dub-dock-tools,#dubViewDock[data-aligned-3d] .dub-dock-tools{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 44px;width:min(100%,295px)}
 }
+
+/* Stable compact header with enough width for complete selected view names. */
+#dubViewDock .dub-dock-tools{grid-template-columns:205px 142px 36px}
+#dubViewDock .dub-dock-tools select{text-align:center;text-align-last:center;overflow:visible}
+@media(pointer:coarse){#dubViewDock .dub-dock-tools{grid-template-columns:205px 142px 44px}}
+@media(max-width:570px){
+ #dubViewDock .dub-dock-tools,#dubViewDock[data-aligned-3d] .dub-dock-tools{grid-template-columns:minmax(0,1.8fr) minmax(0,1fr) 44px;width:min(100%,380px)}
+ #dubViewDock .dub-dock-tools>.dub-dock-select span{display:none}
+}

@@ -80,6 +80,13 @@ function color(name,v,rainbowGain=1){
  const ramp=stops[name],j=ramp.findIndex(x=>x[0]>=v),a=ramp[Math.max(0,j-1)],b=ramp[j],f=j>0?(v-a[0])/(b[0]-a[0]):0;
  return a.slice(1).map((x,k)=>{const c=Math.round(x+(b[k+1]-x)*f);return name==='rainbow'?Math.round(c*rainbowGain):c;});
 }
+ // Standard mixer Heat rail, separate from the calibrated spectral Heat ramp.
+ function meterColor(name,v){
+  v=Math.max(0,Math.min(1,v));
+  if(name!=='heat')return color(name,v,1);
+  const a=v<=.8?[30,129,78]:[84,215,132],b=v<=.8?[84,215,132]:[129,234,165],t=v<=.8?v/.8:(v-.8)/.2;
+  return a.map((n,i)=>Math.round(n+(b[i]-n)*t));
+ }
  function key(el,ink){
   if(!el)return;
   const doc=el.ownerDocument;
@@ -98,5 +105,5 @@ function color(name,v,rainbowGain=1){
    state.gain=Number.isFinite(prior)?(target<prior?target:Math.min(target,prior+(target-prior)*(1-Math.exp(-dt/150)))):target;
    return state.gain;
  }
- globalThis.DubListeningHD=Object.freeze({FFT_SIZE,DB_FLOOR,color,key,rulers:listenRulers,raster,engine:listenOverviewEngine,fitScopeGain});
+ globalThis.DubListeningHD=Object.freeze({FFT_SIZE,DB_FLOOR,color,meterColor,key,rulers:listenRulers,raster,engine:listenOverviewEngine,fitScopeGain});
 })();

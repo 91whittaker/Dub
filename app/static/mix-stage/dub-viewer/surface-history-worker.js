@@ -43,7 +43,7 @@ function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitS
    const scale=orbitPose.fit*orbitPose.scale;
    return [w*(.5+scale*X*.82/depth)+orbitPose.x,baseH*(.47-scale*(Z*pitch+Y*pc)*1.12/depth)+orbitPose.y];
   }
-  return [w*(.50+(x-.50)*.87*width+.045*a),baseH*(.84-.58*a-(below?-y*reflectionScale:y)*(classic?.38-.15*a:.38*width))];
+  return [w*(.50+(x-.50)*.98*width+.045*a),baseH*(.84-.58*a-(below?-y*reflectionScale:y)*(classic?.38-.15*a:.38*width))];
  };
  function point(row,i,x){if(x<=row.x[0])return row.h[0];if(i>=row.x.length-1)return row.h.at(-1);
   const lo=row.x[i],hi=row.x[i+1];return row.h[i]+(x-lo)*(row.h[i+1]-row.h[i])/Math.max(1e-10,hi-lo);}
