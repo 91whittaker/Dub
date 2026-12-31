@@ -8,14 +8,18 @@
  const lufsLabel=n=>Number.isFinite(n)&&n<-100?'≤−100':num(n);
  const color=(kind,v)=>{
    const palette=kind==='blue'?'blue':kind==='heat'?'heat':'rainbow';
-   const c=globalThis.DubListeningHD?.color(palette,clamp(v))??[48,145,200];
+   // Geometry remains -60..0 LUFS, but pigment uses the same absolute
+   // numeric palette ruler as Listening Mode, so a value has one color.
+   const floor=globalThis.DubListeningHD?.DB_FLOOR??-83;
+   const db=MIN+clamp(v)*(MAX-MIN),level=clamp((db-floor)/-floor);
+   const c=globalThis.DubListeningHD?.color(palette,level)??[48,145,200];
    return 'rgb('+c.join(',')+')';
  };
  const unit=db=>clamp((db-MIN)/(MAX-MIN));
  function mount(root,{history,seek,clock,theme}){
   const panel=document.createElement('section');panel.id='dubLoudnessView';panel.hidden=true;panel.setAttribute('aria-label','Whole-song loudness');
-  panel.innerHTML=`<div class="dloud-head"><div class="dloud-title"><strong>Loudness · Whole song</strong><small>Measured master mix · LUFS over time</small></div><div class="dloud-controls"><label>Window <select id="dubLoudnessWindow" aria-label="Loudness measurement window"><option value="m">Momentary · 400 ms</option><option value="s">Short-term · 3 s</option></select></label><label>Reference <select id="dubLoudnessTarget" aria-label="Loudness reference"><option value="-14">−14 LUFS</option><option value="-16">−16 LUFS</option><option value="-18">−18 LUFS</option><option value="-23">−23 LUFS</option><option value="off">Off</option></select></label><button id="dubLoudnessRefresh" type="button">Analyze</button></div></div>
-  <div class="dloud-body"><div class="dloud-plot"><canvas id="dubLoudnessChart" aria-hidden="true"></canvas><canvas id="dubLoudnessCursor" tabindex="0" role="slider" aria-label="Seek by loudness history" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"></canvas></div>
+  panel.innerHTML=`<div class="dloud-head"><div class="dloud-title"><strong>Loudness · Whole song</strong><small>Measured master mix · circular waterfall</small></div><div class="dloud-controls"><label>Window <select id="dubLoudnessWindow" aria-label="Loudness measurement window"><option value="m">Momentary · 400 ms</option><option value="s">Short-term · 3 s</option></select></label><label>Reference <select id="dubLoudnessTarget" aria-label="Loudness reference"><option value="-14">−14 LUFS</option><option value="-16">−16 LUFS</option><option value="-18">−18 LUFS</option><option value="-23">−23 LUFS</option><option value="off">Off</option></select></label><button id="dubLoudnessRefresh" type="button">Analyze</button><div class="dloud-zoom" aria-label="Time zoom"><button id="dubLoudnessZoomOut" type="button" aria-label="Zoom out in time">−</button><button id="dubLoudnessZoomIn" type="button" aria-label="Zoom in on time">+</button><button id="dubLoudnessFull" type="button">Full song</button></div></div></div>
+  <div class="dloud-body"><div class="dloud-plot"><canvas id="dubLoudnessChart" aria-hidden="true"></canvas><canvas id="dubLoudnessCursor" tabindex="0" role="slider" aria-label="Rotate by dragging, pinch to zoom time, tap to seek in loudness history" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"></canvas></div>
    <aside class="dloud-readouts"><h3>At playhead <output id="dubLoudnessTime">0:00</output></h3>
    <div class="dloud-stat"><span>Momentary · 400 ms</span><output id="dubLoudnessM">—</output><small>LUFS</small><div class="dloud-meter"><i id="dubLoudnessMBar"></i></div></div>
    <div class="dloud-stat"><span>Short-term · 3 s</span><output id="dubLoudnessS">—</output><small>LUFS</small><div class="dloud-meter"><i id="dubLoudnessSBar"></i></div></div>
@@ -23,11 +27,13 @@
    <div class="dloud-highest"><span class="dloud-small" id="dubLoudnessPeak">Loudest window —</span><button id="dubLoudnessPeakSeek" type="button" disabled>Go to peak</button></div>
    <div class="dloud-live"><h3>Live master</h3><div><span class="dloud-small">Momentary</span><output id="dubLoudnessLiveM">—</output></div><div><span class="dloud-small">Short-term</span><output id="dubLoudnessLiveS">—</output></div><div><span class="dloud-small">True peak</span><output id="dubLoudnessLiveTP">—</output></div></div></aside></div>
    <div class="dloud-foot"><div class="dloud-seekline"><span>0:00</span><input id="dubLoudnessSeek" type="range" min="0" max="0" value="0" step=".1" aria-label="Seek in loudness history" disabled><output id="dubLoudnessEnd">0:00</output></div>
-   <div class="dloud-keyline"><span class="dloud-key">≤−60 <i></i> 0 LUFS</span><span>Dashed baseline = no reading · solid baseline = measured silence</span><span id="dubLoudnessDelta">Reference −14 LUFS</span></div><div id="dubLoudnessStatus" class="dloud-state" role="status">Choose audio to measure the whole mix.</div></div>`;
+   <div class="dloud-keyline"><span class="dloud-key">≤−60 <i></i> 0 LUFS</span><span>Outward = LUFS · rising turn = time · dashed gap = no reading</span><span id="dubLoudnessDelta">Reference −14 LUFS</span></div><div id="dubLoudnessStatus" class="dloud-state" role="status">Choose audio to measure the whole mix.</div></div>`;
   root.append(panel);
   const el=id=>panel.querySelector('#dubLoudness'+id),chart=el('Chart'),cursor=el('Cursor'),g=chart.getContext('2d'),cg=cursor.getContext('2d');
   const metric=el('Window'),target=el('Target'),range=el('Seek'),status=el('Status'),refresh=el('Refresh');
   let data=null,visible=false,pending=false,requestId=0,state='empty',lastReason='',timer=0,lastAttempt=-Infinity,lastDraw=-Infinity,lastStatusCheck=-Infinity,lastTime=-Infinity,geometry=null,hot=null,pointer=null,rangeDragging=false,palette='rainbow';
+  let yaw=-.7,pitch=.56,windowStart=0,windowSpan=1,gesture=null,contacts=new Map(),gestureFrame=0;
+  const redraw=()=>{if(!gestureFrame)gestureFrame=requestAnimationFrame(()=>{gestureFrame=0;drawBase();});};
   const css=(node,key,value)=>node.style.setProperty(key,value);
   function updateRamp(){css(panel,'--meter-ramp','linear-gradient(90deg,'+Array.from({length:13},(_,i)=>color(palette,i/12)).join(',')+')');}
   updateRamp();
@@ -69,70 +75,75 @@
    }catch(_){if(id!==requestId||!visible)return;pending=false;clearData();changeStatus('unavailable','Could not analyze this mix. Try Analyze while stopped.');}
    finally{if(id===requestId){pending=false;refresh.disabled=false;}}
   }
-  // A linear-time solid landscape: X is elapsed time, height is calibrated
-  // LUFS and width is fixed presentation geometry, not a second measurement.
+  // One complete turn spans the selected time range. Radius is calibrated
+  // LUFS; the helix rises with time to distinguish the first and last window.
+  // All geometry uses measured 100 ms cells, never interpolated across gaps.
   function drawBase(){
    if(!visible||!g)return;
    const rect=chart.getBoundingClientRect();if(rect.width<10||rect.height<10)return;
    const d=Math.min(2,devicePixelRatio||1),w=rect.width,h=rect.height;
    for(const c of [chart,cursor]){const W=Math.round(w*d),H=Math.round(h*d);if(c.width!==W)c.width=W;if(c.height!==H)c.height=H;}
-   const dark=theme()!=='pearl',ink=dark?'#d9e7f1':'#273f53',grid=dark?'#64748b77':'#5a799966',subtle=dark?'#a0afc0':'#60798e';
-   const left=w<300?37:47,right=w<300?13:23,depth=Math.min(50,Math.max(11,w*.11));
-   const slant=Math.min(28,Math.max(8,h*.10)),bottom=h-25,span=Math.max(14,w-left-right-depth),rise=Math.max(12,bottom-slant-24);
-   const project=(t,z=0,y=0)=>[left+clamp(t)*span+y*depth,bottom-clamp(z)*rise-y*slant];
-   const line=(a,b)=>{g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke();};
-   const poly=pts=>{g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath()};
-   g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.lineWidth=1;g.strokeStyle=grid;
-   g.font='600 10px system-ui';g.textAlign='right';g.textBaseline='middle';g.fillStyle=ink;
-   for(const db of [-60,-48,-36,-24,-12,0]){
-    const z=unit(db),p=project(0,z);line(p,project(0,z,1));line(project(0,z,1),project(1,z,1));
-    g.fillText(String(db).replace('-','−'),p[0]-5,p[1]);
-   }
-   const dur=currentDuration(),rows=data?.rows??[],key=metric.value,hop=data?.hopSeconds??.1;
-   const refs=[],cells=[],unknown=[];hot=null;let covered=0;
-   if(dur>0&&rows.length)for(let ri=0;ri<rows.length;ri++){
-    const row=rows[ri],prior=rows[ri-1]?.t??row.t-hop;
-    const a=clamp(Math.max(prior,row.t-hop)/dur),b=clamp(row.t/dur),st=row[key+'State'],v=row[key];
+   const dark=theme()!=='pearl',ink=dark?'#d9e7f1':'#273f53',grid=dark?'#64748b70':'#6f8aa05f',subtle=dark?'#a0afc0':'#60798e';
+   const scale=Math.max(12,Math.min((w-38)/2.2,(h-55)/2.0)),cx=w/2,cy=h/2+7,cp=Math.cos(pitch),sp=Math.sin(pitch);
+   const project=(t,z=0)=>{const a=t*TAU+yaw-Math.PI/2,r=.13+.87*clamp(z),x=r*Math.cos(a),depth=r*Math.sin(a),height=(t-.5)*.85;return [cx+x*scale,cy+(depth*sp-height*cp)*scale,depth*cp+height*sp];};
+   const line=(a,b)=>{g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();};
+   const path=(pts,close=false)=>{g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));if(close)g.closePath();};
+   const curve=(a,b,z)=>{const n=Math.max(2,Math.ceil((b-a)*180));path(Array.from({length:n+1},(_,i)=>project(a+(b-a)*i/n,z)));g.stroke();};
+   const timeLabel=t=>currentDuration()>=60?fmt(t):exact(t);
+   g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.lineWidth=.8;g.strokeStyle=grid;
+   for(const db of [-60,-48,-36,-24,-12,0])curve(0,1,unit(db));
+   // Sparse time spokes and an explicit radial ruler, independent of palette.
+   const dur=currentDuration(),begin=dur*windowStart,end=dur*(windowStart+windowSpan),span=Math.max(.0001,end-begin),rows=data?.rows??[],key=metric.value,hop=data?.hopSeconds??.1;
+   const toTurn=t=>(t-begin)/span;
+   for(let i=0;i<=4;i++){const q=i/4;line(project(q,0),project(q,1));}
+   const refs=[],cells=[],unknown=[];hot=null;let covered=begin;
+   for(let ri=0;ri<rows.length;ri++){
+    const row=rows[ri],st=row[key+'State'],v=row[key];
+    if(st==='measured'&&Number.isFinite(v)&&(!hot||v>hot.v))hot={v,t:row.t};
+    const a=Math.max(begin,rows[ri-1]?.t??row.t-hop,row.t-hop),b=Math.min(end,row.t);
     if(!(b>a))continue;
-    if(a>covered+1e-8)unknown.push([covered,a]);covered=Math.max(covered,b);
+    if(a>covered+1e-8)unknown.push([toTurn(covered),toTurn(a)]);covered=Math.max(covered,b);
+    const u=clamp(toTurn(a)),vtime=clamp(toTurn(b));
     if(st==='measured'&&Number.isFinite(v)){
-     const z=unit(v),front=[project(a,0),project(a,z),project(b,z),project(b,0)],
-       top=[project(a,z),project(a,z,1),project(b,z,1),project(b,z)],
-       side=[project(b,0),project(b,z),project(b,z,1),project(b,0,1)];
-     cells.push({a,b,z,v,t:row.t,front,top,side});if(!hot||v>hot.v)hot={v,t:row.t};
-    }else if(st==='silence')refs.push([a,b]);else unknown.push([a,b]);
+     const z=unit(v),q=[project(u,0),project(u,z),project(vtime,z),project(vtime,0)];
+     cells.push({a:u,b:vtime,z,v,t:row.t,points:q,depth:q.reduce((sum,p)=>sum+p[2],0)/4});
+    }else if(st==='silence')refs.push([u,vtime]);else unknown.push([u,vtime]);
    }
-   if(dur>0&&covered<1-1e-8)unknown.push([covered,1]);
-   // Render from the far end back toward the foreground. Each cell is backed
-   // by an actual measured interval; gaps are never interpolated into shapes.
-   for(let i=cells.length-1;i>=0;i--){
-    const q=cells[i],paint=color(palette,q.z);g.fillStyle=paint;
-    g.globalAlpha=.46;poly(q.side);g.fill();
-    g.globalAlpha=.82;poly(q.front);g.fill();
-    g.globalAlpha=1;poly(q.top);g.fill();g.strokeStyle=paint;g.lineWidth=.5;g.stroke();
-   }
-   g.globalAlpha=1;g.strokeStyle=grid;g.lineWidth=.6;line(project(0),project(1));g.strokeStyle=subtle;g.lineWidth=1.8;for(const [a,b] of refs)line(project(a),project(b));
-   g.lineWidth=1;g.setLineDash([2,3]);for(const [a,b] of unknown)line(project(a),project(b));g.setLineDash([]);
-   if(target.value!=='off'){
-    const ref=unit(Number(target.value));g.strokeStyle=dark?'#f0f4fa':'#254f68';g.lineWidth=1.5;g.setLineDash([5,4]);line(project(0,ref),project(1,ref));g.setLineDash([]);
-   }
-   g.strokeStyle=ink;g.lineWidth=1;
-   g.fillStyle=ink;g.textAlign='center';g.textBaseline='middle';const tickCount=w<320?2:4;
-   if(dur>0)for(let i=0;i<=tickCount;i++){const t=i/tickCount,p=project(t);line(p,[p[0],p[1]+4]);g.fillText(fmt(t*dur),p[0],p[1]+13);}
-   g.font='700 10px system-ui';g.textAlign='left';g.fillText('LUFS',5,10);
-   if(!rows.length){g.font='650 13px system-ui';g.textAlign='center';g.fillText(state==='loading'?'Measuring master…':'No measured history',left+span/2,Math.max(15,bottom-rise*.5));}
-   geometry={w,h,d,project,cells,left,span,depth};
-   const hotInTail=hot&&hot.t>Number(data.seekableDuration??dur)+.001;el('Peak').textContent=hot?'Loudest '+exact(hot.t)+' · '+num(hot.v)+' LUFS'+(hotInTail?' · FX tail':''):'Loudest window —';el('PeakSeek').disabled=!hot||hotInTail;
-   panel.dataset.measuredRows=String(cells.length);panel.dataset.silentRows=String(refs.length);panel.dataset.unknownRows=String(unknown.length);panel.dataset.duration=String(dur);panel.dataset.shape='linear-3d';
+   if(dur>0&&covered<end-1e-8)unknown.push([toTurn(covered),1]);
+   // Open ribbon and radial waterfall fins rather than an opaque volume.
+   // Sort by actual camera depth so rotation changes visible geometry.
+   cells.sort((a,b)=>a.depth-b.depth);
+   for(const cell of cells){const pigment=color(palette,cell.z),q=cell.points;g.strokeStyle=pigment;g.fillStyle=pigment;g.globalAlpha=.24;path(q,true);g.fill();g.globalAlpha=.58;g.lineWidth=.55;line(q[0],q[1]);g.globalAlpha=1;g.lineWidth=1.6;line(q[1],q[2]);}
+   g.globalAlpha=1;g.strokeStyle=subtle;g.lineWidth=1.8;for(const [a,b] of refs)curve(a,b,0);
+   g.strokeStyle=subtle;g.lineWidth=1;g.setLineDash([2,3]);for(const [a,b] of unknown)curve(a,b,0);g.setLineDash([]);
+   if(target.value!=='off'){g.strokeStyle=dark?'#e2edf7':'#254f68';g.lineWidth=1.1;g.setLineDash([4,4]);curve(0,1,unit(Number(target.value)));g.setLineDash([]);}
+   // Labels remain fixed-size through orbit and time zoom. Give the scale
+   // its own unambiguous radial ruler rather than projecting a fake axis.
+   g.font='650 10px system-ui';g.fillStyle=ink;g.textAlign='left';g.textBaseline='top';g.fillText('LUFS · radial distance',8,7);
+   const rulerW=Math.min(112,w*.38),rx=8,ry=27;g.strokeStyle=ink;g.lineWidth=.8;line([rx,ry],[rx+rulerW,ry]);g.textAlign='center';
+   for(const db of [-60,-30,0]){const x=rx+unit(db)*rulerW;line([x,ry-3],[x,ry+3]);g.fillText(String(db).replace('-','−'),x+(db===-60?10:0),ry+5);}
+   g.textAlign='right';g.fillText(dur?timeLabel(begin)+' – '+timeLabel(end):'No measured history',w-8,7);
+   g.textAlign='center';g.textBaseline='middle';if(dur>0)for(let i=0;i<=4;i++){const t=i/4,p=project(t,1);g.fillStyle=dark?'#151b24dd':'#f7fafddd';const label=timeLabel(begin+t*span),tw=g.measureText(label).width+6;const x=clamp(p[0],tw/2+2,w-tw/2-2),y=clamp(p[1]+(i===4?-10:9),49,h-9);g.fillRect(x-tw/2,y-7,tw,14);g.fillStyle=ink;g.fillText(label,x,y);}
+   if(!rows.length){g.font='650 13px system-ui';g.fillText(state==='loading'?'Measuring master…':'No measured history',cx,cy);}
+   geometry={w,h,d,project,cells,begin,end,span};
+   const hotInTail=hot&&hot.t>Number(data?.seekableDuration??dur)+.001;el('Peak').textContent=hot?'Loudest '+exact(hot.t)+' · '+num(hot.v)+' LUFS'+(hotInTail?' · FX tail':''):'Loudest window —';el('PeakSeek').disabled=!hot||hotInTail;
+   panel.dataset.measuredRows=String(cells.length);panel.dataset.silentRows=String(refs.length);panel.dataset.unknownRows=String(unknown.length);panel.dataset.duration=String(dur);panel.dataset.shape='circular-3d';panel.dataset.windowStart=String(begin);panel.dataset.windowEnd=String(end);panel.dataset.yaw=String(yaw);panel.dataset.pitch=String(pitch);
+   el('ZoomOut').disabled=windowSpan>=.999;el('ZoomIn').disabled=dur<=0||span<=Math.min(dur,Math.max(1,10*hop))+.001;el('Full').disabled=windowSpan>=.999;
    drawCursor(clock().seconds??0);
   }
   function drawCursor(t){
-   if(!geometry||!cg)return;const {w,h,d,project}=geometry,dur=currentDuration();
-   cg.setTransform(d,0,0,d,0,0);cg.clearRect(0,0,w,h);if(!dur)return;
-   const x=clamp(t/dur),p=project(x),q=project(x,1);
-   cg.strokeStyle=theme()==='pearl'?'#183949':'#e5faff';cg.lineWidth=1.4;cg.beginPath();cg.moveTo(...p);cg.lineTo(...q);cg.stroke();
-   cg.fillStyle='#15a8ad';cg.beginPath();cg.arc(...p,4,0,TAU);cg.fill();cg.stroke();
+   if(!geometry||!cg)return;const {w,h,d,project,begin,end,span}=geometry;
+   cg.setTransform(d,0,0,d,0,0);cg.clearRect(0,0,w,h);if(!currentDuration()||t<begin-.001||t>end+.001)return;
+   const u=clamp((t-begin)/span),p=project(u,0),q=project(u,1),row=getRow(t),z=row?.[metric.value+'State']==='measured'?unit(row[metric.value]):0,tip=project(u,z);
+   cg.strokeStyle=theme()==='pearl'?'#183949':'#e5faff';cg.lineWidth=1.5;cg.beginPath();cg.moveTo(p[0],p[1]);cg.lineTo(q[0],q[1]);cg.stroke();
+   cg.fillStyle='#15a8ad';cg.beginPath();cg.arc(tip[0],tip[1],4,0,TAU);cg.fill();cg.stroke();
   }
+  function zoomWindow(factor,anchor=clock().seconds??0,originalSpan=windowSpan,originalStart=windowStart){
+   const dur=currentDuration();if(!dur)return;const minimum=Math.min(1,Math.max(1,10*(data?.hopSeconds??.1))/dur),next=clamp(originalSpan*factor,minimum,1);
+   const center=clamp(anchor/dur,originalStart,originalStart+originalSpan),part=clamp((center-originalStart)/originalSpan);
+   windowSpan=next;windowStart=clamp(center-part*next,0,1-next);redraw();
+  }
+  function fullWindow(){windowStart=0;windowSpan=1;redraw();}
   function sync(force=false){
    if(!visible)return;const now=clock(),stamp=performance.now();
    if(stamp-lastStatusCheck>=850||force){
@@ -144,26 +155,35 @@
    lastDraw=stamp;const duration=bounds(),t=clamp(Number(now.seconds)||0,0,duration);
    if(pointer===null&&!rangeDragging){if(force||t!==lastTime){lastTime=t;drawCursor(t);}updateNumbers(t,now);}
   }
-  function go(t){const max=bounds();if(!max||!Number.isFinite(t))return;t=clamp(t,0,max);seek?.(t);drawCursor(t);updateNumbers(t,clock());}
+  function go(t){const max=bounds();if(!max||!Number.isFinite(t))return;t=clamp(t,0,max);const u=t/Math.max(.0001,currentDuration());if(u<windowStart||u>windowStart+windowSpan){windowStart=clamp(u-windowSpan/2,0,1-windowSpan);drawBase();}seek?.(t);drawCursor(t);updateNumbers(t,clock());}
   function pointIn(p,points){let yes=false;for(let i=0,j=points.length-1;i<points.length;j=i++){
     const [x,y]=points[i],[a,b]=points[j];if((y>p[1])!==(b>p[1])&&p[0]<(a-x)*(p[1]-y)/(b-y)+x)yes=!yes;
    }return yes}
   function timeAt(e){
-   if(!geometry)return null;const rect=cursor.getBoundingClientRect(),p=[e.clientX-rect.left,e.clientY-rect.top],{cells,left,span}=geometry;
-   if(p[1]<geometry.project(0)[1]-4)for(const q of cells){if(pointIn(p,q.front)||pointIn(p,q.top)||pointIn(p,q.side))return q.t;}
-   return clamp((p[0]-left)/span)*currentDuration();
+   if(!geometry)return null;const rect=cursor.getBoundingClientRect(),p=[e.clientX-rect.left,e.clientY-rect.top],{cells,project,begin,span}=geometry;
+   for(let i=cells.length-1;i>=0;i--)if(pointIn(p,cells[i].points))return clamp(cells[i].t,begin,begin+span);
+   let closest=Infinity,time=null;for(let i=0;i<=180;i++){const u=i/180,a=project(u,0),b=project(u,1),dx=b[0]-a[0],dy=b[1]-a[1],f=clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/Math.max(.01,dx*dx+dy*dy)),dist=Math.hypot(p[0]-a[0]-f*dx,p[1]-a[1]-f*dy);if(dist<closest){closest=dist;time=begin+u*span;}}
+   return closest<20?time:null;
   }
-  cursor.addEventListener('pointerdown',e=>{if(e.button!==0)return;pointer=e.pointerId;cursor.setPointerCapture(pointer);const t=timeAt(e);if(t!==null)drawCursor(t);});
-  cursor.addEventListener('pointermove',e=>{if(e.pointerId!==pointer)return;const t=timeAt(e);if(t!==null)drawCursor(t);});
-  cursor.addEventListener('pointerup',e=>{if(e.pointerId!==pointer)return;pointer=null;const t=timeAt(e);if(t!==null)go(t);});
-  cursor.addEventListener('pointercancel',()=>{pointer=null;sync(true);});
-  cursor.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Home','End'].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();const t=clock().seconds??0,step=e.shiftKey?5:1;go(e.key==='Home'?0:e.key==='End'?bounds():t+(['ArrowLeft','ArrowDown'].includes(e.key)?-step:step));});
+  const distance=()=>{const a=[...contacts.values()];return a.length===2?Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y):0;};
+  cursor.addEventListener('pointerdown',e=>{if(e.button!==0)return;contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});cursor.setPointerCapture(e.pointerId);pointer=e.pointerId;
+   if(contacts.size===1){gesture={x:e.clientX,y:e.clientY,yaw,pitch,moved:false,pinch:false};}
+   else if(contacts.size===2){const a=[...contacts.values()];const mid={clientX:(a[0].x+a[1].x)/2,clientY:(a[0].y+a[1].y)/2};gesture={pinch:true,moved:true,distance:Math.max(1,distance()),span:windowSpan,start:windowStart,anchor:timeAt(mid)??clock().seconds??0};}
+  });
+  cursor.addEventListener('pointermove',e=>{if(!contacts.has(e.pointerId)||!gesture)return;contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(gesture.pinch){if(contacts.size===2)zoomWindow(gesture.distance/Math.max(1,distance()),gesture.anchor,gesture.span,gesture.start);return;}
+   const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;if(Math.hypot(dx,dy)>5)gesture.moved=true;if(gesture.moved){yaw=gesture.yaw+dx*.012;pitch=clamp(gesture.pitch+dy*.008,.10,1.38);redraw();}
+  });
+  cursor.addEventListener('pointerup',e=>{if(!contacts.has(e.pointerId))return;contacts.delete(e.pointerId);if(!contacts.size){const tap=gesture&&!gesture.moved&&!gesture.pinch;pointer=null;gesture=null;if(tap){const t=timeAt(e);if(t!==null)go(t);}else sync(true);}});
+  cursor.addEventListener('pointercancel',()=>{contacts.clear();pointer=null;gesture=null;sync(true);});
+  cursor.addEventListener('wheel',e=>{e.preventDefault();zoomWindow(Math.exp(clamp(e.deltaY,-100,100)*.006),timeAt(e)??clock().seconds??0);},{passive:false});
+  cursor.addEventListener('keydown',e=>{if(['+','=','-','0'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();if(e.key==='0')fullWindow();else zoomWindow(e.key==='-'?2:.5);return;}if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Home','End'].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();const t=clock().seconds??0,step=e.shiftKey?5:1;go(e.key==='Home'?0:e.key==='End'?bounds():t+(['ArrowLeft','ArrowDown'].includes(e.key)?-step:step));});
+  el('ZoomIn').onclick=()=>zoomWindow(.5);el('ZoomOut').onclick=()=>zoomWindow(2);el('Full').onclick=fullWindow;
   range.addEventListener('pointerdown',()=>{rangeDragging=true});range.addEventListener('pointerup',()=>{rangeDragging=false;});range.addEventListener('pointercancel',()=>{rangeDragging=false;sync(true)});range.addEventListener('input',()=>{drawCursor(Number(range.value));updateNumbers(Number(range.value),clock());});range.addEventListener('change',()=>{rangeDragging=false;go(Number(range.value))});
   metric.onchange=target.onchange=()=>{drawBase();sync(true)};
   refresh.onclick=()=>request(true);el('PeakSeek').onclick=()=>{if(hot)go(hot.t)};
   new ResizeObserver(()=>{if(visible)drawBase()}).observe(chart.parentElement);
   return {setActive(active){if(visible===active)return;visible=active;panel.hidden=!active;if(!active){clearInterval(timer);timer=0;requestId++;pending=false;return;}if(data&&data.isCurrent&&!data.isCurrent())clearData();drawBase();sync(true);if(!data&&!pending)request(true);timer=setInterval(()=>sync(),120);},
-    reset(){requestId++;pending=false;clearData();changeStatus('empty');if(visible){sync(true);request(true);}},
+    reset(){requestId++;pending=false;windowStart=0;windowSpan=1;clearData();changeStatus('empty');if(visible){sync(true);request(true);}},
     setPalette(value){if(!['blue','heat','rainbow'].includes(value)||palette===value)return;palette=value;updateRamp();drawBase();sync(true);},
     repaint(){drawBase();sync(true)},sync};
  }

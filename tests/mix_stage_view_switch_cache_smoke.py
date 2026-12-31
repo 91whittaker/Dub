@@ -27,7 +27,7 @@ with sync_playwright() as p:
  q.route('**/studio-muse-ready.js?*',lambda r:r.fulfill(body=source,content_type='application/javascript'))
  q.goto(url);q.locator('#import').set_input_files({'name':'view-cache-tone.wav','mimeType':'audio/wav','buffer':wav.getvalue()})
  expect(q.locator('#tracks .clip')).to_have_count(1)
- q.locator('#dubViewBtn').click();q.locator('#dubDockView').select_option('depth')
+ q.locator('#dubViewBtn').click();q.locator('#dubDockView').select_option('depth-waterfall');q.locator('#dubDockWaterfallStyle').select_option('depth')
  expect(q.frame_locator('#dubMixView').locator('#dubViewerCanvas')).to_be_visible()
  f=q.frame(url=lambda v:'/dub-viewer/embed.html' in v)
  q.locator('#play').evaluate('e=>e.click()');q.wait_for_function('qaViewMaster().running')
@@ -35,7 +35,7 @@ with sync_playwright() as p:
  q.evaluate('qaDropout()')
  start=f.evaluate('qaViewCache()');print('START',start,flush=True)
  samples=[]
- for mode,field in [('2d','native'),('scope','scope'),('listen','listen'),('depth','history'),('2d','native')]:
+ for mode,field in [('2d','native'),('scope','scope'),('listen','listen'),('depth-waterfall','history'),('2d','native')]:
   before=time.monotonic();q.locator('#dubDockView').evaluate('(e,v)=>{e.value=v;e.dispatchEvent(new Event("change"))}',mode);after=f.evaluate('qaViewCache()')
   ready=time.monotonic()
   samples.append((mode,round((ready-before)*1000),after[field]))

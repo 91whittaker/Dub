@@ -47,7 +47,10 @@ function binsToMeasure(regions,rate,deep,wantFlat){
 function measureRows(channels,rate,end,deep,wantFlat,stereo){
  const bass=rate>56000?32768:16384,wide=8192,measure=stereo?(n,custom)=>fftPair(channels,n,end,custom):(n,custom)=>[fft(channels,-1,n,end,custom)];
  const low=measure(bass),mid=measure(wide),focus=deep?measure(32768,true):null;
- return low.map((row,side)=>binsToMeasure(deep?[[focus[side],32768,20,90],[row,bass,90,180],[mid[side],wide,180,20000.01]]:[[row,bass,20,180],[mid[side],wide,180,20000.01]],rate,deep,wantFlat));
+ // Same calibrated native-bin boundaries as the Surface live analyser.
+ // HD/Waterfall still use their original ordinary FFT bands.
+ const edge=Math.ceil(250*bass/rate)*rate/bass,bridge=Math.ceil(400*wide/rate)*rate/wide;
+ return low.map((row,side)=>binsToMeasure(deep?[[focus[side],32768,20,edge],[row,bass,edge,bridge],[mid[side],wide,bridge,20000.01]]:[[row,bass,20,180],[mid[side],wide,180,20000.01]],rate,deep,wantFlat));
 }
 let cacheRevision=null;const measuredCache=new Map(),MAX_ROWS=360;
 self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revision,deep,nativeFlat,previewSpan=6,prefetch=0,known=[],maxRows=Infinity,priority=false}})=>{
