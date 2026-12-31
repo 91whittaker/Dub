@@ -2,11 +2,12 @@ import {measurePhaseBands} from './stereo-phase-bands.js?v=1';
 // Quiet, read-only monitor points. No connections to the master/destination.
 const SIZE=512,data=new Float32Array(SIZE),left=new Float32Array(SIZE),right=new Float32Array(SIZE),QUIET=-72;
 export const compressorLookaheadSamples=rate=>Math.floor(rate*.006);
-function makeTap(ctx,node,size=SIZE){
+function makeTap(ctx,node,size=SIZE,speakerStereo=false){
+ const up=speakerStereo?ctx.createGain():null;if(up){up.channelCount=2;up.channelCountMode='explicit';up.channelInterpretation='speakers';}
  const split=ctx.createChannelSplitter(2),a=[ctx.createAnalyser(),ctx.createAnalyser()];
- try{node.connect(split);for(let i=0;i<2;i++){a[i].fftSize=size;split.connect(a[i],i);}}
- catch(e){try{node.disconnect(split);}catch{}split.disconnect();a.forEach(n=>n.disconnect());throw e;}
- return {a,release(){try{node.disconnect(split);}catch{}split.disconnect();a.forEach(n=>n.disconnect());}};
+ try{node.connect(up??split);up?.connect(split);for(let i=0;i<2;i++){a[i].fftSize=size;split.connect(a[i],i);}}
+ catch(e){try{node.disconnect(up??split);}catch{}up?.disconnect();split.disconnect();a.forEach(n=>n.disconnect());throw e;}
+ return {a,release(){try{node.disconnect(up??split);}catch{}up?.disconnect();split.disconnect();a.forEach(n=>n.disconnect());}};
 }
 function peak(t){
  let v=0;
@@ -37,8 +38,7 @@ function stereoScope(t,withTrace=true,master=false,rate=0,phaseState=null){
  }
  if(peak<.0005){if(phaseState){phaseState.band=null;phaseState.next=0;}return null;}
  const correlation=le*re>1e-12?Math.max(-1,Math.min(1,cross/Math.sqrt(le*re))):null;
- const samples=[];if(withTrace){for(let i=0;i<SIZE;i+=3)samples.push([(left[i]-right[i])/2,(left[i]+right[i])/2]);
- const last=SIZE-1;samples.push([(left[last]-right[last])/2,(left[last]+right[last])/2]);}
+ const samples=[];if(withTrace){const a=phaseState?scopeL:left,b=phaseState?scopeR:right,start=phaseState?a.length-1536:0;for(let i=start;i<a.length;i++)samples.push([(a[i]-b[i])/2,(a[i]+b[i])/2]);}
  const mono=side<=Math.max(1e-12,mid*1e-8);
  const now=performance.now();
  if(phaseState&&(mono||now>=phaseState.next)){
@@ -75,7 +75,7 @@ export function createProSignalReader(source,{waveform:wantWave=false,preMakeup:
   if(e!==active){
    release();
    if(e.readStockSignal){e.monitorStockSignal(true);active=e;}
-   else try{input=makeTap(live.audio,e.input,wantCompression?4096:SIZE);output=makeTap(live.audio,e.output,wantStereo?4096:SIZE);if(wantCompression&&e.preMakeupTap)preMakeup=makeTap(live.audio,e.preMakeupTap,4096);if(wantWet&&e.wetTap)wet=makeTap(live.audio,e.wetTap);active=e;}catch{release();return null;}
+   else try{input=makeTap(live.audio,e.input,wantCompression?4096:SIZE,wantStereo);output=makeTap(live.audio,e.output,wantStereo?4096:SIZE,wantStereo);if(wantCompression&&e.preMakeupTap)preMakeup=makeTap(live.audio,e.preMakeupTap,4096);if(wantWet&&e.wetTap)wet=makeTap(live.audio,e.wetTap);active=e;}catch{release();return null;}
   }
   if(e.readStockSignal){
    const signal=e.readStockSignal(),db=v=>v>0?Math.max(QUIET,20*Math.log10(v)):QUIET;

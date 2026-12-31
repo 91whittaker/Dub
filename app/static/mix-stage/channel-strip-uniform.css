@@ -812,3 +812,23 @@
   grid-template-rows:auto minmax(var(--strip-plot-height),auto) auto auto;
  }
 }
+
+/* Graphic EQ's measured legend changes from dashes to numeric readings at
+   playback. Reserve its rows up front; do not shrink/expand the plot to fit
+   new text. The same fixed plot geometry is used paused and playing. */
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=graphicEq] > .fx-effect-history.eq-live-spectrum{
+ grid-template-rows:16px minmax(0,1fr) 18px 14px 14px;
+ gap:2px;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=graphicEq] .fx-history-legend{
+ min-height:0;min-width:0;align-content:center;align-items:center;line-height:1.1;font-size:9px;overflow:hidden;
+}
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=graphicEq] .fx-history-note{
+ min-height:0;min-width:0;margin:0;line-height:1.12;font-size:9px;overflow:hidden;
+}
+@media(max-height:475px) and (orientation:landscape){
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=graphicEq] > .fx-effect-history.eq-live-spectrum{
+  grid-template-rows:12px minmax(0,1fr) 14px 12px 12px;gap:1px;
+ }
+ #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=graphicEq] :is(.fx-history-note,.fx-history-legend){font-size:8px}
+}

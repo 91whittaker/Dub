@@ -1,3 +1,4 @@
+from viewer_family_test_helpers import select_view
 """Measure actual view transitions and history reuse while audio plays."""
 import os,sys,io,wave,array,math,time,statistics
 from playwright.sync_api import sync_playwright,expect
@@ -27,7 +28,7 @@ with sync_playwright() as p:
  q.route('**/studio-muse-ready.js?*',lambda r:r.fulfill(body=source,content_type='application/javascript'))
  q.goto(url);q.locator('#import').set_input_files({'name':'view-cache-tone.wav','mimeType':'audio/wav','buffer':wav.getvalue()})
  expect(q.locator('#tracks .clip')).to_have_count(1)
- q.locator('#dubViewBtn').click();q.locator('#dubDockView').select_option('depth-waterfall');q.frame_locator('#dubMixView').locator('#dubWireStyle').select_option('depth')
+ q.locator('#dubViewBtn').click();select_view(q,'depth-waterfall');q.frame_locator('#dubMixView').locator('#dubWireStyle').select_option('depth')
  expect(q.frame_locator('#dubMixView').locator('#dubViewerCanvas')).to_be_visible()
  f=q.frame(url=lambda v:'/dub-viewer/embed.html' in v)
  q.locator('#play').evaluate('e=>e.click()');q.wait_for_function('qaViewMaster().running')
@@ -36,7 +37,7 @@ with sync_playwright() as p:
  start=f.evaluate('qaViewCache()');print('START',start,flush=True)
  samples=[]
  for mode,field in [('2d','native'),('scope','scope'),('listen','listen'),('depth-waterfall','history'),('2d','native')]:
-  before=time.monotonic();q.locator('#dubDockView').evaluate('(e,v)=>{e.value=v;e.dispatchEvent(new Event("change"))}',mode);after=f.evaluate('qaViewCache()')
+  before=time.monotonic();select_view(q,mode);after=f.evaluate('qaViewCache()')
   ready=time.monotonic()
   samples.append((mode,round((ready-before)*1000),after[field]))
   print('SWITCH',mode,'ms',samples[-1][1],after,flush=True)

@@ -399,7 +399,7 @@
  fill:var(--pro-instrument-muted);
 }
 :root[data-finish=pearl] :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=peq][data-pro-edition] .dub-eq-response{
- stroke:#087487;
+ stroke:var(--eq-response-ink,#0087a4);
 }
 
 /* Light art belongs to the Pro Widener only; do not invert the signal drawing. */
@@ -625,3 +625,22 @@
 :root:is([data-finish=pearl],[data-finish=glass]) #viewerStripEffects .fx-card.fx-hardware[data-fx=peq][data-pro-edition] .dub-eq-controls :is(.dub-eq-inspector-title strong,.fx-knob-label){
  color:var(--pro-instrument-ink);
 }
+
+/* Same machined silver face as the stock Widener. The Widener is painted
+   from a compact dial and scaled, so match its proportional pointer and bevel
+   on full-size cutoff dials without changing their layout or hit targets. */
+#viewerStripEffects .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob{
+ box-shadow:0 3px 8px #0006,inset 0 2px 4px #fff,inset 0 -5px 10px #0007!important;
+}
+#viewerStripEffects .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-indicator{
+ inset:6.5%;--dub-knob-dash-width:clamp(2px, .49dvh, 3.5px);--dub-knob-dash-length:clamp(7px,1.5dvh,15px);
+}
+.fx-hardware[data-fx=graphicEq] .fx-display .fx-curve{stroke:#64deff}
+:root[data-finish=pearl] .fx-hardware[data-fx=graphicEq] .fx-display .fx-curve{stroke:#006b90}
+
+/* Reversible threshold mask uses the same quiet ink as the cutoff chart. */
+.fx-hardware[data-fx=dubcomp] .fx-scope{--fx-scope-outside:#8b9aa6;--fx-scope-threshold:#8ba8bd}
+:root[data-finish=pearl] .fx-hardware[data-fx=dubcomp] .fx-scope{--fx-scope-outside:#77838d;--fx-scope-threshold:#58748b}
+
+.fx-gr-average-label{white-space:nowrap;font-variant-numeric:tabular-nums}
+.fx-gr-average{font-weight:750;color:inherit}

@@ -1,12 +1,12 @@
-import {selectedScopePalette,cachedScopeGradient} from './vector-scope-palette.js?v=dec30-followup-r8';
+import {selectedScopePalette,cachedScopeGradient} from './vector-scope-palette.js?v=dec31-rainbow-r1';
 import {FACTORY_PRESETS as PRESETS,PRESET_TIPS} from './dub-factory-presets.js?v=1';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
-import {mountProScene} from './mix-stage-pro-scenes.js?v=dec30-followup-r8';
-import {createProSignalReader,compressorLookaheadSamples} from './pro-insert-signal.js?v=visible-sweep';
+import {mountProScene} from './mix-stage-pro-scenes.js?v=dec31-stereo-live-r1';
+import {createProSignalReader,compressorLookaheadSamples} from './pro-insert-signal.js?v=dec31-stereo-live-r1';
 import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
 import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=gate-snap-verified1-pdc-edge1-natural-arrival1';
-import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=dec30-followup-r8';
+import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=dec31-blue-plugin-r1';
 import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=dec30-followup-r8';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 import {createMultibandUI} from './multiband-ui.js?v=dec30-followup-r8';
@@ -239,7 +239,7 @@ function dubPitchDisplay(E,source,q,set,enabled,compact=false){
  show.append(notes,trace,piano,status);requestAnimationFrame(paint);
  return {show,notes,trace,piano,status,actions};
 }
-const ACCENT={high:'#62def7',low:'#62def7',trim:'#62def7',dubpitch:'#53deeb',gate:"#91e4d8",limiter:'#62def7',graphicEq:"#9cddbf",nodeEq:"#7fd0ff",peq:'#7fd0ff',widener:'#c9a7ff',dubcomp:'#ffb36b',reverb:'#8ae6cc',dubdelay:'#ff9db1'};
+const ACCENT=Object.fromEntries(['high','low','trim','dubpitch','gate','limiter','graphicEq','nodeEq','peq','widener','dubcomp','comp','reverb','dubdelay','delay','multiband','proSaturation','proDeEsser'].map(type=>[type,'#76b6ff']));
 const fmt=(v,u)=> (Math.abs(v)>=1000?(v/1000).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+'k':(+v.toFixed(2)))+(u?' '+u:'');
 function svgEl(tag,attrs={}){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(attrs))n.setAttribute(k,v);return n}
 function pathFrom(pts){return pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ')}
@@ -411,10 +411,11 @@ function readout(type,q,bpm){
 const scopes=new Set(),histories=new WeakMap(),buffer=new Float32Array(4096);
 const waveL=new Float32Array(4096),waveR=new Float32Array(4096),inL=new Float32Array(4096),inR=new Float32Array(4096);
 let scopeFrame=0,lastScopeTick=0;
-function stereoTap(audio,node,size=1024){
+function stereoTap(audio,node,size=1024,speakerStereo=false){
+ const up=speakerStereo?audio.createGain():null;if(up){up.channelCount=2;up.channelCountMode='explicit';up.channelInterpretation='speakers';}
  const split=audio.createChannelSplitter(2),meters=[0,1].map(i=>{const a=audio.createAnalyser();a.fftSize=size;split.connect(a,i);return a});
- node.connect(split);
- return {meters,remove(){try{node.disconnect(split)}catch{}split.disconnect();for(const m of meters)m.disconnect()}};
+ node.connect(up??split);up?.connect(split);
+ return {meters,remove(){try{node.disconnect(up??split)}catch{}up?.disconnect();split.disconnect();for(const m of meters)m.disconnect()}};
 }
 function peakDb(meters,floor=-72){
  let peak=0;for(const m of meters){m.getFloatTimeDomainData(buffer);for(const x of buffer)peak=Math.max(peak,Math.abs(x))}
@@ -450,7 +451,7 @@ function paintCompressorWave(view,now){
  const db=Math.max(-72,Math.min(0,q.threshold)),thresholdAmp=10**(db/20);
  const label=db+' dBFS';
  const mode='compressor-overlay';
- if(wave.dataset.mode!==mode){wave.dataset.lanes='1';wave.dataset.mode=mode;wave.setAttribute('aria-label','Original input in gray behind compressed stereo peaks before makeup gain');}
+ if(wave.dataset.mode!==mode){wave.dataset.lanes='1';wave.dataset.mode=mode;wave.setAttribute('aria-label','Original input behind measured compressed stereo peaks; the current threshold grays peaks outside the guide');}
  if(threshold.textContent!==label)threshold.textContent=label;
  if(!w)return;
  const dpr=Math.min(2,devicePixelRatio||1),W=Math.floor(w*dpr),H=Math.floor(wave.clientHeight*dpr);
@@ -458,7 +459,7 @@ function paintCompressorWave(view,now){
  const c=wave.getContext('2d'),left=(lanes===1?29:19)*dpr,right=W-6*dpr,waveTop=4*dpr,h=Math.max(1,(H-waveTop-13*dpr)/lanes),ux=t=>right-(now-t)*(right-left)/4000;
  c.clearRect(0,0,W,H);c.lineWidth=dpr;c.font=(9*dpr)+'px system-ui';
  const css=getComputedStyle(wave),col=(key,fallback)=>css.getPropertyValue(key).trim()||fallback;
- const grid=col('--fx-scope-grid','#91a3bf44'),normal=col('--fx-scope-gr','#67e8f9'),hot='#ff983e',mark=col('--fx-scope-threshold','#ffd482');
+ const grid=col('--fx-scope-grid','#91a3bf44'),normal=col('--fx-scope-gr','#67e8f9'),outside=col('--fx-scope-outside','#7e8993'),mark=col('--fx-scope-threshold','#7194ab');
  wave.dataset.thresholdDb=String(db);
  const rows=state.wave.filter(row=>row[0]>=now-4000&&row[0]<=now);
  let peak=0;
@@ -517,14 +518,14 @@ function paintCompressorWave(view,now){
  }
  if(active){
   for(const row of rows){if(row[2]>thresholdAmp)positive++;if(row[1]<-thresholdAmp)negative++;}
-  paintBand(hot,upUnity,upper);paintBand(normal,upper,lower);paintBand(hot,lower,downUnity);
+  paintBand(outside,upUnity,upper);paintBand(normal,upper,lower);paintBand(outside,lower,downUnity);
  }else paintBand(normal,upUnity,downUnity);
  // Red warns that those measured output samples exceed digital full scale.
  // A float bus can exceed unity even if the final output is attenuated later.
  paintBand('#ff4f62',0,upUnity);paintBand('#ff4f62',downUnity,H);
  wave.dataset.upperFullScale=String(upUnity);wave.dataset.lowerFullScale=String(downUnity);
  wave.dataset.overFullScale=String(rows.filter(row=>row[1]<-1||row[2]>1).length);
- wave.dataset.upperGuide=String(upper);wave.dataset.lowerGuide=String(lower);
+ wave.dataset.upperGuide=String(upper);wave.dataset.lowerGuide=String(lower);wave.dataset.thresholdShade=outside;
  c.restore();
  for(const {ym} of lanesY){
   c.setLineDash([4*dpr,3*dpr]);c.beginPath();
@@ -553,14 +554,27 @@ function scopeTick(now){
    if(current&&st.input&&st.output){
     const reduction=Math.min(72,Math.max(0,st.effect.readReduction?.()||0));
     captureCompressorWave(st,current.audio,now);st.levels=[peakDb(st.input.meters),peakDb(st.output.meters),reduction];
+    const history=st.reductionHistory??(st.reductionHistory=[]);history.push([current.audio.currentTime,reduction]);while(history.length>1&&history[1][0]<current.audio.currentTime-4)history.shift();
    }
   }
   paintCompressorWave(view,now);paintCompressorLevels(view,!!current);
  }
 }
-function paintCompressorLevels({transfer,caption,state,f,gr,grFill,grValue,inputValue,outputValue,suppressIdle},live){
+function measuredAverageReduction(rows){
+ if(!rows?.length)return null;
+ const tail=rows.at(-1)[0],start=tail-4;let sum=0,seconds=0;
+ for(let i=1;i<rows.length;i++){
+  const a=rows[i-1],b=rows[i],dt=b[0]-Math.max(start,a[0]);
+  if(dt>0&&dt<=.25){sum+=dt*(a[1]+b[1])*.5;seconds+=dt;}
+ }
+ return seconds>0?sum/seconds:null;
+}
+function paintCompressorLevels({transfer,caption,state,f,gr,grFill,grValue,inputValue,outputValue,avgGr,suppressIdle},live){
  const last=live?state.levels:null,n=last?.[2]??0;
  const label=f.on===false?'Bypassed':!last&&!suppressIdle?'Play to see live levels':'';
+ const average=measuredAverageReduction(state.reductionHistory),avgText=average==null?'—':average<.05?'0.0 dB':'−'+average.toFixed(1)+' dB';
+ if(avgGr.textContent!==avgText)avgGr.textContent=avgText;
+ avgGr.dataset.averageGrDb=average==null?'':String(average);
  if(caption.textContent!==label)caption.textContent=label;
  const fmtDb=n=>n==null?'—':n.toFixed(1)+' dBFS';
  const inText=fmtDb(last?.[0]),outText=fmtDb(last?.[1]);
@@ -591,22 +605,26 @@ function compressorHistory(E,getSource,f,q,transfer,suppressIdle=false){
  for(const [cls,name,value] of [['in','In',inputValue],['out','Out',outputValue]]){
   const label=E('span',cls);value.textContent='—';label.append(name+' ',value);legend.append(label);
  }
- caption.textContent=suppressIdle?'':'Play to see live levels';legend.append(caption);
+ const avgGr=E('output','fx-gr-average'),avgLabel=E('span','fx-gr-average-label');avgGr.textContent='—';
+ avgGr.setAttribute('aria-label','Average gain reduction over the last four seconds');
+ avgLabel.title='Time-weighted mean of measured gain reduction in dB over the last four seconds of monitored audio; a makeup-gain starting point, not a loudness match.';
+ avgLabel.append('Avg GR ',avgGr);
+ caption.textContent=suppressIdle?'':'Play to see live levels';legend.append(avgLabel,caption);
  const plots=E('div','fx-comp-plots'),gr=E('div','fx-gr-meter'),grTitle=E('strong'),grTrack=E('div','fx-gr-track'),grFill=E('i','fx-gr-fill'),grScale=E('div','fx-gr-scale'),grValue=E('output','fx-gr-value');
  let state=histories.get(f);if(!state){state={levels:null,wave:[],waveClock:null};histories.set(f,state)}
  const field=E('div','fx-comp-overlay');
- const modebar=E('div','fx-wave-modebar'),title=E('strong','fx-output-title');title.textContent='Gray: before · Cyan: after';title.title='After compression, before makeup gain. The Out meter still shows final output.';
+ const modebar=E('div','fx-wave-modebar'),title=E('strong','fx-output-title');title.textContent='Cyan: within · Gray: outside';title.title='The retained measured output before makeup gain is colored against the current threshold. The original input is a gray trace behind it; moving the threshold does not recalculate past audio. The Out meter shows final output.';
  thresholdLabel.textContent='Threshold';thresholdLine.append(thresholdLabel,threshold);
  modebar.append(title,thresholdLine);field.append(wave,transfer);plots.append(modebar,field,legend);
  gr.setAttribute('role','meter');gr.setAttribute('aria-label','Live gain reduction');gr.setAttribute('aria-valuemin','0');gr.setAttribute('aria-valuemax','48');gr.setAttribute('aria-valuenow','0');
  grTitle.textContent='GR';grValue.textContent='0.0';
  for(const n of ['0','−6','−12','−18','−24']){const tick=E('span');tick.textContent=n;grScale.append(tick)}
  grTrack.append(grFill,grScale);gr.append(grTitle,grTrack,grValue);area.append(plots,gr);
- scopes.add({transfer,wave,threshold,caption,getSource,state,q,f,gr,grFill,grValue,inputValue,outputValue,suppressIdle});
+ scopes.add({transfer,wave,threshold,caption,getSource,state,q,f,gr,grFill,grValue,inputValue,outputValue,avgGr,suppressIdle});
  if(!scopeFrame)scopeFrame=requestAnimationFrame(scopeTick);
  return area;
 }
-const imageViews=new Set(),imageInputs=[new Float32Array(1024),new Float32Array(1024)];
+const imageViews=new Set(),imageInputs=[new Float32Array(2048),new Float32Array(2048)];
 let imageFrame=0,lastImagePaint=0;
 function paintStereoImage(view,phase){
  const {canvas}=view,w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
@@ -632,14 +650,14 @@ function paintStereoImage(view,phase){
  const glass=g.createRadialGradient(cx,cy,0,cx,cy,Math.max(W,H)*.57);
  glass.addColorStop(0,pearl?'#f7fbff':'#13263c');glass.addColorStop(.62,pearl?'#e4edf6':'#091522');glass.addColorStop(1,pearl?'#d6e4f1':'#050a12');
  g.fillStyle=glass;if(!canvas.parentElement?.classList.contains('mix-pro-scene-plot'))g.fillRect(0,0,W,H);g.lineWidth=d;
- g.strokeStyle='#6fa2c13c';g.setLineDash([2*d,3*d]);
+ const chart=cutoffChartStyle(pearl);g.strokeStyle=chart.major;g.setLineDash([2*d,3*d]);
  g.beginPath();g.moveTo(cx-r,cy);g.lineTo(cx+r,cy);g.moveTo(cx,cy-r);g.lineTo(cx,cy+r);
  g.moveTo(cx-r*.7,cy+r*.7);g.lineTo(cx+r*.7,cy-r*.7);
  g.moveTo(cx+r*.7,cy+r*.7);g.lineTo(cx-r*.7,cy-r*.7);g.stroke();g.setLineDash([]);
- for(const k of [.34,.67,1]){g.strokeStyle=k===1?'#729db982':'#5c85a64c';g.beginPath();g.arc(cx,cy,r*k,0,Math.PI*2);g.stroke();}
+ for(const k of [.34,.67,1]){g.strokeStyle=k===1?chart.axis:chart.major;g.beginPath();g.arc(cx,cy,r*k,0,Math.PI*2);g.stroke();}
  g.beginPath();for(let i=0;i<24;i++){const a=i*Math.PI/12,inside=r-(i%6===0?5:2.7)*d;
   g.moveTo(cx+Math.cos(a)*inside,cy+Math.sin(a)*inside);g.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r);}
- g.strokeStyle='#99c4dc83';g.stroke();
+ g.strokeStyle=chart.major;g.stroke();
  g.font='600 '+(7.5*d)+'px ui-monospace, monospace';g.fillStyle=pearl?'#35516d':'#adc6dd';g.textAlign='center';
  if(H>=80*d){g.fillText('MID',cx,plane?Math.max(8*d,cy-r-6*d):9*d);g.fillText('SIDE',cx+r+15*d,cy+3*d);g.fillText('SIDE',cx-r-15*d,cy+3*d);}
  const palette=selectedScopePalette();
@@ -647,7 +665,7 @@ function paintStereoImage(view,phase){
  let extent=0;for(const points of view.trails)for(const [x,y] of points)extent=Math.max(extent,Math.hypot(x,y));
  const fit=view.scopeFit??(view.scopeFit={});
  if(!extent)fit.gain=undefined;
- const gain=globalThis.DubListeningHD.fitScopeGain(fit,extent,1,.90);
+ const gain=globalThis.DubListeningHD.fitScopeGain(fit,extent,Math.min(12,.78/Math.max(.065,extent)),.90);
  g.save();g.strokeStyle=cachedScopeGradient(view,g,cx,cy,r*Math.SQRT2,palette);g.lineJoin='bevel';g.lineCap='round';
  view.trails.forEach((points,i)=>{
   if(points.length<2)return;
@@ -670,10 +688,10 @@ function tickStereoImages(now){
  for(const view of imageViews)if(!view.canvas.isConnected){view.tap?.remove();imageViews.delete(view);}
  if(!imageViews.size)return;
  imageFrame=requestAnimationFrame(tickStereoImages);
- if(now-lastImagePaint<40)return;lastImagePaint=now;
+ if(now-lastImagePaint<26)return;lastImagePaint=now;
  for(const view of imageViews){
-  const current=view.getSource(),rest=current?.effect??null;
-  if(view.effect!==rest){view.tap?.remove();view.effect=rest;view.tap=current?stereoTap(current.audio,current.effect.output):null;view.trails.length=0;}
+  const current=view.canvas.clientWidth&&view.canvas.clientHeight?view.getSource():null,rest=current?.effect??null;
+  if(view.effect!==rest){view.tap?.remove();view.effect=rest;view.tap=current?stereoTap(current.audio,current.effect.output,2048,true):null;view.trails.length=0;}
   let m={correlation:null,sideDb:null,mono:false};
   if(view.tap){
    view.tap.meters.forEach((meter,i)=>meter.getFloatTimeDomainData(imageInputs[i]));
@@ -691,6 +709,7 @@ function tickStereoImages(now){
   view.canvas.dataset.correlation=m.correlation===null?'':String(m.correlation);
   view.canvas.dataset.sideDb=m.sideDb===null?'':String(m.sideDb);
   view.canvas.dataset.points=String(view.trails.at(-1)?.length??0);
+  const pts=view.trails.at(-1)??[];view.canvas.dataset.scopeExtent=JSON.stringify([Math.max(0,...pts.map(p=>Math.abs(p[0]))),Math.max(0,...pts.map(p=>Math.abs(p[1])))]);
   paintStereoImage(view,m.correlation);
  }
 }
@@ -1168,7 +1187,7 @@ export function renderPremiumFxRack(ctx){
   const brand=E('span','fx-brand');brand.textContent=edition?'MIX STAGE PRO · '+edition[2]:'DUB · MIX STAGE';
   const led=control('','Toggle '+displayTitle+' bypass on '+c.name,()=>toggleInsert?toggleInsert(c,i):(f.on=!f.on,sync(),draw()));
   const category=effectCategoryByType?.get(f.type);
-  led.className='fx-led'+(f.on?' on':'');led.setAttribute('aria-pressed',String(!f.on));led.style.setProperty('--fx-accent',category?.accent??(ACCENT[f.type]||'#9ac6ff'));
+  led.className='fx-led'+(f.on?' on':'');led.setAttribute('aria-pressed',String(!f.on));led.style.setProperty('--fx-accent',ACCENT[f.type]||'#76b6ff');
   if(category)led.dataset.effectCategory=category.name;
   led.title=f.on?'Bypass':'Enable';
   if(f.type==='peq'&&!edition)brand.textContent='DUB / PRO EQ';

@@ -34,7 +34,7 @@
  width:12px;height:0;vertical-align:middle;border-radius:0;background:transparent!important;
 }
 .fx-cutoff-filter-live .fx-trace-before{border-top:2px dashed var(--spectrum-before,#9eb7dc)}
-.fx-cutoff-filter-live .fx-trace-after{border-top:2px solid var(--spectrum-after,#60dfb2)}
+.fx-cutoff-filter-live .fx-trace-after{border-top:2px solid var(--spectrum-after,#69aaff)}
 @media(max-height:475px) and (orientation:landscape){
  #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]){
   display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);gap:1px 8px;

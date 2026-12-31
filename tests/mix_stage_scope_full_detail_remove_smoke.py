@@ -1,3 +1,4 @@
+from viewer_family_test_helpers import select_view
 """Actual hosted Scope Waterfall and other view controls; real synthetic PCM."""
 import io,wave,math,array,sys,os
 from playwright.sync_api import sync_playwright,expect
@@ -30,7 +31,7 @@ with sync_playwright() as p:
   fr.locator('#dubScopeFreeze').click();expect(fr.locator('#dubScopeFreeze')).to_have_attribute('aria-pressed','true');fr.locator('#dubScopeFreeze').click()
   sel.select_option('scope-trace');expect(fr.locator('#dubFullMono')).to_be_visible();fr.locator('#dubFullMono').click() if not fr.locator('#dubFullMonoPanel').is_visible() else None;expect(fr.locator('#dubFullMonoPanel')).to_be_visible();fr.locator('#dubMonoClose').click()
   for mode in ['depth-surface','depth','depth-hybrid','depth-waterfall','2d','listen']:
-   sel.select_option(mode);expect(fr.locator('#dubFullMono')).to_be_hidden();expect(fr.locator('#dubFullMonoPanel')).to_be_hidden()
+   select_view(q,mode);expect(fr.locator('#dubFullMono')).to_be_hidden();expect(fr.locator('#dubFullMonoPanel')).to_be_hidden()
   assert not errors,errors
   q.close()
  b.close()

@@ -5,8 +5,8 @@ const cyan='#76dafa',warm='#ffbe8d',green='#92efb5',violet='#d1a8ff';
 const pearlInk={[cyan]:'#145983',[warm]:'#865309',[green]:'#087048',[violet]:'#69389e','#b3cbfa':'#3a5687'};
 // Distinct colors and line styles stay readable on both face finishes.
 const FILTER_COLORS={
- glass:{before:'#9eb7dc',after:'#60dfb2',fill:'#60dfb229'},
- pearl:{before:'#4d6294',after:'#087354',fill:'#08735424'}
+ glass:{before:'#9eb7dc',after:'#69aaff',fill:'#69aaff29'},
+ pearl:{before:'#4d6294',after:'#155fbd',fill:'#155fbd24'}
 };
 export const spectrumInk=pearl=>FILTER_COLORS[pearl?'pearl':'glass'];
 // Shared cutoff chart styling. The caller supplies measured data and axis coordinates.
@@ -172,6 +172,7 @@ function render(view,now,values,subtitle){
  const g=canvas.getContext('2d'),l=(layered?8:27)*d,r=w-7*d,top=cfg.spectrum?h-17*d:5*d,bot=h-(layered?5:12)*d;
  const y=v=>bot-(Math.max(cfg.min,Math.min(cfg.max,v))-cfg.min)/(cfg.max-cfg.min)*(bot-top);
  g.clearRect(0,0,w,h);g.lineWidth=d;g.font=8*d+'px system-ui';g.fillStyle=ink;
+ if(cfg.kind==='phase'){view.dots.forEach((dot,i)=>dot.style.backgroundColor=i?spectrumInk(pearl).after:spectrumInk(pearl).before);read.forEach((node,i)=>{const value=display(values[i],cfg);if(valuesText[i]!==value){valuesText[i]=value;node.textContent=value;}});canvas.dataset.inputCorrelation=values[0]??'';canvas.dataset.outputCorrelation=values[1]??'';return;}
  if(cfg.spectrum){
   const palette=spectrumInk(tracePearl);
   const aligned=['nodeEq','peq'].includes(canvas.dataset.effectHistory);

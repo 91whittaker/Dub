@@ -1,10 +1,10 @@
 #consoleBank .console-deck .console-db-layer{isolation:isolate}
 #consoleBank .console-deck .console-db-layer::before{content:none}
-/* Clip the actual green gradient rather than drawing an opaque moving cover.
-   Separate rounded-rail clipping on both layers leaked green corner pixels. */
+/* Compositor-friendly bottom-anchored fill, like Track View. The rail
+   clips its own corners; the actual dB position and separate peak cap remain calibrated. */
 #consoleBank .console-deck .console-db-layer .dbfill{
  height:100%;inset:0;background-size:100% 100%;
- clip-path:inset(100% 0 0);transition:clip-path 31ms linear;will-change:clip-path
+ transform:scaleY(0);transform-origin:center bottom;transition:transform 15ms linear;will-change:transform
 }
 #consoleBank .console-deck .console-db-layer .dbhold{z-index:1}
 @media(prefers-reduced-motion:reduce){#consoleBank .console-deck .console-db-layer .dbfill{transition:none}}

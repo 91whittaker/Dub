@@ -75,10 +75,9 @@
 :root[data-finish=pearl] #dubViewDock[data-expanded]:has(#dubOrbit:not([hidden]))>.dub-dock-head :is(h2,.dub-dock-select span){
  color:#172d4b;
 }
-/* Preserve cloud level-driven group opacity. Only strengthen the pigment
-   inside the same measured/selected cloud shape against a pale backdrop. */
-:root[data-finish=pearl] #dubOrbit .orbit-cloud ellipse{opacity:.82}
-:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(1){stop-opacity:.94}
-:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(2){stop-opacity:.78}
-:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(3){stop-opacity:.48}
-:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(4){stop-opacity:.15}
+/* Dense translucent cloud lobes blend in overlap; pigment fades to zero at edges. */
+:root[data-finish=pearl] #dubOrbit .orbit-cloud ellipse{stroke:none}
+:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(1){stop-opacity:.98}
+:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(2){stop-opacity:.88}
+:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(3){stop-opacity:.64}
+:root[data-finish=pearl] #dubOrbit [id^="orbit-cloud-"] stop:nth-child(4){stop-opacity:.23}

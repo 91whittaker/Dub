@@ -65,3 +65,30 @@
  #dubLoudnessView .dloud-stat output{font-size:14px}
  #dubLoudnessView .dloud-live{gap:1px;padding-top:2px}
 }
+
+/* Current output rails stay beside the circular chart even when the
+   readout sidebar scrolls. The historic chart still measures LUFS. */
+#dubLoudnessView .dloud-body{grid-template-columns:minmax(0,1fr) 84px minmax(155px,205px)}
+#dubLoudnessView .dloud-live-meters{display:grid;grid-template-columns:19px 1fr 1fr;gap:3px;align-items:stretch;padding:6px 3px;min-height:0;border:1px solid var(--viewer-border,#333945);border-radius:5px;background:var(--viewer-panel,#1b2028)}
+#dubLoudnessView .dloud-live-meters label{display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-items:center;gap:4px;font:650 9px ui-monospace,monospace;min-width:0}
+#dubLoudnessView .dloud-live-scale{align-self:stretch;display:flex;flex-direction:column;justify-content:space-between;padding-block:16px 14px;font:600 9px ui-monospace,monospace}
+#dubLoudnessView .dloud-live-rail{display:block;position:relative;width:clamp(8px,88%,24px);height:100%;background:#0a1120;border:1px solid #747f8c;border-radius:3px;overflow:hidden}
+#dubLoudnessView .dloud-live-rail i{position:absolute;inset:0;background:var(--live-meter-ramp);clip-path:inset(calc(100% - var(--fill,0%)) 0 0 0)}
+#dubLoudnessView .dloud-live-meters output{font:650 9px ui-monospace,monospace;white-space:nowrap}
+@media(max-width:640px) and (orientation:portrait){
+ #dubLoudnessView .dloud-body{grid-template-columns:minmax(0,1fr) 76px;grid-template-rows:minmax(0,1fr) auto}
+ #dubLoudnessView .dloud-readouts{grid-column:1/-1}
+}
+@media(max-height:470px) and (orientation:landscape){#dubLoudnessView .dloud-body{grid-template-columns:minmax(0,1fr) 76px minmax(140px,205px)}}
+
+#dubLoudnessFollow[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--viewer-ink,#a0c4d5);font-weight:750}
+
+:root[data-mix-finish=pearl] #dubLoudnessView .dloud-live-rail{background:#dfe8ef;border-color:#63758b}
+
+/* Keep the reference picker compact; custom value does not alter meter scale. */
+#dubLoudnessView .dloud-reference{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+#dubLoudnessView #dubLoudnessTarget{width:clamp(112px,20vw,180px);max-width:100%}
+#dubLoudnessView #dubLoudnessCustomWrap[hidden]{display:none!important}
+#dubLoudnessView #dubLoudnessCustom{width:61px;height:28px;min-height:26px;padding:3px 4px;color:var(--viewer-ink);background:var(--viewer-panel);border:1px solid var(--viewer-border);border-radius:4px;font:650 11px ui-monospace,monospace}
+#dubLoudnessView #dubLoudnessCustom[aria-invalid=true]{border-color:#d56f66}
+#dubLoudnessView #dubLoudnessIntegratedDelta{color:var(--viewer-secondary,#b1c4d7);font-size:10px}

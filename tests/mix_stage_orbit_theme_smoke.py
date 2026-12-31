@@ -8,7 +8,7 @@ def tone(hz):
  return f.getvalue()
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE'),args=['--no-sandbox','--autoplay-policy=no-user-gesture-required'])
- q=b.new_page(viewport={'width':1200,'height':850});errors=[];q.on('pageerror',lambda e:errors.append(str(e)))
+ q=b.new_page(viewport={'width':1200,'height':850},has_touch=True);errors=[];q.on('pageerror',lambda e:errors.append(str(e)))
  if os.getenv('BASELINE')=='1':
   from pathlib import Path
   for n in ['orbit-camera.css','dub-orbit-build378.js']:
@@ -42,7 +42,10 @@ with sync_playwright() as p:
    except Exception:
     rr=svg.bounding_box();q.mouse.move(rr['x']+rr['width']*.5,rr['y']+rr['height']*.1);q.mouse.down();q.mouse.move(rr['x']+rr['width']*.64,rr['y']+rr['height']*.1,steps=8);q.mouse.up();q.wait_for_timeout(100)
    rotated=state();assert rotated['node']!=moved['node'],(moved,rotated)
-   svg.press('Home');q.wait_for_timeout(120)
+   pt=svg.evaluate('''s=>{const r=s.getBoundingClientRect();for(const y of [.1,.17,.25,.35])for(const x of [.15,.3,.5,.7,.85]){const px=r.left+x*r.width,py=r.top+y*r.height,e=document.elementFromPoint(px,py);if(e&&s.contains(e)&&!e.closest('.node,.axis,.cloud-pick,[data-track]'))return [px,py]}return null}''');assert pt, 'no blank Orbit tap target'
+   gain=pick.get_attribute('aria-valuenow');q.touchscreen.tap(*pt) if width<1000 else q.mouse.click(*pt)
+   q.wait_for_function('old=>JSON.stringify([...document.querySelectorAll("#dubOrbit .node")].map(a=>[a.dataset.track,a.getAttribute("cx"),a.getAttribute("cy"),a.getAttribute("fill")]))===JSON.stringify(old)',arg=moved['node'],timeout=3000)
+   assert pick.get_attribute('aria-valuenow')==gain;print(width,theme,'blank tap restores exact front, pan unchanged',flush=True)
    q.locator('[data-orbit-look]').select_option('clouds');q.wait_for_timeout(250);cl=state()
    assert cl['look']=='clouds' and len(cl['level'])>=2,cl
    stats=panel.evaluate('e=>({blend:getComputedStyle(e.querySelector(".orbit-cloud")).mixBlendMode,colors:[...e.querySelectorAll("[id^=orbit-cloud-] stop:first-child")].map(x=>[x.getAttribute("stop-color"),getComputedStyle(x).stopColor]),opacity:[...e.querySelectorAll(".orbit-cloud")].map(x=>x.getAttribute("opacity"))})')

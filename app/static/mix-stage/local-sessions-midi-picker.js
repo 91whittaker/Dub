@@ -7,6 +7,16 @@ const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2,HISTORY_LIMIT=4;
 const draftHistory=row=>Array.isArray(row?.draftHistory)?row.draftHistory.filter(v=>v&&typeof v.revision==='string'&&restoredBlob(v.draftHeader)&&Array.isArray(v.draftMedia)).slice(0,HISTORY_LIMIT):[];
 function priorDraft(row){if(!row?.draftHeader||!Array.isArray(row.draftMedia))return null;const {draftHistory:history,pendingImport,...revision}=row;return {...revision,revision:row.revision??crypto.randomUUID()};}
 function strictWrite(conn,stores){try{return conn.transaction(stores,'readwrite',{durability:'strict'});}catch{return conn.transaction(stores,'readwrite');}}
+// The current workspace pointer lives in the SAME database as its audio.
+// A committed draft and its recovery pointer therefore survive together.
+const RECOVERY_CURSOR='@dub-workspace-recovery-v1';
+const cursorValue=id=>({version:1,id:id??null,at:Date.now()});
+export async function readRecoveryCursor(){
+ const conn=await db();return new Promise((resolve,reject)=>{const t=conn.transaction('media'),r=t.objectStore('media').get(RECOVERY_CURSOR);r.onsuccess=()=>resolve(r.result?.version===1?r.result:null);r.onerror=()=>reject(r.error);});
+}
+export async function writeRecoveryCursor(id){
+ const conn=await db();return new Promise((resolve,reject)=>{const t=strictWrite(conn,['media']);t.oncomplete=resolve;t.onabort=()=>reject(t.error??Error('Recovery cursor not saved'));t.objectStore('media').put(cursorValue(id),RECOVERY_CURSOR);});
+}
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 let dbPromise,draftId;
 const blobSupport=new WeakMap();
@@ -62,7 +72,7 @@ export async function writeLocalSession(id,name,blob,details=null){
  return new Promise((resolve,reject)=>{
   const tx=strictWrite(conn,['projects','media']);
   tx.oncomplete=()=>resolve(row);tx.onabort=()=>reject(tx.error??Error('Save did not complete.'));
-  tx.objectStore('projects').put(row);tx.objectStore('media').put(payload,row.id);
+  tx.objectStore('projects').put(row);tx.objectStore('media').put(payload,row.id);tx.objectStore('media').put(cursorValue(row.id),RECOVERY_CURSOR);
  });
 }
 export async function readLocalSession(id,{recoverDraft=false,revision=null}={}){
@@ -101,8 +111,8 @@ export async function readLocalSession(id,{recoverDraft=false,revision=null}={})
 }
 export async function markRecent(row){
  const conn=await db();return new Promise((resolve,reject)=>{
-  const t=conn.transaction('projects','readwrite'),store=t.objectStore('projects'),r=store.get(row.id);
-  r.onsuccess=()=>{if(r.result)store.put({...r.result,recent:Date.now()});};
+  const t=strictWrite(conn,['projects','media']),store=t.objectStore('projects'),r=store.get(row.id);
+  r.onsuccess=()=>{if(r.result){store.put({...r.result,recent:Date.now()});t.objectStore('media').put(cursorValue(row.id),RECOVERY_CURSOR);}};
   t.oncomplete=resolve;t.onabort=()=>reject(t.error);
  });
 }
@@ -156,18 +166,18 @@ export async function stageLocalZipRecovery(id,file,details=null){
  if(typeof id!=='string'||!id.startsWith('draft:')||!(file instanceof Blob)||!file.size)throw Error('Invalid archive for draft recovery.');
  const conn=await db(),now=Date.now(),key=id+'/source',payload=await storeBytes(file,await canStoreBlob(conn));
  return new Promise((resolve,reject)=>{
-  const tx=conn.transaction(['projects','media'],'readwrite'),projects=tx.objectStore('projects'),media=tx.objectStore('media');let saved=null;
+  const tx=strictWrite(conn,['projects','media']),projects=tx.objectStore('projects'),media=tx.objectStore('media');let saved=null;
   tx.oncomplete=()=>resolve(saved);tx.onabort=()=>reject(tx.error??Error('Archive recovery copy was not saved.'));
   const previous=projects.get(id);
   previous.onsuccess=()=>{
    if(previous.result?.draftHeader||previous.result&&!previous.result.draft)return;
    saved={id,name:'Unsaved Session',saved:now,recent:now,bytes:file.size,...sessionDetails(details),draft:true,queuedZip:key,queuedName:String(file.name??'Trackouts.zip').slice(0,260)};
-   media.put(payload,key);projects.put(saved);
+   media.put(payload,key);projects.put(saved);media.put(cursorValue(id),RECOVERY_CURSOR);
   };
  });
 }
 export async function writeLocalDraft(id,name,setup,tracks,timing,details=null,options=null){
- const {pendingImport=null,completeImport=false}=options??{};
+ const {pendingImport=null,completeImport=false,workspaceBaseId=null}=options??{};
  if(typeof id!=='string'||!id.startsWith('draft:'))throw Error('Invalid recovery draft ID.');
  const title=templateName(name)||'Untitled session',snapshot=sessionParts(title,setup,tracks,timing,details,null,true);
  const now=Date.now(), prefix=id+'/',draftMedia=snapshot.buffers.map(buffer=>{
@@ -192,7 +202,7 @@ export async function writeLocalDraft(id,name,setup,tracks,timing,details=null,o
   for(let i=0;i<draftMedia.length;i++)if(!existing.has(draftMedia[i]))prepared.set(draftMedia[i],await snapshot.deferred[i]().arrayBuffer());
  }
  const row={id,name:title,saved:now,recent:now,revision:crypto.randomUUID(),bytes:snapshot.header.size+snapshot.media.reduce((n,d)=>n+(d.encoded?d.bytes:d.channels*d.length*4),0),
-  ...sessionDetails(details,tracks.length),draft:true,draftHeader:header,draftMedia};
+  ...sessionDetails(details,tracks.length),draft:true,draftHeader:header,draftMedia,workspaceBaseId};
  return new Promise((resolve,reject)=>{
   const tx=strictWrite(conn,['projects','media']),projects=tx.objectStore('projects'),media=tx.objectStore('media');
   tx.oncomplete=()=>resolve(row);tx.onabort=()=>reject(tx.error??Error('Draft save did not complete.'));
@@ -225,7 +235,7 @@ export async function writeLocalDraft(id,name,setup,tracks,timing,details=null,o
      }catch(e){reject(e);try{tx.abort();}catch{}}
     };
    });
-   projects.put(row);
+   projects.put(row);media.put(cursorValue(id),RECOVERY_CURSOR);
   };
  });
 }

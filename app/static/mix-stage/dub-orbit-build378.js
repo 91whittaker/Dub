@@ -54,7 +54,7 @@ function defs(){
  const d=add('defs',{});
  for(let i=0;i<tracks.length;i++){
   const grad=child(d,'radialGradient',{id:'orbit-cloud-'+i,cx:'49%',cy:'53%',r:'53%'});
-  [[0,.77],[.23,.60],[.49,.31],[.74,.085],[.94,.009],[1,0]].forEach(([offset,opacity])=>child(grad,'stop',{offset,'stop-color':tracks[i].color,'stop-opacity':opacity}));
+  [[0,.98],[.25,.92],[.50,.65],[.72,.24],[.92,.025],[1,0]].forEach(([offset,opacity])=>child(grad,'stop',{offset,'stop-color':tracks[i].color,'stop-opacity':opacity}));
  }
  return d;
 }
@@ -144,14 +144,44 @@ function drawTrackOrbits(){
  });
 }
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-const cloudPuffs=[[-.39,.09, .68,.58],[-.19,-.22,.64,.54],[.22,-.12,.61,.55],[.41,.19,.56,.52],[.03,.24,.69,.52],[0,0,.66,.53]];
+// Dense softly feathered lobes share a core; no contour or opaque edge.
+// Only three inner lobes drift, keeping animated SVG updates bounded.
+const cloudPuffs=[[-.43,.10,.66,.51],[-.29,-.24,.63,.59],[.08,-.32,.62,.58],[.39,-.02,.65,.54],[.44,.26,.57,.42],[-.12,.34,.66,.43],[-.03,-.01,.86,.61],[.19,.09,.57,.48],[-.52,-.08,.39,.36]];
+// Bake a softly turbulent alpha field once per track pigment. One sprite
+// replaces a pile of translucent ellipses on each animation frame.
+const cloudTextures=new Map();
+const smooth=x=>{x=unit(x);return x*x*(3-2*x)};
+function cloudNoise(x,y){
+ const hash=(a,b)=>{const v=Math.sin(a*127.1+b*311.7+17.13)*43758.5453;return v-Math.floor(v);};
+ const a=Math.floor(x),b=Math.floor(y),u=smooth(x-a),v=smooth(y-b);
+ return (hash(a,b)*(1-u)+hash(a+1,b)*u)*(1-v)+(hash(a,b+1)*(1-u)+hash(a+1,b+1)*u)*v;
+}
+function cloudTexture(color){
+ if(cloudTextures.has(color))return cloudTextures.get(color);
+ if(!/^#[0-9a-f]{6}$/i.test(color))return null;
+ const canvas=document.createElement('canvas');canvas.width=192;canvas.height=152;const g=canvas.getContext('2d');if(!g)return null;
+ const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)),img=g.createImageData(canvas.width,canvas.height),p=img.data;
+ for(let j=0;j<canvas.height;j++)for(let i=0;i<canvas.width;i++){
+  const x=(i+.5)/canvas.width*2.8-1.4,y=(j+.5)/canvas.height*2.2-1.1;
+  const fine=.54*cloudNoise(x*5.2,y*5.2)+.28*cloudNoise(x*11.1,y*11.1)+.13*cloudNoise(x*24,y*24)+.05*cloudNoise(x*51,y*51);
+  const wx=x+.18*(cloudNoise(x*3.8+10,y*3.8)-.5),wy=y+.18*(cloudNoise(x*3.8,y*3.8+19)-.5);
+  let sum=0;for(const [cx,cy,rx,ry] of cloudPuffs){const d=((wx-cx)/rx)**2+((wy-cy)/ry)**2;sum+=Math.pow(Math.max(0,1-d/1.4),2);}
+  const mass=1-Math.exp(-sum*2.5),alpha=smooth((mass-.16-(1-fine)*.23)/.65)*(.77+.23*fine);
+  // Hue comes from the track. Directional and turbulent light variations
+  // convey thickness without a hard perimeter or opaque rectangular edge.
+  const light=unit(.36+.54*fine+.15*(-y)),shade=.67+.33*light,k=(j*canvas.width+i)*4;
+  p[k]=Math.round(rgb[0]*shade+255*.14*light);p[k+1]=Math.round(rgb[1]*shade+255*.14*light);p[k+2]=Math.round(rgb[2]*shade+255*.14*light);p[k+3]=Math.round(255*alpha);
+ }
+ g.putImageData(img,0,0);const uri=canvas.toDataURL();if(cloudTextures.size>=32)cloudTextures.delete(cloudTextures.keys().next().value);cloudTextures.set(color,uri);return uri;
+}
 function drawClouds(order){
  const layer=add('g',{class:'orbit-clouds','pointer-events':'none','aria-hidden':'true'});
  for(const i of order){
   const t=tracks[i],[x,y]=ballPoint(t);
   const cloud=child(layer,'g',{'class':'orbit-cloud','data-cloud-track':i,'data-cloud-id':t.id,'data-level':'0'});
-  const puffs=cloudPuffs.map(([cx,cy,rx,ry],j)=>child(cloud,'ellipse',{cx,cy,rx,ry,fill:'url(#orbit-cloud-'+i+')',opacity:j===5?.77:.58}));
-  cloudNodes.push({i,x,y,cloud,puffs,level:null,scale:null});
+  const uri=cloudTexture(t.color),sprite=uri?child(cloud,'image',{x:-1.4,y:-1.1,width:2.8,height:2.2,href:uri,'data-cloud-texture':'true'}):null;
+  const puffs=sprite?[]:cloudPuffs.map(([cx,cy,rx,ry],j)=>child(cloud,'ellipse',{cx,cy,rx,ry,fill:'url(#orbit-cloud-'+i+')',opacity:j===6?.97:.90,stroke:'none'}));
+  cloudNodes.push({i,x,y,cloud,sprite,puffs,level:null,scale:null});
  }
  paintClouds(0,!reduced.matches);
 }
@@ -163,14 +193,15 @@ function paintClouds(dt,motion){
   c.level=motion&&dt>0?old+(meter-old)*(1-Math.exp(-dt/(meter>old?79:183))):meter;
   const v=Math.round(c.level*1000)/1000;
   if(c.cloud.dataset.level!==String(v))c.cloud.dataset.level=String(v);
-  const density=(t.mute?.105:t.loaded?.25:.145)+(t.mute?0:Math.sqrt(v)*.69);
-  c.cloud.setAttribute('opacity',density.toFixed(3));
+  const density=t.mute?.12:t.loaded?.46+Math.sqrt(v)*.51:.19;
+  const alpha=density.toFixed(3);if(c.alpha!==alpha){c.cloud.setAttribute('opacity',alpha);c.alpha=alpha;}
   // Radius changes the field's scale only, not its position or any audio parameter.
-  const size=48*(s/100)*(1-.17*t.z/100);
+  const size=54*(s/100)*(1-.17*t.z/100);
   const outer='translate('+c.x+' '+c.y+') scale('+size.toFixed(2)+')';
   if(outer!==c.scale){c.cloud.setAttribute('transform',outer);c.scale=outer;c.cloud.dataset.radius=String(s);}
   if(!motion||!(dt>0))continue;
-  for(let j=0;j<c.puffs.length;j++){
+  if(c.sprite){const w=phase*3.1+c.i*1.17;c.sprite.setAttribute('transform','translate('+(.024*Math.sin(w)).toFixed(3)+' '+(.029*Math.cos(w*.83)).toFixed(3)+')');continue;}
+  for(const j of [6,7,8]){
    const p=phase*(5.1+j%3*.85)+c.i*.81+j*1.97;
    c.puffs[j].setAttribute('transform','translate('+(.056*Math.sin(p)).toFixed(3)+' '+(.068*Math.cos(p*.83)).toFixed(3)+')');
   }
@@ -201,11 +232,11 @@ function begin(axis,e){
 }
 function point(e){const p=new DOMPoint(e.clientX,e.clientY);return p.matrixTransform(svg.getScreenCTM().inverse());}
 svg.setAttribute('tabindex','0');
-const cameraHint=' Drag the background sideways to rotate the camera, or use Left and Right; Home resets the view.';
+const cameraHint=' Drag the background sideways to rotate the camera, or use Left and Right; tap the background or press Home to reset the front view.';
 svg.setAttribute('aria-label',(svg.getAttribute('aria-label')||'Orbit view.')+cameraHint);
 svg.onpointerdown=e=>{
  if(e.button!==0||e.isPrimary===false||e.defaultPrevented||drag||e.target.closest('.node,.axis,.cloud-pick,[data-track]'))return;
- cancelCameraKeys();drag={axis:'camera',id:e.pointerId,x:e.clientX,yaw,scale:Math.max(180,svg.clientWidth)*.68};
+ cancelCameraKeys();drag={axis:'camera',id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,yaw,scale:Math.max(180,svg.clientWidth)*.68};
  svg.setPointerCapture(e.pointerId);svg.classList.add('camera-grabbing');animate();e.preventDefault();
 };
 svg.onkeydown=e=>{
@@ -218,7 +249,8 @@ window.addEventListener('keyup',e=>keys.release(e.key));
 svg.onpointermove=e=>{
  if(!drag||e.pointerId!==drag.id)return;
  if(drag.axis==='camera'){
-  turnCamera(drag.yaw+(e.clientX-drag.x)*2*Math.PI/drag.scale);return;
+  if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>6)drag.moved=true;
+  if(drag.moved)turnCamera(drag.yaw+(e.clientX-drag.x)*2*Math.PI/drag.scale);return;
  }
  if(drag.axis==='atom-width'){
   const value=Math.max(0,Math.min(150,Math.round(drag.value+(drag.clientY-e.clientY)*1.12)));
@@ -243,7 +275,8 @@ svg.onlostpointercapture=()=>{
  if(!wasCamera||!cameraFrame)paint();
  animate();
 };
-svg.onpointerup=svg.onpointercancel=e=>{if(drag?.id===e.pointerId&&svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);};
+svg.onpointerup=e=>{if(drag?.id!==e.pointerId)return;if(drag.axis==='camera'&&!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<=6){cancelCameraKeys();turnCamera(0);}if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);};
+svg.onpointercancel=e=>{if(drag?.id===e.pointerId&&svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);};
 function fitStageCamera(){
  if(drag)return;
  const ratio=svg.clientWidth/Math.max(1,svg.clientHeight);

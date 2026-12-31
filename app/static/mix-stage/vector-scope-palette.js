@@ -1,6 +1,6 @@
 // Reuse the Listening spectral LUT for displayed radial mid/side intensity.
 // The geometry remains the measured stereo trajectory, not FFT frequency.
-import './listening-hd.js?v=dec30-followup-r8';
+import './listening-hd.js?v=rainbow-consistency1';
 const PALETTES=['warm','blue','heat','rainbow'];
 export function selectedScopePalette(){
  let p;try{p=localStorage.getItem('dubListenPalette');}catch{}

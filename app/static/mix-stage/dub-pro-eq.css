@@ -54,7 +54,9 @@
 :is(.plugin-window,#fxRack) [data-fx=peq] .fx-history-overlap .dub-eq-plot{position:absolute;inset:0;width:100%;height:100%;min-height:0;touch-action:none}
 [data-fx=peq] .fx-history-overlap>.fx-display{position:relative;min-height:0;color:#d2e4f8}
 [data-fx=peq] .dub-eq-grid text{fill:#a9b8ce}
-[data-fx=peq] .dub-eq-response{stroke:#61d8ed}
+[data-fx=peq]{--eq-response-ink:#61d8ed}
+:root[data-finish=pearl] [data-fx=peq]{--eq-response-ink:#0087a4}
+[data-fx=peq] .dub-eq-response{stroke:var(--eq-response-ink);stroke-width:2.15}
 [data-fx=peq] .fx-effect-history>:is(strong,.fx-history-legend,.fx-history-note),[data-fx=peq] .fx-history-overlap .fx-readout{display:none}
 [data-fx=peq] .dub-eq-spectrum-key{position:absolute;right:7px;top:6px;display:flex;gap:7px;font:700 9px/1 system-ui;z-index:3;color:#b6c5db;pointer-events:none}
 [data-fx=peq] .dub-eq-spectrum-key span{display:flex;align-items:center;gap:4px}
@@ -114,7 +116,7 @@
  grid-area:1/1;position:absolute;inset:0;margin:0;width:100%;height:100%;min-height:0;opacity:1;z-index:0;
 }
 [data-fx=peq] .dub-eq-spectrum-key span::before{width:11px;height:0;border-top:2px dashed var(--spectrum-before,#9eb7dc);border-radius:0;background:none}
-[data-fx=peq] .dub-eq-spectrum-key .after::before{border-top:2px solid var(--spectrum-after,#60dfb2)}
+[data-fx=peq] .dub-eq-spectrum-key .after::before{border-top:2px solid var(--spectrum-after,#69aaff)}
 #viewerStripEffects .viewer-fit-pro-eq>.viewer-plugin:not(.viewer-plugin-collapsed){
  width:min(690px,calc(100vw - 32px));max-width:none;
 }
@@ -158,7 +160,7 @@
 
 /* Separate the EQ settings curve from measured spectrum traces. */
 [data-fx=peq] .dub-eq-spectrum-key{right:8px;max-width:calc(100% - 48px);gap:7px;line-height:1.1;color:#ddedf8}
-[data-fx=peq] .dub-eq-spectrum-key .curve::before{border-top:2px solid #61d8ed}
+[data-fx=peq] .dub-eq-spectrum-key .curve::before{border-top:2px solid var(--eq-response-ink)}
 [data-fx=peq].dub-eq-no-spectrum .dub-eq-spectrum-key{visibility:visible}
 [data-fx=peq].dub-eq-no-spectrum .dub-eq-spectrum-key :is(.before,.after){display:none}
 [data-fx=peq] .dub-eq-signal-state{

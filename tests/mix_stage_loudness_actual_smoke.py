@@ -40,8 +40,15 @@ with sync_playwright() as p:
   assert abs(q.evaluate('qaLoudnessTransport().t')-7.5)<.11
   fr.locator('#dubLoudnessZoomIn').click();q.wait_for_function("Number(document.querySelector('#dubMixView').contentDocument.querySelector('#dubLoudnessView').dataset.windowEnd)-Number(document.querySelector('#dubMixView').contentDocument.querySelector('#dubLoudnessView').dataset.windowStart)<7")
   d1=panel.evaluate('e=>({...e.dataset})');assert int(d1['measuredRows'])<int(d0['measuredRows']),d1
+  assert float(d1['timeLength'])>float(d0['timeLength']),d1
   if width<1000:
    cd=q.context.new_cdp_session(q);delta=min(25,r['width']*.12);a=[{'x':x-delta,'y':y,'id':1},{'x':x+delta,'y':y,'id':2}];bb=[{'x':x-delta*1.7,'y':y,'id':1},{'x':x+delta*1.7,'y':y,'id':2}];cd.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':a});cd.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':bb});cd.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]});q.wait_for_timeout(150);d2=panel.evaluate('e=>({...e.dataset})');assert float(d2['windowEnd'])-float(d2['windowStart'])<float(d1['windowEnd'])-float(d1['windowStart']),d2
+  if width==1200:
+   fr.locator('#dubLoudnessZoomIn').click();fr.locator('#dubLoudnessZoomIn').click();q.wait_for_timeout(120)
+   follow=fr.locator('#dubLoudnessFollow');expect(follow).to_have_attribute('aria-pressed','true');follow.click();fixed=panel.get_attribute('data-window-start');end=float(panel.get_attribute('data-window-end'))
+   q.locator('#play').evaluate('e=>e.click()');q.wait_for_function('(end)=>qaLoudnessTransport().t>end+.04',arg=end,timeout=6000);expect(panel).to_have_attribute('data-playhead-visible','false',timeout=3000);assert panel.get_attribute('data-window-start')==fixed
+   follow.click();expect(panel).to_have_attribute('data-playhead-visible','true',timeout=3000);assert panel.get_attribute('data-window-start')!=fixed
+   q.locator('#play').evaluate('e=>e.click()');q.wait_for_function('!qaLoudnessTransport().running');seek(7.5);print('Inspect pinned; Follow recovered moving playhead',flush=True)
   fr.locator('#dubLoudnessFull').click();q.wait_for_function("document.querySelector('#dubMixView').contentDocument.querySelector('#dubLoudnessView').dataset.windowStart==='0'");expect(fr.locator('#dubLoudnessM')).to_have_text(hot)
   assert counts['shape']=='circular-3d',counts;fr.locator('#dubLoudnessWindow').select_option('s');counts=panel.evaluate('e=>({...e.dataset})');assert int(counts['unknownRows'])>=29,counts
   q.screenshot(path=f'/tmp/dub-loudness-actual-{theme}-{width}-shortterm.png')

@@ -1,3 +1,4 @@
+from viewer_family_test_helpers import select_view
 """Actual hosted Mix Stage geometry and style choices, measured front and history colors."""
 import os,sys,array,io,math,wave
 from playwright.sync_api import sync_playwright,expect
@@ -17,13 +18,13 @@ with sync_playwright() as p:
   s=s.replace('window.dubMixViewer=Object.freeze({','''window.qaSilence=()=>wirePalettePaths([0,0,1,.1,0,0,.2,0,0],(x,v)=>[x,v]).filter(Boolean).length;window.qaGeom=()=>({view:stageControlState().view,step:waterfallStep,wire:useWireframe,hybrid:useHybrid,style:wireStyle.value,palette:palette3D.value,front:window.qaFront,fast:window.qaFast||0,links:window.qaLinks||0,rows:window.qaRows||0,history:history.length,raw:latestWaterfallCapture?.raw?.length||0,pearl:pearlPlot(),dust:typeof paintWireDust});window.dubMixViewer=Object.freeze({''',1)
   r.fulfill(response=resp,body=s)
  q.route('**/dub-runtime/**',lambda r:r.abort());q.route('**/dub-viewer/embed.html*',route);q.goto(sys.argv[1]);q.locator('#import').set_input_files({'name':'style-test.wav','mimeType':'audio/wav','buffer':audio.getvalue()});expect(q.locator('#tracks .clip')).to_have_count(1,timeout=20000);expect(q.locator('#importBtn')).to_have_text('Import',timeout=12000)
- q.locator('#dubViewBtn').click();q.locator('#dubDockView').select_option('depth-waterfall')
+ q.locator('#dubViewBtn').click();select_view(q,'depth-waterfall')
  q.wait_for_function('document.getElementById("dubMixView").contentWindow?.dubMixViewer',timeout=20000);f=q.frame(url=lambda u:'/dub-viewer/embed.html' in u);f.wait_for_function('window.dubMixViewer')
  q.locator('#play').evaluate('e=>e.click()')
  f.wait_for_function('qaGeom().raw>100 && qaGeom().history>8',timeout=20000)
  assert f.locator('#dubWaterfallMode').count()==0
  assert f.evaluate('qaSilence()')==0
- assert q.locator('#dubDockView option[value="depth-waterfall"]').inner_text()=='Waterfall'
+ assert q.locator('#dubDockView option[value="depth-waterfall"]').count()==0;assert q.locator('#dubDockView option[value="depth-surface"]').inner_text()=='Surface Spectrogram'
  assert q.locator('#dubDockView option[value="depth"],#dubDockView option[value="depth-hybrid"]').count()==0
  expect(q.locator('#dubDockWaterfallStyle')).to_be_hidden();style=f.locator('#dubWireStyle');expect(style).to_be_visible()
  assert style.locator('option').all_text_contents()==['Hybrid','Solid','Wireframe']
@@ -31,7 +32,7 @@ with sync_playwright() as p:
   q.locator('#finish').evaluate('(e,t)=>{e.value=t;e.dispatchEvent(new Event("change"));}',theme)
   f.wait_for_function('p=>qaGeom().pearl===p',arg=theme=='pearl')
   for view,mode in [('depth','wire'),('depth-hybrid','hybrid'),('depth-waterfall','waterfall')]:
-   style.select_option(view);expect(q.locator('#dubDockView')).to_have_value('depth-waterfall')
+   style.select_option(view);expect(q.locator('#dubDockView')).to_have_value('depth-surface')
    f.wait_for_function('v=>qaGeom().view===v',arg=view)
    for palette in (['blue'] if os.getenv('SHORT') else ['blue','heat','rainbow']):
     q.locator('#dubDockColor').select_option(palette)
@@ -40,6 +41,6 @@ with sync_playwright() as p:
     d=f.evaluate('qaGeom()');assert d['dust']=='undefined' and len(set(d['front']['colors']))>2,(theme,view,palette,d)
     print(theme,view,palette,'color',d,flush=True)
     if palette=='rainbow':q.screenshot(path=f'/tmp/dub-waterfall-style-{theme}-{mode}.png')
- q.locator('#dubDockView').select_option('depth-surface');expect(style).to_be_hidden();q.locator('#dubDockView').select_option('depth-waterfall');expect(style).to_have_value('depth-waterfall');expect(q.locator('#dubDockColor')).to_have_value('rainbow') if not os.getenv('SHORT') else None
+ select_view(q,'depth-surface');expect(style).to_be_hidden();select_view(q,'depth-waterfall');expect(style).to_have_value('depth-waterfall');expect(q.locator('#dubDockColor')).to_have_value('rainbow') if not os.getenv('SHORT') else None
  assert not err,err
  b.close()

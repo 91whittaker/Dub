@@ -1,3 +1,4 @@
+from viewer_family_test_helpers import select_view
 """Header geometry remains stable, and double-tap master meters opens Listening without transport edits."""
 import os,sys,io,wave,array,math
 from playwright.sync_api import sync_playwright,expect
@@ -14,6 +15,6 @@ with sync_playwright() as p:
   double(q.locator('.glass-transport .master'));sel=q.locator('#dubDockView');expect(sel).to_have_value('listen');fr=q.frame_locator('#dubMixView');expect(fr.locator('#dubListen')).to_be_visible();q.wait_for_function("qaBloom.some(a=>a.id==='dubViewDock'&&a.k[0].transform.startsWith('scale(')&&a.k[1].transform==='scale(1)')");q.wait_for_timeout(350)
   view_rect=sel.bounding_box();close_rect=q.locator('#dubViewClose').bounding_box();color_rect=q.locator('#dubDockListenColor').bounding_box()
   for mode in ['depth-waterfall','depth-surface','scope','2d','loudness','listen']:
-   sel.select_option(mode);q.wait_for_timeout(100);r=sel.bounding_box();close=q.locator('#dubViewClose').bounding_box();color=q.locator('#dubDockListenColor' if mode=='listen' else '#dubDockColor').bounding_box();assert all(abs(r[k]-view_rect[k])<1 and abs(close[k]-close_rect[k])<1 and abs(color[k]-color_rect[k])<1 for k in ['x','y','width','height']),(width,mode,r,view_rect,close,close_rect,color,color_rect)
+   select_view(q,mode);q.wait_for_timeout(100);r=sel.bounding_box();close=q.locator('#dubViewClose').bounding_box();color=q.locator('#dubDockListenColor' if mode=='listen' else '#dubDockColor').bounding_box();assert all(abs(r[k]-view_rect[k])<1 and abs(close[k]-close_rect[k])<1 and abs(color[k]-color_rect[k])<1 for k in ['x','y','width','height']),(width,mode,r,view_rect,close,close_rect,color,color_rect)
   sel.select_option('depth-surface');expect(fr.locator('.dv-meter-pair')).to_be_visible();double(fr.locator('#dubSamplePeakRail'));expect(sel).to_have_value('listen');expect(fr.locator('#dubListen')).to_be_visible();frame=q.frame(url=lambda u:'/dub-viewer/embed.html' in u);frame.wait_for_function("qaBloom.some(a=>a.id==='dubListen'&&a.k[1].transform==='scale(1)')");expect(q.locator('#play')).to_have_attribute('data-running','true');print(width,'fixed slots, transport meter and viewer meter open Listening while playing',flush=True);assert not err,err;q.close()
  b.close()

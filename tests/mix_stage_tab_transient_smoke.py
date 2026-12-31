@@ -27,6 +27,9 @@ with sync_playwright() as p:
   timings=q.evaluate('qaTabRead()');assert timings['position']==0;print(timings)
  q.keyboard.press('Tab');q.wait_for_function("document.querySelector('#status').textContent.includes('No later transient')")
  assert abs(q.evaluate('qaTabRead().editCursor')-3.900)<.001
+ q.keyboard.press('Alt+Tab');q.wait_for_function('Math.abs(qaTabRead().editCursor-3.200)<.001');assert q.evaluate('qaTabRead().position')==0
+ q.keyboard.press('Alt+Tab');q.wait_for_function("document.querySelector('#status').textContent.includes('No earlier transient')");assert abs(q.evaluate('qaTabRead().editCursor')-3.200)<.001
+ q.keyboard.press('Tab');q.wait_for_function('Math.abs(qaTabRead().editCursor-3.900)<.001');print('Option+Tab moves backward on selected trimmed clip, playback untouched')
  q.evaluate("document.querySelector('#bpm').focus()");q.keyboard.press('Tab')
  assert abs(q.evaluate('qaTabRead().editCursor')-3.900)<.001 and q.evaluate('qaTabRead().focus')!='bpm'
  q.evaluate("qaTab();document.querySelector('#play').click()");q.wait_for_function("qaTabRead().running")

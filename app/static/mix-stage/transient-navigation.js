@@ -50,3 +50,10 @@ export function nextClipTransient(points,at,from,length,cursor){
  while(lo<hi){const mid=(lo+hi)>>1;if(points[mid]<minimum)lo=mid+1;else hi=mid;}
  return lo<points.length&&points[lo]<to?at+points[lo]-from:Infinity;
 }
+
+export function previousClipTransient(points,at,from,length,cursor){
+ const to=from+length,maximum=Math.min(to,cursor-at+from-1e-7);
+ let lo=0,hi=points.length;
+ while(lo<hi){const mid=(lo+hi)>>1;if(points[mid]<=maximum&&points[mid]<to)lo=mid+1;else hi=mid;}
+ const t=points[lo-1];return lo>0&&t>=from&&t<to?at+t-from:-Infinity;
+}

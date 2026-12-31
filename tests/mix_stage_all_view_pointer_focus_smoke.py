@@ -1,3 +1,4 @@
+from viewer_family_test_helpers import select_view
 """Verify actual hosted plots, controls and neutral plot borders in both themes."""
 import os,sys,array,io,math,wave
 from playwright.sync_api import sync_playwright,expect
@@ -25,7 +26,7 @@ with sync_playwright() as p:
    neutral='rgb(185, 201, 216)' if theme=='pearl' else 'rgb(51, 57, 69)'
    assert sel.locator('option[value=scope-trace]').count()==0, 'retired standalone trace choice returned'
    for view in ['depth-surface','depth','depth-hybrid','depth-waterfall','scope','2d','orbit','listen']:
-    sel.select_option(view)
+    select_view(q,view)
     if view=='orbit': els=[q.locator('#dubOrbit svg')];frameBorder=els[0]
     elif view=='listen':
      expect(f.locator('#dubListen')).to_be_visible();els=[f.locator('#'+n) for n in ['dlSpectrum','dlNow','dlPhase','dlWhole','dlStereoMesh']]

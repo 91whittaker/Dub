@@ -1,3 +1,4 @@
+from viewer_family_test_helpers import select_view
 """Observe first real HD paints when switching from actual 3D/listening data."""
 import os,sys,io,wave,numpy as np,json
 from playwright.sync_api import sync_playwright,expect
@@ -16,19 +17,19 @@ with sync_playwright() as p:
    r.fulfill(response=rr,body=txt)
   q.route('**/dub-viewer/embed.html*',route);q.goto(sys.argv[1]);q.locator('#finish').evaluate('(e,v)=>{e.value=v;e.dispatchEvent(new Event("change"));}',theme)
   q.locator('#import').set_input_files({'name':'real-test-tone.wav','mimeType':'audio/wav','buffer':buf.getvalue()});expect(q.locator('#importBtn')).to_have_text('Import',timeout=20000)
-  q.locator('#dubViewBtn').click();q.locator('#dubDockView').select_option('depth-surface')
+  q.locator('#dubViewBtn').click();select_view(q,'depth-surface')
   q.locator('#dubDockColor').select_option('rainbow');expect(q.frame_locator('#dubMixView').locator('#dubViewerCanvas')).to_be_visible(timeout=20000);f=q.frame(url=lambda v:'/dub-viewer/embed.html' in v)
   q.locator('#play').evaluate('e=>e.click()');q.wait_for_timeout(1500)
   q.locator('#play').evaluate('e=>e.click()');q.wait_for_timeout(1200)
   for view in ['depth-surface','depth-waterfall','listen']:
-   q.locator('#dubDockView').select_option(view);q.wait_for_timeout(1800)
+   select_view(q,view);q.wait_for_timeout(1800)
    print(theme,view,'source',f.evaluate('qaState()'),flush=True)
    f.evaluate('qaEntryReset()')
    q.locator('#dubDockView').select_option('2d');f.wait_for_function('qaEntry.some(x=>x.native)',timeout=12000);q.wait_for_timeout(300)
    a=f.evaluate('qaEntry');assert all(x['n']==0 and x['chromatic']==0 for x in a if not x['native']),a;assert any(x['native'] for x in a),a;print(theme,view,'entry paints',a[:10],flush=True)
    if a:q.screenshot(path=f'/tmp/dub-hd-entry-final-{theme}-{view}.png')
   # Live mode changes must also keep coarse fallback out, not just paused entry.
-  q.locator('#play').evaluate('e=>e.click()');q.locator('#dubDockView').select_option('depth-waterfall');q.wait_for_timeout(600)
+  q.locator('#play').evaluate('e=>e.click()');select_view(q,'depth-waterfall');q.wait_for_timeout(600)
   f.evaluate('qaEntryReset()');q.locator('#dubDockView').select_option('2d');f.wait_for_function('qaEntry.some(x=>x.native)',timeout=12000)
   a=f.evaluate('qaEntry');assert all(x['n']==0 and x['chromatic']==0 for x in a if not x['native']),a
   print(theme,'RUNNING Waterfall entry',a[:8],flush=True)

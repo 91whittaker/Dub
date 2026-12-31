@@ -972,22 +972,41 @@ body:has(#dubViewDock[data-expanded]) #pluginWindows{z-index:88}
 #dubViewDock{-webkit-tap-highlight-color:transparent}
 #dubViewDock[data-viewer-pointer-focus]:focus,
 #dubViewDock [data-viewer-pointer-focus]:focus{outline:none!important}
-#dubViewDock:focus-visible:not([data-viewer-pointer-focus]){
- outline:2px solid var(--accent-border);outline-offset:-2px;
-}
+/* The dock and frame are programmatic transport focus proxies, not controls.
+   Never paint a screen-sized focus ring on either; actual controls keep their
+   keyboard indicators. A transport key on a plot is not plot navigation. */
+#dubViewDock:focus,#dubMixView:focus{outline:none!important}
+#dubViewDock [data-transport-focus]:focus{outline:none!important}
 
 /* Persistent header slots: different view names and secondary controls do
    not move the title, View selector, palette/style/channel slot or close. */
-#dubViewDock .dub-dock-head{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(44px,auto);align-items:center;gap:4px 10px;flex-wrap:nowrap}
-#dubViewDock .dub-dock-tools{display:grid;grid-template-columns:210px 148px 42px;align-items:center;gap:8px;margin:0;justify-self:end}
+#dubViewDock .dub-dock-head{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(40px,auto);align-items:center;gap:3px 8px;flex-wrap:nowrap}
+#dubViewDock .dub-dock-tools{display:grid;grid-template-columns:182px 124px 34px;align-items:center;gap:6px;margin:0;justify-self:end}
 #dubViewDock .dub-dock-tools>.dub-dock-select{grid-column:2;grid-row:1;min-width:0;width:100%;justify-content:stretch;gap:4px}
 #dubViewDock .dub-dock-tools>.dub-dock-select:first-child{grid-column:1}
-#dubViewDock .dub-dock-tools>.dub-dock-select span{flex:0 0 38px;text-align:right}
-#dubViewDock .dub-dock-tools select{flex:1 1 0;width:100%;min-width:0;max-width:none;height:36px;min-height:36px;box-sizing:border-box}
-#dubViewDock .dub-dock-tools #dubViewClose{grid-column:3;grid-row:1;width:42px;min-width:42px;height:36px;min-height:36px}
-@media(pointer:coarse){#dubViewDock .dub-dock-tools select,#dubViewDock .dub-dock-tools #dubViewClose{height:44px;min-height:44px}}
+#dubViewDock .dub-dock-tools>.dub-dock-select span{flex:0 0 30px;text-align:right}
+#dubViewDock .dub-dock-tools select{flex:1 1 0;width:100%;min-width:0;max-width:none;height:32px;min-height:32px;box-sizing:border-box;padding-inline:5px;font-size:11px}
+#dubViewDock .dub-dock-tools #dubViewClose{grid-column:3;grid-row:1;width:34px;min-width:34px;height:32px;min-height:32px;font-size:17px}
+@media(pointer:coarse){#dubViewDock .dub-dock-tools{grid-template-columns:182px 124px 44px}#dubViewDock .dub-dock-tools select,#dubViewDock .dub-dock-tools #dubViewClose{height:44px;min-height:44px}#dubViewDock .dub-dock-tools #dubViewClose{width:44px;min-width:44px}}
 @media(max-width:570px){
  #dubViewDock .dub-dock-head,#dubViewDock[data-aligned-3d] .dub-dock-head{grid-template-columns:minmax(0,1fr);grid-template-rows:14px minmax(44px,auto);gap:3px;padding:3px 6px}
- #dubViewDock .dub-dock-tools,#dubViewDock[data-aligned-3d] .dub-dock-tools{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 42px;width:100%;gap:5px;justify-self:stretch;margin:0}
+ #dubViewDock .dub-dock-tools,#dubViewDock[data-aligned-3d] .dub-dock-tools{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) 44px;width:min(100%,326px);gap:5px;justify-self:end;margin:0}
  #dubViewDock .dub-dock-tools>.dub-dock-select span{display:none}
 }
+
+/* Fullscreen viewer owns the viewport, not the browser's document scroll.
+   Keep intentional inner scrolling (console, plug-ins, and controls). */
+html[data-dub-viewer-lock]{overflow:hidden;overscroll-behavior:none}
+html[data-dub-viewer-lock] body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+#dubViewDock[data-expanded]:not([hidden]){max-height:100dvh;overflow:hidden;overscroll-behavior:none}
+#dubViewDock[data-expanded] > :not(.dub-dock-head){min-height:0;min-width:0;max-height:100%;overscroll-behavior:contain}
+
+/* One compact session clock across every Viewer family. */
+#dubViewDock .dub-dock-identity{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
+#dubViewerPosition{font:650 11px/1.1 ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--muted,#a9b7c7);min-width:0}
+@media(max-width:570px){#dubViewDock .dub-dock-identity{gap:6px}#dubViewerPosition{font-size:10px}}
+
+/* Viewer and plug-in surfaces are navigation surfaces, not text-selection targets. */
+:is(#dubViewDock,#pluginWindows){-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+:is(#dubViewDock,#pluginWindows) :is(input:not([type=range]),textarea,[contenteditable=true]){-webkit-user-select:text;user-select:text}
+:is(#dubViewDock,#pluginWindows) :is(section,div,canvas,svg,[role=img]):not([role=slider]):focus{outline:none!important}

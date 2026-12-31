@@ -13,11 +13,11 @@ with sync_playwright() as p:
  for seconds in [3,60]:
   for _ in range(2):
    q=b.new_page(viewport={'width':1200,'height':850})
-   q.add_init_script("""window.qa={events:[],frames:[],pack:[],pcm:[]};
+   q.add_init_script("""window.qa={events:[],frames:[],pack:[],pcm:[],visible:[],scan:[]};
       const W=window.Worker,post=W.prototype.postMessage;
       window.Worker=class extends W{constructor(url,...args){super(url,...args);if(String(url).includes('master-stem-layer-worker')){this.__qa=true;this.addEventListener('message',e=>qa.events.push([performance.now(),e.data.op,e.data.next,e.data.complete,e.data.ready,e.data.pixels?.length,e.data.measured,e.data.known?.length]));}}};
-      W.prototype.postMessage=function(data,...args){if(this.__qa)qa.events.push([performance.now(),'send-'+data.op,data.start,data.count]);return post.call(this,data,...args)};
-      const run=()=>{qa.frames.push(performance.now());requestAnimationFrame(run)};requestAnimationFrame(run);
+      W.prototype.postMessage=function(data,...args){if(this.__qa)qa.events.push([performance.now(),'send-'+data.op,data.start,data.count]);if(data?.ticket&&data?.file)qa.scan.push([performance.now(),document.querySelector('#masterSpecCanvas')?.dataset.importHdState]);return post.call(this,data,...args)};
+      const run=()=>{qa.frames.push(performance.now());const ds=document.querySelector('#masterSpecCanvas')?.dataset;if(ds?.ready==='true')qa.visible.push([performance.now(),ds.importHdState,ds.measuredColumns,ds.layerCount]);requestAnimationFrame(run)};requestAnimationFrame(run);
       document.addEventListener('change',e=>{if(e.target.id==='import')qa.start=performance.now()},true);
    """)
    q.goto(sys.argv[1])
@@ -31,7 +31,7 @@ with sync_playwright() as p:
    expect(q.locator('#importBtn')).to_have_text('Import',timeout=20000)
    q.evaluate('qa.importDone=performance.now()')
    if seconds==60:q.keyboard.press('Space')
-   q.wait_for_function("document.querySelector('#masterSpecCanvas').dataset.layerCount==='1' && qa.events.some(x=>x[1]==='done'&&x[3])",timeout=60000)
+   q.wait_for_function("document.querySelector('#masterSpecCanvas').dataset.importHdState==='complete' && qa.scan.length>0",timeout=60000);q.wait_for_timeout(150);priority=q.evaluate('()=>({visible:qa.visible[0],scan:qa.scan[0]})');assert priority['visible'] and priority['scan'][1]=='complete' and priority['visible'][0]<=priority['scan'][0],priority
    data=q.evaluate("""()=>{const a=qa.events.filter(x=>x[1]==='done'),d=a.at(-1)[0],first=qa.events.find(x=>x[1]==='send-build')[0],f=qa.frames.filter(t=>t>=first&&t<d);return {importMs:qa.importDone-qa.start,firstBuild:first-qa.start,fftMs:d-first,batches:a.length,maxFrameGap:Math.max(0,...f.slice(1).map((t,i)=>t-f[i])),fullMs:performance.now()-qa.start,frameSamples:f.length,firstMeasuredMs:(qa.events.find(x=>x[1]==='frame'&&x[6]>0)?.[0]??d)-qa.start,partialFrames:qa.events.filter(x=>x[1]==='frame'&&x[6]>0&&x[7]).map(x=>x[6])}}""")
    assert data['firstMeasuredMs']<=data['fullMs'], data
    if seconds==60:assert data['partialFrames'],data
@@ -40,5 +40,5 @@ with sync_playwright() as p:
    q.wait_for_function("qa.events.some(x=>x[1]==='frame'&&x[4]===1)",timeout=10000)
    warm=q.evaluate("()=>({ms:performance.now()-qa.warm,builds:qa.events.filter(x=>x[1]==='send-build').length})")
    assert warm['builds']==0,warm
-   print(seconds,data,'warm gain edit',warm,flush=True)
+   print(seconds,data,'priority',priority,'warm gain edit',warm,flush=True)
    q.close()
