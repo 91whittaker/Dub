@@ -256,7 +256,7 @@ html[data-mix-finish=pearl] .dub-viewer #dubViewerCanvas:focus-visible{outline-c
 .dub-viewer .dv-region-scale{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:#c7d9ec}
 .dub-viewer .dv-region-scale i{display:inline-block;width:76px;height:6px;border-radius:4px;background:linear-gradient(90deg,#172d58,#205fb5 38%,#20b8e8 65%,#92d9ff 90%,#f5fcff 98%,#fff)}
 .dub-viewer #dubRegionLegend.dv-warm-scale :is(.dv-2d-key,.dv-region-scale) i{background:linear-gradient(90deg,#090e19,#28143d,#7f1955,#ce3853,#f47f42,#ffd264,#fff9d5)}
-.dub-viewer #dubRegionLegend.dv-rainbow-scale :is(.dv-2d-key,.dv-region-scale) i{background:linear-gradient(90deg,#06054e,#061ebf 11%,#00aad1 29%,#00c461 42%,#32bc12 52%,#cbd112 62%,#d18000 72%,#d13500 82%,#c20707 92%,#6b0000)}
+.dub-viewer #dubRegionLegend.dv-rainbow-scale :is(.dv-2d-key,.dv-region-scale) i{background:linear-gradient(90deg,#04043d,#041795 11%,#0084a3 29%,#00994c 42%,#27930e 52%,#9fa30e 62%,#a36400 72%,#a32a00 82%,#980505 92%,#530000)}
 .dub-viewer #dubRegionLegend.dv-heat-scale :is(.dv-2d-key,.dv-region-scale) i{background:linear-gradient(90deg,#070f0f,#137c31 43%,#34a440 64%,#c3db35 77%,#ffd32e 85%,#ff651c 92%,#ff2317)}
 @media(max-width:430px){.dub-viewer .dv-region-on + .dv-band-axis small{display:none}.dub-viewer .dv-region-on + .dv-band-axis{height:35px}.dub-viewer .dv-region-on + .dv-band-axis button{min-height:35px}}
 
@@ -1274,7 +1274,7 @@ html,body{overscroll-behavior:none}
   <p class="fine">YouTube downloads expire after about 30 minutes. Only use Dub for media you own, that is licensed for reuse, or that you have permission to download. You are responsible for following YouTube's Terms of Service and copyright law.</p>
 </main>
 
-<script src="../listening-hd.js?v=rainbow-consistency1"></script>
+<script src="../listening-hd.js?v=scope-reference-r2"></script>
 <script src="../viewer-camera-keys.js?v=dec30-followup-r8"></script>
 <link rel="stylesheet" href="./loudness-viewer.css?v=dec31-reference-r1">
 <script src="./loudness-viewer.js?v=universal1"></script>
@@ -2378,7 +2378,7 @@ function classifyScopeClip(e){
   const scopeBlueAge=makeScopeAgePalette(q=>[21+34*q,58+137*q,115+140*q]);
   let scopeHeatAge,scopeWarmAge,scopeRainbowAge;
   const scopeWaterfallAge=()=>rainbow3D
-    ? (scopeRainbowAge??=makeScopeAgePalette(q=>rainbowRGB[Math.round(q*64)].split(',').map(Number)))
+    ? (scopeRainbowAge??=makeScopeAgePalette(q=>scopeRainbowRGB[Math.round(q*64)].split(',').map(Number)))
     : heat3D
       ? (warm3D?(scopeWarmAge??=makeScopeAgePalette(q=>warmRGB[Math.round(q*64)].split(',').map(Number))):(scopeHeatAge??=makeScopeAgePalette(q=>heatRGB[Math.round(q*64)].split(',').map(Number))))
       : scopeBlueAge;
@@ -2393,14 +2393,14 @@ function classifyScopeClip(e){
   function scopeTraceInk(absolute){
     const D=globalThis.DubListeningHD,floor=D?.DB_FLOOR??-83;
     const db=absolute>0?20*Math.log10(absolute):-Infinity;
-    return 'rgb('+D.color(palette3D.value,clip((db-floor)/-floor)).join(',')+')';
+    return 'rgb('+D.color(palette3D.value,clip((db-floor)/-floor),1).join(',')+')';
   }
   function flatScopeTraceRamp(g,top,bottom,vertical){
     const key=[palette3D.value,top,bottom,vertical].join(':');
     if(scopeTraceRampCache?.g===g&&scopeTraceRampCache.key===key)return scopeTraceRampCache.ramp;
     const D=globalThis.DubListeningHD,floor=D?.DB_FLOOR??-83;
     const ramp=g.createLinearGradient(0,top,0,bottom),stops=[];
-    const ink=v=>'rgb('+D.color(palette3D.value,clip(v)).join(',')+')';
+    const ink=v=>'rgb('+D.color(palette3D.value,clip(v),1).join(',')+')';
     const place=amp=>Math.min(.5,amp/(2*Math.max(1e-9,vertical)));
     stops.push([0,scopeTraceInk(vertical)],[.5,scopeTraceInk(0)],[1,scopeTraceInk(vertical)]);
     let zeroFloor=10**(floor/20);
@@ -3010,14 +3010,17 @@ function classifyScopeClip(e){
     const blend=j?(v-a[0])/(b[0]-a[0]):0;
     return a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',');
   });
-  const rainbowRGB=Array.from({length:65},(_,i)=>{
+  const scopeRainbowRGB=Array.from({length:65},(_,i)=>{
     // A frequency-band level scale: blue → cyan → green → yellow → orange → red.
     const stops=[[0,7,6,95],[.11,7,36,233],[.29,0,207,255],[.42,0,239,118],
       [.52,61,229,22],[.62,248,255,22],[.72,255,156,0],[.82,255,65,0],[.92,237,8,8],[1,130,0,0]];
     const v=i/64,j=stops.findIndex(x=>x[0]>=v),a=stops[Math.max(0,j-1)],b=stops[j];
     const blend=j?(v-a[0])/(b[0]-a[0]):0;
-    return a.slice(1).map((x,k)=>Math.round(Math.round(x+(b[k+1]-x)*blend)*.82)).join(',');
+    return a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',');
   });
+  // Scope reference stays at its original undimmed pigment. Opaque spectral
+  // area rendering needs its own display gain to match the shaded scope cloth.
+  const rainbowRGB=scopeRainbowRGB.map(rgb=>rgb.split(',').map(v=>Math.round(Number(v)*.64)).join(','));
   // Consistent display-only rainbow pigment; measured level indexes are unchanged.
   const warmRGB=Array.from({length:65},(_,i)=>globalThis.DubListeningHD.color('warm',i/64).join(','));
   const selectedSpectrumRGB=()=>rainbow3D?rainbowRGB:warm3D?warmRGB:heat3D?heatRGB:spectralRGB;
@@ -4557,6 +4560,7 @@ function classifyScopeClip(e){
   const surfaceHeatPigment=heatRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   const surfaceWarmPigment=warmRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   const surfaceRainbowPigment=rainbowRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
+  const scopeRainbowPigment=scopeRainbowRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
   function presentSurfaceGPU(time,force=false){
     const g=surfaceGPU;
     if(!g||g.el.hidden||g.builtAt===null)return;
@@ -4840,7 +4844,7 @@ function classifyScopeClip(e){
       const pairs=new Map();
       for(const run of runs)for(let k=1;k<run.length;k++)pairs.set(run[k].row,[run[k-1],run[k]]);
       if(!pairs.size){el.hidden=true;return false;}
-      const dirty=[],palette=rainbow3D?surfaceRainbowPigment:warm3D?surfaceWarmPigment:heat3D?surfaceHeatPigment:surfaceRaisedBluePigment;
+      const dirty=[],palette=rainbow3D?scopeRainbowPigment:warm3D?surfaceWarmPigment:heat3D?surfaceHeatPigment:surfaceRaisedBluePigment;
       for(const [row,slot] of used)if(!pairs.has(row)||ring.ms!==ms||ring.vertical!==vertical||ring.palette!==palette){
         p.fill(0,slot*block*3,(slot+1)*block*3);mask.fill(0,slot*cells,(slot+1)*cells);dirty.push(slot);free.push(slot);used.delete(row);
       }
@@ -7920,6 +7924,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   const listenPalettes=['warm','blue','heat','rainbow'];
   try{const saved=localStorage.getItem('dubListenPalette');if(listenPalettes.includes(saved))listenUI.palette.value=saved;}catch(_){}
   function listenInk(v){return 'rgb('+globalThis.DubListeningHD.color(listenUI.palette.value,Number.isFinite(v)?clip(v):0).join(',')+')';}
+  function listenSpectralInk(v){return 'rgb('+globalThis.DubListeningHD.color(listenUI.palette.value,Number.isFinite(v)?clip(v):0,.64).join(',')+')';}
   function listenCanvas(el){
     const w=el.clientWidth,h=el.clientHeight,d=Math.min(2,devicePixelRatio||1);
     if(!w||!h)return null;
@@ -7939,7 +7944,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     return Math.min(254,Math.round(255*(db-floor)/-floor));
   }
   function listenUpdateSpecKey(){
-    globalThis.DubListeningHD.key(byId('dlSpecKeyScale'),listenInk);
+    globalThis.DubListeningHD.key(byId('dlSpecKeyScale'),listenSpectralInk);
   }
   const listenMeshEl=byId('dlStereoMesh'), listenMeshStatus=byId('dlStereoMeshStatus'), listenMeshReset=byId('dlStereoMeshReset');
   const listenMeshDefault=[-.42,.58];
@@ -8006,7 +8011,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     const [yaw,pitch]=listenMeshAngles,c=Math.cos(yaw),s=Math.sin(yaw),p=Math.sin(pitch),q=Math.cos(pitch);
     const project=(x,z,height)=>{const d=-x*s+z*c;return [x*c+z*s,d*p-height*q,d*q+height*p];};
-    const palette=Array.from({length:65},(_,i)=>listenInk(i/64)),gap=8;
+    const palette=Array.from({length:65},(_,i)=>listenSpectralInk(i/64)),gap=8;
     const panes=listenMeshData.length, width=(w-gap*(panes-1))/panes;
     const lastTime=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds)%60).padStart(2,'0');
     const corners=[-.52,.52].flatMap(x=>[-.59,.59].flatMap(z=>[0,.58].map(y=>project(x,z,y))));
@@ -8071,19 +8076,19 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(cache.has(key))return cache.get(key);
     if(cache.size>=12)cache.clear();
     const ramp=g.createLinearGradient(0,base,0,base-amplitude);
-    ramp.addColorStop(0,listenInk(0));
+    ramp.addColorStop(0,listenSpectralInk(0));
     if(palette==='warm'){
-      for(let k=1;k<6;k++)ramp.addColorStop(k/6,listenInk(k/6));
+      for(let k=1;k<6;k++)ramp.addColorStop(k/6,listenSpectralInk(k/6));
     }else{
-      ramp.addColorStop(1e-8,listenInk(1e-8));
+      ramp.addColorStop(1e-8,listenSpectralInk(1e-8));
       for(let k=0;k<63;k++){
         const v=(k+.5)/64;
-        ramp.addColorStop(v,listenInk(k===0?1e-8:k/64));
-        ramp.addColorStop(v,listenInk((k+1)/64));
+        ramp.addColorStop(v,listenSpectralInk(k===0?1e-8:k/64));
+        ramp.addColorStop(v,listenSpectralInk((k+1)/64));
       }
-      ramp.addColorStop(1,listenInk(63/64));
+      ramp.addColorStop(1,listenSpectralInk(63/64));
     }
-    ramp.addColorStop(1,listenInk(1));cache.set(key,ramp);return ramp;
+    ramp.addColorStop(1,listenSpectralInk(1));cache.set(key,ramp);return ramp;
   }
   function listenSpectrum(frame){
     const b=listenCanvas(listenUI.spectrum);if(!b)return;
@@ -8132,7 +8137,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       }
       const byte=listenPeakByte(peak+listenBinCorrection);
       if(pearlPlot()&&!byte)continue; // Expose only the palette-floor/no-data backdrop; nonzero bins keep exact pigment.
-      g.fillStyle=listenInk(byte/255);
+      g.fillStyle=listenSpectralInk(byte/255);
       g.fillRect(0,H-1-y,1,1);
     }
     listenHeatColumns.set(f,c);return c;
@@ -8344,7 +8349,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const {W,H,out}=listenRasterData,raster=document.createElement('canvas');
     raster.width=W;raster.height=H;
     const g=raster.getContext('2d'),im=g.createImageData(W,H);
-    const lut=Array.from({length:256},(_,i)=>listenInk(i/255).slice(4,-1).split(',').map(Number));
+    const lut=Array.from({length:256},(_,i)=>listenSpectralInk(i/255).slice(4,-1).split(',').map(Number));
     for(let i=0;i<out.length;i++){const c=lut[out[i]],k=i*4;im.data[k]=c[0];im.data[k+1]=c[1];im.data[k+2]=c[2];im.data[k+3]=pearlPlot()&&!out[i]?0:255;}
     g.putImageData(im,0,0);listenRaster=raster;
   }

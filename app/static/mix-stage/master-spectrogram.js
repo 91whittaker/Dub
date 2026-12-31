@@ -1,5 +1,5 @@
 // Master spectrogram viewport independent of the arrangement timeline.
-import {mountUtilitiesSpectrogram} from './utilities-spectrogram-verbatim.js?v=dec30-followup-r8';
+import {mountUtilitiesSpectrogram} from './utilities-spectrogram-verbatim.js?v=dec31-scope-reference-r2';
 const H=256;
 export function spectrogramWindow(total, requested, time, pixels=0, pinned){
  total=Math.max(0,Number(total)||0);
