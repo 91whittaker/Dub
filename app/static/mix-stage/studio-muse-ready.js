@@ -5271,7 +5271,7 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-flat-scrub-gray-r1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-listen-floor-native-r1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };

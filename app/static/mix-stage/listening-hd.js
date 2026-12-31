@@ -74,9 +74,9 @@ const stops={
  heat:[[0,7,17,15],[.20,10,38,26],[.43,19,94,49],[.64,52,164,64],[.77,195,219,53],[.85,255,211,46],[.92,255,101,28],[1,255,35,23]],
  rainbow:[[0,7,6,95],[.11,7,36,233],[.29,0,207,255],[.42,0,239,118],[.52,61,229,22],[.62,248,255,22],[.72,255,156,0],[.82,255,65,0],[.92,237,8,8],[1,130,0,0]]
 };
-function color(name,v,rainbowGain=1){
+function color(name,v,rainbowGain=1,continuous=false){
  if(v<=0)return [9,14,25];
- if(name!=='warm'&&v<1)v=Math.min(63,Math.round(v*64))/64;
+ if(!continuous&&name!=='warm'&&v<1)v=Math.min(63,Math.round(v*64))/64;
  const ramp=stops[name],j=ramp.findIndex(x=>x[0]>=v),a=ramp[Math.max(0,j-1)],b=ramp[j],f=j>0?(v-a[0])/(b[0]-a[0]):0;
  return a.slice(1).map((x,k)=>{const c=Math.round(x+(b[k+1]-x)*f);return name==='rainbow'?Math.round(c*rainbowGain):c;});
 }

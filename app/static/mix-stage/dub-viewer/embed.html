@@ -1276,7 +1276,7 @@ html,body{overscroll-behavior:none}
   <p class="fine">YouTube downloads expire after about 30 minutes. Only use Dub for media you own, that is licensed for reuse, or that you have permission to download. You are responsible for following YouTube's Terms of Service and copyright law.</p>
 </main>
 
-<script src="../listening-hd.js?v=dec31-heat-flow-r2"></script>
+<script src="../listening-hd.js?v=dec31-listen-floor-native-r1"></script>
 <script src="../viewer-camera-keys.js?v=dec30-followup-r8"></script>
 <link rel="stylesheet" href="./loudness-viewer.css?v=dec31-reference-r1">
 <script src="./loudness-viewer.js?v=universal1"></script>
@@ -8256,31 +8256,45 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.strokeText(String(db),railX+railW+3,y);g.fillText(String(db),railX+railW+3,y);}
     });
   }
-  let listenHeatColumns=new WeakMap();
-  function listenHeatColumn(f){
-    let c=listenHeatColumns.get(f);if(c)return c;
-    const raw=f.listenRaw;if(!raw?.length)return null;
-    const H=listenLiveRows;
-    c=document.createElement('canvas');c.width=1;c.height=H;
-    const g=c.getContext('2d');let k=0;
-    if(!pearlPlot()){g.fillStyle='#090e19';g.fillRect(0,0,1,H);}
-    for(let y=0;y<H;y++){
-      const f=listenFreq(y/H),hi=listenFreq((y+1)/H);
-      while(k<raw.length&&raw[k]<f)k+=2;
-      let peak=-Infinity,hasBin=false;
-      for(let i=k;i<raw.length&&raw[i]<hi;i+=2){hasBin=true;if(Number.isFinite(raw[i+1]))peak=Math.max(peak,raw[i+1]);}
-      // Narrow logarithmic cells can fall BETWEEN adjacent FFT centers.
-      // Interpolate the measured powers only within a continuous bin pair;
-      // never fill a missing time column or a wide missing frequency interval.
-      if(!hasBin&&k>=2&&k<raw.length){const lo=raw[k-2],up=raw[k],center=Math.sqrt(f*hi),gap=up-lo;
-        if(gap>0&&gap<=Math.max(12,center*.003)&&center>=lo&&center<=up){const q=(center-lo)/gap,a=Number.isFinite(raw[k-1])?10**(raw[k-1]/10):0,b=Number.isFinite(raw[k+1])?10**(raw[k+1]/10):0,p=a*(1-q)+b*q;peak=p>0?10*Math.log10(p):-Infinity;}
-      }
-      const byte=listenPeakByte(peak+listenBinCorrection);
-      if(pearlPlot()&&!byte)continue; // Expose only the palette-floor/no-data backdrop; nonzero bins keep exact pigment.
-      g.fillStyle=listenSpectralInk(byte/255);
-      g.fillRect(0,H-1-y,1,1);
+  let listenHeatColumns=new WeakMap(),listenRasterPalette='',listenRasterLUT=null;
+  function listenLiveColorLUT(){
+    const palette=listenUI.palette.value;
+    if(!listenRasterLUT||listenRasterPalette!==palette){
+      listenRasterPalette=palette;listenRasterLUT=Array.from({length:256},(_,i)=>globalThis.DubListeningHD.color(palette,i/255,.82,true));
     }
-    listenHeatColumns.set(f,c);return c;
+    return listenRasterLUT;
+  }
+  function listenHeatColumn(f,H=listenLiveRows){
+    const cached=listenHeatColumns.get(f);
+    if(cached?.height===H)return cached;
+    const raw=f.listenRaw;if(!raw?.length)return null;
+    const c=document.createElement('canvas');c.width=1;c.height=H;
+    const g=c.getContext('2d'),im=g.createImageData(1,H),lut=listenLiveColorLUT();let k=0;
+    // Resample the real frequency cells at native display height. A measured
+    // weak or silent bin has a pigment at the calibrated floor. Unmeasured
+    // frequency regions and missing time cells stay transparent.
+    const lower=raw[0]-(raw[2]-raw[0])*.5,upper=raw[raw.length-2]+(raw[raw.length-2]-raw[raw.length-4])*.5;
+    for(let y=0;y<H;y++){
+      const lo=listenFreq(y/H),hi=listenFreq((y+1)/H),center=Math.sqrt(lo*hi);
+      while(k<raw.length&&raw[k]<lo)k+=2;
+      let peak=-Infinity,measured=false;
+      for(let i=k;i<raw.length&&raw[i]<hi;i+=2){if(!Number.isNaN(raw[i+1])){measured=true;if(Number.isFinite(raw[i+1]))peak=Math.max(peak,raw[i+1]);}}
+      if(!measured&&k>=2&&k<raw.length){
+        const aHz=raw[k-2],bHz=raw[k],gap=bHz-aHz;
+        if(gap>0&&gap<=Math.max(12,center*.003)&&center>=aHz&&center<=bHz&&!Number.isNaN(raw[k-1])&&!Number.isNaN(raw[k+1])){
+          const q=(center-aHz)/gap,a=Number.isFinite(raw[k-1])?10**(raw[k-1]/10):0,b=Number.isFinite(raw[k+1])?10**(raw[k+1]/10):0,p=a*(1-q)+b*q;
+          measured=true;peak=p>0?10*Math.log10(p):-Infinity;
+        }
+      }
+      if(!measured&&center>=lower&&center<=upper&&(k===0||k===raw.length)){
+        const value=k===0?raw[1]:raw[raw.length-1];
+        if(!Number.isNaN(value)){measured=true;peak=value;}
+      }
+      if(!measured)continue;
+      const rgb=lut[listenPeakByte(peak+listenBinCorrection)],p=(H-1-y)*4;
+      im.data[p]=rgb[0];im.data[p+1]=rgb[1];im.data[p+2]=rgb[2];im.data[p+3]=255;
+    }
+    g.putImageData(im,0,0);listenHeatColumns.set(f,c);return c;
   }
   const listenRulers=(g,w,h,labels=[])=>globalThis.DubListeningHD.rulers(g,w,h,labels,pearlPlot());
   let listenStrip=null,listenFreezeAt=null,listenLastTime=null,listenResume=false,listenResumeUntil=0;
@@ -8381,23 +8395,47 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
   function listenNow(t,frames,cursor=null){
     const b=listenCanvas(listenUI.now);if(!b)return;
-    const {g,w,h}=b,W=listenUI.now.width,H=listenUI.now.height,scale=W/6;
+    const {g,w,h}=b,W=listenUI.now.width,H=listenUI.now.height,rows=Math.min(1200,Math.max(320,H)),scale=W/6;
     const edge=Math.round(t*scale),left=edge-W;
     const last=frames.at(-1),palette=listenUI.palette.value;
     // Complete time cells are cached as a sharp device-pixel strip. Slide
     // that strip at display rate and paint only the most recent measurements.
     if(!last?.listenRaw?.length)listenStrip=null;
-    else if(!listenStrip||listenStrip.w!==W||palette!==listenStrip.palette||
+    else if(!listenStrip||listenStrip.w!==W||listenStrip.raster.height!==rows||palette!==listenStrip.palette||
         edge<listenStrip.at||edge-listenStrip.at>Math.max(1,W*.045)||
         last.t<listenStrip.sealed||frames[0]?.t>listenStrip.sealed+.1){
       const raster=document.createElement('canvas');
-      raster.width=W;raster.height=listenLiveRows;
+      raster.width=W;raster.height=rows;
       const rg=raster.getContext('2d');rg.imageSmoothingEnabled=false;
-      for(let i=0;i<frames.length-1;i++)listenCell(frames,i,(f,a,b)=>{
+      // Preserve real timestamps and draw the actual measured cells. For
+      // contiguous PCM samples only, interpolate their display colors across
+      // time in a one-pixel-per-measurement atlas (no vertical resampling).
+      // Missing time and irregular-frame boundaries cannot be interpolated.
+      const lastIndex=frames.length-1;
+      let i=0;
+      const drawCell=i=>listenCell(frames,i,(f,a,b)=>{
         const x0=Math.max(0,Math.round(a*scale)-left),x1=Math.min(W,Math.round(b*scale)-left);
         if(x1<=x0)return;
-        const column=listenHeatColumn(f);if(column)rg.drawImage(column,x0,0,x1-x0,raster.height);
+        const column=listenHeatColumn(f,rows);if(column)rg.drawImage(column,x0,0,x1-x0,raster.height);
       });
+      while(i<lastIndex){
+        const first=frames[i],hop=1/48,start=i;
+        if(first.listenPCM&&first.listenRaw?.length){
+          while(i+1<lastIndex&&frames[i+1].listenPCM&&frames[i+1].listenRaw?.length&&Math.abs(frames[i+1].t-first.t-(i+1-start)*hop)<.0001)i++;
+        }
+        const count=i-start+1;
+        if(count>=3){
+          let a,b;listenCell(frames,start,(_,x)=>{a=x;});listenCell(frames,i,(_,x,y)=>{b=y;});
+          if(Math.abs(a-(first.t-hop/2))<.0001&&Math.abs(b-(frames[i].t+hop/2))<.0001){
+            const atlas=document.createElement('canvas');atlas.width=count;atlas.height=rows;
+            const ag=atlas.getContext('2d');ag.imageSmoothingEnabled=false;
+            for(let n=0;n<count;n++){const col=listenHeatColumn(frames[start+n],rows);if(col)ag.drawImage(col,n,0);}
+            const x0=Math.round(a*scale)-left,x1=Math.round(b*scale)-left;
+            if(x1>x0&&x1>0&&x0<W){rg.imageSmoothingEnabled=true;rg.imageSmoothingQuality='low';rg.drawImage(atlas,x0,0,x1-x0,rows);rg.imageSmoothingEnabled=false;}
+          }else for(let j=start;j<=i;j++)drawCell(j);
+        }else for(let j=start;j<=i;j++)drawCell(j);
+        i++;
+      }
       listenStrip={raster,w:W,palette,at:edge,sealed:frames.at(-2)?.t??-Infinity};
     }
     g.save();g.setTransform(1,0,0,1,0,0);g.imageSmoothingEnabled=false;
@@ -8407,7 +8445,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       for(let i=frames.length-1;i>=0&&frames[i].t>listenStrip.sealed;i--)listenCell(frames,i,(f,a,b)=>{
         const x0=Math.max(0,Math.round(a*scale)-left),x1=Math.min(W,Math.round(b*scale)-left);
         if(x1<=x0)return;
-        const column=listenHeatColumn(f);if(column)g.drawImage(column,x0,0,x1-x0,H);
+        const column=listenHeatColumn(f,rows);if(column)g.drawImage(column,x0,0,x1-x0,H);
       });
     }
     g.restore();
