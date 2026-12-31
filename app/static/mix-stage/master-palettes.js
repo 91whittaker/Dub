@@ -10,7 +10,7 @@ function color(name,v){
  if(v<=0)return [9,14,25];
  if(name!=='warm'&&v<1)v=Math.min(63,Math.round(v*64))/64;
  const ramp=stops[name],j=ramp.findIndex(x=>x[0]>=v),a=ramp[Math.max(0,j-1)],b=ramp[j],f=j>0?(v-a[0])/(b[0]-a[0]):0;
- return a.slice(1).map((x,k)=>{const c=Math.round(x+(b[k+1]-x)*f);return name==='rainbow'?Math.round(c*.64):c;});
+ return a.slice(1).map((x,k)=>{const c=Math.round(x+(b[k+1]-x)*f);return name==='rainbow'?Math.round(c*.82):c;});
 }
 const cache=new Map();
 export function paletteLut(name){

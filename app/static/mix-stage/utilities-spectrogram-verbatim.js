@@ -28,7 +28,7 @@ export function mountUtilitiesSpectrogram({hide10k=false}={}){
       [.52,61,229,22],[.62,248,255,22],[.72,255,156,0],[.82,255,65,0],[.92,237,8,8],[1,130,0,0]];
     const v=i/64,j=stops.findIndex(x=>x[0]>=v),a=stops[Math.max(0,j-1)],b=stops[j];
     const blend=j?(v-a[0])/(b[0]-a[0]):0;
-    return a.slice(1).map((x,k)=>Math.round(Math.round(x+(b[k+1]-x)*blend)*.64)).join(',');
+    return a.slice(1).map((x,k)=>Math.round(Math.round(x+(b[k+1]-x)*blend)*.82)).join(',');
   });
   const listenPaints=[[9,14,25],[40,20,61],[127,25,85],[206,56,83],[244,127,66],[255,210,100],[255,249,213]];
   function listenInk(v){

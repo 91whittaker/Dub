@@ -33,16 +33,16 @@ import {prepareMidiInstrument} from './midi-instrument-client.js?v=midi-render-r
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
 import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dec30-followup-r8';
 import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dec30-followup-r8';
-import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=dec30-followup-r8';
+import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=dec31-rainbow-restore-r1';
 import {mountOrbit} from './dub-orbit-build378.js?v=dec31-dense-cloud-r1';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=dec30-followup-r8';
 import {listPluginPackages} from './plugin-inventory.js';
 import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
-import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-scope-reference-r2';
+import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-rainbow-restore-r1';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec30-followup-r8';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-tune-system-r2';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-rainbow-restore-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -5268,7 +5268,7 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-view-final-r1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-scrub-rainbow-r3';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -5336,7 +5336,7 @@ function viewerReadyRevision(){
 const viewerDryMix=strips=>strips.every(s=>!(s.fx??[]).some(f=>f.on&&f.type)&&(s.deskEq??[]).every(v=>v===0));
 const viewerLowMemory=()=>navigator.maxTouchPoints>0||Number.isFinite(navigator.deviceMemory)&&navigator.deviceMemory<=4;
 async function viewerDryPCM(strips,rate,key,target,historySpan,prefetch){
- const totalFrames=Math.ceil(sessionMixBounds(strips).end*rate),pad=Math.min(.5,Math.max(0,Number(prefetch)||0));
+ const totalFrames=Math.ceil(sessionMixBounds(strips).end*rate),pad=Math.min(2.4,Math.max(0,Number(prefetch)||0));
  const base=Math.min(totalFrames,Math.max(0,Math.floor((target-Math.min(6,Math.max(0,Number(historySpan)||0))-.8-pad)*rate))),end=Math.min(totalFrames,Math.ceil((target+pad)*rate)+1);
  if(end<=base)return null;
  if(viewerDryKey!==key){viewerDryKey=key;viewerDryRevision=++viewerMixRevision;viewerWindowCache=null;}
@@ -5347,7 +5347,7 @@ async function viewerDryPCM(strips,rate,key,target,historySpan,prefetch){
   if(viewerDryKey!==key)return null;
   entry=viewerWindowCache;
   if(!entry||entry.key!==key||entry.base>base||entry.end<end){
-   const from=Math.max(0,Math.floor(base/(rate*4))*4)*rate,to=Math.min(totalFrames,Math.ceil(end/(rate*4))*4*rate+4*rate),snapshot=previewMixWindow(strips,from/rate,to/rate,24);
+   const from=Math.max(0,Math.floor(base/(rate*4))*4)*rate,to=Math.min(totalFrames,from+24*rate,Math.ceil(end/(rate*4))*4*rate+12*rate),snapshot=previewMixWindow(strips,from/rate,to/rate,24);
    const job={key,promise:null};job.promise=(async()=>{const n=to-from;let mix=null;if(snapshot.some(t=>t.kind==='track'&&t.clips.length))mix=await renderSessionMix(snapshot,rate);if(viewerDryKey!==key||key!==rate+'|'+viewerMixKey(audioRenderRouting()))return null;return {key,revision,base:from,end:to,mix};})();viewerWindowJob=job;
    try{entry=await job.promise;if(entry)viewerWindowCache=entry;}finally{if(viewerWindowJob===job)viewerWindowJob=null;}
   }
@@ -5437,7 +5437,7 @@ async function viewerSeekPCM(target,{prefetch=0,historySpan=6,warmOnly=false}={}
  const bytes=Math.ceil(sessionMixBounds(strips).tailEnd*rate)*8;
  if(viewerMixCache?.key!==key&&viewerLowMemory()&&(bytes>32*1024**2||warmOnly&&bytes>8*1024**2)){if(!warmOnly)status('History preview paused to protect memory in this long FX session. Audio and saved session remain unchanged.');return null;}
  if(!await viewerAcquireMix(strips,rate,key))return null;
- const mix=viewerMixCache.mix,pad=Math.min(.5,Math.max(0,Number(prefetch)||0)),base=Math.min(mix.length,Math.max(0,Math.floor((target-Math.min(6,Math.max(0,Number(historySpan)||0))-.8-pad)*rate))),end=Math.min(mix.length,Math.ceil((target+pad)*rate)+1);
+ const mix=viewerMixCache.mix,pad=Math.min(2.4,Math.max(0,Number(prefetch)||0)),base=Math.min(mix.length,Math.max(0,Math.floor((target-Math.min(6,Math.max(0,Number(historySpan)||0))-.8-pad)*rate))),end=Math.min(mix.length,Math.ceil((target+pad)*rate)+1);
  // Every FFT window must have real PCM coverage; only time outside the mix
  // is known silence. Pending scrub requests can share the validated revision.
  if(arrowScrub?.viewer)arrowScrub.previewRevision=viewerMixCache.revision;

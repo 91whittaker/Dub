@@ -1,4 +1,4 @@
-import {selectedScopePalette,cachedScopeGradient} from './vector-scope-palette.js?v=dec31-rainbow-r1';
+import {selectedScopePalette,cachedScopeGradient} from './vector-scope-palette.js?v=dec31-rainbow-restore-r1';
 import {FACTORY_PRESETS as PRESETS,PRESET_TIPS} from './dub-factory-presets.js?v=1';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
 import {mountProScene} from './mix-stage-pro-scenes.js?v=dec31-stereo-live-r1';

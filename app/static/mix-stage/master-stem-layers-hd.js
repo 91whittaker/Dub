@@ -1,4 +1,4 @@
-import "./listening-hd.js?v=dec30-followup-r8";
+import "./listening-hd.js?v=dec31-rainbow-restore-r1";
 export const FFT_WINDOW=globalThis.DubListeningHD.FFT_SIZE, STEM_ROWS=256, STEM_CACHE_BYTES=24*1024*1024;
 const MAX_WIDTH=1536, BATCH=16;
 const widthFor=buffer=>Math.round(Math.max(8,Math.min(MAX_WIDTH,buffer.duration*24)));

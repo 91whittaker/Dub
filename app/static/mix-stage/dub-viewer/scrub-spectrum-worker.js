@@ -57,10 +57,10 @@ function measureRows(channels,rate,end,deep,wantFlat,stereo){
  return low.map((row,side)=>binsToMeasure(deep?[[focus[side],32768,20,edge],[row,bass,edge,bridge],[mid[side],wide,bridge,20000.01]]:[[row,bass,20,180],[mid[side],wide,180,20000.01]],rate,deep,wantFlat));
 }
 let cacheRevision=null;const measuredCache=new Map(),MAX_ROWS=360;
-self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revision,deep,nativeFlat,previewSpan=6,prefetch=0,known=[],maxRows=Infinity,priority=false}})=>{
+self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revision,deep,nativeFlat,previewSpan=6,prefetch=0,known=[],maxRows=Infinity,priority=false,direction=0,stream=false}})=>{
  try{
   if(deep){await focusReady;if(!(rate>56000?focusWindow:focusFastWindow))throw Error('Calibrated bass window unavailable');}
-  const started=clock(),pad=Math.max(0,Math.min(.5,prefetch)),first=Math.max(0,target-Math.min(6,Math.max(0,previewSpan))-pad),last=target+pad;
+  const started=clock(),pad=Math.max(0,Math.min(2.4,prefetch)),first=Math.max(0,target-Math.min(6,Math.max(0,previewSpan))-pad),last=target+pad;
   const times=new Map();
   for(let k=Math.ceil(first*15);k/15<=last+1e-8;k++)times.set(Math.round(k/15*rate),k/15);
   times.set(Math.round(target*rate),target);
@@ -72,9 +72,10 @@ self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revi
   const requiredWindow=deep?Math.max(focusCount(rate),rate>56000?32768:16384):rate>56000?32768:16384;
   const knownSamples=new Set(known),prefix=(stereo?'s':'m')+(deep?'d':'')+(nativeFlat?'f':'')+':'+rate+':';
   let computed=0,reused=0,skipped=0;
-  const frames=[];
-  for(const [sample,t] of [...times].sort((a,b)=>priority?Math.abs(a[1]-target)-Math.abs(b[1]-target)||a[0]-b[0]:a[0]-b[0])){
-   if(frames.length>=maxRows)break;
+  const frames=[];let delivered=0;
+  const flush=()=>{const batch=frames.splice(0);delivered+=batch.length;batch.sort((a,b)=>a.sample-b.sample);self.postMessage({id,target,stereo,partial:true,frames:batch},batch.flatMap(f=>f.rows.flatMap(r=>r.nativeFlat?[r.raw.buffer,r.nativeFlat.buffer]:[r.raw.buffer])));};
+  for(const [sample,t] of [...times].sort((a,b)=>priority?(direction?(Math.abs(a[1]-target)+(direction*(a[1]-target)<-.001?2.4:0))-(Math.abs(b[1]-target)+(direction*(b[1]-target)<-.001?2.4:0)):Math.abs(a[1]-target)-Math.abs(b[1]-target))||a[0]-b[0]:a[0]-b[0])){
+   if(delivered+frames.length>=maxRows)break;
    if(knownSamples.has(sample)){skipped++;continue;}
    const k=prefix+sample;let rows=measuredCache.get(k);
    if(rows){measuredCache.delete(k);measuredCache.set(k,rows);reused++;}
@@ -85,6 +86,7 @@ self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revi
     measuredCache.set(k,rows);if(measuredCache.size>MAX_ROWS)measuredCache.delete(measuredCache.keys().next().value);
    }
    frames.push({t,sample,rows:rows.map(r=>({raw:r.raw.slice(),peaks:r.peaks,...(r.nativeFlat?{nativeFlat:r.nativeFlat.slice()}: {})}))});
+   if(stream&&frames.length>=4)flush();
   }
   frames.sort((a,b)=>a.sample-b.sample);
   self.postMessage({id,target,stereo,frames,computed,reused,skipped,workMs:clock()-started},frames.flatMap(f=>f.rows.flatMap(r=>r.nativeFlat?[r.raw.buffer,r.nativeFlat.buffer]:[r.raw.buffer])));
