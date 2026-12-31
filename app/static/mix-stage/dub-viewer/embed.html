@@ -2654,7 +2654,14 @@ function classifyScopeClip(e){
   window.addEventListener('blur',depthKeys.cancel);
   window.addEventListener('keyup',e=>depthKeys.release(e.key));
 
-  let flatSwipe=null,flatCompareFrame=null,flatLiveVariant="surface",flatWheel=null,flatWheelTimer=0;
+  let flatSwipe=null,flatCompareFrame=null,flatLiveVariant="surface",flatWheel=null,flatWheelTimer=0,flatScrubFrame=0;
+  function cancelFlatScrubFrame(){if(flatScrubFrame)cancelAnimationFrame(flatScrubFrame);flatScrubFrame=0;}
+  function flushFlatScrub(swipe=flatSwipe){
+    cancelFlatScrubFrame();
+    if(!swipe||swipe.axis!=='scrub'||swipe.pendingTarget==null)return;
+    const t=swipe.pendingTarget;swipe.pendingTarget=null;
+    if(stageHistorySeek?.(t,'preview'))swipe.target=t;
+  }
   const flatCompareEnabled=new URLSearchParams(location.search).get('flat-compare')==='1';
   function captureFlatCompare(){
     if(!flatCompareEnabled||!useColorSurface||!snapshot().frames.length)return null;
@@ -2755,7 +2762,7 @@ function classifyScopeClip(e){
     if(e.isPrimary&&e.button===0)canvas.setAttribute('data-pointer-focus','');
     depthKeys.cancel();
     if(useColorSurface||(flatMode&&!regionView)){
-      if(!e.isPrimary){flatSwipe=null;return;}
+      if(!e.isPrimary){cancelFlatScrubFrame();flatSwipe=null;return;}
       if(e.button!==0)return;
       flatSwipe={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp,moved:false,from2D:flatMode,axis:null,origin:viewerTime(),target:null};
       canvas.setPointerCapture(e.pointerId);
@@ -2780,7 +2787,8 @@ function classifyScopeClip(e){
       if(flatSwipe.axis==='scrub'){
         if(e.cancelable)e.preventDefault();
         const t=clip((flatSwipe.origin-dy*span*2/Math.max(1,canvas.clientHeight))/Math.max(.001,dur()))*dur();
-        if(stageHistorySeek?.(t,'preview'))flatSwipe.target=t;
+        flatSwipe.pendingTarget=t;
+        if(!flatScrubFrame)flatScrubFrame=requestAnimationFrame(()=>flushFlatScrub());
       }
       return;
     }
@@ -2821,7 +2829,9 @@ function classifyScopeClip(e){
   }
   canvas.addEventListener('pointerup',e=>{
     if(flatSwipe?.id===e.pointerId){
-      const start=flatSwipe;flatSwipe=null;
+      const start=flatSwipe;
+      if(start.axis==='scrub')flushFlatScrub(start);
+      flatSwipe=null;
       if(start.axis==='scrub'){if(start.target!==null)stageHistorySeek?.(start.target,'commit');else stageHistorySeek?.(0,'cancel');return;}
       const dx=Math.abs(e.clientX-start.x),dy=Math.abs(e.clientY-start.y);
       const tap=!start.moved&&e.timeStamp-start.t<=depthTapTime&&Math.hypot(dx,dy)<depthTapSlop;
@@ -2848,7 +2858,7 @@ function classifyScopeClip(e){
   });
   for(const name of ['pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{
     if(depthTap?.id===e.pointerId)depthTap=null;
-    if(flatSwipe?.id===e.pointerId){if(flatSwipe.axis==='scrub')stageHistorySeek?.(0,'cancel');flatSwipe=null;}
+    if(flatSwipe?.id===e.pointerId){cancelFlatScrubFrame();if(flatSwipe.axis==='scrub')stageHistorySeek?.(0,'cancel');flatSwipe=null;}
     depthPoints.delete(e.pointerId);depthCommitted.delete(e.pointerId);cancelAnimationFrame(depthGestureFrame);depthGestureFrame=0;
     for(const [id,point] of depthPoints)depthCommitted.set(id,point);
   });
@@ -3390,7 +3400,7 @@ function classifyScopeClip(e){
       return at;
     }
     const chains=[];let chain=[];
-    const finish=()=>{if(chain.length>=4)chains.push(chain);chain=[];};
+    const finish=()=>{if(chain.length>=3)chains.push(chain);chain=[];};
     for(const f of frames){
       if(f.t<from-.12||f.t>end+.12)continue;
       const values=row(f);
@@ -8580,7 +8590,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
 
   const surfaceTop=byId('dubSurfaceTop');
-  function viewerPlotLabel(g,label,x,y){if(useSurface||flatMode){g.fillText(label,x,y);return;}g.save();g.strokeStyle="#0a1120";g.lineWidth=2.5;g.strokeText(label,x,y);g.fillStyle="#f4f8ff";g.fillText(label,x,y);g.restore();}
+  function viewerPlotLabel(g,label,x,y){if(useSurface){g.save();g.font='500 11px system-ui';g.fillStyle=(hostedPlotBackdrop()?pearlPlot():showCloudBackdrop())?'#64748b':'#a9b6c5';g.fillText(label,x,y);g.restore();return;}if(flatMode){g.fillText(label,x,y);return;}g.save();g.strokeStyle="#0a1120";g.lineWidth=2.5;g.strokeText(label,x,y);g.fillStyle="#f4f8ff";g.fillText(label,x,y);g.restore();}
   function wireframeLabelInk(){
     return (hostedPlotBackdrop()?pearlPlot():showCloudBackdrop())?'#172d4b':'#e2efff';
   }
@@ -8626,7 +8636,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     spectrumStage.classList.remove('dv-shared-plane');
   }
   function selectView(override,intent=false){
-    depthKeys.cancel();if(flatSwipe?.axis==='scrub'||flatWheel!==null)stageHistorySeek?.(0,'cancel');flatSwipe=null;flatWheel=null;clearTimeout(flatWheelTimer);flatWheelTimer=0;
+    depthKeys.cancel();cancelFlatScrubFrame();if(flatSwipe?.axis==='scrub'||flatWheel!==null)stageHistorySeek?.(0,'cancel');flatSwipe=null;flatWheel=null;clearTimeout(flatWheelTimer);flatWheelTimer=0;
     const requested=typeof override==='string'&&(override==='2d'||override==='scope-trace'||isWaterfallView(override))?override:views.value==='depth-waterfall'?wireStyle.value:views.value.split('+')[0];
     const inWaterfall=isWaterfallView(requested);
     const mode=inWaterfall?'depth':requested;
@@ -9538,8 +9548,23 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         const axis=spectrumAxis();
         for(const f of batch){const key=prefix+f.sample,rows=f.rows.map(r=>scrubMeasuredRow(f.t,r,axis));if(rows.every(Boolean)){stageRowCache.set(key,rows);received++;if(stageRowCache.size>STAGE_CACHE_ROWS)stageRowCache.delete(stageRowCache.keys().next().value);}}
       }
+      let partialPaint=0;
       const result=await new Promise((resolve,reject)=>{
-        stagePreviewWorker.onmessage=e=>{if(e.data.partial)ingest(e.data.frames);else resolve(e.data);};stagePreviewWorker.onerror=reject;
+        stagePreviewWorker.onmessage=e=>{
+          if(e.data.partial){
+            ingest(e.data.frames);
+            // Flat Surface can present a newly measured contiguous suffix
+            // at the current pointer without waiting for the whole batch.
+            // At most one presentation per animation frame.
+            if(q.surfaceFlat&&q.scrubbing&&!partialPaint&&stageState().scrubbing){
+              partialPaint=requestAnimationFrame(()=>{
+                partialPaint=0;
+                if(q.epoch===stageEpoch&&prefix===stageModePrefix()&&stageState().scrubbing&&isCurrent?.()!==false)
+                  displayCachedStageRows(viewerTime(),data.revision);
+              });
+            }
+          }else{if(partialPaint)cancelAnimationFrame(partialPaint);partialPaint=0;resolve(e.data);}
+        };stagePreviewWorker.onerror=e=>{if(partialPaint)cancelAnimationFrame(partialPaint);reject(e);};
         stagePreviewWorker.postMessage({...pcm,id:q.id,target:q.t,stereo:q.stereo,deep:q.deep,nativeFlat:q.nativeFlat,hd:q.hd,previewSpan:historySpan,prefetch,known,maxRows:q.scrubbing?32:q.fast?18:20,priority:true,direction:q.direction,stream:q.scrubbing},pcm.channels.map(c=>c.buffer));
       });
       if(result.error||isCurrent?.()===false||q.stereo!==splitActive()||q.nativeFlat!==(flatMode||listenMode)||prefix!==stageModePrefix())return;
