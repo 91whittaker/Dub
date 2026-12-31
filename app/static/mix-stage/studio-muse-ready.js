@@ -1250,7 +1250,7 @@ function drawTrackDb(id,e){
   if(p.clipped!==clipped){p.clipped=clipped;p.rail.toggleAttribute('data-clipped',clipped);}p.db=meterEnvelope(p.db,db,dt,live);
   instant=Math.max(instant,p.db);
   const h=meterPct(p.db).toFixed(1)+'%',held=meterPct(state.hold[i]).toFixed(1)+'%',hidden=!Number.isFinite(state.hold[i]);
-  if(p.h!==h){p.h=h;p.fill.style.transform='scaleY('+(parseFloat(h)/100)+')';}
+  if(p.h!==h){p.h=h;p.fill.style.setProperty('--db-level',h);}
   if(p.held!==held){p.held=held;p.hold.style.bottom=held;}
   if(p.hold.hidden!==hidden)p.hold.hidden=hidden;
  }
@@ -1682,11 +1682,13 @@ function reorderTrack(t,idx,focus){
  const next=[...rest.slice(0,insert),...group,...rest.slice(insert)];
  if(next.every((row,i)=>row===rows[i]))return;
  pushEditHistory({trackOrder:rows.map(row=>String(row.id))});
+ const sc=$('scroll'),scrollLeft=sc.scrollLeft,scrollTop=sc.scrollTop,windowX=window.scrollX,windowY=window.scrollY;
  applyTimelineRowOrder(next.map(row=>String(row.id)));
  draw();
+ sc.scrollLeft=scrollLeft;sc.scrollTop=scrollTop;window.scrollTo(windowX,windowY);
  if(focus){
   const head=Array.from($('tracks').children).find(r=>r.dataset.timelineStrip===String(t.id))?.firstElementChild;
-  head?.focus({preventScroll:true});if(head)revealTimelineRow(head.parentElement,next[0]===t);
+  head?.focus({preventScroll:true});if(head)revealTimelineRow(head.parentElement,false);
  }
  status(group.length>1?group.length+' tracks moved together':t.name+' moved to row '+(next.indexOf(t)+1)+'.');
 }
@@ -1776,6 +1778,7 @@ function wireTrackReorder(left,row,t){
    trackHeaderDrag=null;
    if(left.hasPointerCapture(e.pointerId))left.releasePointerCapture(e.pointerId);
    if(applied||panning){
+    suppressTimelineTapUntil=performance.now()+400;
     const block=(click)=>{click.preventDefault();click.stopImmediatePropagation();};
     window.addEventListener('click',block,{capture:true,once:true});setTimeout(()=>window.removeEventListener('click',block,true),0);
     if(applied&&commit&&dest>=0)reorderTrack(t,dest,true);
@@ -2066,7 +2069,7 @@ function draw(){
   };
   wireTimelineRowSelection(row,left,t,selectTrack);
   left.dataset.trackStrip=t.id;left.tabIndex=0;left.setAttribute('aria-label','Select '+t.name);if(active===t.id)left.setAttribute('aria-current','true');
-  left.onclick=e=>{if(!trackSelectionModifier(e)&&!e.target.closest('button,input,select,[data-fader-reset]'))selectTrack();};
+  left.onclick=e=>{if(performance.now()<suppressTimelineTapUntil)return;if(!trackSelectionModifier(e)&&!e.target.closest('button,input,select,[data-fader-reset]'))selectTrack();};
   left.setAttribute('aria-keyshortcuts','Meta+ArrowUp Meta+ArrowDown '+Array.from({length:9},(_,i)=>'Meta+Alt+'+(i+1)).join(' ')+' F2');
   left.onkeydown=e=>{
    if(e.target!==left)return;
@@ -2076,8 +2079,8 @@ function draw(){
   wireTrackReorder(left,row,t);
   name.type='text';name.value=t.name;name.hidden=true;name.setAttribute('aria-label','Track name: '+t.name);
   nameLabel.textContent=t.name;
-  function renameTrack(){if(!editOK())return;selectTrack();nameLabel.hidden=true;name.hidden=false;name.focus();name.select();}
-  nameLabel.ondblclick=e=>{e.preventDefault();renameTrack();};
+  function renameTrack(){if(!editOK())return;selectTrack();nameLabel.hidden=true;name.hidden=false;name.focus({preventScroll:true});name.select();}
+  nameLabel.ondblclick=e=>{e.preventDefault();if(performance.now()<suppressTimelineTapUntil){e.stopPropagation();return;}renameTrack();};
   name.onblur=()=>{
    t.name=name.value.trim()||'Track '+t.id;name.value=t.name;nameLabel.textContent=t.name;
    name.setAttribute('aria-label','Track name: '+t.name);left.setAttribute('aria-label','Select '+t.name);
@@ -5268,7 +5271,7 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-meter-link-r1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-heat-flow-r2';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };

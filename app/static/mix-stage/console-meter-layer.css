@@ -16,9 +16,9 @@
 }
 @media(prefers-reduced-motion:reduce){.trackdb .dbrail:not(.console-db-layer) .dbfill{transition:none}}
 
-/* A hot signal is still green. Only the measured 0 dBFS flag lights the cap. */
+/* Heat uses safe-to-hot color; actual clipping remains a separate flag. */
 .trackdb .dbrail .dbfill,#tracks .track .trackdb .dbrail .dbfill{
- background-image:linear-gradient(to top,#1e814e,#54d784 80%,#81eaa5);
+ background-image:linear-gradient(to top,#1e814e 0%,#54d784 72%,#f3d65e 88%,#ff565d 100%);
 }
 .trackdb .dbclip-cap{
  position:absolute;inset:1px 1px auto;height:clamp(6px,11%,14px);z-index:3;
@@ -30,10 +30,10 @@
 .trackdb .dbreset[aria-pressed=true]{background:transparent;border-color:currentColor;color:inherit}
 
 /* Shared color selection affects only the meter pigment. Heat retains the
-   existing mixer green ramp; clipping, peak holds and dB geometry stay separate. */
+   safe-to-hot ramp; clipping, peak holds and dB geometry stay separate. */
 :root{
- --dub-db-fill:linear-gradient(to top,#1e814e,#54d784 80%,#81eaa5);
- --dub-db-out:linear-gradient(90deg,#218458,#71dc98);
+ --dub-db-fill:linear-gradient(to top,#1e814e 0%,#54d784 72%,#f3d65e 88%,#ff565d 100%);
+ --dub-db-out:linear-gradient(90deg,#1e814e 0%,#54d784 72%,#f3d65e 88%,#ff565d 100%);
 }
 :root[data-universal-palette=blue]{
  --dub-db-fill:linear-gradient(to top,#17458d,#207fda 42%,#20b8e8 78%,#dff5ff);
@@ -50,3 +50,7 @@
 #consoleBank .console-deck .console-db-layer .dbfill,
 .trackdb .dbrail .dbfill,#tracks .track .trackdb .dbrail .dbfill{background-image:var(--dub-db-fill)}
 .watch-meter meter:not([data-level=near]):not([data-level=clip]){--out-fill:var(--dub-db-out)}
+
+/* Clip a full-scale ramp, rather than compressing hot colors into quiet levels. */
+#consoleBank .console-deck .console-db-layer .dbfill,.trackdb .dbrail:not(.console-db-layer) .dbfill{transform:none;clip-path:inset(calc(100% - var(--db-level,0%)) 0 0 0);transition:clip-path 15ms linear;will-change:clip-path}
+@media(prefers-reduced-motion:reduce){#consoleBank .console-deck .console-db-layer .dbfill,.trackdb .dbrail:not(.console-db-layer) .dbfill{transition:none}}

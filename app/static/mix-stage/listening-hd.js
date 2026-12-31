@@ -3,7 +3,7 @@
  const FFT_SIZE=8192, DB_FLOOR=-83;
   function listenRulers(g,w,h,timeLabels=[],light=false){
     g.save();g.font='9px ui-monospace';g.textBaseline='middle';
-    const put=(s,x,y)=>{g.lineWidth=2.5;g.strokeStyle=light?'#edf4fa':'#0a1120';g.strokeText(s,x,y);g.fillStyle=light?'#172d4b':'#dce8f7';g.fillText(s,x,y);};
+    const put=(s,x,y)=>{g.lineWidth=2.5;g.strokeStyle='#0a1120';g.strokeText(s,x,y);g.fillStyle='#f4f8ff';g.fillText(s,x,y);};
     for(const [name,hz] of [['20k',20000],['10k',10000],['1k',1000],['100',100],['20',20]])put(name,4,Math.max(7,Math.min(h-6,(1-Math.log(hz/20)/Math.log(1000))*h)));
     for(const [label,x] of timeLabels){
       g.textAlign=x===1?'right':'left';put(label,x===1?w-4:x*w,h-6);
@@ -84,8 +84,8 @@ function color(name,v,rainbowGain=1){
  function meterColor(name,v){
   v=Math.max(0,Math.min(1,v));
   if(name!=='heat')return color(name,v,1);
-  const a=v<=.8?[30,129,78]:[84,215,132],b=v<=.8?[84,215,132]:[129,234,165],t=v<=.8?v/.8:(v-.8)/.2;
-  return a.map((n,i)=>Math.round(n+(b[i]-n)*t));
+  const stops=[[0,30,129,78],[.72,84,215,132],[.88,243,214,94],[1,255,86,93]],i=Math.max(1,stops.findIndex(s=>s[0]>=v)),a=stops[i-1],b=stops[i],t=(v-a[0])/(b[0]-a[0]);
+  return a.slice(1).map((n,k)=>Math.round(n+(b[k+1]-n)*t));
  }
  function key(el,ink){
   if(!el)return;

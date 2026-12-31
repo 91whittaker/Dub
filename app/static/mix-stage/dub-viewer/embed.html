@@ -1275,7 +1275,7 @@ html,body{overscroll-behavior:none}
   <p class="fine">YouTube downloads expire after about 30 minutes. Only use Dub for media you own, that is licensed for reuse, or that you have permission to download. You are responsible for following YouTube's Terms of Service and copyright law.</p>
 </main>
 
-<script src="../listening-hd.js?v=dec31-meter-link-r1"></script>
+<script src="../listening-hd.js?v=dec31-heat-flow-r2"></script>
 <script src="../viewer-camera-keys.js?v=dec30-followup-r8"></script>
 <link rel="stylesheet" href="./loudness-viewer.css?v=dec31-reference-r1">
 <script src="./loudness-viewer.js?v=universal1"></script>
@@ -3218,7 +3218,7 @@ function classifyScopeClip(e){
     for(const [freq,label] of frequencyTicks(axis)){
       const y=Y(freq);
       c.beginPath();c.moveTo(p.x,y);c.lineTo(p.x+p.w,y);c.stroke();
-      c.fillText(label,p.x-4,Math.min(h-23,Math.max(12,y+3)));
+      viewerPlotLabel(c,label,p.x-4,Math.min(h-23,Math.max(12,y+3)));
     }
     c.textAlign='center';
     const dx=endTime-from,step=dx<=.5?.1:dx<=2?.25:dx<=4?.5:2;
@@ -3232,14 +3232,14 @@ function classifyScopeClip(e){
       // The matching whole-second guide and right edge can share an
       // identical label. Keep the playhead label and reserve its width.
       if(label===endLabel||x-half<previousRight+labelGap||x+half>endLeft-labelGap)continue;
-      c.fillText(label,x,p.y+p.h+15);previousRight=x+half;
+      viewerPlotLabel(c,label,x,p.y+p.h+15);previousRight=x+half;
     }
     c.strokeStyle='rgba(153,188,223,.36)';
     c.strokeRect(p.x,p.y,p.w,p.h);
-    c.textAlign='right';c.fillText(endLabel,p.x+p.w,p.y+p.h+15);
+    c.textAlign='right';viewerPlotLabel(c,endLabel,p.x+p.w,p.y+p.h+15);
     if(!hasDetail){
       c.fillStyle=wireframeLabelInk();c.textAlign='center';c.font=wireframeLabelFont;
-      c.fillText(window.parent!==window&&stageTap?'Measuring HD spectrum…':'Play to measure detail here',p.x+p.w/2,p.y+p.h*.54);
+      viewerPlotLabel(c,window.parent!==window&&stageTap?'Measuring HD spectrum…':'Play to measure detail here',p.x+p.w/2,p.y+p.h*.54);
     }
     c.restore();
   }
@@ -7207,7 +7207,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     c.beginPath();
     for(const age of [6,4,2,0]){
       const a=project(0,age,0);if(showLines)line(a,project(1,age,0));
-      c.fillText(age?'-'+age+'s':'Now',Math.max(4,a[0]-27),a[1]+3);
+      viewerPlotLabel(c,age?'-'+age+'s':'Now',Math.max(4,a[0]-27),a[1]+3);
     }
     if(showLines){
       for(const [f] of ticks)line(project(f,span,0),project(f,0,0));
@@ -7230,7 +7230,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const [x,y]=point(hz);
       if(x<0||x>w)continue;
       const half=c.measureText(label).width/2;
-      c.fillText(label,Math.max(half+2,Math.min(w-half-2,x)),y+15);
+      viewerPlotLabel(c,label,Math.max(half+2,Math.min(w-half-2,x)),y+15);
     }
     c.restore();
   }
@@ -8111,7 +8111,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(cache.size>=12)cache.clear();
     const ramp=g.createLinearGradient(0,base,0,base-amplitude);
     ramp.addColorStop(0,ink(0));
-    if(meter&&palette==='heat'){ramp.addColorStop(.8,ink(.8));}
+    if(meter&&palette==='heat'){ramp.addColorStop(.72,ink(.72));ramp.addColorStop(.88,ink(.88));}
     else if(palette==='warm'){
       for(let k=1;k<6;k++)ramp.addColorStop(k/6,ink(k/6));
     }else{
@@ -8141,13 +8141,13 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       g.font=wireframeLabelFont;g.textBaseline='middle';g.strokeStyle='#2a385080';g.beginPath();
       for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.moveTo(0,y);g.lineTo(plotW,y);}
       g.stroke();
-      if(stereo){g.fillStyle=wireframeLabelInk();g.font=wireframeLabelFont;g.fillText(side?'RIGHT':'LEFT',10,side*h/2+7);}
+      if(stereo){g.fillStyle=wireframeLabelInk();g.font=wireframeLabelFont;viewerPlotLabel(g,side?'RIGHT':'LEFT',10,side*h/2+7);}
       if(raw?.length){
         g.beginPath();const present=visitNativeLine(raw,fixedSpectrumAxis,(f,db,begin)=>{const x=f*plotW,y=base-amplitude*listenLevel(db);if(begin)g.moveTo(x,y);else g.lineTo(x,y);});
         if(present){g.strokeStyle=ramp;g.lineWidth=1.15;g.lineJoin='round';g.stroke();}
       }
       g.fillStyle=listenSpectrumRamp(g,base,amplitude,true);g.fillRect(railX,base-amplitude,railW,amplitude);g.lineWidth=.7;g.strokeStyle=pearlPlot()?'#63758b':'#65758c';g.strokeRect(railX,base-amplitude,railW,amplitude);
-      g.font=wireframeLabelFont;g.textBaseline='middle';g.fillStyle=wireframeLabelInk();g.strokeStyle=pearlPlot()?'#edf4fa':'#0a1120';g.lineWidth=3;
+      g.font=wireframeLabelFont;g.textBaseline='middle';g.fillStyle='#f4f8ff';g.strokeStyle='#0a1120';g.lineWidth=3;
       for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.strokeText(String(db),railX+railW+3,y);g.fillText(String(db),railX+railW+3,y);}
     });
   }
@@ -8430,7 +8430,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const pos=v=>(v*(-listenDbFloor)+listenDbFloor+60)/60*100;
     const css=(ink,x)=>ink+' '+x.toFixed(6)+'%';
     let stops=[css(listenMeterInk(unit(-60)),0)];
-    if(palette==='heat'){byId('dlLevels').style.setProperty('--listening-db-ramp','linear-gradient(to top,rgb(30,129,78) 0%,rgb(84,215,132) 80%,rgb(129,234,165) 100%)');return;}
+    if(palette==='heat'){byId('dlLevels').style.setProperty('--listening-db-ramp','linear-gradient(to top,rgb(30,129,78) 0%,rgb(84,215,132) 72%,rgb(243,214,94) 88%,rgb(255,86,93) 100%)');return;}
     if(palette==='warm'){
       for(let k=1;k<6;k++){const v=k/6,x=pos(v);if(x>0&&x<100)stops.push(css(listenMeterInk(v),x));}
     }else{
@@ -8472,16 +8472,20 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     byId('dlShortTerm').textContent=s===null?'—':label(s);
   }
   function paintListen(){
+    const running=viewerRunning();
+    if(running){levelTaps.forEach((tap,i)=>tap.getFloatTimeDomainData(levelFrames[i]));}
+    listenPhase();listenLevels(running);
     if(listenHistoryDrag){queueListenHistoryPaint();return;}
     const {t,frames}=snapshot(),stamp=performance.now();
-    const running=viewerRunning(), stable=frames.filter(f=>f.listenRaw?.length);
+    const stable=frames.filter(f=>f.listenRaw?.length);
     const freeze=listenFreezeAt??(listenResume?listenLastTime:null),paintTime=freeze??t;
-    if(!running||stamp-listenScrollAt>=8){listenScrollAt=stamp;listenNow(paintTime,continuousListenRows(stable));if(running&&freeze===null)listenLastTime=t;}
+    if(!running||stamp-listenScrollAt>=16){listenScrollAt=stamp;listenNow(paintTime,continuousListenRows(stable));if(running&&freeze===null)listenLastTime=t;}
     if(running&&stamp-listenPaintAt<33)return;
-    listenPaintAt=stamp;listenSpectrum(frames.at(-1));listenPhase();listenLevels(running);listenWhole(t);
+    listenPaintAt=stamp;listenSpectrum(frames.at(-1));listenWhole(t);
   }
 
   const surfaceTop=byId('dubSurfaceTop');
+  function viewerPlotLabel(g,label,x,y){g.save();g.strokeStyle="#0a1120";g.lineWidth=2.5;g.strokeText(label,x,y);g.fillStyle="#f4f8ff";g.fillText(label,x,y);g.restore();}
   function wireframeLabelInk(){
     return (hostedPlotBackdrop()?pearlPlot():showCloudBackdrop())?'#172d4b':'#e2efff';
   }
