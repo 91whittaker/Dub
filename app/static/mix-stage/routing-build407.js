@@ -408,19 +408,25 @@ export const INSERTS={
    setChannelMode(pre,channels);
    conv.normalize=false;
    const live=typeof ctx.startRendering!=='function'&&typeof ctx.state==='string';
-   let decay=q.decay,targetDecay=decay,room=roomSizeInt(q.roomSize),targetRoom=room,responseTimer=null;
+   let decay=q.decay,targetDecay=decay,room=roomSizeInt(q.roomSize),targetRoom=room,responseTimer=null,lastResponseAt=-Infinity;
    const stopPending=()=>{if(responseTimer!==null){clearTimeout(responseTimer);responseTimer=null;}};
    // Apply the W3C equal-power gain explicitly, without the browser's IR pre-processing.
    function setResponse(seconds,size){const ir=impulse(ctx,seconds,size);conv.buffer=ir.buffer;calibrated.gain.value=ir.scale;}
-   function commitResponse(){responseTimer=null;if(ctx.state==='closed'||decay===targetDecay&&room===targetRoom)return;setResponse(targetDecay,targetRoom);decay=targetDecay;room=targetRoom;}
+   function commitResponse(){responseTimer=null;if(ctx.state==='closed'||decay===targetDecay&&room===targetRoom)return;setResponse(targetDecay,targetRoom);decay=targetDecay;room=targetRoom;lastResponseAt=performance.now();}
    const lo=wetShelf(ctx,'lowshelf',250,q.lowDamp),hi=wetShelf(ctx,'highshelf',4500,q.highDamp);wetDry(ctx,dry,wet,q.mix,true,q.wetTrim);pre.delayTime.value=q.predelay/1000;setResponse(decay,room);
    input.connect(dry);dry.connect(output);input.connect(pre);pre.connect(conv);conv.connect(calibrated);calibrated.connect(lo);lo.connect(hi);hi.connect(wet);wet.connect(output);
    return {nodes:[dry,wet,pre,conv,calibrated,lo,hi],wetTap:wet,dryTap:dry,dispose:stopPending,update:p=>{
     wetDry(ctx,dry,wet,p.mix,false,p.wetTrim);writeParam(ctx,pre.delayTime,p.predelay/1000);writeParam(ctx,lo.gain,p.lowDamp??0);writeParam(ctx,hi.gain,p.highDamp??0);
     const size=roomSizeInt(p.roomSize);
     if(targetDecay!==p.decay||targetRoom!==size){
-     targetDecay=p.decay;targetRoom=size;stopPending();
-     if(decay!==targetDecay||room!==targetRoom){if(live)responseTimer=setTimeout(commitResponse,100);else commitResponse();}
+     targetDecay=p.decay;targetRoom=size;
+     if(decay===targetDecay&&room===targetRoom){stopPending();return;}
+     // First change is immediate; continuous drags are rate-limited so a
+     // costly IR rebuild cannot monopolize the main thread. A pending
+     // commit always reads the newest parameters (no endless debounce).
+     const wait=Math.max(0,100-(performance.now()-lastResponseAt));
+     if(!live||wait===0){stopPending();commitResponse();}
+     else if(responseTimer===null)responseTimer=setTimeout(commitResponse,wait);
     }
    }}})},
  delay:{title:'Delay (wet)',param:'Time',min:0,max:1000,step:5,init:250,unit:'ms',make:(ctx,v,q,channels=2)=>{const n=ctx.createDelay(2);setChannelMode(n,channels);n.delayTime.value=v/1000;return simpleEffect(ctx,n,p=>writeParam(ctx,n.delayTime,p.value/1000))}},

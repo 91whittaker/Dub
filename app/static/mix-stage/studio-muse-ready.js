@@ -41,7 +41,7 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-rainbow-restore-r1';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec31-stereo-move-guard-r1';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec31-live-fx-latency-r1';
 import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-trim-channel-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
@@ -1555,6 +1555,18 @@ function maintainLoopPlayback(){
 }
 const playableQuickInputs=()=>tracks.some(t=>t.arm&&t.format!=='midi'&&(micActive()||printInput(t).kind==='route'));
 const playedAudioContexts=new WeakSet();
+// Reset the same time-effect histories while the stopped transport is muted,
+// not on the next Play click. The generation guard keeps rapid Stop→Play and
+// active capture on the original synchronous reset path.
+function prewarmStoppedEffects(){
+ const ctx=audio,ticket=playGeneration;
+ if(!ctx||!playedAudioContexts.has(ctx)||recording||saving||recStarting||micActive()||sweepVoice)return;
+ const work=()=>{
+  if(audio!==ctx||ticket!==playGeneration||running||playStartPending!==null||recording||saving||recStarting||micActive()||sweepVoice||sweepGesture)return;
+  router?.resetTimeEffects?.(routingData());playedAudioContexts.delete(ctx);
+ };
+ if(typeof requestIdleCallback==='function')requestIdleCallback(work,{timeout:250});else setTimeout(work,0);
+}
 function engine(t,onSchedule=null){
  endQuickPass();
  timelineEnded=false;homeViewPending=false;metroPractice=null;stopSources();ringingTail=false;tailUntil=0;
@@ -1625,7 +1637,7 @@ function trackDropTarget(x,y){
 function choose(t){timelineTrackSelection=null;if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
 let homeViewPending=false,specCue=false,timelineEnded=false;
 function loc(t,fromSpec=false){releaseShiftEdit();timelineEnded=false;viewerEpoch++;homeViewPending=false;specCue=fromSpec;offset=limit(t,0,end());specSeekAt=offset;specWheelUntil=0;if(running){engine(offset);paintTransport();}paint()}
-function stop(){finishMidiCapture();if(arrowScrub){closeScrubGrains(arrowScrub);clearTimeout(arrowScrub.timer);cancelAnimationFrame(arrowScrub.frame);arrowScrub=null;}endQuickPass();endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;playStartPending=null;playAfterImport=false;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;playbackClockHealth=null;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;if(recording.batch)stopMultitrack(recording);else stopSingleCapture(recording);status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
+function stop(){finishMidiCapture();if(arrowScrub){closeScrubGrains(arrowScrub);clearTimeout(arrowScrub.timer);cancelAnimationFrame(arrowScrub.frame);arrowScrub=null;}endQuickPass();endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;playStartPending=null;playAfterImport=false;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;playbackClockHealth=null;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;if(recording.batch)stopMultitrack(recording);else stopSingleCapture(recording);status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);prewarmStoppedEffects();buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
 }
@@ -6445,7 +6457,7 @@ async function startSweep(token){
    if(ctx===audio&&!running&&!sweepVoice&&master){master.gain.cancelScheduledValues(ctx.currentTime);master.gain.setTargetAtTime(0,ctx.currentTime,.004);}
    if(ctx===audio&&!running&&!sweepVoice)paint();
   };
-  osc.start(now);sweepVoice={ctx,osc,gain,analyser,strip,startedAt:now,thdChanged:now,trace:new Float32Array(analyser.fftSize)};sweepPad.dataset.sounding='true';sweepPosition(sweepHz,sweepDb);
+  playedAudioContexts.add(ctx);osc.start(now);sweepVoice={ctx,osc,gain,analyser,strip,startedAt:now,thdChanged:now,trace:new Float32Array(analyser.fftSize)};sweepPad.dataset.sounding='true';sweepPosition(sweepHz,sweepDb);
   paintSweepTHD(sweepVoice);sweepTHDTimer=setInterval(()=>paintSweepTHD(sweepVoice),250);paintSweepTrace();
  }catch{if(sweepGesture===token){endSweep();$('sweepHint').textContent='Audio did not start. Lift and press again.';}}
 }
@@ -7415,12 +7427,15 @@ function eqComparisonSource(track,other,owner){
  };
 }
 const compareProEQ={holdBand:holdProEQBand,tracks:()=>tracks,connect:eqComparisonSource,edit(track){const slot=track.fx.findIndex(f=>f.type==='peq');if(slot>=0)openPluginWindow(track,slot);}};
+// Audio parameter commits must not wait for a visual redraw (which may
+// be throttled or stalled independently of the audio thread). Coalesce only
+// events in the same task; keep sample-safe smoothing in the audio nodes.
 const pendingRackParams=new Map();let pendingRackStructure=false;
 function syncRackRouting(channel,slot){
  if(channel&&Number.isInteger(slot))pendingRackParams.set(channel.id+':'+slot,{channel,slot});
  else pendingRackStructure=true;
  if(fxRackFrame)return;
- fxRackFrame=requestAnimationFrame(()=>{
+ fxRackFrame=1;queueMicrotask(()=>{
   fxRackFrame=0;
   const changes=[...pendingRackParams.values()];pendingRackParams.clear();
   const full=pendingRackStructure;pendingRackStructure=false;
