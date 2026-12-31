@@ -108,3 +108,9 @@ html:has(#dubViewDock[data-expanded]:not([hidden]) #dubMixerConsole:not([hidden]
 body:has(#dubViewDock[data-expanded]:not([hidden]) #dubMixerConsole:not([hidden])){
  overscroll-behavior-x:none;
 }
+
+/* Category-colored bypass and insert lamps. Off stays muted, not glowing. */
+.muse-console #consoleBank .console-insert [data-effect-category][data-bypassed=true]::before{background:color-mix(in srgb,var(--slot-led) 50%,#333b48);box-shadow:none}
+.muse-console #consoleBank .console-insert button[data-effect-category]:last-child:not(:disabled){color:var(--slot-led);border-color:color-mix(in srgb,var(--slot-led) 50%,#344052)}
+.muse-console #consoleBank .console-insert button[data-effect-category]:last-child[aria-pressed=true]:not(:disabled){color:color-mix(in srgb,var(--slot-led) 50%,#667280);box-shadow:none;border-color:color-mix(in srgb,var(--slot-led) 30%,#344052)}
+:root[data-finish=pearl] .muse-console #consoleBank .console-insert button[data-effect-category]:last-child:not(:disabled){color:color-mix(in srgb,var(--slot-led) 62%,#182433)}

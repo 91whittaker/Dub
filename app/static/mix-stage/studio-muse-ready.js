@@ -42,7 +42,7 @@ import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationT
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-scope-reference-r2';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec30-followup-r8';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-universal-r1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-category-colors-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -4820,7 +4820,7 @@ function renderMixerConsole(){
   for(const [i,{slot,bypass}] of slots.entries()){
    const f=t.fx[i],missing=f.unavailable,name=insertTitle(f,INSERTS);
    const short={dubpitch:'TUNE',peq:'EQ',nodeEq:'DUB EQ',graphicEq:'GRAPHIC EQ',dubcomp:'COMP',comp:'COMP',dubdelay:'DLY',delay:'DLY',reverb:'VERB',widener:'WIDE',gate:'GATE',limiter:'LIMIT',high:'HPF',low:'LPF'}[f.type];
-   slot.textContent=name?(proInsert(f)?.[4]||short||name):'—';slot.title=t.name+' · '+(name||('Insert '+(i+1)))+(INSERTS[f.type]?' · '+insertBypassHint:'');slot.dataset.slotColor=({peq:'mint',nodeEq:'mint',graphicEq:'mint',dubcomp:'amber',comp:'amber',reverb:'violet',widener:'cyan',dubdelay:'violet'})[f.type]||'mint';
+   slot.textContent=name?(proInsert(f)?.[4]||short||name):'—';slot.title=t.name+' · '+(name||('Insert '+(i+1)))+(INSERTS[f.type]?' · '+insertBypassHint:'');const category=effectCategoryByType.get(f.type);for(const el of [slot,bypass]){if(category){el.dataset.effectCategory=category.name;el.style.setProperty('--slot-led',category.accent);}else{delete el.dataset.effectCategory;el.style.removeProperty('--slot-led');}}
    slot.dataset.loaded=String(!!name);slot.dataset.bypassed=String(!!name&&!f.on);
    slot.disabled=!!missing;if(missing)slot.title+=' · Plug-in unavailable';
    bypass.disabled=!name||!!missing;bypass.setAttribute('aria-pressed',String(!!name&&!f.on));
@@ -5147,7 +5147,7 @@ function renderViewerStrip(){
    const category=effectCategoryByType.get(f.type);
    if(category){
     bypass.dataset.effectCategory=category.name;
-    bypass.style.setProperty('--fx-accent','var(--dub-plugin-primary,#76b6ff)');
+    bypass.style.setProperty('--fx-accent',category.accent);
    }
    chassis.append(bypass);
   }
@@ -5207,7 +5207,7 @@ function syncViewerControls(state,intent=false){
  $('dubChannelPicker').hidden=viewMode!=='channel-strip';
  $('dubOrbitStyleWrap').hidden=viewMode!=='orbit';
  $('dubDockWaterfallStyleWrap').hidden=true;if(isWaterfallView(viewMode))waterfallStyle.value=viewMode;
- const colorWrap=$('dubDockColorWrap');colorWrap.hidden=viewMode==='listen';
+ const colorWrap=$('dubDockColorWrap');colorWrap.hidden=viewMode==='listen'||viewMode==='channel-strip';
  $('dubDockListenColorWrap').hidden=viewMode!=='listen';
  if(dockLocalView(viewMode)||!state)return;
  if(state.listeningColor&&viewMode==='listen')viewerListenColor.value=state.listeningColor;
@@ -7220,7 +7220,7 @@ function inlineSlots(t){
    const b=control('',title,e=>key==='insert'?activateInsert(t,i,b,e):showSlot(t,key,i));
    const indexLabel=E('span','inline-slot-index'),nameLabel=E('span','inline-slot-name');
    indexLabel.textContent=String(i+1);indexLabel.setAttribute('aria-hidden','true');nameLabel.textContent=target??'—';b.append(indexLabel,nameLabel);if(key==='insert'){b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-expanded','false');}b.dataset.slotTrack=t.id;b.dataset.slotKind=key;b.dataset.slotIndex=i;
-   b.className='inlineSlot'+(target?' assigned':'')+(key==='insert'&&target&&!slot.on?' bypassed':'');b.disabled=!!missing;if(key==='insert'){if(INSERTS[slot.type])b.title+=' · '+insertBypassHint;wireInsertSlot(b,t,i);}row.append(b);
+   b.className='inlineSlot'+(target?' assigned':'')+(key==='insert'&&target&&!slot.on?' bypassed':'');b.disabled=!!missing;if(key==='insert'){const category=effectCategoryByType.get(slot.type);if(category){b.dataset.effectCategory=category.name;b.style.setProperty('--slot-led',category.accent);}if(INSERTS[slot.type])b.title+=' · '+insertBypassHint;wireInsertSlot(b,t,i);}row.append(b);
   });bank.append(row);
  }
  return bank;
@@ -7691,6 +7691,7 @@ const effectCatalog=[
 ];
 const effectCategoryByType=new Map(effectCatalog.flatMap(category=>[...category.essentials,...category.pro].map(type=>[type,category])));
 effectCategoryByType.set('nodeEq',effectCatalog[0]);
+effectCategoryByType.set('comp',effectCatalog[2]);effectCategoryByType.set('delay',effectCatalog[3]);
 const proPickerItems=new Map(PRO_SUITE.map(r=>[r[0],r]));
 
 function fxFields(f,write){const def=INSERTS[f.type];if(!def)return[];
@@ -7762,7 +7763,7 @@ function renderInsertMenu(){
  function row(el,label,fn,selected=false,forward=false){const b=control(label,label,fn);b.className='fx-choice';if(selected)b.setAttribute('aria-pressed','true');
  if(forward){const badge=E('span');badge.textContent='›';badge.setAttribute('aria-hidden','true');b.append(badge);}el.append(b);}
  const c=pane('Effect type');
- effectCatalog.forEach((x,n)=>row(c,x.name,()=>{fly.category=n;renderInsertMenu()},category===n,true));
+ effectCatalog.forEach((x,n)=>{row(c,x.name,()=>{fly.category=n;renderInsertMenu()},category===n,true);const choice=c.lastElementChild;choice.dataset.effectCategory=x.name;choice.style.setProperty('--slot-led',x.accent);});
  if(cat){
   const e=pane(cat.name,'effect type');
   for(const id of cat.essentials){

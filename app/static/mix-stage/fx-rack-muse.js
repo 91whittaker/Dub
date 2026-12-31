@@ -1187,7 +1187,7 @@ export function renderPremiumFxRack(ctx){
   const brand=E('span','fx-brand');brand.textContent=edition?'MIX STAGE PRO · '+edition[2]:'DUB · MIX STAGE';
   const led=control('','Toggle '+displayTitle+' bypass on '+c.name,()=>toggleInsert?toggleInsert(c,i):(f.on=!f.on,sync(),draw()));
   const category=effectCategoryByType?.get(f.type);
-  led.className='fx-led'+(f.on?' on':'');led.setAttribute('aria-pressed',String(!f.on));led.style.setProperty('--fx-accent','var(--dub-plugin-primary,#76b6ff)');
+  led.className='fx-led'+(f.on?' on':'');led.setAttribute('aria-pressed',String(!f.on));led.style.setProperty('--fx-accent',category?.accent??'var(--dub-plugin-primary,#76b6ff)');
   if(category)led.dataset.effectCategory=category.name;
   led.title=f.on?'Bypass':'Enable';
   if(f.type==='peq'&&!edition)brand.textContent='DUB / PRO EQ';

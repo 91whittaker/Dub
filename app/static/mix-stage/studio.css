@@ -1010,3 +1010,8 @@ html[data-dub-viewer-lock] body{position:fixed;inset:0;width:100%;height:100%;ov
 :is(#dubViewDock,#pluginWindows){-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 :is(#dubViewDock,#pluginWindows) :is(input:not([type=range]),textarea,[contenteditable=true]){-webkit-user-select:text;user-select:text}
 :is(#dubViewDock,#pluginWindows) :is(section,div,canvas,svg,[role=img]):not([role=slider]):focus{outline:none!important}
+
+/* Category identity is independent of the system analyzer palette. */
+#tracks .inlineSlot[data-slot-kind=insert][data-effect-category]{box-shadow:inset 3px 0 var(--slot-led)}
+#tracks .inlineSlot[data-slot-kind=insert][data-effect-category].bypassed{box-shadow:inset 3px 0 color-mix(in srgb,var(--slot-led) 48%,#3a4654)}
+#insertFlyout .fx-choice[data-effect-category]{border-inline-start:4px solid var(--slot-led)}
