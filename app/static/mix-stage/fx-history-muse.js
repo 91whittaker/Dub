@@ -163,7 +163,7 @@ function render(view,now,values,subtitle){
  const d=Math.min(cfg.kind==='filter'||cfg.kind==='trim'?3:2,devicePixelRatio||1),w=Math.round(canvas.clientWidth*d),h=Math.round(canvas.clientHeight*d);
  if(w<1||h<1)return;
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
- if(cfg.spectrum&&view.palettePearl!==paletteKey){
+ if((cfg.spectrum||cfg.kind==='trim')&&view.palettePearl!==paletteKey){
   view.palettePearl=paletteKey;
   const {before,after}=spectrumInk(tracePearl);
   view.wrap.style.setProperty('--spectrum-before',before);
@@ -206,7 +206,7 @@ function render(view,now,values,subtitle){
  }
  g.save();g.beginPath();g.rect(l,top,r-l,bot-top+1);g.clip();
  for(let i=0;i<(['nodeEq','peq'].includes(canvas.dataset.effectHistory)?0:cfg.series.length);i++){
-  g.strokeStyle=color(cfg.series[i][1]);g.lineWidth=1.25*d;
+  g.strokeStyle=cfg.kind==='trim'?(i?spectrumInk(pearl).after:spectrumInk(pearl).before):color(cfg.series[i][1]);g.lineWidth=cfg.kind==='trim'?(i?1.7:1.3)*d:1.25*d;
   if(cfg.kind==='trim'&&i===0)g.setLineDash([4*d,3*d]);else g.setLineDash([]);
   g.beginPath();let down=false;
   for(const row of rows){
@@ -217,7 +217,7 @@ function render(view,now,values,subtitle){
   g.stroke();
  }
  g.restore();if(!layered){g.fillStyle=ink;g.fillText('−4 s',l,h-1*d);g.fillText('Now',Math.max(l,r-17*d),h-1*d);}
- if(view.pearl!==pearl){view.pearl=pearl;view.dots.forEach((dot,i)=>dot.style.backgroundColor=color(cfg.series[i][1]));}
+ if(view.pearl!==pearl||cfg.kind==='trim'&&view.trimPalette!==paletteKey){view.pearl=pearl;view.trimPalette=paletteKey;view.dots.forEach((dot,i)=>dot.style.backgroundColor=cfg.kind==='trim'?(i?spectrumInk(pearl).after:spectrumInk(pearl).before):color(cfg.series[i][1]));}
  if(notes.textContent!==subtitle)notes.textContent=subtitle;
  notes.style.display=subtitle?'':'none';
  read.forEach((node,i)=>{const value=display(values[i],cfg);if(valuesText[i]!==value){valuesText[i]=value;node.textContent=value;}});
@@ -277,7 +277,7 @@ export function effectHistory(E,type,getSource,foreground,readCutoff,suppressIdl
  head.textContent=cfg.heading;canvas.setAttribute('role','img');canvas.setAttribute('aria-label',cfg.heading);canvas.dataset.effectHistory=type;
  const dots=[];const read=cfg.series.map(([label,color])=>{const part=E('span'),dot=E('i'),o=E('output');dot.style.backgroundColor=color;dots.push(dot);o.textContent='—';o.setAttribute('aria-label',label);part.append(dot,label+' ',o);legend.append(part);return o;});
  if(cfg.kind==='filter'){wrap.classList.add('fx-cutoff-filter-live');for(const [i,dot] of dots.entries())dot.className=i?'fx-trace-after':'fx-trace-before';read.forEach(o=>o.hidden=true);canvas.setAttribute('aria-label','Measured before and after frequency spectra. Shading marks the frequencies reduced by the cutoff.');}
- if(cfg.kind==='trim'){wrap.classList.add('fx-trim-one-knob');canvas.setAttribute('aria-label','Measured input and output levels over the last four seconds.');}
+ if(cfg.kind==='trim'){wrap.classList.add('fx-trim-one-knob');for(const [i,dot] of dots.entries())dot.className=i?'fx-trace-after':'fx-trace-before';canvas.setAttribute('aria-label','Measured input and output levels over the last four seconds.');}
  const layered=!!foreground;
  if(layered){
   const plot=E('div','fx-history-overlap');plot.append(canvas,foreground);

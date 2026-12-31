@@ -30,11 +30,11 @@
 #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap>.fx-knob-label{grid-area:1/2;align-self:end}
 #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap>.fx-knob-value{grid-area:2/2;align-self:start;text-align:left}
 #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob{width:48px;height:48px;min-height:48px}
-.fx-cutoff-filter-live .fx-history-legend i:is(.fx-trace-before,.fx-trace-after){
+:is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-history-legend i:is(.fx-trace-before,.fx-trace-after){
  width:12px;height:0;vertical-align:middle;border-radius:0;background:transparent!important;
 }
-.fx-cutoff-filter-live .fx-trace-before{border-top:2px dashed var(--spectrum-before,#9eb7dc)}
-.fx-cutoff-filter-live .fx-trace-after{border-top:2px solid var(--spectrum-after,#69aaff)}
+:is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-trace-before{border-top:2px dashed var(--spectrum-before,#9eb7dc)}
+:is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-trace-after{border-top:2px solid var(--spectrum-after,#69aaff)}
 @media(max-height:475px) and (orientation:landscape){
  #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]){
   display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);gap:1px 8px;

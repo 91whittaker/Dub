@@ -1038,3 +1038,6 @@ html[data-dub-viewer-lock] body{position:fixed;inset:0;width:100%;height:100%;ov
  #dubViewDock .dub-dock-tools,#dubViewDock[data-aligned-3d] .dub-dock-tools{grid-template-columns:minmax(0,1.8fr) minmax(0,1fr) 44px;width:min(100%,380px)}
  #dubViewDock .dub-dock-tools>.dub-dock-select span{display:none}
 }
+
+/* Reserve actual vertical room for native menu descenders without enlarging the header. */
+#dubViewDock .dub-dock-tools select{height:30px;min-height:30px;line-height:16px;padding-block:3px;padding-inline:5px;text-align:center;text-align-last:center;vertical-align:middle;}

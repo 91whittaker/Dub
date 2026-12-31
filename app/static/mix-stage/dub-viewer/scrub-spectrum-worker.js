@@ -48,8 +48,13 @@ function binsToMeasure(regions,rate,deep,wantFlat){
  for(const p of candidates){if(peaks.every(q=>Math.max(p[0],q[0])/Math.min(p[0],q[0])>1.065))peaks.push(p);if(peaks.length===3)break;}
  return {raw:new Float32Array(raw),peaks,...(nativeFlat?{nativeFlat:new Float32Array(nativeFlat)}:{})};
 }
-function measureRows(channels,rate,end,deep,wantFlat,stereo){
+function measureRows(channels,rate,end,deep,wantFlat,stereo,hd=false){
  const bass=rate>56000?32768:16384,wide=8192,measure=stereo?(n,custom)=>fftPair(channels,n,end,custom,rate):(n,custom)=>[fft(channels,-1,n,end,custom,rate)];
+ if(hd){
+  const focus=measure(32768,true),mid=measure(8192),fast=measure(4096);
+  const edge=Math.ceil(250*8192/rate)*rate/8192,treble=Math.ceil(5000*4096/rate)*rate/4096;
+  return focus.map((row,side)=>binsToMeasure([[row,32768,20,edge],[mid[side],8192,edge,treble],[fast[side],4096,treble,20000.01]],rate,false,wantFlat));
+ }
  const low=measure(bass),mid=measure(wide),focus=deep?measure(32768,true):null;
  // Same calibrated native-bin boundaries as the Surface live analyser.
  // HD/Waterfall still use their original ordinary FFT bands.
@@ -57,9 +62,9 @@ function measureRows(channels,rate,end,deep,wantFlat,stereo){
  return low.map((row,side)=>binsToMeasure(deep?[[focus[side],32768,20,edge],[row,bass,edge,bridge],[mid[side],wide,bridge,20000.01]]:[[row,bass,20,180],[mid[side],wide,180,20000.01]],rate,deep,wantFlat));
 }
 let cacheRevision=null;const measuredCache=new Map(),MAX_ROWS=360;
-self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revision,deep,nativeFlat,previewSpan=6,prefetch=0,known=[],maxRows=Infinity,priority=false,direction=0,stream=false}})=>{
+self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revision,deep,nativeFlat,hd=false,previewSpan=6,prefetch=0,known=[],maxRows=Infinity,priority=false,direction=0,stream=false}})=>{
  try{
-  if(deep){await focusReady;if(!(rate>56000?focusWindow:focusFastWindow))throw Error('Calibrated bass window unavailable');}
+  if(deep||hd){await focusReady;if(!(rate>56000?focusWindow:focusFastWindow))throw Error('Calibrated bass window unavailable');}
   const started=clock(),pad=Math.max(0,Math.min(2.4,prefetch)),first=Math.max(0,target-Math.min(6,Math.max(0,previewSpan))-pad),last=target+pad;
   const times=new Map();
   for(let k=Math.ceil(first*15);k/15<=last+1e-8;k++)times.set(Math.round(k/15*rate),k/15);
@@ -69,8 +74,8 @@ self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revi
   // If an earlier caller does not declare source extent, only supplied PCM
   // can prove audio coverage. Never interpret an unprovided sample as silence.
   const sourceEnd=Number.isInteger(totalFrames)?totalFrames:suppliedEnd;
-  const requiredWindow=deep?Math.max(focusCount(rate),rate>56000?32768:16384):rate>56000?32768:16384;
-  const knownSamples=new Set(known),prefix=(stereo?'s':'m')+(deep?'d':'')+(nativeFlat?'f':'')+':'+rate+':';
+  const requiredWindow=deep||hd?Math.max(focusCount(rate),rate>56000?32768:16384):rate>56000?32768:16384;
+  const knownSamples=new Set(known),prefix=(stereo?'s':'m')+(deep?'d':'')+(nativeFlat?'f':'')+(hd?'h':'')+':'+rate+':';
   let computed=0,reused=0,skipped=0;
   const frames=[];let delivered=0;
   const flush=()=>{const batch=frames.splice(0);delivered+=batch.length;batch.sort((a,b)=>a.sample-b.sample);self.postMessage({id,target,stereo,partial:true,frames:batch},batch.flatMap(f=>f.rows.flatMap(r=>r.nativeFlat?[r.raw.buffer,r.nativeFlat.buffer]:[r.raw.buffer])));};
@@ -82,7 +87,7 @@ self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revi
    else{
     const needStart=Math.max(0,sample-requiredWindow),needEnd=Math.min(sample,sourceEnd);
     if(needEnd>needStart&&(needStart<base||needEnd>suppliedEnd))continue;
-    rows=measureRows(channels,rate,sample-base,deep,nativeFlat,stereo);computed++;
+    rows=measureRows(channels,rate,sample-base,deep,nativeFlat,stereo,hd);computed++;
     measuredCache.set(k,rows);if(measuredCache.size>MAX_ROWS)measuredCache.delete(measuredCache.keys().next().value);
    }
    frames.push({t,sample,rows:rows.map(r=>({raw:r.raw.slice(),peaks:r.peaks,...(r.nativeFlat?{nativeFlat:r.nativeFlat.slice()}: {})}))});

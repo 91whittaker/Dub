@@ -42,7 +42,7 @@ import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationT
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-rainbow-restore-r1';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec30-followup-r8';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-rainbow-restore-r1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-trim-channel-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -5271,7 +5271,7 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-adaptive-camera-r1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-kaleidoscope-main-r1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -5456,9 +5456,9 @@ async function viewerSeekPCM(target,{prefetch=0,historySpan=6,warmOnly=false}={}
 function viewerApi(){try{return viewerFrame.contentWindow?.dubMixViewer;}catch{return null;}}
 function seekViewerHistory(time,phase){
  if(phase==='cancel'){viewerHistoryScrub=null;paintTransport();return true;}
- if(viewerDock.hidden||viewerFrame.hidden||viewMode!=='listen'||!editOK()||!sessionTail()||!Number.isFinite(time))return false;
+ if(viewerDock.hidden||viewerFrame.hidden||!['listen','depth-surface'].includes(viewMode)||!editOK()||!sessionTail()||!Number.isFinite(time))return false;
  const t=limit(time,0,sessionTail());
- if(phase==='preview'){viewerHistoryScrub=t;paintTransport();return true;}
+ if(phase==='preview'){viewerHistoryScrub=t;paintTransport();if(viewMode==='depth-surface')viewerApi()?.scrubAt?.(t,viewerReadyRevision());return true;}
  if(phase==='commit'){viewerHistoryScrub=null;cueSpecTime(t);return true;}
  return false;
 }
@@ -5467,7 +5467,8 @@ function viewerSessionClock(){
  const sweepOnly=!!(sweepVoice&&!running),epoch=sweepOnly?viewerEpoch+':sweep':viewerEpoch;
  if(viewerClockEpoch!==epoch){viewerClockEpoch=epoch;viewerClockRevision=viewerReadyRevision();}
  const t=viewerHistoryScrub??(arrowScrub?.viewer?arrowScrub.position:((specScrub?.moved||specScrub?.pointerType!=='touch')?specScrub?.time:undefined));
- return {seconds:sweepOnly&&audio?Math.max(0,audio.currentTime-sweepVoice.startedAt):t??(running||recording?audiblePosition():position()),duration:sessionTail(),scrubbing:Number.isFinite(t),running:!!(running||sweepVoice)&&audio?.state==='running',epoch,previewRevision:arrowScrub?.viewer?arrowScrub.previewRevision:viewerClockRevision};
+ const seconds=sweepOnly&&audio?Math.max(0,audio.currentTime-sweepVoice.startedAt):t??(running||recording?audiblePosition():position());
+ return {seconds,bpm:bpm(),gridIndex:sweepOnly?null:indexAt(seconds),duration:sessionTail(),scrubbing:Number.isFinite(t),running:!!(running||sweepVoice)&&audio?.state==='running',epoch,previewRevision:arrowScrub?.viewer?arrowScrub.previewRevision:viewerClockRevision};
 }
 function paintViewerPosition(){
  if(viewerDock.hidden)return;const {seconds:t,duration:D}=viewerSessionClock(),out=$('dubViewerPosition'),text=clockTime(t,1)+' / '+clockTime(D,1);

@@ -243,13 +243,15 @@
 
 /* The two single-cutoff filters get a centered, full-size dial and
    a deliberate gap before the engraved label and frequency. */
-:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty),
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs:not(:empty){
  display:grid;
  grid-template-columns:minmax(0,1fr);
  grid-auto-rows:auto;
  place-items:center;
 }
-:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap,
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs>.fx-knob-wrap{
  grid-column:1/-1;
  grid-template-columns:minmax(0,1fr);
  grid-template-rows:auto auto auto;
@@ -259,25 +261,30 @@
  margin:0;
  padding-block:7px;
 }
-:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>:is(.fx-knob,.fx-knob-label,.fx-knob-value){
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>:is(.fx-knob,.fx-knob-label,.fx-knob-value),
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs .fx-knob-wrap>:is(.fx-knob,.fx-knob-label,.fx-knob-value){
  grid-area:auto;
  justify-self:center;
  align-self:center;
  text-align:center;
 }
-:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob{
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob,
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs .fx-knob{
  --filter-dial-size:clamp(88px,15dvh,126px);
  width:var(--filter-dial-size);
  height:var(--filter-dial-size);
  min-height:var(--filter-dial-size);
 }
-:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-label{
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-label,
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs .fx-knob-label{
  margin-top:clamp(10px,2dvh,18px);
  font-size:10px;
 }
-:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-value{font-size:12px}
+:is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-value,
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs .fx-knob-value{
 @media(max-height:475px) and (orientation:landscape){
- :is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob{
+ :is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob,
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs .fx-knob{
   --filter-dial-size:clamp(65px,19dvh,90px);
  }
 }
@@ -295,81 +302,81 @@
 /* Short filter cards: the label and number are visible even when the graph
    and knob have to sit side by side. Give the dial the title row's height too. */
 @media(max-height:475px) and (orientation:landscape){
- #viewerStripEffects .viewer-plugin:not(.tune-river-window):has(.fx-hardware:is([data-fx=low],[data-fx=high]))>.plugin-window-tools{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window):has(.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]))>.plugin-window-tools{
   padding-block:3px;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window):has(.fx-hardware:is([data-fx=low],[data-fx=high]))>.plugin-window-tools :is(button,select){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window):has(.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]))>.plugin-window-tools :is(button,select){
   height:24px;min-height:24px;
  }
- #viewerStripEffects .viewer-fit-slot>.viewer-plugin:has(.fx-hardware:is([data-fx=low],[data-fx=high]))>.plugin-window-body{
+ #viewerStripEffects .viewer-fit-slot>.viewer-plugin:has(.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]))>.plugin-window-body{
   overflow-y:auto;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]){
   grid-template-columns:minmax(0,1fr) minmax(125px,1fr);
   grid-template-rows:auto minmax(0,1fr);
   gap:2px 6px;padding-block:2px;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-face-top{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-face-top{
   grid-area:1/1;min-height:20px;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs:not(:empty){
   grid-area:1/2/3/3;align-self:center;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs>.fx-knob-wrap{
   grid-template-columns:max-content max-content;
   grid-template-rows:auto auto;
   gap:7px 6px;padding-block:3px 1px;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob{grid-area:1/1/2/3}
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob-label{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs .fx-knob-wrap>.fx-knob{grid-area:1/1/2/3}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs .fx-knob-wrap>.fx-knob-label{
   grid-area:2/1;white-space:nowrap;margin:0;font-size:10px;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob-value{grid-area:2/2;white-space:nowrap;line-height:14px}
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]) .fx-history-canvas{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs .fx-knob-wrap>.fx-knob-value{grid-area:2/2;white-space:nowrap;line-height:14px}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]) .fx-history-canvas{
   height:clamp(38px,12dvh,60px);min-height:0;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]) .fx-history-legend{gap:3px 6px;flex-wrap:wrap}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]) .fx-history-legend{gap:3px 6px;flex-wrap:wrap}
 }
 @media(max-height:385px) and (orientation:landscape){
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){align-self:start}
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs:not(:empty){align-self:start}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs>.fx-knob-wrap{
   grid-template-rows:1fr 1fr;gap:2px 12px;padding-block:4px 1px;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob{grid-area:1/1/3/2}
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob-label{grid-area:1/2;align-self:end}
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-wrap>.fx-knob-value{grid-area:2/2;align-self:start}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs .fx-knob-wrap>.fx-knob{grid-area:1/1/3/2}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs .fx-knob-wrap>.fx-knob-label{grid-area:1/2;align-self:end}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs .fx-knob-wrap>.fx-knob-value{grid-area:2/2;align-self:start}
 }
 
 /* In stacked filter cards, the graph adapts to the panel, not the other way
    around. Reserve the complete dial/readout row above the separate tools. */
 @media(min-height:476px), (orientation:portrait){
- #viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-body:has(.fx-cutoff-filter-live){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-body:has(:is(.fx-cutoff-filter-live,.fx-trim-one-knob)){
   overflow-y:auto;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-body:has(.fx-cutoff-filter-live)>.fx-rack-grid{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window)>.plugin-window-body:has(:is(.fx-cutoff-filter-live,.fx-trim-one-knob))>.fx-rack-grid{
   height:100%;grid-template-rows:minmax(0,1fr);
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]){
   display:grid;
   grid-template-columns:minmax(0,1fr);
   grid-template-rows:auto minmax(90px,1fr) auto;
   gap:5px;
   padding-bottom:14px;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:is([data-fx=low],[data-fx=high])>.fx-cutoff-filter-live{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>:is(.fx-cutoff-filter-live,.fx-trim-one-knob){
   display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;
   min-height:0;margin:0;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:is([data-fx=low],[data-fx=high]) .fx-cutoff-filter-live>.fx-history-canvas{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]) :is(.fx-cutoff-filter-live,.fx-trim-one-knob)>.fx-history-canvas{
   height:100%;min-height:0;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs:not(:empty){
   margin:0;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs>.fx-knob-wrap{
   padding-block:9px 0;
  }
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]) .fx-knob-value{
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]) .fx-knob-value{
   overflow:visible;line-height:1.3;
  }
 }
@@ -461,7 +468,7 @@
 @media(max-height:475px) and (orientation:landscape){
  #viewerStripEffects{--strip-plot-height:clamp(82px,calc(12dvh + 55px),115px);--strip-plot-gap:0px}
 }
-#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high],[data-fx=dubpitch]) >
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high],[data-fx=trim],[data-fx=dubpitch]) >
 :is(.fx-effect-history,.fx-compressor-history,.fx-display,.fx-live-image,.muse-v5-glass){
  box-sizing:border-box;
  height:var(--strip-plot-height) !important;
@@ -473,17 +480,17 @@
  align-self:start;
  margin-block-start:var(--strip-plot-gap) !important;
 }
-#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high]) > .fx-effect-history{
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high],[data-fx=trim]) > .fx-effect-history{
  display:grid;
  grid-template-rows:auto minmax(0,1fr) auto auto;
 }
-#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high]) > .fx-effect-history.layered{
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high],[data-fx=trim]) > .fx-effect-history.layered{
  grid-template-rows:auto minmax(0,1fr) auto auto auto;
 }
 #viewerStripEffects .viewer-plugin .fx-card.fx-hardware[data-fx=peq] > .fx-effect-history.eq-live-spectrum{
  grid-template-rows:minmax(0,1fr);
 }
-#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high]) > .fx-effect-history >
+#viewerStripEffects .viewer-plugin .fx-card.fx-hardware:not([data-fx=low],[data-fx=high],[data-fx=trim]) > .fx-effect-history >
 :is(.fx-history-overlap,.fx-history-canvas){
  min-height:0 !important;
  height:100%;

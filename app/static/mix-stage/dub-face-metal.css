@@ -134,11 +134,11 @@
    but avoid an inner decorative scale competing with the outer one. */
 #pluginWindows .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){margin-block-start:21px}
 @media(min-height:476px), (orientation:portrait){
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs>.fx-knob-wrap{padding-block-start:17px}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs>.fx-knob-wrap{padding-block-start:17px}
 }
 @media(max-height:475px) and (orientation:landscape){
  #pluginWindows .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){margin-block-start:8px;margin-inline-start:12px}
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high]){column-gap:14px}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]){column-gap:14px}
 }
 
 /* Keep the Compressor's rotating face line legible against the silver cap. */
@@ -629,10 +629,10 @@
 /* Same machined silver face as the stock Widener. The Widener is painted
    from a compact dial and scaled, so match its proportional pointer and bevel
    on full-size cutoff dials without changing their layout or hit targets. */
-#viewerStripEffects .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob{
+#viewerStripEffects .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs .fx-knob{
  box-shadow:0 3px 8px #0006,inset 0 2px 4px #fff,inset 0 -5px 10px #0007!important;
 }
-#viewerStripEffects .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-indicator{
+#viewerStripEffects .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs .fx-knob-indicator{
  inset:6.5%;--dub-knob-dash-width:clamp(2px, .49dvh, 3.5px);--dub-knob-dash-length:clamp(7px,1.5dvh,15px);
 }
 .fx-hardware[data-fx=graphicEq] .fx-display .fx-curve{stroke:#64deff}
