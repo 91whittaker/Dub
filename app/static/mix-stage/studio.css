@@ -1015,3 +1015,17 @@ html[data-dub-viewer-lock] body{position:fixed;inset:0;width:100%;height:100%;ov
 #tracks .inlineSlot[data-slot-kind=insert][data-effect-category]{box-shadow:inset 3px 0 var(--slot-led)}
 #tracks .inlineSlot[data-slot-kind=insert][data-effect-category].bypassed{box-shadow:inset 3px 0 color-mix(in srgb,var(--slot-led) 48%,#3a4654)}
 #insertFlyout .fx-choice[data-effect-category]{border-inline-start:4px solid var(--slot-led)}
+
+/* Compact control faces inside the stable viewer header. Touch hit areas remain 44px. */
+#dubViewDock .dub-dock-tools{grid-template-columns:158px 112px 36px;gap:5px}
+#dubViewDock .dub-dock-tools select{height:27px;min-height:27px;padding-inline:4px;font-size:11px;line-height:1.2}
+#dubViewDock .dub-dock-tools #dubViewClose{width:36px;min-width:36px;height:36px;min-height:36px;font-size:17px;border-color:transparent!important;background:transparent!important;box-shadow:none!important;align-self:center}
+#dubViewDock .dub-dock-tools #dubViewClose:hover{color:var(--ink,#e2efff)}
+@media(pointer:coarse){
+ #dubViewDock .dub-dock-tools{grid-template-columns:158px 112px 44px}
+ #dubViewDock .dub-dock-tools>.dub-dock-select{min-height:44px;align-items:center}
+ #dubViewDock .dub-dock-tools #dubViewClose{width:44px;min-width:44px;height:44px;min-height:44px}
+}
+@media(max-width:570px){
+ #dubViewDock .dub-dock-tools,#dubViewDock[data-aligned-3d] .dub-dock-tools{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 44px;width:min(100%,295px)}
+}

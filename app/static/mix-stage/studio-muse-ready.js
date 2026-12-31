@@ -5207,7 +5207,7 @@ function syncViewerControls(state,intent=false){
  $('dubChannelPicker').hidden=viewMode!=='channel-strip';
  $('dubOrbitStyleWrap').hidden=viewMode!=='orbit';
  $('dubDockWaterfallStyleWrap').hidden=true;if(isWaterfallView(viewMode))waterfallStyle.value=viewMode;
- const colorWrap=$('dubDockColorWrap');colorWrap.hidden=viewMode==='listen'||viewMode==='channel-strip';
+ const colorWrap=$('dubDockColorWrap');colorWrap.hidden=viewMode==='listen'||viewMode==='channel-strip'||viewMode==='orbit';
  $('dubDockListenColorWrap').hidden=viewMode!=='listen';
  if(dockLocalView(viewMode)||!state)return;
  if(state.listeningColor&&viewMode==='listen')viewerListenColor.value=state.listeningColor;
@@ -5268,7 +5268,7 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-scope-reference-r2';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-view-final-r1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };

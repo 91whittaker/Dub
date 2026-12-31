@@ -76,3 +76,34 @@
 @media(max-height:520px) and (orientation:landscape){
  :is(#pluginWindows,#viewerStripEffects,#fxRack) .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail .fx-knob-wrap[data-param] .fx-knob{width:30px;height:30px}
 }
+
+/* Compact dock face preserves chart, knobs, labels and piano at strip height. */
+#viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-body{
+ grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(44px,1fr) auto;gap:3px;padding:3px 6px;
+}
+#viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail{
+ grid-template-rows:auto auto;gap:3px;
+}
+#viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail .dub-pitch-selects{
+ grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;
+}
+#viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail .dub-pitch-selects select{height:22px;min-height:22px}
+#viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-range-help{
+ font-size:9px;line-height:1.1;letter-spacing:0;max-height:20px;overflow:auto;
+}
+#viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail>.fx-knobs{
+ grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto;gap:3px;align-items:start;
+}
+#viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail .fx-knob-wrap[data-param] .fx-knob{
+ width:28px;height:28px;
+}
+#viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail :is(.fx-knob-label,.fx-knob-value){font-size:9px;letter-spacing:0}
+#viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .dub-pitch-piano{height:40px;margin-inline:6px}
+@media(max-height:700px){
+ #viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .dub-pitch-notes{padding:3px 6px}
+ #viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .dub-pitch-cell{padding:3px;min-height:0}
+ #viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .dub-pitch-cell output{font-size:17px}
+ #viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-range-help{max-height:10px}
+ #viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .dub-pitch-piano{height:31px;margin-block:0}
+ #viewerStripEffects .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .dub-pitch-state{margin:2px 6px}
+}
