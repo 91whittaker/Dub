@@ -5271,7 +5271,7 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-kaleidoscope-main-r1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-trace-kaleido-menu-r1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };

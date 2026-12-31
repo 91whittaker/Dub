@@ -139,15 +139,18 @@ function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitS
   }
   if(trace?.x?.length){
    g.globalAlpha=1;g.lineWidth=traceWidth;g.lineJoin='round';g.lineCap='round';
+   if(traceColor){g.strokeStyle=traceColor;g.beginPath();}
    const color=h=>'rgb('+traceRamp[Math.round(clip(traceRainbow?h:.14+.86*h)*64)]+')';
    for(let j=1;j<trace.x.length;j++){
     const a=trace.h[j-1],b=trace.h[j];
     if(!Number.isFinite(a)||!Number.isFinite(b)||Math.max(a,b)<=0||trace.x[j]<=trace.x[j-1]||(trace.gap&&trace.x[j]-trace.x[j-1]>trace.gap))continue;
     const A=project(trace.x[j-1],age,a,below),B=project(trace.x[j],age,b,below);
+    if(traceColor){g.moveTo(...A);g.lineTo(...B);continue;}
     let ink=traceColor;
     if(!ink&&traceRamp){const x=color(a),y=color(b);ink=x;if(x!==y&&(A[0]!==B[0]||A[1]!==B[1])){ink=g.createLinearGradient(...A,...B);ink.addColorStop(0,x);ink.addColorStop(1,y);}}
     if(!ink)continue;g.strokeStyle=ink;g.beginPath();g.moveTo(...A);g.lineTo(...B);g.stroke();
    }
+   if(traceColor)g.stroke();
   }
  }
  g.globalAlpha=1;

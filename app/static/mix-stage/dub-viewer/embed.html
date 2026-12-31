@@ -688,11 +688,12 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
       <label class="dv-view-label" for="dubViewerView">View</label>
       <select id="dubViewerView" class="dv-view" aria-controls="dubViewerCanvas">
         <optgroup label="Spectrum">
-          <option value="listen">Listening Mode</option><option value="loudness">Loudness</option><option value="kaleidoscope">Kaleidoscope</option>
-          <option value="depth-waterfall" hidden>Waterfall</option><option value="2d">2D Spectrogram</option>
+          <option value="listen">Listening Mode</option><option value="loudness">Loudness</option>
+          <option value="depth-waterfall" hidden>Waterfall</option>
           <option value="depth-surface" selected>Surface Spectrogram</option>
           <option value="scope">Oscilloscope Waterfall</option>
         </optgroup>
+        <optgroup label="2D Views"><option value="2d">HD Spectrogram</option><option value="kaleidoscope">Kaleidoscope</option></optgroup>
       </select>
       <label id="dubWireStyleGroup" class="dv-3d-colors" hidden><span>Style</span><select id="dubWireStyle" aria-label="Waterfall rendering style"><option value="depth-hybrid" selected>Hybrid</option><option value="depth-waterfall">Solid</option><option value="depth">Wireframe</option></select></label>
       <button id="dubFullMono" class="dv-surface-shape" type="button" aria-expanded="false" aria-controls="dubFullMonoPanel">Full Detail</button>
@@ -3312,7 +3313,7 @@ function classifyScopeClip(e){
       nativeFlatDraw={raster,g,light,w,h,lo:axis.lo,hi:axis.hi,palette,ink,edges,cache:new WeakMap(),columns:new WeakMap(),pairs:new WeakMap(),empty:null,mask:''};
     }
     const d=nativeFlatDraw,mask=visibleCols.join('');
-    if(mask!==d.mask){d.mask=mask;d.cache=new WeakMap();d.columns=new WeakMap();d.pairs=new WeakMap();d.empty=null;}
+    if(mask!==d.mask){d.mask=mask;d.cache=new WeakMap();d.columns=new WeakMap();d.pairs=new WeakMap();d.empty=null;d.atlas=null;}
     const bg=hostedPlotBackdrop()?0:flatLittleEndian?0xff1b0f08:0x080f1bff;
     function row(f){
       if(!f?.nativeFlat?.length)return null;
@@ -3370,15 +3371,64 @@ function classifyScopeClip(e){
       if(values)d.columns.set(values,tile);else d.empty=tile;
       return tile;
     };
+    // A bounded circular atlas retains the exact per-frequency measured
+    // columns. Contiguous, uniformly spaced observations can be composited
+    // with one affine draw rather than hundreds of tiny clipped blits.
+    // Nonuniform timestamp cells and actual capture gaps retain the original
+    // path. Source columns are never fabricated or resampled vertically.
+    if(!d.atlas){
+      const bitmap=document.createElement('canvas');bitmap.width=512;bitmap.height=h;
+      d.atlas={bitmap,g:bitmap.getContext('2d',{alpha:true}),refs:new WeakMap(),slots:new Array(512),next:0};
+    }
+    const atlas=d.atlas;
+    function atlasSlot(values){
+      let at=atlas.refs.get(values);
+      if(at!==undefined&&atlas.slots[at]===values)return at;
+      at=atlas.next;atlas.next=(at+1)%atlas.slots.length;
+      atlas.refs.set(values,at);atlas.slots[at]=values;
+      atlas.g.clearRect(at,0,1,h);atlas.g.drawImage(column(values),at,0);
+      return at;
+    }
+    const chains=[];let chain=[];
+    const finish=()=>{if(chain.length>=4)chains.push(chain);chain=[];};
+    for(const f of frames){
+      if(f.t<from-.12||f.t>end+.12)continue;
+      const values=row(f);
+      if(!values){finish();continue;}
+      const at=atlasSlot(values),prev=chain.at(-1),first=chain[0];
+      if(prev){
+        const gap=f.t-prev.f.t,maxGap=(f.listenPCM&&prev.f.listenPCM)?.0325:.12;
+        const dt=chain.length>1?chain[1].f.t-first.f.t:gap;
+        // Only same-mode rows on a genuinely uniform measured clock join.
+        if(at!==prev.at+1||gap<=0||gap>maxGap||f.listenPCM!==prev.f.listenPCM||Math.abs(f.t-first.f.t-chain.length*dt)>.0001)finish();
+      }
+      chain.push({f,values,at});
+    }
+    finish();
+    const groups=chains.filter(items=>items.every(q=>atlas.slots[q.at]===q.values));
+    const interior=new Set(),joined=new Map();
+    for(let i=0;i<groups.length;i++)for(let j=0;j<groups[i].length;j++){
+      const q=groups[i][j];joined.set(q.f,i);
+      if(j>0&&j+1<groups[i].length)interior.add(q.values);
+    }
     d.g.clearRect(0,0,w,h);d.g.imageSmoothingEnabled=false;
-    for(const [start,end,values] of runs)if(end>start)d.g.drawImage(column(values),start,0,end-start,h);
+    for(const [start,end,values] of runs)if(end>start&&!interior.has(values))d.g.drawImage(column(values),start,0,end-start,h);
+    d.g.imageSmoothingEnabled=true;d.g.imageSmoothingQuality='low';
+    for(const items of groups){
+      const first=items[0],last=items.at(-1),count=items.length,
+        x0=(first.f.t-from)/(end-from)*w,x1=(last.f.t-from)/(end-from)*w,
+        dx=(x1-x0)/(count-1);
+      if(dx<=0||x1<=0||x0>=w)continue;
+      d.g.save();d.g.beginPath();d.g.rect(x0,0,x1-x0,h);d.g.clip();d.g.clearRect(x0,0,x1-x0,h);
+      d.g.drawImage(atlas.bitmap,first.at,0,count,h,x0-dx/2,0,dx*count,h);d.g.restore();
+    }
     // Display-only interpolation between adjacent real measurement centers.
     // No interpolation across missing time, masked bins, or unrealized rows.
     // Cache pair tiles; native pixel height and frequency peaks stay intact.
     d.g.imageSmoothingEnabled=true;d.g.imageSmoothingQuality='low';
     for(let i=0;i+1<frames.length;i++){
       const a=frames[i],b=frames[i+1],gap=b.t-a.t,limit=(a.listenPCM&&b.listenPCM) ? .0325 : .12;
-      if(gap<=0||gap>limit||b.t<=from||a.t>=end)continue;
+      if(gap<=0||gap>limit||b.t<=from||a.t>=end||joined.has(a)&&joined.get(a)===joined.get(b))continue;
       const av=row(a),bv=row(b);if(!av||!bv)continue;
       let peers=d.pairs.get(av);if(!peers){peers=new WeakMap();d.pairs.set(av,peers);}
       let pair=peers.get(bv);
@@ -4152,6 +4202,7 @@ function classifyScopeClip(e){
   }
   const shownAttack=(frame,i,j,fine)=>fine!==undefined?frame.attackCells?.get(fine+bassCols*3):j>=0?frame.attackCells?.get(upperFirstCol*3+j):frame.attackBands?.get(i);
   function read(t,surfaceHz) {
+    syncTraceAnalysis();
     analyser.getFloatFrequencyData(bins);bassAnalyser.getFloatFrequencyData(bassBins);if(useDeepBass()&&!splitActive())readBassFocus(deepAnalyser,deepBins);
     frequencyPeaks(t);
     return Float32Array.from(ranges, ([a,b],col)=>{
@@ -5145,6 +5196,16 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function paintMeasuredEdge(g,row,project,palette,cyan=false){
     if(!row?.x?.length)return;
     g.save();g.globalAlpha=1;g.lineWidth=1.15;g.lineJoin='round';g.lineCap='round';
+    if(cyan){
+      // One constant-color stroke, identical measured vertices and disjoint
+      // segment endpoints. No downsampling, curve fitting or interpolation.
+      g.strokeStyle='#78fff0';g.beginPath();
+      for(const i of frontTraceBands(row)){
+        const A=project(row.x[i],row.h[i]),B=project(row.x[i+1],row.h[i+1]);
+        if(A.every(Number.isFinite)&&B.every(Number.isFinite)){g.moveTo(...A);g.lineTo(...B);}
+      }
+      g.stroke();g.restore();return;
+    }
     for(const i of frontTraceBands(row)){
       const A=project(row.x[i],row.h[i]),B=project(row.x[i+1],row.h[i+1]);
       if(!A.every(Number.isFinite)||!B.every(Number.isFinite))continue;
@@ -5673,7 +5734,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const key=surfaceHistoryJobKey(w,h,baseH,kind,classic,reflectionScale);
       if(!surfaceHistoryWorker){
         try{
-          surfaceSentKey='';surfaceSentRows.clear();surfaceHistoryWorker=new Worker('./surface-history-worker.js?v=dec31-camera-adaptive-test');
+          surfaceSentKey='';surfaceSentRows.clear();surfaceHistoryWorker=new Worker('./surface-history-worker.js?v=surface-raw-trace1');
           surfaceHistoryWorker.onmessage=({data})=>{
             surfaceHistoryBusy=false;
             if(data.error){surfaceHistoryBroken=true;surfaceHistoryWorker?.terminate();surfaceHistoryWorker=null;return;}
@@ -7040,6 +7101,15 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const first=live.findIndex(row=>row.t>=t-span);
     return first<0?[]:live.slice(Math.max(0,first-1));
   }
+  // Trace uses native measured bins without temporal averaging. The existing
+  // calibrated deep-bass PCM window is already unsmoothed; preserve its
+  // genuine spectral resolving power. Restore standard smoothing off Trace.
+  function syncTraceAnalysis(){
+    const raw=frontCyanPreview&&splitSampling();
+    const tune=(node,value)=>{if(node&&node.smoothingTimeConstant!==(raw?0:value))node.smoothingTimeConstant=raw?0:value;};
+    tune(analyser,.35);tune(bassAnalyser,.20);tune(deepAnalyser,.08);
+    for(const pair of splitInput?.taps??[]){tune(pair[0],.20);tune(pair[1],.35);tune(pair[2],.08);}
+  }
   function ensureSplit(){
     if(splitInput?.source===analysisInput&&splitInput)return splitInput;
     detachSplit();
@@ -7067,6 +7137,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(!splitSampling()||(splitFront&&t-splitFront.t<splitHistoryStep-.00025))return;
     const g=ensureSplit();
     if(!g||ctx.currentTime<g.ready)return;
+    syncTraceAnalysis();
     const axis=g.axis;
     const rows=g.taps.map((pair,side)=>{
       const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
@@ -8509,7 +8580,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   }
 
   const surfaceTop=byId('dubSurfaceTop');
-  function viewerPlotLabel(g,label,x,y){if(useSurface){g.fillText(label,x,y);return;}g.save();g.strokeStyle="#0a1120";g.lineWidth=2.5;g.strokeText(label,x,y);g.fillStyle="#f4f8ff";g.fillText(label,x,y);g.restore();}
+  function viewerPlotLabel(g,label,x,y){if(useSurface||flatMode){g.fillText(label,x,y);return;}g.save();g.strokeStyle="#0a1120";g.lineWidth=2.5;g.strokeText(label,x,y);g.fillStyle="#f4f8ff";g.fillText(label,x,y);g.restore();}
   function wireframeLabelInk(){
     return (hostedPlotBackdrop()?pearlPlot():showCloudBackdrop())?'#172d4b':'#e2efff';
   }
@@ -8603,7 +8674,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
 
     loudnessDetails.hidden=useWireframe;
     useSurface=mode==='depth-surface';
-    byId('dubSurfaceFamily').hidden=!(useSurface||inWaterfall);
+    byId('dubSurfaceFamily').hidden=!inWaterfall;
     byId('dubFamilySurface').setAttribute('aria-pressed',String(useSurface));
     byId('dubFamilyWaterfall').setAttribute('aria-pressed',String(inWaterfall));
     arrangeSurfaceControls();
@@ -8634,7 +8705,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         window.history.replaceState(window.history.state,'',url);
       }
     }catch(_){}
-    syncFrontCyanToggle();reportStageControls();paint();
+    syncFrontCyanToggle();syncTraceAnalysis();reportStageControls();paint();
   });
   views.addEventListener('change',selectView);
   byId('dubFamilySurface').addEventListener('click',()=>{views.value='depth-surface';selectView(undefined,true);queueHostedFit();if(stageClock&&!viewerRunning())requestStagePreview(viewerTime());});

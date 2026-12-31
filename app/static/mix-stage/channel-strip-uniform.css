@@ -281,7 +281,7 @@
  font-size:10px;
 }
 :is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob-value,
-#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs .fx-knob-value{
+#viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs .fx-knob-value{font-size:12px}
 @media(max-height:475px) and (orientation:landscape){
  :is(#viewerStripEffects,#pluginWindows) :is(.viewer-plugin,.plugin-window):not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs .fx-knob,
  #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware[data-fx=trim]>.fx-knobs .fx-knob{
