@@ -5339,7 +5339,10 @@ function viewerReadyRevision(){
 // Dry routes can be rendered exactly in a bounded window: clip fades are
 // anchored in their original source time, and there is no effect state to
 // invent. Never allocate a whole-song stereo buffer just to draw six seconds.
-const viewerDryMix=strips=>strips.every(s=>!(s.fx??[]).some(f=>f.on&&f.type)&&(s.deskEq??[]).every(v=>v===0));
+// Trim and the stock mid/side widener are instantaneous gain matrices;
+// their windowed render is identical to the full mix. Stateful filters,
+// dynamics and tails still use the full exact render and memory guard.
+const viewerDryMix=strips=>strips.every(s=>!(s.fx??[]).some(f=>f.on&&f.type&&!['trim','widener'].includes(f.type))&&(s.deskEq??[]).every(v=>v===0));
 const viewerLowMemory=()=>navigator.maxTouchPoints>0||Number.isFinite(navigator.deviceMemory)&&navigator.deviceMemory<=4;
 async function viewerDryPCM(strips,rate,key,target,historySpan,prefetch){
  const totalFrames=Math.ceil(sessionMixBounds(strips).end*rate),pad=Math.min(2.4,Math.max(0,Number(prefetch)||0));
