@@ -2632,7 +2632,7 @@ function classifyScopeClip(e){
   const palette3D=byId('dub3DColors'),paletteGroup3D=byId('dub3DColorGroup'),paletteMeaning3D=byId('dub3DColorMeaning');
   let useWireframe=false,useHybrid=false,useSurface=views.value.split('+')[0]==='depth-surface',useColorSurface=false,heat3D=false,rainbow3D=false,warm3D=false;
   const colorRampSelected=()=>heat3D||rainbow3D;
-  const depthPoints=new Map(),depthCommitted=new Map();let depthGestureFrame=0,depthGesturePan=false,cameraPaintPending=false;
+  const depthPoints=new Map(),depthCommitted=new Map();let depthGestureFrame=0,depthGesturePan=false,cameraPaintPending=false,cameraMotionUntil=0,cameraSettleTimer=0;
   const depthTapSlop=8,depthTapTime=420;
   let depthTap=null,depthExplore=false,depthYaw=0,depthScale=1,depthX=0,depthY=0;
   const depthClamp=(v,l,h)=>Math.min(h,Math.max(l,v));
@@ -3546,6 +3546,7 @@ function classifyScopeClip(e){
     emit(previous);
   }
   function requestCameraPaint(){
+    cameraMotionUntil=performance.now()+120;clearTimeout(cameraSettleTimer);cameraSettleTimer=setTimeout(()=>{cameraSettleTimer=0;cameraPaintPending=true;if(!viewerRunning())paint();},125);
     cameraPaintPending=true;
     if(viewerRunning()&&raf)return;
     if(!previewFrame)previewFrame=requestAnimationFrame(()=>{previewFrame=0;if(cameraPaintPending)paint();});
@@ -5653,7 +5654,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const key=surfaceHistoryJobKey(w,h,baseH,kind,classic,reflectionScale);
       if(!surfaceHistoryWorker){
         try{
-          surfaceSentKey='';surfaceSentRows.clear();surfaceHistoryWorker=new Worker('./surface-history-worker.js?v=dec31-log-width-r1');
+          surfaceSentKey='';surfaceSentRows.clear();surfaceHistoryWorker=new Worker('./surface-history-worker.js?v=dec31-camera-adaptive-test');
           surfaceHistoryWorker.onmessage=({data})=>{
             surfaceHistoryBusy=false;
             if(data.error){surfaceHistoryBroken=true;surfaceHistoryWorker?.terminate();surfaceHistoryWorker=null;return;}
@@ -5664,7 +5665,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           surfaceHistoryWorker.onerror=()=>{surfaceHistoryBusy=false;surfaceHistoryBroken=true;surfaceHistoryWorker?.terminate();surfaceHistoryWorker=null;};
         }catch(_){surfaceHistoryBroken=true;return false;}
       }
-      const stamp=key+'|'+(rows[0]?.t??0)+'|'+rows.length+'|'+(rows.at(-1)?.t??0)+'|'+(fronts[0]?.age??0).toFixed(3)+'|'+(orbitPose?JSON.stringify(orbitPose):'');
+      const moving=!!orbitPose&&performance.now()<cameraMotionUntil;
+      const stamp=key+'|'+Number(moving)+'|'+(rows[0]?.t??0)+'|'+rows.length+'|'+(rows.at(-1)?.t??0)+'|'+(fronts[0]?.age??0).toFixed(3)+'|'+(orbitPose?JSON.stringify(orbitPose):'');
       if(!surfaceHistoryBusy&&surfaceHistoryStamp!==stamp){
         surfaceHistoryBusy=true;surfaceHistoryStamp=stamp;surfaceHistorySubmittedKey=key;
         if(surfaceSentKey!==key){surfaceSentKey=key;surfaceSentRows.clear();}
@@ -5676,7 +5678,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         // use the same active timeline set to avoid accidental stale reuse.
         const active=new Set(rows.map(r=>r.t));for(const t of surfaceSentRows.keys())if(!active.has(t))surfaceSentRows.delete(t);
         surfaceHistoryWorker.postMessage({id:++surfaceHistorySerial,stamp:key,w,h,baseH,dpr:density,classic,palette,wallPalette,exitStart,reflectionScale,
-          time:rows.at(-1)?.t??0,rows:delta,fronts,orbitPose});
+          time:rows.at(-1)?.t??0,rows:delta,fronts,orbitPose,moving});
       }
       const strict=stageState().scrubbing||!viewerRunning()||performance.now()<stageSeekVisualUntil;
       if(surfaceHistoryBitmap&&surfaceHistoryKey===key&&Math.abs(surfaceHistoryPresentedAt-(rows.at(-1)?.t??-Infinity))<=(strict?.069:1.2)&&surfaceHistoryPresentedAt<=(rows.at(-1)?.t??0)+.001)c.drawImage(surfaceHistoryBitmap,0,0,w,h);

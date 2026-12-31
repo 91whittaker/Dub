@@ -3,10 +3,36 @@ let canvas=null,raster=null,words=null;
 const pairCache=new Map(),rowCache=new Map();let geometryStamp=null,pairsBuilt=0,pairsReused=0,rowSerial=0;
 const clip=x=>Math.max(0,Math.min(1,x)),span=6,glass=1;
 // Original rear taper is projection-only; source spectral values stay unchanged.
-function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitStart,stamp,reflectionScale=1,orbitPose=null}){
+function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitStart,stamp,reflectionScale=1,orbitPose=null,moving=false}){
  if(stamp!==geometryStamp){pairCache.clear();rowCache.clear();geometryStamp=stamp;}pairsBuilt=0;pairsReused=0;
  const active=new Set(rows.map(r=>r.t));for(const t of rowCache.keys())if(!active.has(t))rowCache.delete(t);
  rows=rows.map(r=>{if(r.x&&r.h){const row={x:r.x,h:r.h,version:++rowSerial};rowCache.set(r.t,row);return {...r,...row};}const cached=rowCache.get(r.t);if(!cached)throw Error('Missing measured history row');return {...r,...cached};});
+
+ // The full measured rows remain in cache. During motion only, draw a
+ // peak/min-preserving view of actual samples, with full detail restored
+ // when the camera stops. Never average away peaks or fill actual gaps.
+ const actualGaps=[];for(let i=1;i<rows.length;i++)if(rows[i].t-rows[i-1].t>.18)actualGaps.push([rows[i-1].t,rows[i].t]);
+ function decimate(x,h,groups){
+  if(x.length<=groups*2)return {x,h};
+  const picked=new Set([0,x.length-1]);let n=0;
+  for(let group=0;group<groups;group++){
+   let low=-1,high=-1,first=n;const stop=(group+1)/groups;
+   while(n<x.length&&(x[n]<=stop||group===groups-1)){if(Number.isFinite(h[n])){if(low<0||h[n]<h[low])low=n;if(high<0||h[n]>h[high])high=n;}n++;}
+   if(low>=0)picked.add(low);if(high>=0)picked.add(high);if(n>first){picked.add(first);picked.add(n-1);}
+  }
+  const ix=[...picked].sort((a,b)=>a-b);return{x:ix.map(i=>x[i]),h:ix.map(i=>h[i])};
+ }
+ if(moving){
+  dpr=Math.min(dpr,.78);
+  if(rows.length>10&&rows.at(-1).t-rows[0].t>1){
+   const out=[rows[0]],step=(rows.at(-1).t-rows[0].t)/8;let bucket=-1,best=null,score=-1;
+   for(let i=1;i<rows.length-1;i++){const row=rows[i],k=Math.floor((row.t-rows[0].t)/step);if(k!==bucket){if(best)out.push(best);bucket=k;best=null;score=-1;}
+    let peak=0;for(const v of row.h)if(v>peak)peak=v;if(peak>score){best=row;score=peak;}}
+   if(best)out.push(best);out.push(rows.at(-1));rows=out;
+  }
+  rows=rows.map(r=>({...r,...decimate(r.x,r.h,48),version:r.version+'m'}));
+  // The live front remains at full frequency resolution even during motion.
+ }
  const W=Math.max(1,Math.round(w*dpr)),H=Math.max(1,Math.round(h*dpr));
  if(!canvas)canvas=new OffscreenCanvas(W,H);
  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
@@ -21,11 +47,11 @@ function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitS
   const [r,g,b]=rgb.split(',').map(Number),a=Math.round(alpha*255);
   return littleEndian?(r|(g<<8)|(b<<16)|(a<<24))>>>0:((r<<24)|(g<<16)|(b<<8)|a)>>>0;
  };
- function triangle(A,B,C,color){
-  let x0=A[0]*dpr,y0=A[1]*dpr,x1=B[0]*dpr,y1=B[1]*dpr,x2=C[0]*dpr,y2=C[1]*dpr;
-  if(y0>y1){[x0,x1]=[x1,x0];[y0,y1]=[y1,y0];}
-  if(y1>y2){[x1,x2]=[x2,x1];[y1,y2]=[y2,y1];}
-  if(y0>y1){[x0,x1]=[x1,x0];[y0,y1]=[y1,y0];}
+ function triangle(x0,y0,x1,y1,x2,y2,color){
+  let tmp;
+  if(y0>y1){tmp=x0;x0=x1;x1=tmp;tmp=y0;y0=y1;y1=tmp;}
+  if(y1>y2){tmp=x1;x1=x2;x2=tmp;tmp=y1;y1=y2;y2=tmp;}
+  if(y0>y1){tmp=x0;x0=x1;x1=tmp;tmp=y0;y0=y1;y1=tmp;}
   if(y2-y0<1e-8)return;
   const lo=Math.max(0,Math.ceil(y0-.5)),hi=Math.min(H-1,Math.floor(y2-.5));
   const long=(x2-x0)/(y2-y0),upper=y1>y0?(x1-x0)/(y1-y0):0,lower=y2>y1?(x2-x1)/(y2-y1):0;
@@ -67,14 +93,27 @@ function draw({w,h,baseH,dpr,classic,palette,wallPalette,rows,fronts,split,exitS
  }
  for(let step=1;step<rows.length;step++){
   const k=orbitPose?.explore&&cy<0?rows.length-step:step;
-  const a=rows[k-1],b=rows[k];if(a.age>span||b.t-a.t>.18||b.t<a.t)continue;
+  const a=rows[k-1],b=rows[k];if(a.age>span||b.t-a.t>(moving?1.48:.18)||b.t<a.t||actualGaps.some(([lo,hi])=>a.t<=lo&&b.t>=hi))continue;
   const cells=pair(a,b);
-  let priorX=NaN,U,V;
+  // Identical measured geometry, but precompute the age-dependent projection
+  // and reuse typed slots instead of allocating four coordinate arrays per cell.
+  function rowProject(age){
+   const ar=age/span,ww=1-.53*ar,q=clip((ar-.77)/(.99-.77)),taper=1-q*q*(3-2*q);
+   if(orbitPose?.explore){
+    const syar=(ar-.5)*sy,cyar=(ar-.5)*cy,scale=orbitPose.fit*orbitPose.scale;
+    return (x,y,slot)=>{const X=(x-.5)*cy+syar,Z=cyar-(x-.5)*sy,Y=y*taper*.37,depth=1.46+Z*pc-Y*pitch;slot[0]=(w*(.5+scale*X*.82/depth)+orbitPose.x)*dpr;slot[1]=(baseH*(.47-scale*(Z*pitch+Y*pc)*1.12/depth)+orbitPose.y)*dpr;};
+   }
+   const rise=classic?.38-.15*ar:.38*ww;
+   return (x,y,slot)=>{slot[0]=w*(.50+(x-.50)*.98*ww+.045*ar)*dpr;slot[1]=baseH*(.84-.58*ar-y*taper*rise)*dpr;};
+  }
+  const pa=rowProject(a.age),pb=rowProject(b.age);
+  let priorX=NaN,U=new Float64Array(2),V=new Float64Array(2),A=new Float64Array(2),B=new Float64Array(2),tmp;
   for(let p=0;p<cells.length;p+=7){
    const x0=cells[p],x1=cells[p+3];
-   if(priorX!==x0){U=project(x0,a.age,cells[p+1]);V=project(x0,b.age,cells[p+2]);}
-   const A=project(x1,a.age,cells[p+4]),B=project(x1,b.age,cells[p+5]),color=colors[cells[p+6]];
-   triangle(A,B,V,color);triangle(A,V,U,color);U=A;V=B;priorX=x1;
+   if(priorX!==x0){pa(x0,cells[p+1],U);pb(x0,cells[p+2],V);}
+   pa(x1,cells[p+4],A);pb(x1,cells[p+5],B);const color=colors[cells[p+6]];
+   triangle(A[0],A[1],B[0],B[1],V[0],V[1],color);triangle(A[0],A[1],V[0],V[1],U[0],U[1],color);
+   tmp=U;U=A;A=tmp;tmp=V;V=B;B=tmp;priorX=x1;
   }
  }
  g.putImageData(raster,0,0);
