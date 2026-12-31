@@ -8,26 +8,30 @@ function plan(n){
  for(let i=0;i<n/2;i++){cos[i]=Math.cos(2*Math.PI*i/n);sin[i]=-Math.sin(2*Math.PI*i/n);}
  const p={rev,win,cos,sin,re:new Float64Array(n),im:new Float64Array(n)};plans.set(n,p);return p;
 }
-let focusWindow=null;const focusReady=fetch('./bass-window65.f32').then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b?.byteLength===32768*4)focusWindow=new Float32Array(b);}).catch(()=>{});
+// The trusted static script satisfies the viewer's connect-src 'none' policy.
+importScripts('./bass-window-data.js?v=dec31-window-r1');
+const focusWindow=globalThis.DubBassWindows?.slow,focusFastWindow=globalThis.DubBassWindows?.fast,focusReady=Promise.resolve();
+const focusCount=rate=>rate>56000?32768:18432;
+const focusedWindow=(custom,n,rate,win)=>custom?(rate>56000?focusWindow:focusFastWindow)||win:win;
 function transform(n,{cos,sin,re,im}){
  for(let size=2;size<=n;size*=2){const half=size/2,stride=n/size;for(let a=0;a<n;a+=size)for(let j=0;j<half;j++){const i=a+j,k=i+half,v=j*stride,r=re[k]*cos[v]-im[k]*sin[v],m=re[k]*sin[v]+im[k]*cos[v];re[k]=re[i]-r;im[k]=im[i]-m;re[i]+=r;im[i]+=m;}}
 }
 const db=(r,i,n)=>20*Math.log10(Math.sqrt(r*r+i*i)/n);
 const clock=()=>globalThis.performance?.now?.()??Date.now();
-function fft(channels,side,n,end,custom=false){
- const p=plan(n),{rev,win,re,im}=p,window=custom&&focusWindow?focusWindow:win,l=channels[0],r=channels[1]??l;im.fill(0);
- for(let i=0;i<n;i++){const j=end-n+i,a=l[j]??0,b=r[j]??0;re[rev[i]]=(side<0?(a+b)*.5:side===0?a:b)*window[i];}
+function fft(channels,side,n,end,custom=false,rate=48000){
+ const p=plan(n),{rev,win,re,im}=p,window=focusedWindow(custom,n,rate,win),count=window.length,start=n-count,l=channels[0],r=channels[1]??l;im.fill(0);
+ for(let i=0;i<n;i++){const j=end-n+i,a=l[j]??0,b=r[j]??0;re[rev[i]]=i<start?0:(side<0?(a+b)*.5:side===0?a:b)*window[i-start];}
  transform(n,p);
- const result=new Float32Array(n/2);for(let i=0;i<result.length;i++)result[i]=db(re[i],im[i],n);return result;
+ const result=new Float32Array(n/2);for(let i=0;i<result.length;i++)result[i]=db(re[i],im[i],count);return result;
 }
 // Two real inputs can share one complex FFT. Recover each actual channel's
 // bins using conjugate symmetry; no mono averaging, decimation or smoothing.
-function fftPair(channels,n,end,custom=false){
- const p=plan(n),{rev,win,re,im}=p,window=custom&&focusWindow?focusWindow:win,l=channels[0],r=channels[1]??l;
+function fftPair(channels,n,end,custom=false,rate=48000){
+ const p=plan(n),{rev,win,re,im}=p,window=focusedWindow(custom,n,rate,win),count=window.length,start=n-count,l=channels[0],r=channels[1]??l;
  let lAny=false,rAny=false;
- for(let i=0;i<n;i++){const j=end-n+i,w=window[i],k=rev[i];re[k]=(l[j]??0)*w;im[k]=(r[j]??0)*w;lAny||=re[k]!==0;rAny||=im[k]!==0;}
+ for(let i=0;i<n;i++){const j=end-n+i,w=i<start?0:window[i-start],k=rev[i];re[k]=(l[j]??0)*w;im[k]=(r[j]??0)*w;lAny||=re[k]!==0;rAny||=im[k]!==0;}
  transform(n,p);const left=new Float32Array(n/2),right=new Float32Array(n/2);
- for(let i=0;i<left.length;i++){const k=(n-i)%n;left[i]=lAny?db((re[i]+re[k])*.5,(im[i]-im[k])*.5,n):-Infinity;right[i]=rAny?db((im[i]+im[k])*.5,(re[k]-re[i])*.5,n):-Infinity;}
+ for(let i=0;i<left.length;i++){const k=(n-i)%n;left[i]=lAny?db((re[i]+re[k])*.5,(im[i]-im[k])*.5,count):-Infinity;right[i]=rAny?db((im[i]+im[k])*.5,(re[k]-re[i])*.5,count):-Infinity;}
  return [left,right];
 }
 function binsToMeasure(regions,rate,deep,wantFlat){
@@ -45,7 +49,7 @@ function binsToMeasure(regions,rate,deep,wantFlat){
  return {raw:new Float32Array(raw),peaks,...(nativeFlat?{nativeFlat:new Float32Array(nativeFlat)}:{})};
 }
 function measureRows(channels,rate,end,deep,wantFlat,stereo){
- const bass=rate>56000?32768:16384,wide=8192,measure=stereo?(n,custom)=>fftPair(channels,n,end,custom):(n,custom)=>[fft(channels,-1,n,end,custom)];
+ const bass=rate>56000?32768:16384,wide=8192,measure=stereo?(n,custom)=>fftPair(channels,n,end,custom,rate):(n,custom)=>[fft(channels,-1,n,end,custom,rate)];
  const low=measure(bass),mid=measure(wide),focus=deep?measure(32768,true):null;
  // Same calibrated native-bin boundaries as the Surface live analyser.
  // HD/Waterfall still use their original ordinary FFT bands.
@@ -55,7 +59,7 @@ function measureRows(channels,rate,end,deep,wantFlat,stereo){
 let cacheRevision=null;const measuredCache=new Map(),MAX_ROWS=360;
 self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revision,deep,nativeFlat,previewSpan=6,prefetch=0,known=[],maxRows=Infinity,priority=false}})=>{
  try{
-  if(deep)await focusReady;
+  if(deep){await focusReady;if(!(rate>56000?focusWindow:focusFastWindow))throw Error('Calibrated bass window unavailable');}
   const started=clock(),pad=Math.max(0,Math.min(.5,prefetch)),first=Math.max(0,target-Math.min(6,Math.max(0,previewSpan))-pad),last=target+pad;
   const times=new Map();
   for(let k=Math.ceil(first*15);k/15<=last+1e-8;k++)times.set(Math.round(k/15*rate),k/15);
@@ -65,7 +69,7 @@ self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revi
   // If an earlier caller does not declare source extent, only supplied PCM
   // can prove audio coverage. Never interpret an unprovided sample as silence.
   const sourceEnd=Number.isInteger(totalFrames)?totalFrames:suppliedEnd;
-  const requiredWindow=deep?32768:rate>56000?32768:16384;
+  const requiredWindow=deep?Math.max(focusCount(rate),rate>56000?32768:16384):rate>56000?32768:16384;
   const knownSamples=new Set(known),prefix=(stereo?'s':'m')+(deep?'d':'')+(nativeFlat?'f':'')+':'+rate+':';
   let computed=0,reused=0,skipped=0;
   const frames=[];

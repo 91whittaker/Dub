@@ -32,6 +32,9 @@ class RTC(unittest.TestCase):
     answer={'action':'answer','sdp':'test-answer'};art.send_json(answer);self.assertEqual(eng.receive_json(),answer)
     ice={'action':'ice','candidate':{'candidate':'candidate:test','sdpMid':'0','sdpMLineIndex':0}}
     art.send_json(ice);self.assertEqual(eng.receive_json(),ice)
+    art.send_json({'action':'chat','id':'qa-1','text':'  Ready  '})
+    self.assertEqual(eng.receive_json(),{'action':'chat','id':'qa-1','role':'artist','text':'Ready'})
+    self.assertEqual(art.receive_json(),{'action':'chat_ack','id':'qa-1','sent':True})
    self.assertEqual(eng.receive_json(),{'action':'peer','present':False})
    with self.ws(self.artist) as art:
     self.assertEqual(art.receive_json()['peer'],True)

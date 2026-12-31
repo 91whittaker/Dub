@@ -27,7 +27,7 @@ with sync_playwright() as p:
  q.route('**/studio-muse-ready.js?*',lambda r:r.fulfill(body=source,content_type='application/javascript'))
  q.goto(url);q.locator('#import').set_input_files({'name':'view-cache-tone.wav','mimeType':'audio/wav','buffer':wav.getvalue()})
  expect(q.locator('#tracks .clip')).to_have_count(1)
- q.locator('#dubViewBtn').click();q.locator('#dubDockView').select_option('depth-waterfall');q.locator('#dubDockWaterfallStyle').select_option('depth')
+ q.locator('#dubViewBtn').click();q.locator('#dubDockView').select_option('depth-waterfall');q.frame_locator('#dubMixView').locator('#dubWireStyle').select_option('depth')
  expect(q.frame_locator('#dubMixView').locator('#dubViewerCanvas')).to_be_visible()
  f=q.frame(url=lambda v:'/dub-viewer/embed.html' in v)
  q.locator('#play').evaluate('e=>e.click()');q.wait_for_function('qaViewMaster().running')

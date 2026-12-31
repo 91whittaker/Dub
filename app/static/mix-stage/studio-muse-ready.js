@@ -5,7 +5,7 @@ import {sourceTransients,nextClipTransient} from './transient-navigation.js?v=2-
 import {createSessionRecoveryLog,recoveryLogSnapshot} from './session-recovery-log.js?v=1';
 import {roomFloatWav,decodeRoomWav,ROOM_MEDIA_LIMIT} from './room-lossless-wav.js';
 import {installRoomCollaboration} from './room-collaboration.js?v=room-control2';
-import {installRoomSession} from './room-session.js?v=auto-guide1';
+import {installRoomSession} from './room-session.js?v=dec31-float-room1';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
@@ -2654,7 +2654,7 @@ function askProjectName(then){
  $('projectName').focus();$('projectName').select();
 }
 const TAB_SAVED_PROJECT='dub-tab-saved-project',LAST_SAVED_PROJECT='dub-last-saved-project-v1';
-const NO_SAVED_PROJECT='none',TAB_DRAFT_INTENT='dub-tab-draft-intent-v1',TAB_EDIT_JOURNAL='dub-tab-edit-journal-v1';
+const NO_SAVED_PROJECT='none',TAB_DRAFT_INTENT='dub-tab-draft-intent-v1',LAST_DRAFT_INTENT='dub-last-draft-intent-v1',TAB_EDIT_JOURNAL='dub-tab-edit-journal-v1';
 let tabRecoveryBase=null,tabJournalAt=0,tabJournalTimer=0,tabRecoveryReady=false;
 function readTabEditJournal(){try{const j=JSON.parse(sessionStorage.getItem(TAB_EDIT_JOURNAL)||'null');return j?.version===1&&Number.isFinite(j.time)?j:null;}catch{return null;}}
 function clearTabEditJournal(){clearTimeout(tabJournalTimer);tabJournalTimer=0;tabJournalAt=0;try{sessionStorage.removeItem(TAB_EDIT_JOURNAL);}catch{}}
@@ -2685,6 +2685,7 @@ function queueTabEditJournal(){
 }
 function rememberDraftIntent(id){
  try{if(id)sessionStorage.setItem(TAB_DRAFT_INTENT,id);else sessionStorage.removeItem(TAB_DRAFT_INTENT);}catch{}
+ try{if(id)localStorage.setItem(LAST_DRAFT_INTENT,id);else localStorage.removeItem(LAST_DRAFT_INTENT);}catch{}
 }
 function rememberProjectTab(row){
  try{sessionStorage.setItem(TAB_SAVED_PROJECT,row?.id||NO_SAVED_PROJECT);}catch{}
@@ -2692,20 +2693,22 @@ function rememberProjectTab(row){
  try{localStorage.setItem(LAST_SAVED_PROJECT,row?.id||NO_SAVED_PROJECT);}catch{}
 }
 async function recoveryCandidates(navigation,explicit=false){
- let tab=null,last=null,local=null,intent=null;
+ let tab=null,last=null,local=null,intent=null,durableIntent=null;
  try{tab=sessionStorage.getItem(TAB_SAVED_PROJECT);local=sessionStorage.getItem('dub-local-draft-id');intent=sessionStorage.getItem(TAB_DRAFT_INTENT);}catch{}
- try{last=localStorage.getItem(LAST_SAVED_PROJECT);}catch{}
+ try{last=localStorage.getItem(LAST_SAVED_PROJECT);durableIntent=localStorage.getItem(LAST_DRAFT_INTENT);}catch{}
  const distinct=ids=>[...new Set(ids.filter(id=>id&&id!==NO_SAVED_PROJECT))].slice(0,8);
- if(!explicit&&intent)return distinct([intent,tab]);
- if(!explicit&&tab===NO_SAVED_PROJECT)return [];
- const rows=await listLocalSessions().catch(()=>[]);
- const eligible=rows.filter(row=>row.id&&!row.archived&&(row.draftHeader||row.queuedZip||!row.draft));
- const checkpoint=eligible.find(row=>row.id===local)?.id;
- // Reload sticks to this tab's saved session or newer checkpoint. Global
- // recovery is only a deliberate choice, or the path for a genuinely new tab.
+ const rows=await listLocalSessions().catch(()=>[]),eligible=rows.filter(row=>row.id&&!row.archived&&(row.draftHeader||row.queuedZip||!row.draft));
+ const known=id=>eligible.find(row=>row.id===id)?.id;
+ const checkpoint=known(local),inFlight=known(intent);
+ // A committed pending-import manifest must win even if tab storage still
+ // says "new session"; after a process eviction only the durable intent
+ // may survive. Never guess an unrelated session when New was explicit.
+ if(!explicit&&inFlight)return distinct([inFlight,checkpoint,tab,last]);
+ if(!explicit&&!tab&&known(durableIntent))return distinct([known(durableIntent),last]);
+ if(!explicit&&tab===NO_SAVED_PROJECT)return checkpoint?distinct([checkpoint]):[];
  if(!explicit&&tab)return distinct([checkpoint,tab]);
- if(!explicit&&last===NO_SAVED_PROJECT)return [];
- return distinct([...(explicit?[checkpoint,tab]:[]),last,...eligible.map(row=>row.id)]);
+ if(!explicit&&last===NO_SAVED_PROJECT)return checkpoint?distinct([checkpoint]):[];
+ return distinct([...(explicit?[checkpoint,inFlight,known(durableIntent),tab]:[]),last,...eligible.map(row=>row.id)]);
 }
 async function tryRecoverProjects(ids,restoreJournal=false){
  showProjectHub('loading','Recovering Last Session','Checking sessions saved in this browser.');
@@ -2847,7 +2850,7 @@ async function saveLocalRecovery({duringOpen=false,duringImport=false,duringTake
  recoveryUi(pendingImport?'Securing selected files in this browser…':duringImport?'Saving imported audio in this browser…':duringTake?'Saving recorded audio in this browser…':null);
  try{
   const first=!recoveryStamp;
-  if(!currentProject?.id&&!recoveryStamp)rememberDraftIntent(draftId);
+  if(pendingImport||!currentProject?.id&&!recoveryStamp)rememberDraftIntent(draftId);
   recoveryWrite=writeLocalDraft(draftId,currentProject?.name||'Unsaved Session',projectSetup(),snapshot,projectTiming(),sessionDetails(projectDetails,snapshot.length),{pendingImport,completeImport});
   const row=await recoveryWrite;
   if(epoch!==recoveryEpoch)return;
@@ -2895,6 +2898,7 @@ async function saveProject(name,id,then){
 }
 async function installProject(data,row,preview=null,{keepRecoveryPointer=false,checkpoint=false,recoveryOverlay=false,overlayBase=null}={}){
  resetHdPreview(preview);
+ viewerMixCache=viewerWindowCache=null;viewerDryKey=null;viewerRadarCache=null;
  endSweep();stop();stopTouchCoast();analysisTicket++;clearTimeout(dubTimer);
  analysisWorker?.terminate();analysisWorker=null;pendingBeat=null;beatBusy=false;lastDub=null;
  if(!viewerDock.hidden)hideViewer();for(const key of [...pluginWindows.keys()])closePluginWindow(key);
@@ -3045,6 +3049,7 @@ function newBlankProject(){
  needProjectLeave(()=>{rememberProjectTab(null);resetRecoveryWorkspace();projectLeaving=true;location.reload();},'A new session starts with a blank workspace.');
 }
 $('projectNew').onclick=newBlankProject;
+$('projectNewFile').onclick=()=>{if(!quietProjectAction())return;needProjectLeave(()=>{rememberProjectTab(null);resetRecoveryWorkspace();projectLeaving=true;location.reload();},'A new session starts with a blank workspace.');};
 $('projectAllOpen').onclick=()=>{const value=$('projectAll').value;if(value){const [id,revision]=value.split('|');requestProjectOpen({id,revision});}};
 $('projectImportBtn').onclick=()=>$('projectImportFile').click();
 let sessionFilePick=0;
@@ -5162,7 +5167,7 @@ function syncViewerControls(state,intent=false){
  viewerView.value=viewerMenuValue(viewMode);
  $('dubChannelPicker').hidden=viewMode!=='channel-strip';
  $('dubOrbitStyleWrap').hidden=viewMode!=='orbit';
- $('dubDockWaterfallStyleWrap').hidden=!isWaterfallView(viewMode);if(isWaterfallView(viewMode))waterfallStyle.value=viewMode;
+ $('dubDockWaterfallStyleWrap').hidden=true;if(isWaterfallView(viewMode))waterfallStyle.value=viewMode;
  const colorWrap=$('dubDockColorWrap');colorWrap.hidden=dockLocalView(viewMode)||viewMode==='listen';
  $('dubDockListenColorWrap').hidden=viewMode!=='listen';
  if(dockLocalView(viewMode)||!state)return;
@@ -5223,7 +5228,7 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec30-view-refresh-r1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-owner-controls-r1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
@@ -5262,7 +5267,7 @@ viewerListenColor.onchange=()=>{
 
 // Private rendered-mix cache keyed by actual clips, routing and controls.
 // Never pre-render while recording; coalesce requests without uploading PCM.
-const viewerBufferIds=new WeakMap();let viewerBufferSeq=0,viewerMixCache=null,viewerMixRender=null,viewerMixRevision=0;
+const viewerBufferIds=new WeakMap();let viewerBufferSeq=0,viewerMixCache=null,viewerMixRender=null,viewerMixRevision=0,viewerWindowCache=null,viewerWindowJob=null,viewerDryKey=null,viewerDryRevision=null;
 function viewerMixKey(strips){
  return JSON.stringify(strips,(key,value)=>{
   if(value instanceof AudioBuffer){if(!viewerBufferIds.has(value))viewerBufferIds.set(value,++viewerBufferSeq);return {bufferId:viewerBufferIds.get(value)};}
@@ -5270,9 +5275,35 @@ function viewerMixKey(strips){
  });
 }
 function viewerReadyRevision(){
- if(!viewerMixCache)return null;
  const rate=sessionRenderRate(),key=rate+'|'+viewerMixKey(audioRenderRouting());
- return viewerMixCache.key===key?viewerMixCache.revision:null;
+ return viewerMixCache?.key===key?viewerMixCache.revision:viewerDryKey===key?viewerDryRevision:null;
+}
+// Dry routes can be rendered exactly in a bounded window: clip fades are
+// anchored in their original source time, and there is no effect state to
+// invent. Never allocate a whole-song stereo buffer just to draw six seconds.
+const viewerDryMix=strips=>strips.every(s=>!(s.fx??[]).some(f=>f.on&&f.type)&&(s.deskEq??[]).every(v=>v===0));
+const viewerLowMemory=()=>navigator.maxTouchPoints>0||Number.isFinite(navigator.deviceMemory)&&navigator.deviceMemory<=4;
+async function viewerDryPCM(strips,rate,key,target,historySpan,prefetch){
+ const totalFrames=Math.ceil(sessionMixBounds(strips).end*rate),pad=Math.min(.5,Math.max(0,Number(prefetch)||0));
+ const base=Math.min(totalFrames,Math.max(0,Math.floor((target-Math.min(6,Math.max(0,Number(historySpan)||0))-.8-pad)*rate))),end=Math.min(totalFrames,Math.ceil((target+pad)*rate)+1);
+ if(end<=base)return null;
+ if(viewerDryKey!==key){viewerDryKey=key;viewerDryRevision=++viewerMixRevision;viewerWindowCache=null;}
+ const revision=viewerDryRevision;
+ let entry=viewerWindowCache;
+ if(!entry||entry.key!==key||entry.base>base||entry.end<end){
+  if(viewerWindowJob)try{await viewerWindowJob.promise;}catch{};
+  if(viewerDryKey!==key)return null;
+  entry=viewerWindowCache;
+  if(!entry||entry.key!==key||entry.base>base||entry.end<end){
+   const from=Math.max(0,Math.floor(base/(rate*4))*4)*rate,to=Math.min(totalFrames,Math.ceil(end/(rate*4))*4*rate+4*rate),snapshot=previewMixWindow(strips,from/rate,to/rate,24);
+   const job={key,promise:null};job.promise=(async()=>{const n=to-from;let mix=null;if(snapshot.some(t=>t.kind==='track'&&t.clips.length))mix=await renderSessionMix(snapshot,rate);if(viewerDryKey!==key||key!==rate+'|'+viewerMixKey(audioRenderRouting()))return null;return {key,revision,base:from,end:to,mix};})();viewerWindowJob=job;
+   try{entry=await job.promise;if(entry)viewerWindowCache=entry;}finally{if(viewerWindowJob===job)viewerWindowJob=null;}
+  }
+ }
+ if(!entry||viewerDryKey!==key||entry.revision!==revision||entry.base>base||entry.end<end)return null;
+ const channels=[0,1].map(ch=>{const out=new Float32Array(end-base),src=entry.mix?.getChannelData(ch);if(src){const start=base-entry.base,finish=Math.min(src.length,end-entry.base);if(finish>start)out.set(src.subarray(start,finish));}return out;});
+ if(arrowScrub?.viewer)arrowScrub.previewRevision=revision;
+ return {rate,base,totalFrames,revision,channels,isCurrent:()=>viewerDryKey===key&&viewerDryRevision===revision&&key===rate+'|'+viewerMixKey(audioRenderRouting())};
 }
 // Cache acquisition is shared with scrub previews; radar may request a new
 // whole render only while transport is stopped (existing scrub rules unchanged).
@@ -5291,7 +5322,7 @@ async function viewerAcquireMix(strips,rate,key,allowRender=true){
 }
 let viewerRadarCache=null,viewerRadarJob=null,viewerRadarToken=0;
 const radarBusy=()=>running||recording||recStarting||saving||!!sweepVoice;
-const radarCurrent=(key,revision)=>viewerMixCache?.revision===revision&&viewerMixCache?.key===key&&key===sessionRenderRate()+'|'+viewerMixKey(audioRenderRouting());
+const radarCurrent=(key,revision)=>(viewerMixCache?.revision===revision&&viewerMixCache?.key===key||viewerRadarCache?.revision===revision&&viewerRadarCache?.key===key)&&key===sessionRenderRate()+'|'+viewerMixKey(audioRenderRouting());
 function radarStatus(status,reason){return {status,reason};}
 function radarResult(result,key,revision,rate){
  return {...result,status:'ready',revision,rate,seekableDuration:sessionTail(),source:'Rendered master mix (stock routing + FX, including tails)',isCurrent:()=>!recording&&!recStarting&&!saving&&!sweepVoice&&radarCurrent(key,revision)};
@@ -5341,14 +5372,18 @@ async function viewerLoudnessHistory(){
    const result=await measureViewerRadar(entry);
    if(!result||radarBusy()||!radarCurrent(key,entry.revision))return radarStatus('stale','Transport or mix changed during measurement.');
    viewerRadarCache={key,revision:entry.revision,result};
+   if(viewerLowMemory()&&entry.mix.length*entry.mix.numberOfChannels*4>16*1024**2&&viewerMixCache===entry)viewerMixCache=null;
    return radarResult(result,key,entry.revision,rate);
   }catch(error){return radarStatus('unavailable',String(error?.message??error));}
  })().finally(()=>{if(viewerRadarJob===job)viewerRadarJob=null;});
  viewerRadarJob=job;return job.promise;
 }
-async function viewerSeekPCM(target,{prefetch=0,historySpan=6}={}){
+async function viewerSeekPCM(target,{prefetch=0,historySpan=6,warmOnly=false}={}){
  if(recording||recStarting||saving||sweepVoice)return null;
  const strips=audioRenderRouting(),rate=sessionRenderRate(),key=rate+'|'+viewerMixKey(strips);
+ if(viewerDryMix(strips)&&viewerMixCache?.key!==key){try{return await viewerDryPCM(strips,rate,key,target,historySpan,prefetch);}catch{return null;}}
+ const bytes=Math.ceil(sessionMixBounds(strips).tailEnd*rate)*8;
+ if(viewerMixCache?.key!==key&&viewerLowMemory()&&(bytes>32*1024**2||warmOnly&&bytes>8*1024**2)){if(!warmOnly)status('History preview paused to protect memory in this long FX session. Audio and saved session remain unchanged.');return null;}
  if(!await viewerAcquireMix(strips,rate,key))return null;
  const mix=viewerMixCache.mix,pad=Math.min(.5,Math.max(0,Number(prefetch)||0)),base=Math.min(mix.length,Math.max(0,Math.floor((target-Math.min(6,Math.max(0,Number(historySpan)||0))-.8-pad)*rate))),end=Math.min(mix.length,Math.ceil((target+pad)*rate)+1);
  // Every FFT window must have real PCM coverage; only time outside the mix
@@ -5442,6 +5477,19 @@ $('dubViewBtn').onclick=()=>{
  viewerView.value=viewerMenuValue(viewMode);viewerView.onchange(null);
  if(viewerDock.hasAttribute('data-expanded')){viewerDock.tabIndex=-1;viewerDock.focus({preventScroll:true});}
 };
+// The transport's OUT meter is read-only; use the same direct Listening shortcut.
+const masterOutMeter=document.querySelector('.glass-transport .master');
+let masterListenTap=null,masterListenDown=null;
+function openListeningFromOutput(){if(!viewerDock.hidden&&viewMode==='listen')return;const r=masterOutMeter.getBoundingClientRect();const origin=[r.x+r.width/2,r.y+r.height/2];
+ viewMode='listen';if(viewerDock.hidden)$('dubViewBtn').click();else{viewerView.value='listen';viewerView.onchange(null);}
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(()=>{if(viewerDock.hidden||viewMode!=='listen')return;const p=viewerDock.getBoundingClientRect();viewerDock.animate([{transformOrigin:`${origin[0]-p.x}px ${origin[1]-p.y}px`,transform:'scale(.25,.40)',opacity:.35},{transformOrigin:`${origin[0]-p.x}px ${origin[1]-p.y}px`,transform:'scale(1)',opacity:1}],{duration:250,easing:'cubic-bezier(.2,.8,.2,1)'});});
+}
+if(masterOutMeter){masterOutMeter.title='Double-tap output meter to open Listening Mode';masterOutMeter.tabIndex=0;masterOutMeter.style.touchAction='manipulation';
+ masterOutMeter.addEventListener('dblclick',e=>{e.preventDefault();openListeningFromOutput();});
+ masterOutMeter.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'&&e.isPrimary)masterListenDown={id:e.pointerId,x:e.clientX,y:e.clientY};});
+ masterOutMeter.addEventListener('pointerup',e=>{const d=masterListenDown;masterListenDown=null;if(!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>10){masterListenTap=null;return;}const now=performance.now();if(masterListenTap&&now-masterListenTap.at<380&&Math.hypot(e.clientX-masterListenTap.x,e.clientY-masterListenTap.y)<28){masterListenTap=null;e.preventDefault();openListeningFromOutput();}else masterListenTap={at:now,x:e.clientX,y:e.clientY};});
+ masterOutMeter.addEventListener('pointercancel',()=>{masterListenTap=masterListenDown=null;});masterOutMeter.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();openListeningFromOutput();}});
+}
 function paintSpectrum(){if(!viewerDock.hidden){if(viewMode==='orbit')updateOrbit();else linkDubViewer();}}
 const gridFeedbackKey='dub-grid-corrections-v1',gridFeedbackOpt='dub-grid-feedback-enabled-v1';
 let feedbackOn=false, corrections=[],gridCorrections={};

@@ -28,6 +28,7 @@ with sync_playwright() as p:
    return fr.locator('#dubLoudnessM').inner_text()
   low=seek(1.5);hot=seek(7.5);print('UI quiet/hot',low,hot,flush=True)
   assert abs(float(hot.replace('−','-'))-float(low.replace('−','-'))-12.0412)<.2
+  d=panel.evaluate('e=>({...e.dataset})');assert abs(float(d['playheadValue'])-real['hot']['m'])<.01,d
   for palette in ['blue','heat','rainbow']:
    q.locator('#dubDockColor').select_option(palette)
    parity=frame.evaluate('''(a)=>{const rail=document.querySelector('#dubLoudnessMBar'),D=globalThis.DubListeningHD;const level=Math.max(0,Math.min(1,(a.db-D.DB_FLOOR)/-D.DB_FLOOR));return {got:rail.style.getPropertyValue('--meter-ink'),expected:'rgb('+D.color(a.palette,level).join(',')+')',height:rail.style.getPropertyValue('--level')}}''',{'palette':palette,'db':real['hot']['m']})
@@ -47,7 +48,7 @@ with sync_playwright() as p:
   fr.locator('#dubLoudnessPeakSeek').click()
   dims=panel.evaluate("e=>({w:e.clientWidth,h:e.clientHeight,scroll:e.scrollHeight,plot:e.querySelector('.dloud-plot').getBoundingClientRect().height,inner:e.querySelector('.dloud-readouts').scrollHeight})");assert dims['plot']>65,dims
   print(theme,width,'peak seek',q.evaluate('qaLoudnessTransport()'),dims,flush=True)
-  q.locator('#play').evaluate('e=>e.click()');q.wait_for_function('qaLoudnessTransport().running');q.wait_for_timeout(500);expect(panel).to_have_attribute('data-analysis','ready')
+  q.locator('#play').evaluate('e=>e.click()');q.wait_for_function('qaLoudnessTransport().running');q.wait_for_timeout(500);expect(panel).to_have_attribute('data-analysis','ready');assert float(panel.get_attribute('data-playhead-time'))>8.8;assert panel.get_attribute('data-playhead-pigment')
   q.locator('#dubDockView').select_option('depth-surface');expect(panel).to_be_hidden();expect(fr.locator('#dubViewerCanvas')).to_be_visible()
   assert not errs,errs
   q.close()

@@ -25,7 +25,7 @@ with sync_playwright() as p:
  assert f.evaluate('qaSilence()')==0
  assert q.locator('#dubDockView option[value="depth-waterfall"]').inner_text()=='Waterfall'
  assert q.locator('#dubDockView option[value="depth"],#dubDockView option[value="depth-hybrid"]').count()==0
- style=q.locator('#dubDockWaterfallStyle');expect(style).to_be_visible()
+ expect(q.locator('#dubDockWaterfallStyle')).to_be_hidden();style=f.locator('#dubWireStyle');expect(style).to_be_visible()
  assert style.locator('option').all_text_contents()==['Hybrid','Solid','Wireframe']
  for theme in (['pearl'] if os.getenv('SHORT') else ['pearl','glass']):
   q.locator('#finish').evaluate('(e,t)=>{e.value=t;e.dispatchEvent(new Event("change"));}',theme)
@@ -36,9 +36,10 @@ with sync_playwright() as p:
    for palette in (['blue'] if os.getenv('SHORT') else ['blue','heat','rainbow']):
     q.locator('#dubDockColor').select_option(palette)
     f.wait_for_function('([m,p])=>qaGeom().front?.mode===m&&qaGeom().palette===p&&qaGeom().front.colors.length>2',arg=[mode,palette])
-    expect(f.locator('#dubWireStyleGroup')).to_be_hidden()
+    expect(f.locator('#dubWireStyleGroup')).to_be_visible()
     d=f.evaluate('qaGeom()');assert d['dust']=='undefined' and len(set(d['front']['colors']))>2,(theme,view,palette,d)
     print(theme,view,palette,'color',d,flush=True)
     if palette=='rainbow':q.screenshot(path=f'/tmp/dub-waterfall-style-{theme}-{mode}.png')
+ q.locator('#dubDockView').select_option('depth-surface');expect(style).to_be_hidden();q.locator('#dubDockView').select_option('depth-waterfall');expect(style).to_have_value('depth-waterfall');expect(q.locator('#dubDockColor')).to_have_value('rainbow') if not os.getenv('SHORT') else None
  assert not err,err
  b.close()

@@ -1,5 +1,5 @@
 import {installRoomMediaPilot} from './room-media-pilot.js?v=auto-guide1';
-import {installRoomRtcPilot} from './room-webrtc-pilot.js?v=local-rtc-health1';
+import {installRoomRtcPilot} from './room-webrtc-pilot.js?v=dec31-float-room1';
 const ROOT='/mix-stage/api/room',HASH='#dub-room=';
 function tokenFromLink(value){
  const code=value.trim().toUpperCase();
@@ -74,19 +74,19 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
   void read();
  }
  async function host(){
-  if(busy){if(invite&&Date.now()<inviteUntil)show('host');else if(phase==='hosting')show('hosting');return;}
+  refreshRtc.armOutput?.();if(busy){if(invite&&Date.now()<inviteUntil)show('host');else if(phase==='hosting')show('hosting');return;}
   if(invite&&Date.now()<inviteUntil){show('host');return;}
   busy=true;show('hosting');
   try{
    invite=await api('host',{});inviteUntil=Date.now()+Math.max(0,invite.validForSeconds)*1000;
    if(dlg.open&&phase==='hosting')show('host');
    watchPresence(invite.validForSeconds);
-   refreshMedia.seat?.('engineer');void api('state').then(refreshRtc).catch(()=>{});
+   refreshMedia.seat?.('engineer');void api('state').then(s=>refreshRtc(s,true)).catch(()=>{});
   }catch(e){if(dlg.open&&phase==='hosting')message(e.message);}
   finally{busy=false;}
  }
  async function join(value){
-  if(busy)return;busy=true;
+  refreshRtc.armOutput?.();if(busy)return;busy=true;
   const submit=q('[type=submit]');submit.disabled=true;
   try{
    await api('join',{token:tokenFromLink(value)});
@@ -94,7 +94,7 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
    const track=await prepareArtistTrack?.();
    if(dlg.open&&phase==='join')dlg.close();
    notify('Joined the session.'+(track?' '+track+' is armed.':''));
-   refreshMedia.seat?.('artist');void api('state').then(refreshRtc).catch(()=>{});
+   refreshMedia.seat?.('artist');void api('state').then(s=>refreshRtc(s,true)).catch(()=>{});
   }catch(e){if(!dlg.open)show('join');message(e.message);}
   finally{busy=false;submit.disabled=false;}
  }

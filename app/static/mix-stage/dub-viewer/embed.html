@@ -804,7 +804,7 @@ html[data-mix-finish=pearl] .dub-viewer .dv-scope-ruler b{background:#e0edf8;bor
 }
 #dubListen>.dl-panel{display:flex;flex-direction:column;min-height:0}
 #dubListen>.dl-panel>header,#dubListen>.dl-panel>.dl-scale{flex:0 0 auto}
-#dubListen .dl-spectrum .dl-scale{position:relative;display:block;height:1.35em}
+#dubListen .dl-spectrum .dl-scale{position:relative;display:block;height:1.35em;width:calc(100% - 38px)}
 .dl-spectrum .dl-scale>span{position:absolute;left:var(--freq-x);white-space:nowrap;transform:translateX(-50%)}
 .dl-spectrum .dl-scale>span:first-child{transform:none}
 .dl-spectrum .dl-scale>span:last-child{transform:translateX(-100%)}
@@ -1116,7 +1116,7 @@ html,body{overscroll-behavior:none}
       <button id="dubSurfaceSplit" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false">Mono Sum</button>
       <button id="dubSurfaceFlip" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" hidden>Flip · L</button>
       <button id="dubSurfaceMirror" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" hidden>Mirror</button>
-      <button id="dubFrontCyanToggle" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" title="Trace the newest measured spectrum on the front of 3D Surface." hidden>Cyan Trace</button>
+      <button id="dubFrontCyanToggle" class="dv-surface-shape" type="button" aria-controls="dubViewerCanvas" aria-pressed="false" title="Trace the newest measured spectrum on the front of 3D Surface." hidden>Trace</button>
       <select id="dubPeakGuide" class="dv-view" aria-label="Peak guide" hidden><option value="0">Peak guide off</option><option value="1">Guide: strongest peak</option><option value="2">Guide: second peak</option><option value="3">Guide: third peak</option></select>
       <output id="dubPeakGuideReadout" hidden aria-live="off" style="font-size:.85rem;color:#c4efff"></output>
     </div>
@@ -1267,7 +1267,8 @@ html,body{overscroll-behavior:none}
 <script src="../listening-hd.js?v=dec30-followup-r8"></script>
 <script src="../viewer-camera-keys.js?v=dec30-followup-r8"></script>
 <link rel="stylesheet" href="./loudness-viewer.css?v=dec30-circular-r1">
-<script src="./loudness-viewer.js?v=dec30-circular-r1"></script>
+<script src="./loudness-viewer.js?v=dec31-live-cursor-r1"></script>
+<script src="./bass-window-data.js?v=dec31-window-r1"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const SEGMENTS = 24;
@@ -4960,37 +4961,41 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   // real sample window length. Coherent gain matches the native Blackman.
   // Only the visualization branch sees the PCM or custom FFT.
   let bassFocusPlan=null,bassFocusPending=null,bassFocusMs=0;
+  const focusSampleCount=rate=>rate>56000?32768:18432;
   function prepareBassFocus(){
     if(bassFocusPending)return;
-    bassFocusPending=fetch('./bass-window65.f32').then(r=>{if(!r.ok)throw Error('Bass window missing');return r.arrayBuffer();}).then(buffer=>{
-      if(buffer.byteLength!==32768*4)throw Error('Invalid bass window');
-      const n=32768,window=new Float32Array(buffer),rev=new Uint32Array(n),cos=new Float64Array(n/2),sin=new Float64Array(n/2);
+    bassFocusPending=Promise.resolve().then(()=>{
+      const {slow:window,fast:fastWindow}=globalThis.DubBassWindows??{};
+      if(window?.length!==32768||fastWindow?.length!==18432)throw Error('Invalid bass window');
+      const n=32768,rev=new Uint32Array(n),cos=new Float64Array(n/2),sin=new Float64Array(n/2);
       for(let i=0;i<n;i++){let j=i,k=0;for(let b=n;b>1;b>>=1){k=k*2+(j&1);j>>=1;}rev[i]=k;}
       for(let i=0;i<n/2;i++){cos[i]=Math.cos(2*Math.PI*i/n);sin[i]=-Math.sin(2*Math.PI*i/n);}
-      bassFocusPlan={n,window,rev,cos,sin,re:new Float64Array(n),im:new Float64Array(n),pcm:new Float32Array(n)};
+      bassFocusPlan={n,window,fastWindow,rev,cos,sin,re:new Float64Array(n),im:new Float64Array(n),pcm:new Float32Array(n)};
     }).catch(()=>{});
   }
   function readBassFocus(a,bins){
     const p=bassFocusPlan;
     if(!p||a.fftSize!==p.n){a.getFloatFrequencyData(bins);return;}
-    const started=performance.now(),{n,window,rev,cos,sin,re,im,pcm}=p;
+    const started=performance.now(),{n,window,fastWindow,rev,cos,sin,re,im,pcm}=p;
+    const count=focusSampleCount(ctx.sampleRate),coeff=count===n?window:fastWindow,start=n-count;
     a.getFloatTimeDomainData(pcm);im.fill(0);
-    for(let i=0;i<n;i++)re[rev[i]]=pcm[i]*window[i];
+    for(let i=0;i<n;i++)re[rev[i]]=i<start?0:pcm[i]*coeff[i-start];
     for(let size=2;size<=n;size*=2){const half=size/2,stride=n/size;for(let start=0;start<n;start+=size)for(let j=0;j<half;j++){
       const i=start+j,k=i+half,v=j*stride,r=re[k]*cos[v]-im[k]*sin[v],m=re[k]*sin[v]+im[k]*cos[v];
       re[k]=re[i]-r;im[k]=im[i]-m;re[i]+=r;im[i]+=m;
     }}
     const end=Math.min(bins.length,Math.ceil(focusedBassLimits()[0]*n/ctx.sampleRate)+2);
-    for(let i=0;i<end;i++)bins[i]=20*Math.log10(Math.max(1e-15,Math.hypot(re[i],im[i])/n));
+    for(let i=0;i<end;i++)bins[i]=20*Math.log10(Math.max(1e-15,Math.hypot(re[i],im[i])/count));
     bassFocusMs=performance.now()-started;
   }
-  // Keep the focused 32k FFT through the upper bass (250 Hz) and the
+  // Use 18,432 real recent PCM samples at online rates, zero-padded to a 32k DFT
+  // for consistent plotted coordinates. Keep the focused measurement through 250 Hz and the
   // measured 16k bridge through low mids (400 Hz). Align each transition
   // with the next actual FFT bin to avoid losing a fine bin at the seam.
   function focusedBassLimits(rate=ctx.sampleRate,bass=bassAnalyser.fftSize,wide=analyser.fftSize){
     return [Math.ceil(250*bass/rate)*rate/bass,Math.ceil(400*wide/rate)*rate/wide];
   }
-  function useDeepBass(){return useSurface&&!useColorSurface&&!flatMode&&!scopeMode&&deepAnalyser&&ctx.currentTime>=stageDeepCleanAt;}
+  function useDeepBass(){return useSurface&&!useColorSurface&&!flatMode&&!scopeMode&&deepAnalyser&&bassFocusPlan&&ctx.currentTime>=stageDeepCleanAt;}
   function captureFrontCyanBins(flat=false,rawDb=false,allowDeep=true){
     if(!ctx||!analyser||!bassAnalyser)return null;
     const raw=[];
@@ -6970,7 +6975,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const raw=[],candidates=[],v=new Float32Array(cols),upper=new Float32Array(upperCells),surfaceFine=new Float32Array((upperFirstCol-bassCols)*3);
       let coarse=0,mid=0,treble=0;
       const [edge,bridge]=focusedBassLimits(ctx.sampleRate,pair[0].fftSize,pair[1].fftSize);
-      for(const [j,lo,hi] of (ctx.currentTime>=stageDeepCleanAt?[[2,axis.lo,edge],[0,edge,bridge],[1,bridge,axis.hi+1e-8]]:[[0,axis.lo,bassSplit],[1,bassSplit,axis.hi+1e-8]])){
+      for(const [j,lo,hi] of (bassFocusPlan&&ctx.currentTime>=stageDeepCleanAt?[[2,axis.lo,edge],[0,edge,bridge],[1,bridge,axis.hi+1e-8]]:[[0,axis.lo,bassSplit],[1,bassSplit,axis.hi+1e-8]])){
         const a=pair[j],bins=g.bins[side][j],step=ctx.sampleRate/a.fftSize;
         if(j===2)readBassFocus(a,bins);else a.getFloatFrequencyData(bins);
         for(let i=Math.ceil(lo/step),end=Math.min(bins.length,Math.ceil(hi/step));i<end;i++){
@@ -7327,10 +7332,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(splitSampling()&&!splitInput)ensureSplit();
     if(ctx.currentTime<stageCleanAt){raf=requestAnimationFrame(draw);return;}
     const t=viewerTime();
-    warmStageHistory(t);
+    syncListenPCM();warmStageHistory(t);
     const stageLufs=stageState().lufs;
     if(stageLufs&&Number.isFinite(stageLufs.m))lufsValue={...stageLufs,tp:lufsValue?.tp};
-    if(refreshAfterSeek||t<last-.060){clear();refreshAfterSeek=false;}
+    if(refreshAfterSeek||t<last-.060){setListenPCMEnabled(false,true);clear();refreshAfterSeek=false;}
     else if(t<last){
       // getOutputTimestamp may briefly wobble backward by a few milliseconds.
       // Wait for one real new sample instead of clearing six seconds of history
@@ -8042,35 +8047,27 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function listenSpectrum(frame){
     const b=listenCanvas(listenUI.spectrum);if(!b)return;
     const {g,w,h}=b,stereo=listenUI.channel.value==='stereo',rs=stereo?listenStereoSpectrum():[frame?.listenRaw];
+    // Reserve an actual energy ruler at the right edge, not a pigment keyed
+    // to frequency. Draw it even without audio; each stereo pane repeats it.
+    const gutter=38,plotW=Math.max(10,w-gutter),railX=plotW+3,railW=9;
     g.strokeStyle='#2a385080';g.lineWidth=1;g.beginPath();
-    for(const x of listenTicks){g.moveTo(x*w,0);g.lineTo(x*w,h);}
+    for(const x of listenTicks){g.moveTo(x*plotW,0);g.lineTo(x*plotW,h);}
     g.stroke();
     rs.forEach((raw,side)=>{
       const base=(side+1)*h/rs.length-9,amplitude=h/rs.length-22;
       if(amplitude<=0)return;
-      const ticks=[0,-20,-40,-60,-80];
+      const ticks=[0,-20,-40,-60,-80],ramp=listenSpectrumRamp(g,base,amplitude);
       g.font=wireframeLabelFont;g.textBaseline='middle';g.strokeStyle='#2a385080';g.beginPath();
-      for(const db of ticks){
-        const y=base-amplitude*(1-db/listenDbFloor);
-        g.moveTo(0,y);g.lineTo(w-27,y);
-      }
+      for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.moveTo(0,y);g.lineTo(plotW,y);}
       g.stroke();
       if(stereo){g.fillStyle=wireframeLabelInk();g.font=wireframeLabelFont;g.fillText(side?'RIGHT':'LEFT',10,side*h/2+7);}
-      if(!raw?.length)return;
-      // Plot the measured bins directly, in Hz order. Multiple bins
-      // sharing a display pixel no longer discard its measured troughs.
-      let first=-1,last=-1;g.beginPath();
-      const present=visitNativeLine(raw,fixedSpectrumAxis,(f,db,begin)=>{
-        const x=f*w,y=base-amplitude*listenLevel(db);
-        if(first<0)first=x;
-        if(begin)g.moveTo(x,y);else g.lineTo(x,y);
-        last=x;
-      });
-      if(!present)return;
-      const traceColor=listenSpectrumRamp(g,base,amplitude);
-      g.strokeStyle=traceColor;g.lineWidth=1.15;g.lineJoin='round';g.stroke();
+      if(raw?.length){
+        g.beginPath();const present=visitNativeLine(raw,fixedSpectrumAxis,(f,db,begin)=>{const x=f*plotW,y=base-amplitude*listenLevel(db);if(begin)g.moveTo(x,y);else g.lineTo(x,y);});
+        if(present){g.strokeStyle=ramp;g.lineWidth=1.15;g.lineJoin='round';g.stroke();}
+      }
+      g.fillStyle=ramp;g.fillRect(railX,base-amplitude,railW,amplitude);g.lineWidth=.7;g.strokeStyle=pearlPlot()?'#63758b':'#65758c';g.strokeRect(railX,base-amplitude,railW,amplitude);
       g.font=wireframeLabelFont;g.textBaseline='middle';g.fillStyle=wireframeLabelInk();g.strokeStyle=pearlPlot()?'#edf4fa':'#0a1120';g.lineWidth=3;
-      for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.strokeText(String(db),w-24,y);g.fillText(String(db),w-24,y);}
+      for(const db of ticks){const y=base-amplitude*(1-db/listenDbFloor);g.strokeText(String(db),railX+railW+3,y);g.fillText(String(db),railX+railW+3,y);}
     });
   }
   let listenHeatColumns=new WeakMap();
@@ -8131,13 +8128,50 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(stageClock){
         // This is real sampled history from the rendered interval only;
         // no new rows, interpolation, or future measurements on commit.
-        listenHistoryCommit={t:d.target,rows:d.rows.filter(f=>f.t<=d.target+.001&&f.t>=d.target-6)};
+        const before=d.rows.filter(f=>f.t<=d.target+.001&&f.t>=d.target-6);listenHistoryCommit={t:d.target,rows:before.filter(f=>!f.listenPCM),pcmRows:before.filter(f=>f.listenPCM)};
         if(!stageHistorySeek?.(d.target,'commit')){listenHistoryCommit=null;stageHistorySeek?.(d.target,'cancel');paintListen();}
       }else audio.currentTime=d.target;
     }else{stageHistorySeek?.(d.target,'cancel');paintListen();}
   }
   listenUI.now.addEventListener('pointerup',e=>finishListenHistory(e,true));
   for(const type of ['pointercancel','lostpointercapture'])listenUI.now.addEventListener(type,e=>finishListenHistory(e,false));
+  // Unlike UI animation callbacks, the audio worklet samples uninterrupted
+  // PCM from the silent analysis branch. Only Listening's time raster uses
+  // its rows; live frequency and meters remain the existing measured taps.
+  let listenPCMNode=null,listenPCMWorker=null,listenPCMSink=null,listenPCMInit=null,listenPCMRunning=false,listenPCMGeneration=0,listenPCMFailedCtx=null,listenPCMEpoch=null,listenPCMAnchor=0,listenPCMRows=[];
+  function setListenPCMEnabled(on,clearRows=false){
+    if(clearRows){listenPCMRows=[];listenStrip=null;}
+    if(on===listenPCMRunning&&!clearRows)return;
+    listenPCMRunning=on;listenPCMGeneration++;
+    if(on&&ctx){listenPCMAnchor=viewerTime()-ctx.currentTime;listenPCMEpoch=stageEpoch;listenPCMWorker?.postMessage({reset:true,generation:listenPCMGeneration,rate:ctx.sampleRate});}
+    listenPCMNode?.port.postMessage({enabled:on,generation:listenPCMGeneration});
+  }
+  async function prepareListenPCM(){
+    if(listenPCMNode||listenPCMInit||!stageTap||!stageInput||!ctx?.audioWorklet||listenPCMFailedCtx===ctx||typeof AudioWorkletNode!=='function')return;
+    const context=ctx,input=stageInput;
+    listenPCMInit=Promise.resolve().then(()=>context.audioWorklet.addModule(new URL('./listen-pcm-worklet.js?v=1',location.href).href)).then(()=>{
+      if(context!==ctx||input!==stageInput)return;
+      const n=new AudioWorkletNode(context,'dub-listen-pcm-v1',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers'}),sink=context.createGain(),worker=new Worker('./listen-history-worker.js?v=1');
+      sink.gain.value=0;input.connect(n);n.connect(sink);sink.connect(context.destination);listenPCMNode=n;listenPCMWorker=worker;listenPCMSink=sink;
+      n.port.onmessage=({data:d})=>{if(n!==listenPCMNode||!listenPCMRunning||d.generation!==listenPCMGeneration||listenPCMEpoch!==stageEpoch)return;worker.postMessage(d,[d.pcm.buffer]);};
+      worker.onmessage=({data:d})=>{if(worker!==listenPCMWorker||!listenPCMRunning||d.generation!==listenPCMGeneration||listenPCMEpoch!==stageEpoch||!d.raw?.length)return;const t=d.end/d.rate+listenPCMAnchor,now=viewerTime();if(!Number.isFinite(t)||t<now-6.5||t>now+.22)return;
+        const row={t,listenRaw:d.raw,listenPCM:true};if(listenPCMRows.length&&t<=listenPCMRows.at(-1).t)return;listenPCMRows.push(row);while(listenPCMRows.length&&(now-listenPCMRows[0].t>6.25||listenPCMRows.length>120))listenPCMRows.shift();if(listenStrip&&t<=listenStrip.sealed+.01)listenStrip=null;
+      };
+      worker.onerror=n.onprocessorerror=()=>{if(n===listenPCMNode){listenPCMFailedCtx=context;closeListenPCM();}};
+      syncListenPCM();
+    }).catch(()=>{if(context===ctx)listenPCMFailedCtx=context;}).finally(()=>{if(context===ctx)listenPCMInit=null;});
+  }
+  function closeListenPCM(){setListenPCMEnabled(false,true);try{if(listenPCMNode&&stageInput)stageInput.disconnect(listenPCMNode);listenPCMNode?.disconnect();listenPCMSink?.disconnect();listenPCMNode?.port.close();}catch(_){}listenPCMWorker?.terminate();listenPCMNode=listenPCMWorker=listenPCMSink=listenPCMInit=null;}
+  function syncListenPCM(){const on=Boolean(listenMode&&stageTap&&!stageSuspended&&!document.hidden&&viewerRunning()&&!stageState().scrubbing);if(on&&!listenPCMNode)void prepareListenPCM();if(listenPCMNode)setListenPCMEnabled(on);}
+  document.addEventListener('visibilitychange',syncListenPCM);
+  function continuousListenRows(frames){
+    if(!listenPCMRows.length)return frames;
+    const fresh=listenPCMRows;let i=0;
+    // Only suppress visual rows covered by a real nearby audio-thread row;
+    // preserve fallbacks across separate capture segments or interruptions.
+    const outside=frames.filter(f=>{while(i+1<fresh.length&&fresh[i+1].t<=f.t)i++;return Math.min(Math.abs(f.t-fresh[i].t),Math.abs(f.t-(fresh[i+1]?.t??Infinity)))>.045;});
+    return [...outside,...fresh].sort((a,b)=>a.t-b.t);
+  }
   function listenCell(frames,i,visit){
     const f=frames[i],prev=frames[i-1],next=frames[i+1];
     // Same adjacent measurement support as the HD raster. Ordinary 100–120ms
@@ -8354,7 +8388,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     const {t,frames}=snapshot(),stamp=performance.now();
     const running=viewerRunning(), stable=frames.filter(f=>f.listenRaw?.length);
     const freeze=listenFreezeAt??(listenResume?listenLastTime:null),paintTime=freeze??t;
-    if(!running||stamp-listenScrollAt>=8){listenScrollAt=stamp;listenNow(paintTime,stable);if(running&&freeze===null)listenLastTime=t;}
+    if(!running||stamp-listenScrollAt>=8){listenScrollAt=stamp;listenNow(paintTime,continuousListenRows(stable));if(running&&freeze===null)listenLastTime=t;}
     if(running&&stamp-listenPaintAt<33)return;
     listenPaintAt=stamp;listenSpectrum(frames.at(-1));listenPhase();listenLevels(running);listenWhole(t);
   }
@@ -8415,7 +8449,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     listenMode=mode==='listen';listenBox.hidden=!listenMode;
     loudnessMode=mode==='loudness';loudnessUI.setActive(loudnessMode&&!stageSuspended);if(loudnessMode){cancel();if(!monoPanel.hidden)toggleFullMono(false);loudnessUI.setPalette(palette3D.value);}
     if(listenMode){listenStrip=null;listenFreezeAt=listenLastTime=null;listenResume=false;listenResumeUntil=0;listenPaintAt=listenScrollAt=-Infinity;listenUpdateSpecKey();listenMeshInvalidate();}
-    wireStyleGroup.hidden=!inWaterfall||window.parent!==window;
+    wireStyleGroup.hidden=!inWaterfall;
     if(override==='2d')views.value='2d';
     const nextScope=mode==='scope'||mode==='scope-trace';
     if(nextScope!==scopeMode){scopeMode=nextScope;scopeTraceOnly=false;resetDepth();if(!stageTap)clearScope();else{scopeHeld=null;scopeHeldOffset=0;scopePaintStamp=null;resetScopeHits();syncScopeButtons();}}
@@ -8463,7 +8497,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     levelPanel.hidden=!loudnessView();trackSummary.hidden=Boolean(activeSignal)||micActive()||!loudnessView();
     if(intent)reportStageControls(true);
     else{const generation=viewPaintGeneration;queueMicrotask(()=>{if(generation===viewPaintGeneration)reportStageControls();});}
-    beginSummary();paint();begin();
+    syncListenPCM();beginSummary();paint();begin();
     // Obtain native HD rows after either a host menu entry or a plot tap,
     // including while paused. Never depend on another playback start.
     if(nextFlat&&modeChanged&&stageTap&&(!viewerRunning()||!history.some(f=>f.nativeFlat?.length)))requestStagePreview(viewerTime());
@@ -8486,6 +8520,17 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     try{localStorage.setItem('dub-waterfall-style',wireStyle.value);}catch(_){}
     wireRidgeMemo=null;selectView(wireStyle.value,true);
   });
+  // Master meter gesture opens Listening directly; it never changes gain.
+  const listenOpenMeter=document.querySelector('.dv-meter-pair');let listenMeterTap=null,listenMeterDown=null;
+  listenOpenMeter.title='Double-tap to open Listening Mode';listenOpenMeter.tabIndex=0;listenOpenMeter.style.touchAction='manipulation';
+  function openListenFromMeter(){if(listenMode)return;const r=listenOpenMeter.getBoundingClientRect(),origin={x:r.x+r.width/2,y:r.y+r.height/2};views.value='listen';selectView(undefined,true);queueHostedFit();
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(()=>{if(!listenMode)return;const p=listenBox.getBoundingClientRect();if(p.width&&p.height)listenBox.animate([{transformOrigin:`${origin.x-p.x}px ${origin.y-p.y}px`,transform:'scale(.28,.42)',opacity:.4},{transformOrigin:`${origin.x-p.x}px ${origin.y-p.y}px`,transform:'scale(1)',opacity:1}],{duration:230,easing:'cubic-bezier(.2,.8,.2,1)'});});
+  }
+  listenOpenMeter.addEventListener('dblclick',e=>{e.preventDefault();openListenFromMeter();});
+  listenOpenMeter.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'&&e.isPrimary)listenMeterDown={id:e.pointerId,x:e.clientX,y:e.clientY};});
+  listenOpenMeter.addEventListener('pointerup',e=>{const d=listenMeterDown;listenMeterDown=null;if(!d||d.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>10){listenMeterTap=null;return;}const now=performance.now();if(listenMeterTap&&now-listenMeterTap.at<380&&Math.hypot(e.clientX-listenMeterTap.x,e.clientY-listenMeterTap.y)<28){listenMeterTap=null;e.preventDefault();openListenFromMeter();}else listenMeterTap={at:now,x:e.clientX,y:e.clientY};});
+  listenOpenMeter.addEventListener('pointercancel',()=>{listenMeterTap=listenMeterDown=null;});
+  listenOpenMeter.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();openListenFromMeter();}});
   function toggleSurfaceShape(){
     if(!useSurface)return;
     surfaceFlatMode=!surfaceFlatMode;useColorSurface=surfaceFlatMode;
@@ -9228,9 +9273,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(stagePreviewBusy||!stagePreviewPending)return;
     const q=stagePreviewPending;stagePreviewPending=null;stagePreviewBusy=true;
     try{
-      const prefetch=(q.scrubbing||q.warmOnly||q.fast)?.35:0,historySpan=q.fast?.45:span,data=await stagePreview?.(q.t,{prefetch,historySpan});
+      const prefetch=(q.scrubbing||q.warmOnly||q.fast)?.35:0,historySpan=q.fast?.45:span,data=await stagePreview?.(q.t,{prefetch,historySpan,warmOnly:q.warmOnly});
       if(!data||q.id!==stagePreviewSeq||q.epoch!==stageEpoch)return;
-      if(!stagePreviewWorker)stagePreviewWorker=new Worker('./scrub-spectrum-worker.js?v=dec30-focused-bass250-bridge400');
+      if(!stagePreviewWorker)stagePreviewWorker=new Worker('./scrub-spectrum-worker.js?v=dec31-fast-bass18432');
       const prefix=stageRowPrefix(q.stereo,q.deep,q.nativeFlat),sameRevision=stageRowRevision===data.revision&&stageRowRate===data.rate;
       const lo=Math.max(0,q.t-historySpan-prefetch)*data.rate-1,hi=(q.t+prefetch)*data.rate+1;
       const known=sameRevision?[...stageRowCache.keys()].filter(k=>k.startsWith(prefix)).map(k=>Number(k.slice(prefix.length))).filter(k=>k>=lo&&k<=hi):[];
@@ -9271,14 +9316,14 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   function stageResetIfChanged(){
     const q=stageState();
     if(stageEpoch===q.epoch)return;
-    const initial=typeof stageEpoch==='symbol';stageEpoch=q.epoch;stageDisplayedKey='';stageWarmAt=-Infinity;stageScrubTarget=-Infinity;
+    const initial=typeof stageEpoch==='symbol';stageEpoch=q.epoch;setListenPCMEnabled(false,true);stageDisplayedKey='';stageWarmAt=-Infinity;stageScrubTarget=-Infinity;
     clearTimeout(stageFullTimer);stageFullTimer=0;stageSeekVisualUntil=performance.now()+650;
     const preserve=q.previewRevision!=null&&q.previewRevision===stageRowRevision;
     clear({preserveSurface:preserve});played.clear();regionView=null;
-    const retained=listenMode&&listenHistoryCommit&&Math.abs(listenHistoryCommit.t-q.seconds)<.12?listenHistoryCommit.rows:null;
+    const retained=listenMode&&listenHistoryCommit&&Math.abs(listenHistoryCommit.t-q.seconds)<.12?listenHistoryCommit:null;
     listenHistoryCommit=null;
     if(retained){
-      history.push(...retained);last=history.at(-1)?.t??-Infinity;listenStrip=null;listenPaintAt=listenScrollAt=-Infinity;
+      history.push(...retained.rows);listenPCMRows=retained.pcmRows??[];last=history.at(-1)?.t??-Infinity;listenStrip=null;listenPaintAt=listenScrollAt=-Infinity;
     }else if(!initial||!q.running){
       if(!preserve||!displayCachedStageRows(q.seconds,q.previewRevision))requestStagePreview(q.seconds);
     }
@@ -9286,11 +9331,11 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     syncLufs(true);
     // Do not append a pre-seek analyser window to the new timeline.
     stageCleanAt=(ctx?.currentTime??0)+(bassAnalyser?.fftSize??0)/(ctx?.sampleRate??48000);
-    stageDeepCleanAt=(ctx?.currentTime??0)+32768/(ctx?.sampleRate??48000);
+    stageDeepCleanAt=(ctx?.currentTime??0)+focusSampleCount(ctx?.sampleRate??48000)/(ctx?.sampleRate??48000);
   }
   let stageCleanAt=0,stageDeepCleanAt=0;
   function detachFromStage(){
-    loudnessUI.setActive(false);stageLoudnessHistory=stageLoudnessSeek=stageLoudnessClock=null;loudnessUI.reset();
+    closeListenPCM();loudnessUI.setActive(false);stageLoudnessHistory=stageLoudnessSeek=stageLoudnessClock=null;loudnessUI.reset();
     stageSuspended=false;
     if(raf){cancelAnimationFrame(raf);raf=0;}
     detachSplit();closeStereoGraph();
@@ -9315,7 +9360,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         listenResumeUntil=ctx.currentTime+Math.min(.09,.5*analyser.fftSize/ctx.sampleRate);
       }
     }
-    syncLufs();paint();begin();
+    syncListenPCM();syncLufs();paint();begin();
   }
   function attachToStage({tap,master,ctx:context,clock,preview,seekHistory,history,seek}={}){
     tap??=master;
@@ -9475,7 +9520,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     },
     suspend(){
       if(!stageTap||stageSuspended)return false;
-      stageSuspended=true;cancel();loudnessUI.setActive(false);
+      stageSuspended=true;syncListenPCM();cancel();loudnessUI.setActive(false);
       if(listenMeshRaf){cancelAnimationFrame(listenMeshRaf);listenMeshRaf=0;}
       // Release active analyzer input while mixer is visible; retain a bounded
       // measured window and the existing graph, not a second audio route.
@@ -9487,9 +9532,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(!stageSuspended||!stageTap)return false;
       stageSuspended=false;if(loudnessMode)loudnessUI.setActive(true);
       stageTap.connect(stageInput);
-      stageResetIfChanged();
+      stageResetIfChanged();syncListenPCM();
       stageCleanAt=ctx.currentTime+(bassAnalyser?.fftSize??0)/(ctx.sampleRate??48000);
-      stageDeepCleanAt=ctx.currentTime+32768/(ctx.sampleRate??48000);
+      stageDeepCleanAt=ctx.currentTime+focusSampleCount(ctx.sampleRate??48000)/(ctx.sampleRate??48000);
       scopeCleanAt=ctx.currentTime;
       if(viewerTime()-last>span||viewerTime()<last-.060)clear();
       return true;

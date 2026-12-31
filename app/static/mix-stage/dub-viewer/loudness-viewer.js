@@ -132,11 +132,19 @@
    drawCursor(clock().seconds??0);
   }
   function drawCursor(t){
-   if(!geometry||!cg)return;const {w,h,d,project,begin,end,span}=geometry;
+   if(!geometry||!cg)return;const {w,h,d,project,begin,end,span,cells}=geometry;
    cg.setTransform(d,0,0,d,0,0);cg.clearRect(0,0,w,h);if(!currentDuration()||t<begin-.001||t>end+.001)return;
-   const u=clamp((t-begin)/span),p=project(u,0),q=project(u,1),row=getRow(t),z=row?.[metric.value+'State']==='measured'?unit(row[metric.value]):0,tip=project(u,z);
-   cg.strokeStyle=theme()==='pearl'?'#183949':'#e5faff';cg.lineWidth=1.5;cg.beginPath();cg.moveTo(p[0],p[1]);cg.lineTo(q[0],q[1]);cg.stroke();
-   cg.fillStyle='#15a8ad';cg.beginPath();cg.arc(tip[0],tip[1],4,0,TAU);cg.fill();cg.stroke();
+   const u=clamp((t-begin)/span),p=project(u,0),q=project(u,1),row=getRow(t),measured=row?.[metric.value+'State']==='measured',z=measured?unit(row[metric.value]):0,tip=project(u,z),dark=theme()!=='pearl',outline=dark?'#e5faff':'#183949',pigment=measured?color(palette,z):outline;
+   // The entire history remains visible; a short luminous contour follows
+   // actual elapsed measured cells. Missing windows are never bridged.
+   for(const cell of cells){const age=t-cell.t;if(age<-.00001||age>.55)continue;const pts=cell.points,a=pts[1],b=pts[2];cg.strokeStyle=color(palette,cell.z);cg.globalAlpha=.18+.64*(1-age/.55);cg.lineWidth=2.8;cg.beginPath();cg.moveTo(a[0],a[1]);cg.lineTo(b[0],b[1]);cg.stroke();}
+   cg.globalAlpha=1;
+   // Highlight the current measured radial slice without changing its value.
+   cg.strokeStyle=outline;cg.lineWidth=.9;cg.setLineDash([3,3]);cg.beginPath();cg.moveTo(p[0],p[1]);cg.lineTo(q[0],q[1]);cg.stroke();cg.setLineDash([]);
+   if(measured){cg.strokeStyle=outline;cg.lineWidth=4.7;cg.beginPath();cg.moveTo(p[0],p[1]);cg.lineTo(tip[0],tip[1]);cg.stroke();cg.strokeStyle=pigment;cg.lineWidth=3;cg.beginPath();cg.moveTo(p[0],p[1]);cg.lineTo(tip[0],tip[1]);cg.stroke();cg.shadowColor=pigment;cg.shadowBlur=8;}
+   cg.fillStyle=pigment;cg.strokeStyle=outline;cg.lineWidth=1.6;cg.beginPath();cg.arc(tip[0],tip[1],5,0,TAU);cg.fill();cg.stroke();cg.shadowBlur=0;
+   cg.font='650 10px system-ui';const marker=measured?num(row[metric.value])+' LUFS':row?.[metric.value+'State']==='silence'?'−∞ LUFS':'No reading';const tw=cg.measureText(marker).width+10,x=clamp(tip[0]+8,2,w-tw-2),y=clamp(tip[1]-18,43,h-18);cg.fillStyle=dark?'#101827e8':'#f7fafde8';cg.fillRect(x,y,tw,16);cg.fillStyle=outline;cg.textBaseline='middle';cg.fillText(marker,x+5,y+8);
+   panel.dataset.playheadTime=String(t);panel.dataset.playheadValue=measured?String(row[metric.value]):'';panel.dataset.playheadPigment=pigment;
   }
   function zoomWindow(factor,anchor=clock().seconds??0,originalSpan=windowSpan,originalStart=windowStart){
    const dur=currentDuration();if(!dur)return;const minimum=Math.min(1,Math.max(1,10*(data?.hopSeconds??.1))/dur),next=clamp(originalSpan*factor,minimum,1);

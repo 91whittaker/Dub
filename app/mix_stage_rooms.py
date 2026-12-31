@@ -454,7 +454,7 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
                 with suppress(Exception): await asyncio.wait_for(peer.send_json({"action":"relay-peer","present":False}),.2)
             with suppress(Exception): await ws.close(1000)
 
-    # Opt-in signaling only. Audio packets never transit this route and cannot
+    # Private session signaling and ephemeral text chat. Audio packets never transit this route and cannot
     # enter the PCM guide/take store. RTC ICE configuration is client-local.
     @app.websocket(P + "/rtc")
     async def rtc(ws: WebSocket):
@@ -469,8 +469,11 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         room.signaling[role]=ws
         await ws.accept()
         async def send(peer, value):
-            if peer:
-                with suppress(Exception): await asyncio.wait_for(peer.send_json(value),.4)
+            if not peer: return False
+            try:
+                await asyncio.wait_for(peer.send_json(value),.4)
+                return True
+            except Exception: return False
         peer=room.signaling.get(other)
         await send(ws,{"action":"ready","role":role,"peer":bool(peer)})
         await send(peer,{"action":"peer","present":True})
@@ -491,6 +494,13 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
                 action=v.get("action")
                 if action=="ping":
                     await send(ws,{"action":"pong"});continue
+                if action=="chat":
+                    ident,text=v.get("id"),v.get("text")
+                    if (set(v)!={"action","id","text"} or not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",ident)
+                            or not isinstance(text,str) or not 1<=len(text.strip())<=500): break
+                    delivered=await send(room.signaling.get(other),{"action":"chat","id":ident,"role":role,"text":text.strip()})
+                    await send(ws,{"action":"chat_ack","id":ident,"sent":delivered})
+                    continue
                 if action in ("offer","answer"):
                     if (role=="engineer")!=(action=="offer") or set(v)!={"action","sdp"} or not isinstance(v.get("sdp"),str) or len(v["sdp"])>60000:break
                 elif action=="ice":
