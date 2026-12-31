@@ -772,6 +772,14 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
   n.eqGains=values;
  }
  function updateChain(d,n){
+  // Track format can change on a non-destructive move or undo. Update the
+  // existing input node; constructing it only once left legacy mono nodes
+  // permanently downmixing even after the model switched to Auto.
+  if(d.kind==='track'){
+   const explicit=['mono','midi','stereo'].includes(d.format),count=d.format==='mono'||d.format==='midi'?1:2,mode=explicit?'explicit':'max';
+   if(n.input.channelCount!==count)n.input.channelCount=count;
+   if(n.input.channelCountMode!==mode)n.input.channelCountMode=mode;
+  }
   const channels=d.kind==='track'&&(d.format==='mono'||d.format==='midi'||((!d.format||d.format==='auto')&&d.clips?.length&&d.clips.every(c=>c.buffer?.numberOfChannels===1)))?1:2;
 
   const tempo=d.tempoBpm??readTempo?.()??120,meter=d.tempoMeter??readMeter?.()??[4,4];

@@ -400,9 +400,10 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
   return [{name:c.name.slice(0,260),...(/^#[0-9a-f]{6}$/i.test(c.color??'')?{color:c.color}:{}),...(/^[A-Za-z0-9_-]{24}$/.test(c.roomTakeId??'')?{roomTakeId:c.roomTakeId}:{}),...(/^[A-Za-z0-9_-]{24}$/.test(c.roomGuideId??'')?{roomGuideId:c.roomGuideId}:{}),at:c.at,from:c.from,length,buffer,gainDb:clipGainDb(c),...(clipFade(c)?{fade:clipFade(c)}:{}),...(originals[c.media]?{original:originals[c.media]}:{}),...(c.midi?{midi:c.midi}:{})}];
  }));
  if(storedParts&&skipped&&!clips.some(list=>list.length))throw Error('This recovery copy has no readable clips. The saved data was left untouched.');
- const t=m.timing??{},beatMap=Array.isArray(t.beatMap)&&t.beatMap.length>=2&&t.beatMap.length<=32000&&t.beatMap.every((n,i)=>ok(n)&&Math.abs(n)<86400&&(!i||n>t.beatMap[i-1]))?t.beatMap:null;
+ const t=m.timing??{},loopMark=n=>ok(n)&&n>=0&&n<=86400?n:null,loopStart=loopMark(t.loopStart),loopEnd=loopMark(t.loopEnd),beatMap=Array.isArray(t.beatMap)&&t.beatMap.length>=2&&t.beatMap.length<=32000&&t.beatMap.every((n,i)=>ok(n)&&Math.abs(n)<86400&&(!i||n>t.beatMap[i-1]))?t.beatMap:null;
  return {name:templateName(m.name)||'Imported Session',setup,details:sessionDetails(m.details,setup.tracks.length),clips,mediaBuffers:buffers,mediaOriginals:originals,
   recovery:storedParts&&(issues.length||frameDrift.size||skipped)?{issues,skipped,adjusted,decoderChanges:frameDrift.size,missingClips}:null,timing:{
+  loopStart,loopEnd,loopEnabled:t.loopEnabled===true&&loopStart!==null&&loopEnd!==null&&loopEnd-loopStart>=.125-1e-9,
   timelineLayout:Array.isArray(t.timelineLayout)?t.timelineLayout.slice(0,134).filter(id=>typeof id==='string'&&/^(?:main|aux-[1-5]|[1-9]\d{0,3})$/.test(id)):[],
   markers:normalizeSessionMarkers(t.markers),markerColorSerial:Number.isSafeInteger(t.markerColorSerial)&&t.markerColorSerial>=0&&t.markerColorSerial<1e7?t.markerColorSerial:0,
   beatMap,beatMapZero:Number.isInteger(t.beatMapZero)&&Math.abs(t.beatMapZero)<32000?t.beatMapZero:0,

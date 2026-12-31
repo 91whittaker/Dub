@@ -26,7 +26,7 @@ import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
 import {exportSession,floatWav} from './audio-export-build352.js?v=dec30-followup-r8';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,adoptLocalDraftId,writeLocalDraft,archiveLocalDraft,stageLocalZipRecovery,makeLocalEditCheckpoint,restoreLocalEditCheckpoint,readRecoveryCursor,writeRecoveryCursor} from './local-sessions-midi-picker.js?v=dec31-recovery-pointer';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,adoptLocalDraftId,writeLocalDraft,archiveLocalDraft,stageLocalZipRecovery,makeLocalEditCheckpoint,restoreLocalEditCheckpoint,readRecoveryCursor,writeRecoveryCursor} from './local-sessions-midi-picker.js?v=loop-marks-recovery1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=keith-qa1';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName,midiRenderRate} from './midi-instruments.js?v=midi-render-recovery2';
 import {prepareMidiInstrument} from './midi-instrument-client.js?v=midi-render-recovery2';
@@ -41,7 +41,7 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-rainbow-restore-r1';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec30-followup-r8';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec31-stereo-move-guard-r1';
 import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-trim-channel-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
@@ -170,6 +170,7 @@ function syncLoopControls(){
  toggle.setAttribute('aria-pressed',String(loopEnabled));
  toggle.textContent=loopEnabled?'Loop on':'Loop off';
  $('loopStartHere').disabled=$('loopEndHere').disabled=!!(running||recording||recStarting||saving);
+ $('loopClearMarks').disabled=!!(running||recording||recStarting||saving)||(loopStart===null&&loopEnd===null);
  if(loopStart!==null)$('loopStartHere').textContent='Set loop start · '+clockTime(loopStart,3);
  else $('loopStartHere').textContent='Set loop start here';
  if(loopEnd!==null)$('loopEndHere').textContent='Set loop end · '+clockTime(loopEnd,3);
@@ -184,18 +185,27 @@ function paintLoopRange(){
  band.style.left=(loopStart*transportScale)+'px';band.style.width=((loopEnd-loopStart)*transportScale)+'px';
  ticks.append(band);
 }
+const loopMarkSnapshot=()=>({loopMarks:{start:loopStart,end:loopEnd,enabled:loopEnabled}});
+function refreshLoopMarks(){syncLoopControls();paintLoopRange();syncEdit();scheduleLocalRecovery(0);}
+function clearLoopMarks(){
+ if(running||recording||recStarting||saving||loopStart===null&&loopEnd===null)return false;
+ pushEditHistory(loopMarkSnapshot());loopStart=loopEnd=null;loopEnabled=false;
+ refreshLoopMarks();status('Loop marks cleared.');return true;
+}
 function setLoopBoundary(side){
  if(running||recording||recStarting||saving)return false;
  const here=Math.max(0,editCursor??audiblePosition());
+ if((side==='start'?loopStart:loopEnd)===here)return validLoop();
+ pushEditHistory(loopMarkSnapshot());
  if(side==='start')loopStart=here;
  else loopEnd=here;
  if(!validLoop())loopEnabled=false;
- draw();status((side==='start'?'Loop start':'Loop end')+' · '+clockTime(here,3)+(validLoop()?'':' · set a range of at least 0.125 s'));
+ refreshLoopMarks();status((side==='start'?'Loop start':'Loop end')+' · '+clockTime(here,3)+(validLoop()?'':' · set a range of at least 0.125 s'));
  return validLoop();
 }
 function setLoopEnabled(on){
  if(running||recording||recStarting||saving||!validLoop())return false;
- loopEnabled=!!on;syncLoopControls();paintLoopRange();
+ loopEnabled=!!on;refreshLoopMarks();
  status(loopEnabled?'Loop on · '+clockTime(loopStart,3)+' – '+clockTime(loopEnd,3):'Loop off');
  return true;
 }
@@ -373,9 +383,21 @@ function midiMoveBuffers(jobs,commit){
   }catch(e){status('MIDI clip not moved: '+e.message);}
  })();
 }
+// The stock second lane was originally a mono recording lane. When a
+// stereo clip is intentionally moved onto that untouched default lane,
+// make its playback format adaptive; keep true user-created mono tracks
+// mono and prevent an accidental destructive-sounding channel fold.
+function legacyDefaultMono(t){return Number(t?.id)===2&&t.name==='Track 2'&&t.format==='mono';}
+function stereoAudioClip(c){return !c?.midi&&(c?.buffer?.numberOfChannels??0)>1;}
+function stereoMoveAllowed(jobs){
+ const blocked=jobs.find(j=>j.target!==j.t&&j.target!==j.source&&j.target?.format==='mono'&&stereoAudioClip(j.c)&&!legacyDefaultMono(j.target));
+ if(blocked){status('That destination is an explicit Mono track. Use a Stereo track to keep both channels.');return false;}
+ return true;
+}
+function preserveLegacyStereoDestination(t,c){if(legacyDefaultMono(t)&&stereoAudioClip(c))t.format='auto';}
 function applyGroupedClipMove(plan,converted=new Map()){
  for(const {t,c} of plan){const i=t.clips.indexOf(c);if(i>=0)t.clips.splice(i,1);}
- for(const item of plan){const {target,t,c,at}=item;target.clips.push({...c,...(target!==t?{color:clipPaintColor(c,t)}:{}),buffer:converted.get(item)??c.buffer,at:Math.max(0,at)});}
+ for(const item of plan){const {target,t,c,at}=item;if(target!==t)preserveLegacyStereoDestination(target,c);target.clips.push({...c,...(target!==t?{color:clipPaintColor(c,t)}:{}),buffer:converted.get(item)??c.buffer,at:Math.max(0,at)});}
 }
 function nudgeSelectedClips(dx,dy){
  // Row selection alone must not accidentally move every clip on a track.
@@ -391,6 +413,7 @@ function nudgeSelectedClips(dx,dy){
   status(dy?'No compatible track in that direction for this selection.':'The selection cannot move farther in that direction.');
   return true;
  }
+ if(!stereoMoveAllowed(jobs))return true;
  const head=jobs.find(j=>j.c===leader.c),ids=[clipId(leader.c),...hits.filter(h=>h.c!==leader.c).map(h=>clipId(h.c))];
  midiMoveBuffers(jobs,converted=>{
   edit(()=>{
@@ -575,8 +598,8 @@ function syncEdit(){
  $('paste').disabled=!safe||!clipboard;$('undo').disabled=!safe||!undoStack.length;$('redo').disabled=!safe||!redoStack.length;
  $('zoomFit').setAttribute('aria-pressed',fitView);$('zoomValue').textContent=fitView?'All':(+((+$('zoom').value/92).toFixed(1)))+'×';syncEditRail();
 }
-function editSnapshot(){return {tracks:new Map(tracks.map(t=>[t.id,t.clips.map(c=>({...c,cid:clipId(c)}))])),selection,groupSelection:[...groupSelection],trackSelection:timelineTrackSelection?[...timelineTrackSelection]:null,active,editCursor}}
-function restore(s){releaseShiftEdit();for(const t of tracks){const clips=s.tracks.get(t.id);if(clips)t.clips=clips.map(c=>({...c}))}selection=s.selection;groupSelection=new Set(s.groupSelection??[]);timelineTrackSelection=s.trackSelection?new Set(s.trackSelection):null;active=tracks.some(t=>t.id===s.active)?s.active:tracks[0]?.id;editCursor=s.editCursor??null;homeViewPending=false;}
+function editSnapshot(){return {tracks:new Map(tracks.map(t=>[t.id,t.clips.map(c=>({...c,cid:clipId(c)}))])),trackFormats:new Map(tracks.map(t=>[t.id,t.format])),selection,groupSelection:[...groupSelection],trackSelection:timelineTrackSelection?[...timelineTrackSelection]:null,active,editCursor}}
+function restore(s){releaseShiftEdit();for(const t of tracks){const clips=s.tracks.get(t.id);if(clips)t.clips=clips.map(c=>({...c}));if(s.trackFormats?.has(t.id))t.format=s.trackFormats.get(t.id);}selection=s.selection;groupSelection=new Set(s.groupSelection??[]);timelineTrackSelection=s.trackSelection?new Set(s.trackSelection):null;active=tracks.some(t=>t.id===s.active)?s.active:tracks[0]?.id;editCursor=s.editCursor??null;homeViewPending=false;}
 function pushEditHistory(prior){undoStack.push(prior);if(undoStack.length>40)undoStack.shift();redoStack=[];}
 const midiVoiceRequests=new WeakMap(),expandedMidiRows=new WeakSet();
 function midiVoiceHistory(t){return {midiVoice:{id:t.id,instrument:midiInstrument(t.midiInstrument),clips:t.clips.map(c=>({id:clipId(c),buffer:c.buffer,length:c.length}))}};}
@@ -607,7 +630,14 @@ async function setMidiVoice(t,value,{renderTake=false}={}){
  }catch(error){if(tracks.includes(t))status((same?'MIDI audio could not be rendered: ':'Instrument not changed: ')+error.message);}
  finally{if(midiVoiceRequests.get(t)===ticket)midiVoiceRequests.delete(t);if(tracks.includes(t))draw();}
 }
-function edit(act,message){if(!editOK())return;const prior=editSnapshot();pushEditHistory(prior);act();if(running)queueLiveEdit(prior);draw();status(message)}
+let clipFormatRouter=null,clipFormatRoutingKey='';
+function syncClipFormatRouting(){
+ if(!router)return;
+ const key=JSON.stringify(tracks.map(t=>[t.id,t.format,t.format==='auto'||!t.format?Boolean(t.clips.length&&t.clips.every(c=>c.buffer?.numberOfChannels===1)):null]));
+ if(router===clipFormatRouter&&key===clipFormatRoutingKey)return;
+ if(router.rebuild(routingData())){clipFormatRouter=router;clipFormatRoutingKey=key;}
+}
+function edit(act,message){if(!editOK())return;const prior=editSnapshot();pushEditHistory(prior);act();if(running)queueLiveEdit(prior);else syncClipFormatRouting();draw();status(message)}
 function insertSnapshot(t,i){
  const f=t.fx[i];return {insert:{id:t.id,i,state:{...f,params:f.params?{...f.params}:undefined}}};
 }
@@ -833,6 +863,14 @@ function stepHistory(back){
   status((back?'Undid ':'Redid ')+source.name+(index===null?' output patch.':' Send '+String.fromCharCode(65+index)+' patch.'));
   return;
  }
+ if(prior.loopMarks){
+  // Loop playback owns scheduled sources until Stop. Undoing a stopped
+  // marker edit must never seek the playhead or restart the engine.
+  if(running){status('Stop playback to undo or redo loop marks.');return;}
+  src.pop();dest.push(loopMarkSnapshot());
+  loopStart=prior.loopMarks.start;loopEnd=prior.loopMarks.end;loopEnabled=prior.loopMarks.enabled&&validLoop();
+  refreshLoopMarks();status(back?'Loop mark edit undone.':'Loop mark edit redone.');return;
+ }
  if(prior.markers){
   src.pop();dest.push(markerSnapshot());timelineMarkers=normalizeSessionMarkers(prior.markers);
   refreshSessionMarkers();status(back?'Marker edit undone.':'Marker edit redone.');return;
@@ -943,7 +981,7 @@ function stepHistory(back){
   status((back?'Undid':'Redid')+' insert '+(i+1)+' on '+t.name+'.');
  }else{
   const before=editSnapshot();dest.push(before);restore(prior);
-  if(running)queueLiveEdit(before);draw();status(back?'Edit undone':'Edit redone');
+  if(running)queueLiveEdit(before);else syncClipFormatRouting();draw();status(back?'Edit undone':'Edit redone');
  }
 }
 function zoomBy(dir){stopTouchCoast();const sc=$('scroll'),width=trackWidth(),oldPx=px(),center=(sc.scrollLeft+Math.max(0,sc.clientWidth-width)/2)/oldPx,mouse=timeX(position(),oldPx);const pivot=mouse>=sc.scrollLeft&&mouse<sc.scrollLeft+sc.clientWidth-width?position():center;const screen=oldPx*pivot-sc.scrollLeft;
@@ -1454,6 +1492,7 @@ function tickLiveEdit(){
 }
 // Leave unaffected voices (and transport/metronome clocks) untouched during edits.
 function reconcileLiveEdit(previous,when){
+ syncClipFormatRouting();
  const playhead=Math.max(0,when-origin+playbackAlignment),prior=new Map();
  for(const [id,clips] of previous.tracks)for(const c of clips)prior.set(c.cid,{id,c});
  const unchanged=(old,t,c)=>old.id===t.id&&old.c.at===c.at&&old.c.buffer===c.buffer&&sourceTime(old.c)===sourceTime(c)&&clipTime(old.c)===clipTime(c)&&old.c.fade===c.fade;
@@ -1508,7 +1547,7 @@ const playedAudioContexts=new WeakSet();
 function engine(t,onSchedule=null){
  endQuickPass();
  timelineEnded=false;homeViewPending=false;metroPractice=null;stopSources();ringingTail=false;tailUntil=0;
- router?.flushPendingRouting?.(routingData());
+ router?.flushPendingRouting?.(routingData());syncClipFormatRouting();
  if(playedAudioContexts.has(audio))router?.resetTimeEffects?.(routingData());
  const looping=loopEnabled&&validLoop()&&!recording&&!recStarting;
  if(looping&&(t<loopStart||t>=loopEnd))t=loopStart;
@@ -2208,6 +2247,7 @@ function draw(){
         const plan=groupedClipMove(cohort,{t,c},dest.track,next);
         if(!plan){status('That move would put selected clips outside compatible tracks or before the start.');return;}
         const jobs=plan.map(job=>({...job,source:job.t,from:job.t.midiInstrument}));
+        if(!stereoMoveAllowed(jobs))return;
         midiMoveBuffers(jobs,converted=>{
          const lane=instrumentalTrack(),incoming=jobs.find(j=>j.target===lane&&j.source!==lane&&!j.c.midi);let moved;
          edit(()=>{applyGroupedClipMove(jobs,converted);active=dest.track.id;
@@ -2221,8 +2261,9 @@ function draw(){
        if(target&&(target.format==='midi')!==!!c.midi){status('Move MIDI to a MIDI track and audio to an audio track.');return;}
        if(!target)target=newTrack(undefined,c.midi?'midi':'auto');
        const job={c,source:t,from:t.midiInstrument,target};
+       if(!stereoMoveAllowed([job]))return;
        midiMoveBuffers([job],converted=>{
-        const move=()=>{t.clips.splice(t.clips.indexOf(c),1);movedClip={...c,...(target!==t?{color:clipPaintColor(c,t)}:{}),buffer:converted.get(job)??c.buffer,at:next};target.clips.push(movedClip);active=target.id;};
+        const move=()=>{if(target!==t)preserveLegacyStereoDestination(target,c);t.clips.splice(t.clips.indexOf(c),1);movedClip={...c,...(target!==t?{color:clipPaintColor(c,t)}:{}),buffer:converted.get(job)??c.buffer,at:next};target.clips.push(movedClip);active=target.id;};
         edit(move,'Moved to '+target.name+(running?' · playback continues':''));
         if(target===instrumentalTrack()&&t!==target)analyzeNewInstrumentalClip(movedClip);
        });
@@ -2619,13 +2660,13 @@ let currentProject=null,projectBusy=false,projectMode='start',projectLeaving=fal
 const projectBufferKeys=new WeakMap();let projectBufferSeq=0;
 function projectSetup(){return captureTemplate({tracks,auxes,buses,main:mainStrip,bpm:bpm(),meter:$('meter').value,instrumentalIndex:instrumentalIndex()},{maxTracks:Infinity});}
 function projectTiming(){
- return {timelineLayout:savedTimelineLayout(),markers:timelineMarkers.map(m=>({...m})),markerColorSerial,beatMap,beatMapZero,gridOrigin,gridPinned,gridPinAt,barOneEstablished,followBeat,userMeterSet,userTempoSet,snap,instrumentalImportUsed,editCursor,offset:audiblePosition(),zoom:+$('zoom').value,fitView};
+ return {loopStart,loopEnd,loopEnabled,timelineLayout:savedTimelineLayout(),markers:timelineMarkers.map(m=>({...m})),markerColorSerial,beatMap,beatMapZero,gridOrigin,gridPinned,gridPinAt,barOneEstablished,followBeat,userMeterSet,userTempoSet,snap,instrumentalImportUsed,editCursor,offset:audiblePosition(),zoom:+$('zoom').value,fitView};
 }
 function projectStamp(){
  try{return JSON.stringify([projectSetup(),tracks.map(t=>t.clips.map(c=>{
   if(!projectBufferKeys.has(c.buffer))projectBufferKeys.set(c.buffer,++projectBufferSeq);
   return [projectBufferKeys.get(c.buffer),c.name,c.at,c.from,c.length,c.color??null,c.roomGuideId??null,c.roomTakeId??null,clipGainDb(c),clipFade(c),c.midi??null];
- })),savedTimelineLayout(),timelineMarkers,beatMap,gridOrigin,gridPinned,gridPinAt,beatMapZero,followBeat,userMeterSet,userTempoSet,snap,barOneEstablished,instrumentalImportUsed,markerColorSerial,editCursor,+$('zoom').value,fitView,projectDetails]);}catch{return null;}
+ })),savedTimelineLayout(),timelineMarkers,loopStart,loopEnd,loopEnabled,beatMap,gridOrigin,gridPinned,gridPinAt,beatMapZero,followBeat,userMeterSet,userTempoSet,snap,barOneEstablished,instrumentalImportUsed,markerColorSerial,editCursor,+$('zoom').value,fitView,projectDetails]);}catch{return null;}
 }
 function projectIsDirty(){const now=projectStamp();return now===null||now!==(projectSavedStamp??projectFreshStamp);}
 function quietProjectAction(){
@@ -2932,8 +2973,10 @@ async function installProject(data,row,preview=null,{keepRecoveryPointer=false,c
  releaseMic();if(audio)void audio.close().catch(()=>{});
  stopCompareAudition();compareMonitor=null;audio=master=viewerTap=monoNode=analyserL=analyserR=router=audioSetup=null;nodes.clear();auxMeterBank.clear();trackHolds.clear();
  undoStack=[];redoStack=[];clipboard=null;clearConverterCopies();
- const {setup,timing}=data;timelineLayout=timing.timelineLayout??[];resetSessionLoop();timelineOpenEnd=0;projectDetails=sessionDetails(data.details);
+ const {setup,timing}=data;timelineLayout=timing.timelineLayout??[];resetSessionLoop();
+ loopStart=timing.loopStart??null;loopEnd=timing.loopEnd??null;loopEnabled=timing.loopEnabled===true&&validLoop();timelineOpenEnd=0;projectDetails=sessionDetails(data.details);
  tracks=setup.tracks.map((t,i)=>({...t,color:t.color||palette[i%palette.length],clips:data.clips[i],arm:false}));
+ for(const t of tracks)if(legacyDefaultMono(t)&&t.clips.some(stereoAudioClip))t.format='auto';
  instrumentalTrackId=tracks[setup.instrumentalIndex??0]?.id;
  auxes.splice(0,auxes.length,...setup.auxes);buses.splice(0,buses.length,...setup.buses);
  Object.assign(mainStrip,setup.main);id=tracks.length;active=tracks[0].id;mixSelected='main';stripOverride=null;viewerMixerKey='';
@@ -3231,6 +3274,7 @@ $('stop').onclick=e=>{releaseTransportTap(e);transportStop();};
 $('loopStartHere').onclick=()=>{setLoopBoundary('start');closeCommands();};
 $('loopEndHere').onclick=()=>{setLoopBoundary('end');closeCommands();};
 $('loopPlayback').onclick=()=>{setLoopEnabled(!loopEnabled);closeCommands();};
+$('loopClearMarks').onclick=()=>{clearLoopMarks();closeCommands();};
 const metroButton=$('metro'),soundMenu=$('metroSound'),metroSounds=[...soundMenu.querySelectorAll('[data-metro-sound]')];
 let metroType='click',metroHold=0,metroSuppress=0;
 try{metroType=localStorage.getItem('dub-metro-sound')||'click'}catch{}
