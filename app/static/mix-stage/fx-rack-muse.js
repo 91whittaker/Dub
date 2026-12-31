@@ -159,7 +159,7 @@ function dubPitchDisplay(E,source,q,set,enabled,compact=false){
  actions.onclick=()=>set({noteMask:isCustom()?0:scaleMask()});
  const boxes=['Note in','Target','Correction applied'].map((label,i)=>{
   const cell=E('div','dub-pitch-cell'),tag=E('small'),value=E('output');
-  tag.textContent=label;value.textContent='—';value.setAttribute('aria-label',label);
+  cell.dataset.noteRole=['raw','target','correction'][i];tag.textContent=label;value.textContent='—';value.setAttribute('aria-label',label);
   if(i===1&&!compact){const arrow=E('span','tune-river-arrow');arrow.textContent='→';arrow.setAttribute('aria-hidden','true');notes.append(arrow);}
   cell.append(tag,value);notes.append(cell);return {cell,tag,value};
  });

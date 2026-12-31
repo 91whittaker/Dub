@@ -1,0 +1,78 @@
+/* Dub Tune: use system palette for measured pitch signals; the separate
+   category LED stays Pitch blue. No audio parameters or controls are changed. */
+.tune-river-window,.tune-river-card{
+ --tune-accent:var(--dub-plugin-primary,#76b6ff);
+ --tune-shell:#101620;--tune-panel:#19212a;--tune-inset:#0c131c;
+ --tune-ink:#e7eef7;--tune-muted:#a7b7c7;--tune-rule:#3a4655;
+ --tune-raw:#9bafc4;--tune-key-ink:#172635;
+ --river-accent:var(--tune-accent);--river-ink:var(--tune-ink);--river-muted:var(--tune-muted);
+ --river-line:var(--tune-rule);--river-shadow:color-mix(in srgb,var(--tune-accent) 30%,transparent);
+}
+:root[data-finish=pearl] :is(.tune-river-window,.tune-river-card){
+ --tune-shell:#dce5ee;--tune-panel:#f0f5fa;--tune-inset:#e3ebf4;
+ --tune-ink:#26394d;--tune-muted:#51667a;--tune-rule:#a2b2c2;
+ --tune-raw:#687c90;--tune-key-ink:#182b3e;color-scheme:light;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch],
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#pluginWindows,#viewerStripEffects) .tune-river-top{
+ color:var(--tune-ink);border-color:var(--tune-rule);
+ background:linear-gradient(160deg,var(--tune-panel),var(--tune-shell));
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch]>.dub-pitch-display{
+ background:var(--tune-shell);color:var(--tune-ink);
+ border-color:var(--tune-rule);box-shadow:none;
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] .dub-pitch-notes{
+ background:transparent;border-color:transparent;gap:clamp(4px,1cqw,9px);
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] .dub-pitch-cell{
+ background:linear-gradient(145deg,var(--tune-panel),var(--tune-inset));
+ border:1px solid var(--tune-rule);border-radius:7px;
+ box-shadow:inset 0 1px 0 color-mix(in srgb,var(--tune-ink) 6%,transparent);
+ color:var(--tune-ink);
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] .dub-pitch-notes .dub-pitch-cell[data-note-role=target]{
+ border-color:color-mix(in srgb,var(--tune-accent) 65%,var(--tune-rule));
+ background:linear-gradient(145deg,color-mix(in srgb,var(--tune-accent) 15%,var(--tune-panel)),var(--tune-inset));
+ box-shadow:inset 0 -2px color-mix(in srgb,var(--tune-accent) 50%,transparent);
+}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] .dub-pitch-cell output{color:var(--tune-ink);text-shadow:none;letter-spacing:-.025em}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] .dub-pitch-notes .dub-pitch-cell[data-note-role=target] output{color:var(--tune-accent);text-shadow:none}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] :is(.dub-pitch-cell small,.tune-river-cents,.dub-pitch-state,.dub-pitch-selects label,.tune-range-help,.fx-knob-label,.dub-pitch-axis){color:var(--tune-muted);text-shadow:none}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] :is(.tune-river-rail,.dub-pitch-trace){background:var(--tune-inset);border-color:var(--tune-rule);border-radius:7px}
+.tune-river-display .tune-river-target-lane{fill:var(--tune-accent);opacity:.13}
+.tune-river-display .dub-pitch-gridline{stroke:var(--tune-rule);opacity:.65}
+.tune-river-display .dub-pitch-zero{stroke:var(--tune-accent);opacity:.62}
+.tune-river-display .dub-pitch-input-line{stroke:var(--tune-raw);stroke-width:1.4;opacity:.9}
+.tune-river-display .dub-pitch-output-line{stroke:var(--tune-accent);stroke-width:2.25}
+.tune-river-display .tune-river-halo{stroke:var(--tune-accent);opacity:.13}
+.tune-river-display .tune-river-axis-target,.tune-river-display .tune-river-arrow{color:var(--tune-accent)}
+.tune-river-display .dub-pitch-legend .input::before{background:var(--tune-raw)}
+.tune-river-display .dub-pitch-legend .output::before{background:var(--tune-accent)}
+.tune-river-display .tune-river-pull{height:4px;background:var(--tune-rule)}
+.tune-river-display .tune-river-pull i,.tune-river-display .dub-pitch-signal i{background:linear-gradient(90deg,color-mix(in srgb,var(--tune-accent) 45%,var(--tune-inset)),var(--tune-accent))}
+:is(#pluginWindows,#viewerStripEffects) .tune-river-top .tune-river-brand span{color:var(--tune-accent)}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] :is(.dub-pitch-selects select,.dub-pitch-note-mode){background:var(--tune-panel);color:var(--tune-ink);border-color:var(--tune-rule)}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] .dub-pitch-note-mode[aria-pressed=true]{border-color:var(--tune-accent);background:color-mix(in srgb,var(--tune-accent) 18%,var(--tune-panel));color:var(--tune-ink)}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] .dub-pitch-piano button.is-target{background:linear-gradient(color-mix(in srgb,var(--tune-accent) 68%,white),var(--tune-accent));color:#0d1a23;box-shadow:inset 0 -3px color-mix(in srgb,var(--tune-accent) 76%,#172331)}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] .dub-pitch-piano button.is-input{outline:2px solid var(--tune-accent);outline-offset:-2px}
+:root:is([data-finish=pearl],[data-finish=glass]) :is(#fxRack,#pluginWindows,#viewerStripEffects) .fx-card.fx-hardware[data-fx=dubpitch] .fx-knob-value{color:var(--tune-ink)}
+
+/* Standard Tune: four equally sized controls, no stacked dial collisions. */
+:is(#pluginWindows,#viewerStripEffects,#fxRack) .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail>.fx-knobs{
+ grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:6px;align-items:center;
+}
+:is(#pluginWindows,#viewerStripEffects,#fxRack) .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail .fx-knob-wrap[data-param]{
+ grid-column:auto;grid-row:auto;gap:2px;
+}
+:is(#pluginWindows,#viewerStripEffects,#fxRack) .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail .fx-knob-wrap[data-param] .fx-knob{
+ width:clamp(28px,6cqw,44px);height:clamp(28px,6cqw,44px);
+}
+@container (max-width:515px){
+ :is(#pluginWindows,#viewerStripEffects,#fxRack) .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail>.fx-knobs{
+  grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto;gap:3px;
+ }
+}
+@media(max-height:520px) and (orientation:landscape){
+ :is(#pluginWindows,#viewerStripEffects,#fxRack) .tune-river-card.fx-hardware[data-fx=dubpitch]:not(.tune-pro-card) .tune-river-rail .fx-knob-wrap[data-param] .fx-knob{width:30px;height:30px}
+}
