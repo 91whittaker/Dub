@@ -1,4 +1,4 @@
-import {installRoomMediaPilot} from './room-media-pilot.js?v=auto-guide1';
+import {installRoomMediaPilot} from './room-media-pilot.js?v=room-engineer-owner1';
 import {installRoomRtcPilot} from './room-webrtc-pilot.js?v=dec31-float-room1';
 const ROOT='/mix-stage/api/room',HASH='#dub-room=';
 function tokenFromLink(value){
@@ -18,7 +18,7 @@ const api=async (name,body)=>{
   throw e;
  }finally{clearTimeout(timeout);}
 };
-export async function installRoomSession({prepareArtistTrack,announce,printSelected,acceptClip,matchGuide,canAcceptGuide,canAcceptTake,ensureTakeDurable,markSentTake}={}){
+export async function installRoomSession({prepareArtistTrack,setRole,announce,printSelected,acceptClip,matchGuide,canAcceptGuide,canAcceptTake,ensureTakeDurable,markSentTake}={}){
  const menu=document.querySelector('#commands-sessions');if(!menu)return;
  const dlg=document.createElement('dialog');dlg.id='dub-room-dialog';dlg.className='export-dialog';
  dlg.setAttribute('aria-labelledby','dub-room-title');
@@ -26,7 +26,10 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
  document.body.append(dlg);
  const alert=document.createElement('output');alert.className='room-join-toast';alert.setAttribute('role','status');alert.hidden=true;document.body.append(alert);
  const q=s=>dlg.querySelector(s),title=q('h2'),code=q('code'),note=q('p'),form=q('form'),input=q('form input'),copy=q('[data-copy]'),fallback=q('[data-copy-fallback]');
- let invite=null,inviteUntil=0,phase='',busy=false,poll=null,presence=0,toastTimer,notifiedCode='';
+ let invite=null,inviteUntil=0,phase='',busy=false,poll=null,presence=0,toastTimer,notifiedCode='',activeRole=null;
+ const leaveButton=document.createElement('button');leaveButton.type='button';leaveButton.id='roomLeaveSession';leaveButton.textContent='Leave Session';leaveButton.title='Leave the private room; keep local audio';leaveButton.hidden=true;document.querySelector('#rec')?.insertAdjacentElement('afterend',leaveButton);
+ function applySeat(role){activeRole=['artist','engineer'].includes(role)?role:null;leaveButton.hidden=!activeRole;setRole?.(activeRole);}
+ leaveButton.onclick=async()=>{if(busy||!activeRole)return;busy=true;leaveButton.disabled=true;try{await api('leave',{});stopPresence();invite=null;inviteUntil=0;refreshRtc({role:null,webrtcPilot:false},true);refreshMedia.seat?.('');applySeat(null);notify('Left the room. Local audio is kept.');}catch(e){notify(e.message);}finally{busy=false;leaveButton.disabled=false;}};
  q('[data-close]').onclick=()=>dlg.close();
  function message(value){
   note.textContent=value??'';note.hidden=!value;
@@ -81,7 +84,7 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
    invite=await api('host',{});inviteUntil=Date.now()+Math.max(0,invite.validForSeconds)*1000;
    if(dlg.open&&phase==='hosting')show('host');
    watchPresence(invite.validForSeconds);
-   refreshMedia.seat?.('engineer');void api('state').then(s=>refreshRtc(s,true)).catch(()=>{});
+   applySeat('engineer');refreshMedia.seat?.('engineer');void api('state').then(s=>refreshRtc(s,true)).catch(()=>{});
   }catch(e){if(dlg.open&&phase==='hosting')message(e.message);}
   finally{busy=false;}
  }
@@ -90,6 +93,7 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
   const submit=q('[type=submit]');submit.disabled=true;
   try{
    await api('join',{token:tokenFromLink(value)});
+   applySeat('artist');
    stopPresence();invite=null;inviteUntil=0;
    const track=await prepareArtistTrack?.();
    if(dlg.open&&phase==='join')dlg.close();
@@ -125,6 +129,6 @@ export async function installRoomSession({prepareArtistTrack,announce,printSelec
  if(location.hash.startsWith(HASH)){
   const fragment=location.href;history.replaceState(null,'',location.pathname+location.search);
   void join(fragment);
- }else void api('state').then(s=>{refreshRtc(s);if(s.role)refreshMedia.seat?.(s.role);}).catch(()=>{});
+ }else void api('state').then(s=>{applySeat(s.role);refreshRtc(s);if(s.role){refreshMedia.seat?.(s.role);if(s.role==='artist')void prepareArtistTrack?.();}}).catch(()=>{});
  return refreshMedia;
 }

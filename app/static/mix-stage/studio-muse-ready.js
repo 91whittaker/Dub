@@ -5,8 +5,8 @@ import {HOSTED_SESSION_RATE,hostedRenderRate,createHostedAudioContext} from './h
 import {sourceTransients,nextClipTransient,previousClipTransient} from './transient-navigation.js?v=3-keith-backward';
 import {createSessionRecoveryLog,recoveryLogSnapshot} from './session-recovery-log.js?v=1';
 import {roomFloatWav,decodeRoomWav,ROOM_MEDIA_LIMIT} from './room-lossless-wav.js';
-import {installRoomCollaboration} from './room-collaboration.js?v=room-control2';
-import {installRoomSession} from './room-session.js?v=dec31-float-room1';
+import {installRoomCollaboration} from './room-collaboration.js?v=room-engineer-owner1';
+import {installRoomSession} from './room-session.js?v=room-engineer-owner1';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
@@ -79,6 +79,50 @@ document.addEventListener('dragstart',e=>{
  if(target instanceof Element&&target.closest('.studio,#insertFlyout')&&!target.closest('input,textarea,[contenteditable]:not([contenteditable="false"])'))e.preventDefault();
 });
 const $=id=>document.getElementById(id), E=(tag,cl)=>{const n=document.createElement(tag);if(cl)n.className=cl;return n};
+// The artist room is a playback/capture surface, not the engineer's editor.
+// Backend role authorization is the security boundary for shared mutations.
+let roomSeatRole=null,artistRoomTrack=null,artistArmControl=null;
+const ownArtistTrack=t=>roomSeatRole!=='artist'||!!t&&t===artistRoomTrack&&tracks.includes(t)&&printInput(t).kind==='mic';
+const artistSafeTarget=target=>target instanceof Element&&!!target.closest('#play,#stop,#home,#rec,#artistRoomArm,#roomLeaveSession,#dubRoomFloat,#dubRoomCollab,#micHelp');
+function protectArtistInteraction(e){
+ if(roomSeatRole!=='artist')return;
+ const keyboard=e.type==='keydown'||e.type==='keyup';
+ if(!keyboard&&artistSafeTarget(e.target))return;
+ if(keyboard&&e.target instanceof Element&&e.target.closest('#dubRoomFloat input,#dubRoomFloat textarea'))return;
+ if(e.type==='keydown'){
+  if(e.key==='Tab'){e.stopImmediatePropagation();return;}
+  if(artistSafeTarget(e.target)&&e.key==='Enter'&&e.target instanceof HTMLButtonElement){e.stopImmediatePropagation();return;}
+  if(artistSafeTarget(e.target)&&e.key===' '&&e.target instanceof HTMLButtonElement){e.stopImmediatePropagation();return;}
+  if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey){
+   if(e.key===' '){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat){if(running)transportPause();else void transportPlay();}return;}
+   if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)transportStop();return;}
+   if(e.key.toLowerCase()==='r'){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)void startTake();return;}
+  }
+ }
+ if(e.type==='keyup'&&artistSafeTarget(e.target)&&(e.key===' '||e.key==='Enter')){e.stopImmediatePropagation();return;}
+ if((e.type==='touchstart'||e.type==='touchend')&&e.target instanceof Element&&e.target.closest('#scroll')){e.stopImmediatePropagation();return;}
+ if(e.type==='wheel'&&e.target instanceof Element&&e.target.closest('#scroll')&&!e.ctrlKey&&!e.metaKey){e.stopImmediatePropagation();return;}
+ // A pointer on the read-only timeline updates only the local cue/presence.
+ if(e.type==='pointerdown'&&e.button===0&&!recording&&!saving&&!recStarting&&e.target instanceof Element&&e.target.closest('#scroll .lane,#scroll .ruler')){
+  const lane=$('scroll').querySelector('.lane'),box=lane?.getBoundingClientRect();
+  if(box&&Number.isFinite(transportScale)&&transportScale>0){const at=limit((e.clientX-box.left)/transportScale,0,end());setEditCursor(at,false,false);loc(at,true);}
+ }
+ // No record-arm, mixer, clip/marker edit, import, project, drag/drop or
+ // shortcut commands may reach the engineer's shared legacy UI from artist.
+ e.preventDefault();e.stopImmediatePropagation();
+}
+for(const type of ['keydown','keyup','pointerdown','pointerup','mousedown','mouseup','click','dblclick','contextmenu','dragstart','dragover','drop','change','input','wheel','touchstart','touchend'])window.addEventListener(type,protectArtistInteraction,{capture:true,passive:false});
+function updateArtistArmControl(){if(!artistArmControl)return;const armed=ownArtistTrack(artistRoomTrack)&&!!artistRoomTrack?.arm;artistArmControl.textContent=armed?'Disarm my recording':'Arm my recording';artistArmControl.setAttribute('aria-pressed',String(armed));}
+function setRoomSeatRole(role){
+ roomSeatRole=['artist','engineer'].includes(role)?role:null;
+ document.documentElement.toggleAttribute('data-room-artist-readonly',roomSeatRole==='artist');
+ if(!document.getElementById('artistRoomRoleStyle')){const style=E('style');style.id='artistRoomRoleStyle';style.textContent='html[data-room-artist-readonly] .command-bar > .menu-root{display:none!important}html[data-room-artist-readonly] #bpm,html[data-room-artist-readonly] #meter{pointer-events:none;opacity:.65}html[data-room-artist-readonly] #artistRoomArm{width:auto;min-width:120px;font-size:11px}';document.head.append(style);}
+ if(roomSeatRole!=='artist'){artistRoomTrack=null;artistArmControl?.remove();artistArmControl=null;return;}
+ for(const dlg of document.querySelectorAll('dialog[open]'))if(dlg.id!=='dub-room-dialog')dlg.close();
+ if(!artistArmControl){artistArmControl=E('button','transport-key record');artistArmControl.type='button';artistArmControl.id='artistRoomArm';artistArmControl.title='Only your own recording track';artistArmControl.onclick=()=>{if(!ownArtistTrack(artistRoomTrack)){prepareArtistTrack();return;}toggleTrackRecordArm(artistRoomTrack);};$('rec').insertAdjacentElement('beforebegin',artistArmControl);}
+ updateArtistArmControl();
+}
+
 // Cycle the full hue range before moving to another shade in each family.
 const palette=[
  '#ad95f4','#83b7ff','#55d7ed','#76d68b','#f2d257','#ffad61','#f25659',
@@ -6728,6 +6772,7 @@ function finishMidiCapture(){
  scheduleLocalRecovery(0);draw();
 }
 function pressTrackArm(t,keyboard=false){
+ if(!ownArtistTrack(t))return;
  if(t.format==='midi'){void armMidi(t);return;}
  if(recording||saving||recStarting)return;
  const micTarget=printInput(t).kind==='mic';
@@ -6738,6 +6783,7 @@ function pressTrackArm(t,keyboard=false){
  artistPrearm.delete(t);toggleTrackRecordArm(t);
 }
 function toggleTrackRecordArm(t){
+ if(!ownArtistTrack(t))return;
  if(t.format==='midi'||recording||saving||recStarting)return;
  const wanted=!t.arm;
  // This state-only path is also used for an artist's consent-free preparation.
@@ -6747,9 +6793,10 @@ function toggleTrackRecordArm(t){
  if(!hasMicArm()&&(mic||worklet))releaseMic();
  else if(running&&micActive())restartMicLeadIn();
  choose(t);
- status(wanted?'Armed '+t.name+' · use the transport Record button to capture.':'Disarmed '+t.name+'.');
+ status(wanted?'Armed '+t.name+' · use the transport Record button to capture.':'Disarmed '+t.name+'.');updateArtistArmControl();
 }
 async function armTrack(t,force=false){
+ if(!ownArtistTrack(t))return;
  if(t.format==='midi'){status('MIDI tracks import notes. Choose an audio track to record the microphone.');return;}
  if(recording||saving||recStarting)return;
  if(micArmRequest||micLoading){
@@ -7051,6 +7098,12 @@ function finishPunch(){
  status('Punch out · finishing the take…');buttons();
 }
 async function startTake(retry=null,quickTrack=null){
+ if(roomSeatRole==='artist'&&!recording){
+  if(!ownArtistTrack(artistRoomTrack)||!artistRoomTrack.arm||quickTrack&&!ownArtistTrack(quickTrack)||retry?.track&&!ownArtistTrack(retry.track)){status('Arm your own recording track first.');return;}
+  if(!roomMedia?.takeToken()){status('Wait for the shared backing beat before recording a room take.');return;}
+  for(const t of tracks)if(t!==artistRoomTrack)t.arm=false;
+ }
+
  if(midiCapture){stop();return;}
  if(!retry&&!quickTrack&&!recording){const midi=tracks.filter(t=>t.arm&&t.format==='midi');if(midi.length){if(tracks.some(t=>t.arm&&t.format!=='midi')){status('Disarm audio tracks to record MIDI notes in this pass.');return;}await startMidiCapture(midi);return;}}
  if(!retry&&!quickTrack){$('previewAudio').pause();pauseViewer();}if(recording){
@@ -9392,15 +9445,20 @@ addEventListener('pagehide',()=>{persistTabEditJournal(true);void saveLocalRecov
 
 function prepareArtistTrack(){
  if(!editOK()||projectBusy||importing||running||recStarting)return '';
- const eligible=tracks.filter(t=>t.format!=='midi'&&printInput(t).kind==='mic');
- const armed=eligible.find(t=>t.arm);
- if(armed)return armed.name;
- const empty=eligible.filter(t=>!t.clips.length);
- const track=empty.find(t=>t.id!==instrumentalTrackId&&t.format==='mono')??empty.find(t=>t.id!==instrumentalTrackId)??empty[0];
- if(!track)return '';
- artistPrearm.add(track);toggleTrackRecordArm(track);
- return track.arm?track.name:'';
+ const eligible=tracks.filter(t=>t.format!=='midi'&&printInput(t).kind==='mic'&&t.id!==instrumentalTrackId);
+ if(roomSeatRole==='artist'){
+  const track=eligible.includes(artistRoomTrack)?artistRoomTrack:eligible.find(t=>!t.clips.length&&t.format==='mono')??eligible.find(t=>!t.clips.length)??newTrack('My recording','mono');
+  artistRoomTrack=track;
+  // Joining never requests microphone permission; disarm every other local track.
+  for(const t of tracks)if(t!==track)t.arm=false;
+  if(!track.arm){artistPrearm.add(track);toggleTrackRecordArm(track);}else choose(track);
+  updateArtistArmControl();return track.name;
+ }
+ const armed=eligible.find(t=>t.arm);if(armed)return armed.name;
+ const empty=eligible.filter(t=>!t.clips.length),track=empty.find(t=>t.format==='mono')??empty[0];if(!track)return '';
+ artistPrearm.add(track);toggleTrackRecordArm(track);return track.arm?track.name:'';
 }
+
 const roomGuideClips=new WeakSet(),roomGuideBuffers=new WeakSet(),roomReceivedTakeIds=new Map(),roomVerifiedSharedTakes=new Map();
 function printRoomSelected(kind){
  if(!editOK()||running||projectBusy||importing)throw Error('Pause the session before transferring a clip.');
@@ -9554,4 +9612,4 @@ function startStageRoomCollaboration(media){
   }
  });
 }
-void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,announce:announceRoom,printSelected:printRoomSelected,acceptClip:acceptRoomClip,matchGuide:matchRoomGuide,canAcceptGuide:()=>editOK()&&!running&&!projectBusy&&!importing&&!arranged().length,canAcceptTake:()=>editOK()&&!running&&!projectBusy&&!importing,ensureTakeDurable:ensureRoomTakeDurable,markSentTake:markSentRoomTake})).then(media=>{roomMedia=media;startStageRoomCollaboration(media);}).catch(()=>{});
+void roomWorkspaceReady.then(()=>installRoomSession({prepareArtistTrack,setRole:setRoomSeatRole,announce:announceRoom,printSelected:printRoomSelected,acceptClip:acceptRoomClip,matchGuide:matchRoomGuide,canAcceptGuide:()=>editOK()&&!running&&!projectBusy&&!importing&&!arranged().length,canAcceptTake:()=>editOK()&&!running&&!projectBusy&&!importing,ensureTakeDurable:ensureRoomTakeDurable,markSentTake:markSentRoomTake})).then(media=>{roomMedia=media;startStageRoomCollaboration(media);}).catch(()=>{});

@@ -29,7 +29,7 @@ class CollaborationUpdate(BaseModel):
 @dataclass
 class Collaboration:
     peers: dict = field(default_factory=dict)
-    controller: str = "artist"
+    controller: str = "engineer"
     requested: bool = False
     revision: int = 0
     sequence: int = 0
@@ -38,7 +38,7 @@ class Collaboration:
     mix_sequence: int = 0
 
     def reset_control(self):
-        self.controller = "artist"
+        self.controller = "engineer"
         self.requested = False
         self.revision += 1
         self.transport = None
@@ -46,7 +46,7 @@ class Collaboration:
     def expire(self, now):
         expired = [r for r,p in self.peers.items() if now-p["seen"] >= PRESENCE_TTL]
         for r in expired: self.peers.pop(r)
-        if expired and (self.controller == "engineer" or self.requested):
+        if expired:
             self.reset_control()
 
     def update(self, role, update, guide, shared_ids=()):
@@ -58,7 +58,7 @@ class Collaboration:
             raise HTTPException(409,"This room seat is already active in another tab. Close it or wait for it to disconnect.")
         if update.action == "leave":
             self.peers.pop(role,None)
-            if self.controller=="engineer" or self.requested:self.reset_control()
+            self.reset_control()
             return {"left":True}
         ready=bool(guide and update.guide==guide)
         self.peers[role]={"client":update.client,"seen":now,"guide":guide if ready else None,
@@ -66,27 +66,19 @@ class Collaboration:
         other="artist" if role=="engineer" else "engineer"
         partner=self.peers.get(other)
         paired=bool(partner and ready and partner["guide"]==guide)
-        if not paired and (self.controller=="engineer" or self.requested):
-            self.reset_control()
         if update.action != "presence":
             if update.revision!=self.revision:
                 raise HTTPException(409,"Shared control changed. Refresh the room state.")
-            if update.action == "request":
-                if role!="engineer" or not paired:raise HTTPException(403,"Both room seats need the same shared beat.")
-                if self.controller!="engineer":self.requested=True
-            elif update.action == "grant":
-                if role!="artist" or not paired or not self.requested:raise HTTPException(403,"Only the artist can approve an active request.")
-                self.controller="engineer";self.requested=False;self.revision+=1;self.transport=None
-            elif update.action == "revoke":
-                self.reset_control()
+            if update.action in ("request", "grant", "revoke"):
+                raise HTTPException(403,"The engineer owns session editing; room roles cannot be reassigned.")
             elif update.action == "transport":
-                if not paired or role!=self.controller or update.position is None or update.running is None:
+                if not paired or role!="engineer" or update.position is None or update.running is None:
                     raise HTTPException(403,"Only the current shared controller can publish transport commands.")
                 self.sequence+=1
                 self.transport={"sequence":self.sequence,"revision":self.revision,"by":role,"guide":guide,
                                 "position":update.position,"running":update.running,"at":now}
             elif update.action == "mix":
-                if not paired or role!=self.controller or not update.strip or update.strip.id not in shared_ids:
+                if not paired or role!="engineer" or not update.strip or update.strip.id not in shared_ids:
                     raise HTTPException(403,"Only the current controller can mix verified room clips.")
                 if len(self.mixer)>=64 and update.strip.id not in self.mixer:
                     raise HTTPException(429,"Shared mixer state limit reached.")

@@ -224,6 +224,30 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         auth=secrets.token_urlsafe(32);r.sessions["artist"]=auth
         out=json({"role":"artist"});set_seat(out,id,auth);return out
 
+    @app.post(P + "/leave", include_in_schema=False)
+    async def leave(req: Request):
+        require_origin(req)
+        ctx=resolve(req.cookies.get(COOKIE))
+        if ctx:
+            ident,room,role=ctx
+            if role=="engineer":
+                # Invalidate both seats before any socket close or in-flight media finishes.
+                room.expires=time.monotonic();rooms.pop(ident,None)
+                targets=("engineer","artist");room.sessions.clear()
+            else:
+                # Artist leaves their own seat only. Engineer keeps the guide and pending take.
+                targets=("artist",);room.sessions.pop(role,None)
+            for seat in targets:room.collaboration.peers.pop(seat,None)
+            room.collaboration.reset_control()
+            for peers in (room.sockets,room.signaling):
+                for seat in targets:
+                    conn=peers.pop(seat,None)
+                    if conn:
+                        with suppress(Exception):await asyncio.wait_for(conn.close(1000),.5)
+        out=json({"left":True})
+        out.delete_cookie(COOKIE,path="/",secure=True,httponly=True,samesite="strict")
+        return out
+
     @app.post(P + "/collaboration", include_in_schema=False)
     async def collaboration(req: Request):
         require_origin(req)
@@ -330,7 +354,7 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         require_origin(req)
         ctx=resolve(req.cookies.get(COOKIE))
         if not ctx:raise HTTPException(403,"Join the session first.")
-        room=media_seat(req,ctx[2])
+        room=media_seat(req,"engineer")
         expected=req.headers.get("x-dub-room")
         if expected is not None and expected!=ctx[0]:raise HTTPException(409,"Room changed; backing not uploaded.")
         if room.guide:raise HTTPException(409,"This room already has its backing beat.")
