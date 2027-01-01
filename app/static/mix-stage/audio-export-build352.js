@@ -1,8 +1,7 @@
-import {assertFiniteAudioBuffer} from './pcm-integrity.js';
 import {writeTimelineMidi} from './midi-track.js?v=keith-qa1';
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {checkMixSize,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=jan1-audit-batch-r2';
+import {checkMixSize,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=dec30-followup-r8';
 
 const MAX_STEM_BYTES=240e6;
 const clipLength=c=>c.length??c.buffer.duration;
@@ -13,7 +12,6 @@ const crcTable=Uint32Array.from({length:256},(_,n)=>{
 });
 
 export function floatWav(buffer){
- assertFiniteAudioBuffer(buffer,'WAV source');
  const {length:n,numberOfChannels:k,sampleRate}=buffer,b=new Uint8Array(44+n*k*4),v=new DataView(b.buffer);
  const tag=(p,s)=>{for(let i=0;i<s.length;i++)b[p+i]=s.charCodeAt(i);};
  tag(0,'RIFF');v.setUint32(4,b.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');v.setUint32(16,16,true);

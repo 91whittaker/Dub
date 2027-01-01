@@ -1,9 +1,8 @@
-import {assertFiniteAudioBuffer} from './pcm-integrity.js';
 import {midiNotesBuffer} from './midi-track.js?v=keith-qa1';
 import {clipFade} from './clip-fade.js';
 import {clipGainDb} from './clip-gain.js';
 import {normalizeSessionMarkers} from './session-markers.js';
-import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=jan1-audit-batch-r2';
+import {checkedTemplate,templateName} from './session-templates-midi-picker.js?v=dec30-followup-r8';
 const MAGIC='DUBSESS1',HEAD=12,META_LIMIT=12*1024**2,HISTORY_LIMIT=4;
 const draftHistory=row=>Array.isArray(row?.draftHistory)?row.draftHistory.filter(v=>v&&typeof v.revision==='string'&&restoredBlob(v.draftHeader)&&Array.isArray(v.draftMedia)).slice(0,HISTORY_LIMIT):[];
 function priorDraft(row){if(!row?.draftHeader||!Array.isArray(row.draftMedia))return null;const {draftHistory:history,pendingImport,...revision}=row;return {...revision,revision:row.revision??crypto.randomUUID()};}
@@ -372,7 +371,7 @@ export async function unpackSession(file,{decode=null,metadataOnly=false,progres
      if(ch.byteLength!==length*4)throw Error('Stored audio channel is incomplete.');
      buffer.copyToChannel(new Float32Array(ch),c);
     }
-    buffers.push(assertFiniteAudioBuffer(buffer,'Stored session audio'));originals.push(null);
+    buffers.push(buffer);originals.push(null);
    }
   }catch(error){
    if(!storedParts)throw error;

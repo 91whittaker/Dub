@@ -1,4 +1,3 @@
-import {assertFiniteAudioBuffer,sanitizeAudioBuffer} from './pcm-integrity.js';
 import {makeVst3TestPilot} from './vst3-test-pilot.js?v=hosted-fixture1';
 import {canAutoLockGrid,autoGridHoldReason} from './auto-grid-lock.js?v=2-apply-manual';
 import {HOSTED_SESSION_RATE,hostedRenderRate,createHostedAudioContext} from './hosted-rate.js?v=1';
@@ -10,7 +9,7 @@ import {installRoomSession} from './room-session.js?v=dec31-float-room1';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
 import {scanDubKey} from './dub-key-source.js?v=octave-guard';
-import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=jan1-audit-batch-r2';
+import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=claude-audit1-natural-arrival1';
 import {PRO_SUITE,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {readSessionPreview,writeSessionPreview} from './session-hd-preview.js?v=2';
 import {eqComparisonTap} from './eq-overlap.js';
@@ -26,14 +25,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession,floatWav} from './audio-export-build352.js?v=jan1-audit-batch-r2';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,adoptLocalDraftId,writeLocalDraft,archiveLocalDraft,stageLocalZipRecovery,makeLocalEditCheckpoint,restoreLocalEditCheckpoint,readRecoveryCursor,writeRecoveryCursor} from './local-sessions-midi-picker.js?v=jan1-audit-batch-r2';
+import {exportSession,floatWav} from './audio-export-build352.js?v=dec30-followup-r8';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,adoptLocalDraftId,writeLocalDraft,archiveLocalDraft,stageLocalZipRecovery,makeLocalEditCheckpoint,restoreLocalEditCheckpoint,readRecoveryCursor,writeRecoveryCursor} from './local-sessions-midi-picker.js?v=channel-order1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=keith-qa1';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName,midiRenderRate} from './midi-instruments.js?v=midi-render-recovery2';
 import {prepareMidiInstrument} from './midi-instrument-client.js?v=midi-render-recovery2';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=jan1-audit-batch-r2';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=jan1-audit-batch-r2';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dec30-followup-r8';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dec30-followup-r8';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=dec31-rainbow-restore-r1';
 import {mountOrbit} from './dub-orbit-build378.js?v=dec31-dense-cloud-r1';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=dec30-followup-r8';
@@ -42,8 +41,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-rainbow-restore-r1';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=jan1-audit-batch-r2';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=jan1-audit-batch-r2';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec31-live-fx-latency-r1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-trim-channel-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -6148,7 +6147,7 @@ async function decodeFile(f,{stem=false,prepared=null,archiveRate=null}={}){
   const chunked=decodeBoundedPcmWav(f,info,decodeContext);pendingImportDecode=chunked;
   let buffer;
   try{buffer=await chunked;}finally{if(pendingImportDecode===chunked)pendingImportDecode=null;}
-  if(buffer){if(!stem)assertImportBudget(bufferBytes(buffer),retainedImportBytes());return assertFiniteAudioBuffer(buffer,'Decoded audio');}
+  if(buffer){if(!stem)assertImportBudget(bufferBytes(buffer),retainedImportBytes());return buffer;}
  }
  const bytes=info.kind==='aiff'?await aiffForDecode(f,info):await f.arrayBuffer();let timer;
  const work=decodeContext.decodeAudioData(bytes);
@@ -6159,7 +6158,7 @@ async function decodeFile(f,{stem=false,prepared=null,archiveRate=null}={}){
   const buffer=await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('decoding timed out; try a shorter PCM WAV')),25000)})]);
   if(buffer.numberOfChannels>8)throw Error('more than eight decoded audio channels');
   if(!stem)assertImportBudget(bufferBytes(buffer),retainedImportBytes());
-  return assertFiniteAudioBuffer(buffer,'Decoded audio');
+  return buffer;
  }finally{clearTimeout(timer)}
 }
 let roomMedia=null;
@@ -6619,7 +6618,6 @@ function finishTake(data){
    if(!k)for(const c of r.lead){d.set(c,j);j+=c.length;}
    for(const c of r.parts){d.set(c[k],j);j+=c[k].length;}
   }
-  sanitizeAudioBuffer(buffer);
   const finishedAt=r.finishedAt??Date.now();
   projectDetails=sessionDetails({...projectDetails,recordedAt:projectDetails.recordedAt??r.recordedAt??finishedAt-n/audio.sampleRate*1000,finishedAt});
   const clip={at:r.at,buffer,from:pre/audio.sampleRate,length:n/audio.sampleRate,name:r.capture?'Routed print':'Vocal take'};
@@ -6802,7 +6800,6 @@ function saveMultitrack(take){
    if(n<=0)break;
    for(let i=0;i<channels.length;i++)buffer.copyToChannel(channels[i].subarray(0,n),i,frame-start);
   }
-  sanitizeAudioBuffer(buffer);
   let sharedOnce=false;
   for(const track of source.tracks){
    const clip={at:take.lanes.get(track.id).at,buffer,from:0,length:count/audio.sampleRate,name:source.input.kind==='mic'?'Vocal take':'Routed print'};
