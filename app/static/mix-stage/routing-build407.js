@@ -279,7 +279,6 @@ export async function prepareStockDynamics(ctx,data){
  const align=prepareMixerAlignment(data,ctx.sampleRate);
  const multiband=!data||data.some(d=>d.fx?.some(s=>s.type==='multiband'));
  const sat=!data||!!data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='proSaturation'&&fxParams(slot.type,slot).mix>0));
- if(!pitch&&!dynamics&&!pro&&!sat&&!multiband){await align;return false;}
  if(!ctx.audioWorklet||!globalThis.AudioWorkletNode){if(data)throw Error('This insert needs browser AudioWorklet support.');return false;}
  const state=ctx[stockKey]??(ctx[stockKey]={});
  const load=(key,url,label)=>{
@@ -287,14 +286,18 @@ export async function prepareStockDynamics(ctx,data){
   state[key+'Loading']??=ctx.audioWorklet.addModule(url).then(()=>{state[key+'Ready']=true;return true;}).catch(()=>{state[key+'Loading']=null;throw Error(label+' could not load in this browser.');});
   return state[key+'Loading'];
  };
- const jobs=[align];
+ const guard=load('pcmGuard','./pcm-guard-worklet.js?v=jan1-pcm-guard-r1','Mixer PCM protection');
+ const jobs=[align,guard];
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
  if(sat)jobs.push(prepareSaturationDSP(ctx));
  if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=jan1-audit-batch-r2','Mixer Dynamics'));
  if(multiband)jobs.push(load('multiband','./multiband-worklet.js?v=jan1-audit-batch-r2','Multiband Compressor'));
  if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=jan1-audit-batch-r2','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
- return (await Promise.allSettled(jobs.slice(1))).some(r=>r.status==='fulfilled');
+ const settled=await Promise.allSettled(jobs);
+ // No unprotected fallback, even for an empty mixer.
+ for(const required of settled.slice(0,2))if(required.status==='rejected')throw required.reason;
+ return true;
 }
 function pitchEffect(ctx,controls,channels){
  const node=new AudioWorkletNode(ctx,'dub-pitch',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls}});
@@ -722,10 +725,15 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
    for(let k=0;k<2;k++){split.connect(pair[k],k);pair[k].connect(post,0,k);}
    balance={split,pair};
   }
-  const preFx=ctx.createGain(),clipInput=d.kind==='track'?ctx.createGain():input;input.connect(preFx);
+  const preFx=ctx.createGain(),clipInput=d.kind==='track'?ctx.createGain():input;
+  if(!ctx[stockKey]?.pcmGuardReady)throw Error('Mixer PCM protection is not ready in this browser.');
+  // A one-input/one-output worklet dynamically preserves the input channel count.
+  // Sanitize before the desk EQ and any insert, including neutral or empty chains.
+  const pcmGuard=new AudioWorkletNode(ctx,'dub-pcm-guard',{channelCountMode:'max',channelInterpretation:'speakers'});
+  input.connect(pcmGuard);pcmGuard.connect(preFx);
   const clipPath=clipInput!==input?{from:clipInput,to:input}:null;
   if(clipPath)alignPath(clipPath,0);
-  const n={clipPath,routePath:null,sendPaths:[],stripId:d.id,input,clipInput,preFx,output,pan,panSum,post,space,balance,chain:[],fxKey:null,patches:[],patchKey:null};
+  const n={clipPath,routePath:null,sendPaths:[],stripId:d.id,input,clipInput,pcmGuard,preFx,output,pan,panSum,post,space,balance,chain:[],fxKey:null,patches:[],patchKey:null};
   strips.set(d.id,n);setSpace(d,true);if(balance)setPan(d.id,d.pan||0,true);return n;
  }
  function setSpace(d,initial=false){
@@ -766,7 +774,7 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
   const n=strips.get(d.id);if(!n)return;
   const values=deskEqValues(d.deskEq);
   if(!n.eq&&values.some(Boolean)){
-   n.input.disconnect(n.preFx);let tail=n.input;
+   n.pcmGuard.disconnect(n.preFx);let tail=n.pcmGuard;
    n.eq=DESK_EQ_BANDS.map(band=>{
     const part=ctx.createBiquadFilter();part.type=band.type;part.frequency.value=Math.min(band.hz,ctx.sampleRate*.46);part.Q.value=1;tail.connect(part);tail=part;return part;
    });tail.connect(n.preFx);
@@ -931,7 +939,8 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
    for(const effect of n.chain)effect.disconnect();detachPatches(n);disposePath(n.clipPath);
    routeTrackPan(null,n,false);
    for(const band of n.eq||[])band.disconnect();
-   for(const a of new Set([n.input,n.clipInput,n.preFx,n.output,n.pan,n.panSum,n.post,n.balance?.split,...(n.balance?.pair??[])]))a?.disconnect();strips.delete(id);
+   n.pcmGuard.port.close();
+   for(const a of new Set([n.input,n.clipInput,n.pcmGuard,n.preFx,n.output,n.pan,n.panSum,n.post,n.balance?.split,...(n.balance?.pair??[])]))a?.disconnect();strips.delete(id);
   }
   const changed=[];
   for(const d of data)node(d);for(const d of data){const n=node(d);setDeskEq(d,ctx.state!=='running'||typeof ctx.startRendering==='function');updateChain(d,n);
