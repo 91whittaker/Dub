@@ -1,4 +1,4 @@
-import {multibandNeutral,multibandParams,multibandLatencySamples,prepareMultibandCrossovers,MULTIBAND_BANDS} from './multiband-compressor.js?v=dec30-followup-r8';
+import {multibandNeutral,multibandParams,multibandLatencySamples,prepareMultibandCrossovers,MULTIBAND_BANDS} from './multiband-compressor.js?v=jan1-dsp-recovery-r1';
 import {graphicSectionQ,solveGraphicGains} from './graphic-eq-compensation.js?v=1';
 import {prepareMixStageProDSP,prepareSaturationDSP,SATURATION_LATENCY,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1-pdc-edge1-tail-deess1-simd8x1';
 export const SLOT_COUNT=5;
@@ -290,8 +290,8 @@ export async function prepareStockDynamics(ctx,data){
  const jobs=[align];
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
  if(sat)jobs.push(prepareSaturationDSP(ctx));
- if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=dec30-batch1528-r1','Mixer Dynamics'));
- if(multiband)jobs.push(load('multiband','./multiband-worklet.js?v=dec30-followup-r8','Multiband Compressor'));
+ if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=jan1-dsp-recovery-r1','Mixer Dynamics'));
+ if(multiband)jobs.push(load('multiband','./multiband-worklet.js?v=jan1-dsp-recovery-r1','Multiband Compressor'));
  if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=claude-audit1-natural-arrival1','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
  return (await Promise.allSettled(jobs.slice(1))).some(r=>r.status==='fulfilled');

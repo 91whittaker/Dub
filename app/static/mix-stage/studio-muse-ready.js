@@ -25,14 +25,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession,floatWav} from './audio-export-build352.js?v=dec30-followup-r8';
+import {exportSession,floatWav} from './audio-export-build352.js?v=jan1-dsp-recovery-r1';
 import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,adoptLocalDraftId,writeLocalDraft,archiveLocalDraft,stageLocalZipRecovery,makeLocalEditCheckpoint,restoreLocalEditCheckpoint,readRecoveryCursor,writeRecoveryCursor} from './local-sessions-midi-picker.js?v=channel-order1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=keith-qa1';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName,midiRenderRate} from './midi-instruments.js?v=midi-render-recovery2';
 import {prepareMidiInstrument} from './midi-instrument-client.js?v=midi-render-recovery2';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=dec30-followup-r8';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=dec30-followup-r8';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=jan1-dsp-recovery-r1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=jan1-dsp-recovery-r1';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=dec31-rainbow-restore-r1';
 import {mountOrbit} from './dub-orbit-build378.js?v=dec31-dense-cloud-r1';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=dec30-followup-r8';
@@ -41,8 +41,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-rainbow-restore-r1';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=dec31-live-fx-latency-r1';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=dec31-trim-channel-r1';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=jan1-dsp-recovery-r1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=jan1-dsp-recovery-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){

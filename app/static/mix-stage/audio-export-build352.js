@@ -1,7 +1,7 @@
 import {writeTimelineMidi} from './midi-track.js?v=keith-qa1';
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {checkMixSize,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=dec30-followup-r8';
+import {checkMixSize,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=jan1-dsp-recovery-r1';
 
 const MAX_STEM_BYTES=240e6;
 const clipLength=c=>c.length??c.buffer.duration;

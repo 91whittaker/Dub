@@ -1,5 +1,5 @@
 import {PrecisionCompressor} from './precision-compressor.js?v=preview2';
-import {LinkedDynamics} from './stock-dynamics.js?v=dec30-batch1528-r1';
+import {LinkedDynamics} from './stock-dynamics.js?v=jan1-dsp-recovery-r1';
 class StockDynamics extends AudioWorkletProcessor{
  constructor(o){
   super();const params=o.processorOptions??{};
@@ -24,9 +24,9 @@ class StockDynamics extends AudioWorkletProcessor{
   }
   this.idleUnity=false;
   if(this.watching){
-   const peak=planes=>{let max=0,channel=null;for(const v of planes??[]){let p=0;for(let i=0;i<v.length;i++)p=Math.max(p,Math.abs(v[i]));if(p>max){max=p;channel=v;}}return [max,channel];};
+   const peak=planes=>{let max=0,channel=null;for(const v of planes??[]){let p=0;for(let i=0;i<v.length;i++){const sample=v[i];if(this.fx.type==='limiter'&&!Number.isFinite(sample))continue;p=Math.max(p,Math.abs(sample));}if(p>max){max=p;channel=v;}}return [max,channel];};
    const [i,ic]=peak(a),[o,oc]=peak(b);
-   if(i>this.inPeak){this.inPeak=i;this.inWave=ic?.slice();}
+   if(i>this.inPeak){this.inPeak=i;this.inWave=ic?.slice();if(this.fx.type==='limiter'&&this.inWave)for(let n=0;n<this.inWave.length;n++)if(!Number.isFinite(this.inWave[n]))this.inWave[n]=0;}
    if(o>this.outPeak){this.outPeak=o;this.outWave=oc?.slice();}
   }
   this.samples+=b?.[0]?.length??0;
