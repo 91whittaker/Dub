@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8"><title>Bobby exact routed saturation matrix</title><pre id="result">Running…</pre>
+<script type="module">
+const out=document.getElementById('result'),report={rows:[],failures:[]};
+const N=16384;
+function peakResidual(samples,rate,f){
+ const start=Math.round(.5*rate),re=new Float64Array(N),im=new Float64Array(N);
+ for(let i=0;i<N;i++)re[i]=samples[start+i]*(.5-.5*Math.cos(2*Math.PI*i/(N-1)));
+ for(let i=1,j=0;i<N;i++){let bit=N>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){const t=re[i];re[i]=re[j];re[j]=t;}}
+ for(let len=2;len<=N;len<<=1){const angle=-2*Math.PI/len,wr0=Math.cos(angle),wi0=Math.sin(angle);
+ for(let i=0;i<N;i+=len){let wr=1,wi=0;for(let j=0;j<len/2;j++){const a=i+j,b=i+j+len/2,tr=wr*re[b]-wi*im[b],ti=wr*im[b]+wi*re[b];re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;const next=wr*wr0-wi*wi0;wi=wr*wi0+wi*wr0;wr=next;}}}
+ const mag=k=>Math.hypot(re[k],im[k]),excluded=new Uint8Array(N/2),k0=Math.round(f*N/rate);
+ let fund=0;for(let k=Math.max(1,k0-3);k<=Math.min(N/2-1,k0+3);k++)fund=Math.max(fund,mag(k));
+ for(let h=1;h*f<rate/2;h++){const k=Math.round(h*f*N/rate);for(let i=Math.max(1,k-3);i<=Math.min(N/2-1,k+3);i++)excluded[i]=1;}
+ let peak=0,peakBin=0;for(let k=1;k<N/2;k++)if(!excluded[k]&&mag(k)>peak){peak=mag(k);peakBin=k;}
+ return {residualDb:20*Math.log10(peak/fund),residualFrequency:peakBin*rate/N};
+}
+try {
+ const {renderSessionMix}=await import('./session-mix-build352.js');
+ const {stripData}=await import('./routing-build407.js');
+ for(const rate of [44100,48000,96000])for(const f of [1000,5000,9000,12000,15000])for(const drive of [12,24]){
+ const source=new AudioBuffer({numberOfChannels:2,length:rate,sampleRate:rate}),amp=10**(-6/20);
+ for(let c=0;c<2;c++){const x=source.getChannelData(c);for(let i=0;i<rate;i++)x[i]=amp*Math.sin(2*Math.PI*f*i/rate);}
+ const track=stripData(1,'A','track'),main=stripData('main','Main','main');
+ track.clips=[{buffer:source,at:0,from:0,length:1}];
+ track.fx[0]={type:'proSaturation',on:true,params:{drive,mix:100,output:0}};
+ const rendered=await renderSessionMix([track,main],rate),x=rendered.getChannelData(0);
+ const row={rate,f,drive,frames:rendered.length,...peakResidual(x,rate,f),finite:x.every(Number.isFinite)};report.rows.push(row);
+ if(!(row.finite&&row.frames===rate&&row.residualDb<=-40))report.failures.push(row);
+ out.textContent='Completed '+report.rows.length+'/30';
+ }
+ report.pass=report.rows.length===30&&report.failures.length===0;
+}catch(e){report.pass=false;report.failures.push(e.stack||String(e));}
+window.bobbyReport=report;document.body.dataset.status=report.pass?'pass':'fail';out.textContent=JSON.stringify(report,null,2);
+</script>

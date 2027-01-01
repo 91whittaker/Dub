@@ -16,7 +16,7 @@ const saturationReady=new WeakMap();
 export const SATURATION_LATENCY=80;
 export function prepareSaturationDSP(ctx){
  if(!ctx.audioWorklet)return Promise.reject(Error('Dub Saturation Pro requires AudioWorklet support.'));
- if(!saturationReady.has(ctx))saturationReady.set(ctx,ctx.audioWorklet.addModule(new URL('./saturation-oversample.js?v=jan1-96k-antialias-r1',import.meta.url)).catch(error=>{saturationReady.delete(ctx);throw Error('Dub Saturation Pro could not initialize high-quality processing; WebAssembly SIMD or its equivalent JS path is required.',{cause:error});}));
+ if(!saturationReady.has(ctx))saturationReady.set(ctx,ctx.audioWorklet.addModule(new URL('./saturation-oversample.js?v=jan1-allrate-antialias-r2',import.meta.url)).catch(error=>{saturationReady.delete(ctx);throw Error('Dub Saturation Pro could not initialize high-quality processing; WebAssembly SIMD or its equivalent JS path is required.',{cause:error});}));
  return saturationReady.get(ctx);
 }
 export function makeProSaturation(ctx,q={},channels=2){
