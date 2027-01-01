@@ -78,5 +78,37 @@ if(typeof AudioWorkletProcessor!=='undefined'){
   }
  }
 
- registerProcessor('dub-saturation-8x-v1',engine?Sat8:ScalarSat8);
+ // Local 96k mode: 16x nonlinear core with a dedicated final anti-alias filter.
+ // The final filter's transition is outside the 20 kHz audio band.
+ // Total linear group delay: core 80/2 + outer up 32/2 + outer down 48/2 = 80.
+ const outerUp=filter(32);
+ const outerDown=(()=>{const half=48,beta=6.5,cutoff=44/192,w=[];let sum=0;
+  for(let j=0;j<=half;j++){const x=j-half;const v=(x===0?2*cutoff:Math.sin(2*Math.PI*cutoff*x)/(Math.PI*x))*i0(beta*Math.sqrt(1-(x/half)**2))/i0(beta);w.push(v);sum+=x===0?v:2*v;}
+  return Float64Array.from(w,v=>v/sum);
+ })();
+ class OuterDown{
+  constructor(){this.a=new Float64Array(512);this.p=0;this.out=0;}
+  tick(x){const a=this.a,p=this.p;a[p+256]=a[p]=x;this.p=(p+1)&255;if(p&1)return false;
+   let v=outerDown[48]*a[p+256-48];for(let j=0;j<48;j++)v+=outerDown[j]*(a[p+256-j]+a[p+256-(96-j)]);this.out=v;return true;}
+ }
+ const Base=engine?Sat8:ScalarSat8;
+ class Sat16 extends Base{
+  constructor(){super();this.outerU=[new Up(outerUp),new Up(outerUp)];this.outerW=[new OuterDown(),new OuterDown()];this.outerD=[new OuterDown(),new OuterDown()];this.i=[new Float32Array(128),new Float32Array(128)];this.w=[new Float32Array(128),new Float32Array(128)];this.d=[new Float32Array(128),new Float32Array(128)];this.dr=new Float32Array(128);this.innerIn=[this.i];this.innerOut=[this.w,this.d];this.innerParams={drive:this.dr};this.outerSilentFrames=0;}
+  process(ins,outs,params){
+   if(this.disposed)return false;const [a]=ins,[wet,dry]=outs;if(!wet.length)return true;
+   let active=false;outer:for(const channel of a)for(const v of channel)if(Number.isFinite(v)&&v!==0){active=true;break outer;}
+   if(!active&&this.outerSilentFrames>=2*L+3){for(const o of wet)o.fill(0);for(const o of dry)o.fill(0);return true;}
+   for(let lo=0;lo<wet[0].length;lo+=64){const count=Math.min(64,wet[0].length-lo);
+    for(let j=0;j<count;j++){const k=lo+j,drive=params.drive.length===1?params.drive[0]:params.drive[k];this.dr[2*j]=this.dr[2*j+1]=drive;
+     for(let c=0;c<2;c++){const x=a[c]?.[k],p=this.outerU[c].tick(Number.isFinite(x)?x:0);this.i[c][2*j]=p[0];this.i[c][2*j+1]=p[1];}
+    }
+    const len=count*2,ii=count===64?this.i:this.i.map(x=>x.subarray(0,len)),ww=count===64?this.w:this.w.map(x=>x.subarray(0,len)),dd=count===64?this.d:this.d.map(x=>x.subarray(0,len));
+    if(count===64)super.process(this.innerIn,this.innerOut,this.innerParams);else super.process([ii],[ww,dd],{drive:this.dr.subarray(0,len)});
+    for(let c=0;c<2;c++)for(let j=0;j<len;j++){const p=this.outerW[c],q=this.outerD[c];const wp=p.tick(ww[c][j]),dp=q.tick(dd[c][j]);if(wp&&dp&&c<wet.length){wet[c][lo+(j>>1)]=p.out;dry[c][lo+(j>>1)]=q.out;}}
+   }
+   this.outerSilentFrames=active?0:Math.min(2*L+3,this.outerSilentFrames+wet[0].length);return true;
+  }
+ }
+ registerProcessor('dub-saturation-8x-v1',typeof sampleRate!=='undefined'&&sampleRate>=96000?Sat16:Base);
+
 }
