@@ -1082,6 +1082,15 @@ function tickMetro(){if(!metroEnabled||ringingTail||arrowScrub?.grains||audio?.s
 const arranged=()=>tracks.flatMap(t=>t.clips);
 const playable=()=>{const {sources}=trackSoloPlan(routingData());return tracks.filter(t=>sources.has(t.id)&&t.gain>0).flatMap(t=>t.clips.filter(c=>!c.buffer.midiNotesOnly));};
 const audioRenderRouting=()=>{const tempoBpm=bpm(),tempoMeter=sig();return routingData().map(t=>({...t,tempoBpm,tempoMeter,...(t.clips?{clips:t.clips.filter(c=>!c.buffer.midiNotesOnly)}:{})}));};
+// A natural tail is a source-relative deadline, not another duration added
+// to the current playhead. Preserve the largest committed bound so a later
+// parameter reduction can't truncate history already ringing in a delay.
+function extendNaturalTailBound(){
+ if(!running||!ringingTail||recording||midiCapture||loopPlayback)return;
+ const current=sessionMixBounds(audioRenderRouting()).tailEnd;
+ if(Number.isFinite(current)&&current>tailUntil)tailUntil=current;
+}
+
 function trackBeat(t,practiceTime=null,animate=running){
  const transport=activeCueClock(gridPreview,indexAt,beatAt,sig()[0]),state=beatReadout(t,transport.indexAt,transport.count);
  const q=practiceTime===null?transport:{indexAt:t=>t/beat(),beatAt:i=>i*beat(),count:sig()[0]};
@@ -2259,7 +2268,7 @@ let lastRoutingTempo=120;
 let lastFxGrid='';
 function draw(){
  if(quickPass&&[...quickPass.byTrack].some(([id,source])=>!quickInputMatches(tracks.find(t=>t.id===id),source)))endQuickPass();
- const gridKey=bpm()+':'+$('meter').value;if(gridKey!==lastFxGrid){lastFxGrid=gridKey;if(router)router.rebuild(routingData());}
+ const gridKey=bpm()+':'+$('meter').value;if(gridKey!==lastFxGrid){lastFxGrid=gridKey;if(router)router.rebuild(routingData());extendNaturalTailBound();}
  if(!sweepPanel.hidden)refreshSweepOutputs();
  const tempo=bpm();if(tempo!==lastRoutingTempo){lastRoutingTempo=tempo;if(router)for(const d of routingData())d.fx.forEach((f,i)=>{if(f.type==='dubdelay'&&f.on&&f.params?.division>0)router.setInsertParams(d,i);});}
  transportScale=px();transportTrackWidth=trackWidth();
@@ -7402,7 +7411,7 @@ function followMixerAlignment(){
  if(running&&!recording&&!saving&&!recStarting&&(captureNeedsRefresh||Math.abs(mixerAlignmentSeconds()-playbackAlignment)>1e-9))
   engine(audiblePosition());
 }
-function syncRouting(){if(!sweepPanel.hidden)refreshSweepOutputs();if(router)router.rebuild(routingData());if(auxes.some(a=>a.solo)||auxMonitorExcluded.size)syncAuxMonitorUI();followMixerAlignment();if(!hasMicArm()&&(mic||micPending)){micPending?.cancel();micHelp(null);releaseMic();}renderViewerStrip();queueMasterOverview()}
+function syncRouting(){if(!sweepPanel.hidden)refreshSweepOutputs();if(router)router.rebuild(routingData());extendNaturalTailBound();if(auxes.some(a=>a.solo)||auxMonitorExcluded.size)syncAuxMonitorUI();followMixerAlignment();if(!hasMicArm()&&(mic||micPending)){micPending?.cancel();micHelp(null);releaseMic();}renderViewerStrip();queueMasterOverview()}
 const NEW_AUX='__new-aux';
 let auxSerial=0;
 function nextAuxNumber(){return Math.max(auxSerial,0,...auxes.map(a=>Number(a.id.split('-').at(-1))||0))+1;}
@@ -7614,6 +7623,7 @@ function syncRackRouting(channel,slot){
    // This overview contains pre-insert PCM and routing gains only.
    // An insert-knob edit cannot invalidate its image.
    followMixerAlignment();
+   extendNaturalTailBound();
    scheduleLocalRecovery();
   }
  });
@@ -9545,6 +9555,10 @@ function serviceSessionClock(){
   if(!ringingTail){
    tailUntil=sessionMixBounds(audioRenderRouting()).tailEnd;
    if(tailUntil>now){ringingTail=true;metronome.clear();status('Playing effects tail…');}
+  }else if(now>=tailUntil){
+   // Recheck at the deadline as well, covering changed route/audibility
+   // paths without scanning the entire session on every clock tick.
+   extendNaturalTailBound();
   }
   if(!ringingTail||now>=tailUntil){
    const clips=arranged(),endCue=specCue&&clips.length>0;stop();releaseShiftEdit();timelineEnded=clips.length>0&&tail>0;
