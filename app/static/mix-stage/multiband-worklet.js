@@ -1,4 +1,4 @@
-import {MultibandCompressor} from './multiband-compressor.js?v=jan1-dsp-recovery-r1';
+import {MultibandCompressor} from './multiband-compressor.js?v=jan1-audit-batch-r2';
 class Multiband extends AudioWorkletProcessor{
  constructor(o){super();const p=o.processorOptions??{};this.fx=new MultibandCompressor(sampleRate,p.controls,p.filters);this.samples=0;
   this.port.onmessage=({data})=>{if(data?.type==='controls')this.pending=data;};

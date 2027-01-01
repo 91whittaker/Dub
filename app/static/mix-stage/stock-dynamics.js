@@ -38,7 +38,7 @@ export class LinkedDynamics {
   // Leave that detector path and its timing untouched.
   if(this.hold>=this.bassHalfMax)return peak;
   for(let ch=0;ch<Math.min(input.length,2);ch++){
-   const q=this.bassTracks[ch],x=input[ch][at],prev=q.prev;
+   const q=this.bassTracks[ch],raw=input[ch][at],x=Number.isFinite(raw)?raw:0,prev=q.prev;
    const step=x-prev,priorStep=q.step;
    q.prev=x;q.step=step;
    if((x>0&&prev<=0)||(x<0&&prev>=0)){
@@ -76,10 +76,10 @@ export class LinkedDynamics {
   this.peakHead=h;this.peakTail=t;return level[h];
  }
  process(a,b,scope){
-  if(this.type==='gate'&&this.gateNeutral){for(let c=0;c<b.length;c++)b[c].set(a[c]);return;}
+  if(this.type==='gate'&&this.gateNeutral){for(let c=0;c<b.length;c++){const src=a[c],dst=b[c];dst.set(src);for(let i=0;i<dst.length;i++)if(!Number.isFinite(dst[i]))dst[i]=0;}return;}
   for(let i=0;i<b[0].length;i++){
    let peak=0;
-   for(let c=0;c<a.length;c++){const sample=a[c][i];if(this.type==='limiter'&&!Number.isFinite(sample))continue;peak=Math.max(peak,Math.abs(sample));}
+   for(let c=0;c<a.length;c++){const sample=a[c][i];if(!Number.isFinite(sample))continue;peak=Math.max(peak,Math.abs(sample));}
    if(this.type==='gate'){
     if(this.bassGatePeak(a,i,peak)>=this.threshold)this.clock=this.hold+1;
     else if(this.clock>0)this.clock--;
@@ -91,11 +91,11 @@ export class LinkedDynamics {
     const desired=Math.min(1,this.ceiling/Math.max(1e-18,this.limiterPeak(peak*this.inputGain)));
     this.gain=Math.min(desired,1+(this.gain-1)*this.release);
    }
-   for(let c=0;c<a.length;c++){const sample=a[c][i];b[c][i]=this.type==='limiter'&&!Number.isFinite(sample)?0:sample*this.gain*(this.type==='gate'?1:this.inputGain);}
+   for(let c=0;c<a.length;c++){const sample=a[c][i];b[c][i]=!Number.isFinite(sample)?0:sample*this.gain*(this.type==='gate'?1:this.inputGain);}
    if(scope){
     const n=4*Math.min(9,Math.floor((scope.offset+i)/scope.window*10));
     for(let ch=0;ch<a.length;ch++){
-     const raw=a[ch][i],driven=(this.type==='limiter'&&!Number.isFinite(raw)?0:raw)*this.inputGain,rendered=b[ch][i];
+     const raw=a[ch][i],driven=(!Number.isFinite(raw)?0:raw)*this.inputGain,rendered=b[ch][i];
      if(driven>scope.points[n]){scope.points[n]=driven;scope.points[n+2]=rendered;}
      if(driven<scope.points[n+1]){scope.points[n+1]=driven;scope.points[n+3]=rendered;}
     }

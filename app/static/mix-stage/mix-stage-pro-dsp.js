@@ -55,7 +55,7 @@ export class DeEsserCore{
   for(let i=0;i<frames;i++){
    let peak=0,bodyPeak=0;
    for(let c=0;c<channels;c++){
-    const x=input[c]?.[i]??0,y=b*x+z1[c];z1[c]=z2[c]-a1*y;z2[c]=-b*x-a2*y;
+    const raw=input[c]?.[i],x=Number.isFinite(raw)?raw:0,y=b*x+z1[c];z1[c]=z2[c]-a1*y;z2[c]=-b*x-a2*y;
     band[c]=y;peak=Math.max(peak,Math.abs(y));if(adaptive)bodyPeak=Math.max(bodyPeak,Math.abs(x-y));
    }
    env=peak+(peak>env?attack:detectorRelease)*(env-peak);
@@ -67,7 +67,7 @@ export class DeEsserCore{
    }
    const target=env>limit?Math.max(floor,Math.sqrt(limit/env)):1;
    gain=target+(target<gain?attack:release)*(gain-target);
-   for(let c=0;c<channels;c++)output[c][i]=(input[c]?.[i]??0)-(1-gain)*band[c];
+   for(let c=0;c<channels;c++){const raw=input[c]?.[i],x=Number.isFinite(raw)?raw:0;output[c][i]=x-(1-gain)*band[c];}
   }
   this.body=body<1e-14?0:body;this.currentThreshold=limit;this.envelope=env<1e-14?0:env;this.gain=1-gain<1e-10?1:gain;this.reduction=Math.max(0,-20*Math.log10(gain));
  }

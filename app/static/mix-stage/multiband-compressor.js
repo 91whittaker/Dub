@@ -80,7 +80,7 @@ export class MultibandCompressor{
   const channels=output.length,fade=this.pendingFilters?this.fade:0;
   for(let k=0;k<channels;k++){
    const c=this.channels[k],a=input[k]??input[0],slot=c.ring[this.head];
-   slot[0].set(c.prior);for(let n=0;n<B;n++){const v=a?.[n]??0;c.prior[n]=v;slot[0][B+n]=v;}slot[1].fill(0);fft(...slot);
+   slot[0].set(c.prior);for(let n=0;n<B;n++){const raw=a?.[n],v=Number.isFinite(raw)?raw:0;c.prior[n]=v;slot[0][B+n]=v;}slot[1].fill(0);fft(...slot);
    if(!this.neutral){
     this.convolve(c,this.filters[0],c.low);this.convolve(c,this.filters[1],c.upper);
     if(this.pendingFilters){this.convolve(c,this.pendingFilters[0],c.swapLow);this.convolve(c,this.pendingFilters[1],c.swapUpper);}

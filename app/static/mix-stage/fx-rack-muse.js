@@ -5,9 +5,9 @@ import {mountProScene} from './mix-stage-pro-scenes.js?v=dec31-stereo-live-r1';
 import {createProSignalReader,compressorLookaheadSamples} from './pro-insert-signal.js?v=dec31-stereo-live-r1';
 import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
-import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=gate-snap-verified1-pdc-edge1-natural-arrival1';
+import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=jan1-audit-batch-r2';
 import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=trim-palette-r1';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=jan1-dsp-recovery-r1';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=jan1-audit-batch-r2';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 import {createMultibandUI} from './multiband-ui.js?v=dec30-followup-r8';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
@@ -831,7 +831,7 @@ function dynamicsDisplay(E,source,f,q,suppressIdle=false,pro=false){
  const reductionMeter=gate?null:E('div','fx-limiter-reduction'),peakTick=gate?null:E('span','fx-limiter-meter-peak');
  if(reductionMeter){
   box.classList.add('fx-limiter-display');
-  const title=E('strong','fx-limiter-plot-title');title.textContent='Peak Limiter · before and after';
+  const title=E('strong','fx-limiter-plot-title');title.textContent='Sample Peak Limiter · before and after';
   const head=E('b'),rail=E('div','fx-limiter-meter-rail'),fill=E('span','fx-limiter-meter-fill'),ticks=E('div','fx-limiter-meter-ticks');
   head.textContent='Gain reduction';
   peakTick.hidden=true;rail.append(fill,peakTick);rail.setAttribute('aria-hidden','true');

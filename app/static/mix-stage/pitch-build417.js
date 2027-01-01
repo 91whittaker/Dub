@@ -32,7 +32,7 @@ export class DubPitch {
   const range=p.pitchRange===1?1:0,rangeChanged=range!==this.pitchRange,wasHardSnap=this.hardSnap;
   if(rangeChanged){
    this.pitchRange=range;this.down=range?Math.max(1,Math.round(this.rate/48000)):Math.max(2,Math.round(this.rate/12000));
-   this.d=0;this.detected=null;this.center=null;this.target=null;this.gap=0;this.halfPeriods=null;this.periodWarm=0;this.highLast=null;this.highJump=null;this.highCount=0;
+   this.d=0;this.snapInputAt=null;this.detected=null;this.center=null;this.target=null;this.gap=0;this.halfPeriods=null;this.periodWarm=0;this.highLast=null;this.highJump=null;this.highCount=0;
   }
   this.root=Math.round(clip(p.root,0,11,0));this.scale=Math.round(clip(p.scale,0,4,0));
   this.amount=clip(p.amount,0,100,85)/100;this.speed=clip(p.speed,1,200,40);
@@ -158,20 +158,20 @@ export class DubPitch {
  process(src,out){
   if(!out.length)return;
   for(let i=0;i<out[0].length;i++){
-   const l=src[0]?.[i]||0,rr=src[1]?.[i]??l;
+   const rawL=src[0]?.[i],rawR=src[1]?.[i],l=Number.isFinite(rawL)?rawL:0,rr=rawR===undefined?l:Number.isFinite(rawR)?rawR:0;
    this.rings[0][this.n&this.mask]=l;this.rings[1][this.n&this.mask]=rr;
    // Use the clearer side, not a stereo sum that can cancel a voiced input.
    this.inputPower[0]+=.012*(l*l-this.inputPower[0]);this.inputPower[1]+=.012*(rr*rr-this.inputPower[1]);
    const other=this.pitchChannel^1;if(this.inputPower[other]>1.8*this.inputPower[this.pitchChannel]+1e-8)this.pitchChannel=other;
    this.lp+=.25*((this.pitchChannel?rr:l)-this.lp);
-   // Keep the hard analysis at the same source-relative phase in a live
-   // graph that idled before playback and a fresh offline export graph.
-   if(this.hardSnap&&this.snapInputAt===null&&(l!==0||rr!==0)){
+   // Anchor every mode to the first real input, rather than the AudioWorklet
+   // graph idle time. Live and offline analysis cadence then share a phase.
+   if(this.snapInputAt===null&&(l!==0||rr!==0)){
     this.snapInputAt=this.n;this.d=0;this.tick=0;
    }
-   const measureAt=this.hardSnap?(this.snapInputAt===null?0:this.n-this.snapInputAt):this.n;
-   if((!this.hardSnap||this.snapInputAt!==null)&&measureAt%this.down===0)this.dec[this.d++&this.dm]=this.lp;
-   if(++this.tick>=this.detectEvery){this.tick=0;this.detect();}
+   const measureAt=this.snapInputAt===null?0:this.n-this.snapInputAt;
+   if(this.snapInputAt!==null&&measureAt%this.down===0)this.dec[this.d++&this.dm]=this.lp;
+   if(this.snapInputAt!==null&&++this.tick>=this.detectEvery){this.tick=0;this.detect();}
    this.span+=((this.targetSpan??this.rate*.032)-this.span)*this.smoothSpan;
    const ratio=this.detected===null||this.detected===undefined?1:this.targetRatio;
    this.ratio+=(ratio-this.ratio)*this.strength;

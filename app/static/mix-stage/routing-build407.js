@@ -1,6 +1,6 @@
-import {multibandNeutral,multibandParams,multibandLatencySamples,prepareMultibandCrossovers,MULTIBAND_BANDS} from './multiband-compressor.js?v=jan1-dsp-recovery-r1';
+import {multibandNeutral,multibandParams,multibandLatencySamples,prepareMultibandCrossovers,MULTIBAND_BANDS} from './multiband-compressor.js?v=jan1-audit-batch-r2';
 import {graphicSectionQ,solveGraphicGains} from './graphic-eq-compensation.js?v=1';
-import {prepareMixStageProDSP,prepareSaturationDSP,SATURATION_LATENCY,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1-pdc-edge1-tail-deess1-simd8x1';
+import {prepareMixStageProDSP,prepareSaturationDSP,SATURATION_LATENCY,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=jan1-audit-batch-r2';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
 const paramValue=(value,{min,max,init})=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):init;
@@ -290,9 +290,9 @@ export async function prepareStockDynamics(ctx,data){
  const jobs=[align];
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
  if(sat)jobs.push(prepareSaturationDSP(ctx));
- if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=jan1-dsp-recovery-r1','Mixer Dynamics'));
- if(multiband)jobs.push(load('multiband','./multiband-worklet.js?v=jan1-dsp-recovery-r1','Multiband Compressor'));
- if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=claude-audit1-natural-arrival1','Dub Tune'));
+ if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=jan1-audit-batch-r2','Mixer Dynamics'));
+ if(multiband)jobs.push(load('multiband','./multiband-worklet.js?v=jan1-audit-batch-r2','Multiband Compressor'));
+ if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=jan1-audit-batch-r2','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
  return (await Promise.allSettled(jobs.slice(1))).some(r=>r.status==='fulfilled');
 }
@@ -329,7 +329,7 @@ export const INSERTS={
   make:(ctx,v,q,channels=2)=>pitchEffect(ctx,q,channels)},
  gate:{title:'Noise Gate',param:'Threshold',min:-90,max:0,step:1,init:-45,unit:'dBFS',params:[P('threshold','Threshold',-90,0,1,-45,'dBFS'),P('attack','Attack',.1,100,.1,2,'ms'),P('hold','Hold',0,500,1,35,'ms'),P('release','Release',5,2000,5,120,'ms'),P('range','Range',0,90,1,60,'dB')],
   make:(ctx,v,q,channels=2)=>stockEffect(ctx,'gate',q,channels)},
- limiter:{title:'Peak Limiter',param:'Ceiling',min:-24,max:0,step:.1,init:-1,unit:'dBFS',params:[P('ceiling','Ceiling',-24,0,.1,-1,'dBFS'),P('release','Release',5,2000,5,80,'ms'),P('inputGain','Input Gain',-24,24,.1,0,'dB')],
+ limiter:{title:'Sample Peak Limiter',param:'Ceiling',min:-24,max:0,step:.1,init:-1,unit:'dBFS',params:[P('ceiling','Ceiling',-24,0,.1,-1,'dBFS'),P('release','Release',5,2000,5,80,'ms'),P('inputGain','Input Gain',-24,24,.1,0,'dB')],
   make:(ctx,v,q,channels=2)=>stockEffect(ctx,'limiter',q,channels)},
  graphicEq:{title:'Graphic EQ',param:'63 Hz',min:-15,max:15,step:.5,init:0,unit:'dB',
   params:GRAPHIC_BANDS.map((f,i)=>bandGain('band'+i,f>=1000?f/1000+'k':String(f))),make:makeBandEq('graphicEq')},
