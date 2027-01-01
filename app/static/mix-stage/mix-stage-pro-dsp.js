@@ -1,3 +1,4 @@
+import {DspHistory,historyParameters,captureCore,restoreCore,connectHistoryPort} from './dsp-history.js?v=custom-history1';
 const clamp=(n,lo,hi,f)=>Number.isFinite(n)?Math.max(lo,Math.min(hi,n)):f;
 const linear=db=>10**(db/20);
 const ready=new WeakMap(), ID='mix-stage-pro-deesser-v2';
@@ -16,14 +17,14 @@ const saturationReady=new WeakMap();
 export const SATURATION_LATENCY=80;
 export function prepareSaturationDSP(ctx){
  if(!ctx.audioWorklet)return Promise.reject(Error('Dub Saturation Pro requires AudioWorklet support.'));
- if(!saturationReady.has(ctx))saturationReady.set(ctx,ctx.audioWorklet.addModule(new URL('./saturation-oversample.js?v=simd8x1',import.meta.url)).catch(error=>{saturationReady.delete(ctx);throw Error('Dub Saturation Pro could not initialize high-quality processing; WebAssembly SIMD or its equivalent JS path is required.',{cause:error});}));
+ if(!saturationReady.has(ctx))saturationReady.set(ctx,ctx.audioWorklet.addModule(new URL('./saturation-oversample.js?v=jan1-custom-history-fade-stop-r4',import.meta.url)).catch(error=>{saturationReady.delete(ctx);throw Error('Dub Saturation Pro could not initialize high-quality processing; WebAssembly SIMD or its equivalent JS path is required.',{cause:error});}));
  return saturationReady.get(ctx);
 }
-export function makeProSaturation(ctx,q={},channels=2){
+export function makeProSaturation(ctx,q={},channels=2,seek=null){
  const input=ctx.createGain(),output=ctx.createGain(),dry=ctx.createGain(),wet=ctx.createGain();
  const mix=clamp(q.mix,0,100,65),width=channels===1?1:2;
  // The router rebuilds when active mix toggles because PDC changes.
- const node=mix>0?new AudioWorkletNode(ctx,'dub-saturation-8x-v1',{numberOfInputs:1,numberOfOutputs:2,outputChannelCount:[width,width],channelCount:width,channelCountMode:'explicit',channelInterpretation:'speakers'}):null;
+ const node=mix>0?new AudioWorkletNode(ctx,'dub-saturation-8x-v1',{numberOfInputs:1,numberOfOutputs:2,outputChannelCount:[width,width],channelCount:width,channelCountMode:'explicit',channelInterpretation:'speakers',processorOptions:{channels:width,history:seek,deferWasm:typeof ctx.startRendering==='function',offlineScalar:typeof ctx.startRendering==='function'}}):null;
  if(node){input.connect(node);node.connect(wet,0);node.connect(dry,1);dry.connect(output);wet.connect(output);}else input.connect(output);
  function update(p,initial=false){
   const d=clamp(p.drive,0,24,6),x=clamp(p.mix,0,100,65)/100;
@@ -31,7 +32,7 @@ export function makeProSaturation(ctx,q={},channels=2){
   automate(ctx,output.gain,linear(clamp(p.output,-24,12,0)),initial);
  }
  update(q,true);
- return {input,output,dryTap:node?dry:input,wetTap:wet,update,disconnect(){if(node){node.port.postMessage('dispose');node.port.close();}for(const n of [input,output,dry,wet,node])n?.disconnect();}};
+ const history=seek&&node?connectHistoryPort(node,seek):{};return {input,output,...history,dryTap:node?dry:input,wetTap:wet,update,disconnect(){if(node){try{node.port.postMessage('dispose');}catch{}if(history.closeHistoryPort)history.closeHistoryPort();else node.port.close();}for(const n of [input,output,dry,wet,node])n?.disconnect();}};
 }
 export class DeEsserCore{
  constructor(rate,channels=2,q={}){
@@ -55,7 +56,7 @@ export class DeEsserCore{
   for(let i=0;i<frames;i++){
    let peak=0,bodyPeak=0;
    for(let c=0;c<channels;c++){
-    const x=input[c]?.[i]??0,y=b*x+z1[c];z1[c]=z2[c]-a1*y;z2[c]=-b*x-a2*y;
+    const raw=input[c]?.[i],x=Number.isFinite(raw)?raw:0,y=b*x+z1[c];z1[c]=z2[c]-a1*y;z2[c]=-b*x-a2*y;
     band[c]=y;peak=Math.max(peak,Math.abs(y));if(adaptive)bodyPeak=Math.max(bodyPeak,Math.abs(x-y));
    }
    env=peak+(peak>env?attack:detectorRelease)*(env-peak);
@@ -67,19 +68,20 @@ export class DeEsserCore{
    }
    const target=env>limit?Math.max(floor,Math.sqrt(limit/env)):1;
    gain=target+(target<gain?attack:release)*(gain-target);
-   for(let c=0;c<channels;c++)output[c][i]=(input[c]?.[i]??0)-(1-gain)*band[c];
+   for(let c=0;c<channels;c++){const raw=input[c]?.[i],x=Number.isFinite(raw)?raw:0;output[c][i]=x-(1-gain)*band[c];}
   }
   this.body=body<1e-14?0:body;this.currentThreshold=limit;this.envelope=env<1e-14?0:env;this.gain=1-gain<1e-10?1:gain;this.reduction=Math.max(0,-20*Math.log10(gain));
  }
 }
 if(typeof AudioWorkletProcessor!=='undefined'){
  class ProDeEsser extends AudioWorkletProcessor{
+  static get parameterDescriptors(){return historyParameters();}
   constructor({processorOptions={}}){
-   super();const {params={},channels=2}=processorOptions;this.dsp=new DeEsserCore(sampleRate,channels,params);this.left=0;this.series=0;
+   super();const {params={},channels=2,history}=processorOptions;this.dsp=new DeEsserCore(sampleRate,channels,params);this.left=0;this.series=0;this.history=history?new DspHistory(this.port,history,()=>captureCore(this.dsp,'deesser',['currentThreshold']),seed=>restoreCore(this.dsp,seed,'deesser',['currentThreshold'])):null;
    this.port.onmessage=({data})=>{if(data?.params)this.dsp.update(data.params);};
   }
-  process(inputs,outputs){
-   this.dsp.process(inputs[0]??[],outputs[0]??[]);this.left-=outputs[0]?.[0]?.length??128;
+  process(inputs,outputs,parameters={}){
+   if(this.history?.active)this.history.process(inputs,outputs,parameters,(ins,outs)=>{this.dsp.process(ins[0]??[],outs[0]??[]);return true;});else this.dsp.process(inputs[0]??[],outputs[0]??[]);this.left-=outputs[0]?.[0]?.length??128;
    if(this.left<=0){this.left=Math.round(sampleRate/22);const d=this.dsp,db=n=>Math.max(-84,20*Math.log10(Math.max(n,1e-8)));
     this.port.postMessage({id:++this.series,reduction:d.reduction,bandInDb:db(d.envelope),bandOutDb:db(d.envelope*d.gain),thresholdDb:db(d.currentThreshold??d.threshold),adaptive:d.adaptive,catching:d.envelope>(d.currentThreshold??d.threshold)});}
    return true;
@@ -87,10 +89,10 @@ if(typeof AudioWorkletProcessor!=='undefined'){
  }
  registerProcessor(ID,ProDeEsser);
 }
-export function makeProDeEsser(ctx,params={},channels=2){
+export function makeProDeEsser(ctx,params={},channels=2,seek=null){
  const count=channels===1?1:2;
- const input=ctx.createGain(),output=ctx.createGain(),node=new AudioWorkletNode(ctx,ID,{channelCount:count,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[count],processorOptions:{params,channels:count}});
- let meter=null;node.port.onmessage=({data})=>{if(data&&typeof data==='object')meter=data;};
+ const input=ctx.createGain(),output=ctx.createGain(),node=new AudioWorkletNode(ctx,ID,{channelCount:count,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[count],processorOptions:{params,channels:count,history:seek}});
+ let meter=null;const receive=data=>{if(data&&typeof data==='object')meter=data;};const history=seek?connectHistoryPort(node,seek,receive):{};if(!seek)node.port.onmessage=({data})=>receive(data);
  input.connect(node);node.connect(output);
- return {input,output,readReduction:()=>meter?.reduction??0,readSibilance:()=>meter,update:p=>node.port.postMessage({params:p}),disconnect(){input.disconnect();node.disconnect();output.disconnect();node.port.close();}};
+ return {input,output,...history,readReduction:()=>meter?.reduction??0,readSibilance:()=>meter,update:p=>node.port.postMessage({params:p}),disconnect(){input.disconnect();node.disconnect();output.disconnect();if(history.closeHistoryPort)history.closeHistoryPort();else node.port.close();}};
 }

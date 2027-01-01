@@ -102,8 +102,8 @@
  }
 }
 
-/* Main-screen standalone Compressor and both Stereo Widener editions use the same shell as the two filters. */
-#pluginWindows>.plugin-window.uniform-plugin-window:not(.tune-river-window):has(.fx-card.fx-hardware:is([data-fx=dubcomp],[data-fx=widener])){
+/* Main-screen standalone Compressor matches the common one-knob reference shell. */
+#pluginWindows>.plugin-window.uniform-plugin-window:not(.tune-river-window):has(.fx-card.fx-hardware[data-fx=dubcomp]){
  --shared-plugin-width:min(376px,calc(100vw - 24px));
  --shared-plugin-height:min(var(--graphic-cutoff-height,470px),var(--plugin-height,calc(100dvh - 75px)));
  width:var(--shared-plugin-width);
@@ -113,7 +113,7 @@
  grid-template-rows:auto minmax(0,1fr) auto;
 }
 @media(max-height:475px) and (orientation:landscape){
- #pluginWindows>.plugin-window.uniform-plugin-window:not(.tune-river-window):has(.fx-card.fx-hardware:is([data-fx=dubcomp],[data-fx=widener])){
+ #pluginWindows>.plugin-window.uniform-plugin-window:not(.tune-river-window):has(.fx-card.fx-hardware[data-fx=dubcomp]){
   --shared-plugin-height:min(var(--graphic-cutoff-height,255px),var(--plugin-height,calc(100dvh - 75px)));
  }
 }

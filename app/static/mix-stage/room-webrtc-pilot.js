@@ -7,7 +7,7 @@ export function installRoomRtcPilot({menu,announce}){
  const style=document.createElement('style');style.textContent=`#dubRoomFloat[hidden],#dubRoomFloat [hidden]{display:none!important}#dubRoomFloat{position:fixed;z-index:2500;right:max(9px,env(safe-area-inset-right));bottom:max(9px,env(safe-area-inset-bottom));max-width:calc(100vw - 18px);display:flex;flex-direction:column-reverse;border:1px solid var(--border,#455265);border-radius:8px;background:var(--panel,#171e28);color:var(--ink,#edf5ff);box-shadow:0 3px 15px #0005;overflow:hidden;font:600 11px system-ui}#dubRoomFloat .room-float-bar{display:flex;align-items:center;gap:4px;padding:4px 6px;background:var(--panel,#171e28)}#dubRoomFloat output{max-width:14ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}#dubRoomFloat [data-dot]{width:7px;height:7px;flex:none;border-radius:50%;background:#d7a13f}#dubRoomFloat[data-connected] [data-dot]{background:#28b88b}#dubRoomFloat button{position:relative;width:34px;height:34px;min-width:34px;min-height:34px;padding:6px;border-radius:5px;display:grid;place-items:center}#dubRoomFloat button svg{width:18px;height:18px}#dubRoomFloat button [data-slash]{display:none}#dubRoomFloat button[data-muted] [data-slash]{display:block}#dubRoomFloat button[data-muted]{color:#e15057}#dubRoomFloat button[aria-expanded=true],#dubRoomFloat button[aria-pressed=true]{color:var(--accent,#22a7a7)}#dubRoomFloat [data-unread]{position:absolute;right:1px;top:1px;color:white;background:#c5454c;border-radius:8px;min-width:12px;font-size:9px}#dubRoomFloat [data-chatpanel]{width:min(300px,calc(100vw - 20px));border-bottom:1px solid var(--border,#455265);padding:7px;display:grid;gap:6px}#dubRoomFloat .room-float-chat-head{display:flex;justify-content:space-between}#dubRoomFloat [data-messages]{min-height:56px;max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:4px}#dubRoomFloat [data-messages] p{margin:0;padding:4px 6px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere;background:color-mix(in srgb,var(--panel,#171e28),var(--ink,#edf5ff) 8%)}#dubRoomFloat [data-messages] p[data-own]{align-self:flex-end}#dubRoomFloat form{display:flex;gap:4px;margin:0}#dubRoomFloat form input{min-width:0;flex:1;font:600 12px system-ui;padding:4px}#dubRoomFloat form button{width:auto;min-width:45px;font:600 11px system-ui}#dubRoomFloat [data-health]{font:500 9px system-ui;margin:0}html[data-finish=pearl] #dubRoomFloat,html[data-finish=pearl] #dubRoomFloat .room-float-bar{background:#f5f8fb;color:#243748}@media(pointer:coarse){#dubRoomFloat button{width:40px;height:40px;min-width:40px;min-height:40px}}`;
  document.head.append(style);
  const $=s=>dialog.querySelector(s),status=$('[data-status]'),connect=$('[data-connect]'),mic=$('[data-mic]'),listen=$('[data-listen]'),remote=$('[data-remote]'),health=$('[data-health]'),chat=$('[data-chat]'),chatPanel=$('[data-chatpanel]'),messages=$('[data-messages]'),form=$('form'),entry=form.querySelector('input'),sendBtn=form.querySelector('button'),badge=$('[data-unread]');
- let role=null,ws=null,pc=null,stream=null,voiceSocket=null,voicePeer=false,voiceTimer=null,voiceRetry=null,voiceRetryBudget=1,voiceCtx=null,voiceReader=null,voiceGain=null,voiceSource=null,voiceSender=null,voiceSink=null,voiceModule=null,wantListen=true,playBlocked=false,audioFailed=false,timer=null,connectTimer=null,epoch=0,peer=false,pending=[],chain=Promise.resolve(),micRequest=0,healthTimer=null,healthBusy=false,healthEpoch=0,retryTimer=null,retryBudget=0,unread=0;const sent=new Map();
+ let role=null,direct=false,ws=null,pc=null,stream=null,voiceSocket=null,voicePeer=false,voiceTimer=null,voiceRetry=null,voiceRetryBudget=1,voiceCtx=null,voiceReader=null,voiceGain=null,voiceSource=null,voiceSender=null,voiceSink=null,voiceModule=null,wantListen=true,playBlocked=false,audioFailed=false,timer=null,connectTimer=null,epoch=0,peer=false,pending=[],chain=Promise.resolve(),micRequest=0,healthTimer=null,healthBusy=false,healthEpoch=0,retryTimer=null,retryBudget=0,unread=0;const sent=new Map();
  function message(text){status.title=text;status.textContent=text;announce?.(text);}
  function paint(){
   const direct=pc?.connectionState==='connected',connected=voicePeer||direct;dialog.toggleAttribute('data-connected',connected);dialog.dataset.voiceRoute=voicePeer?'relay':direct?'direct':'none';status.textContent=voicePeer?'Room live · relay':direct?'Room live':ws||retryTimer?peer?(audioFailed?'Chat only':'Connecting…'):'Waiting for peer':'Room offline';
@@ -129,27 +129,27 @@ export function installRoomRtcPilot({menu,announce}){
   }else if(v.action==='peer')peer=!!v.present;
   if(v.action==='ready'||v.action==='peer'){
    if(!peer){clearPeer();message('Connected to private room; waiting for the other seat.');return;}
-   if(role==='engineer'&&!pc){
+   if(direct&&role==='engineer'&&!pc){
     const p=createPeer(true);await p.setLocalDescription(await p.createOffer());
     if(g===epoch&&p===pc)emit({action:'offer',sdp:p.localDescription.sdp});
    }
-   message('Room peer joined. Establishing direct audio…');paint();return;
+   message(direct?'Room peer joined. Establishing direct audio…':'Room peer joined. Chat and voice relay are live.');paint();return;
   }
-  if(v.action==='offer'&&role==='artist'&&peer){
+  if(direct&&v.action==='offer'&&role==='artist'&&peer){
    const p=createPeer(false);
    await p.setRemoteDescription({type:'offer',sdp:v.sdp});await flush(p);
    if(g!==epoch||p!==pc)return;
    await p.setLocalDescription(await p.createAnswer());
    if(g===epoch&&p===pc)emit({action:'answer',sdp:p.localDescription.sdp});paint();
-  }else if(v.action==='answer'&&role==='engineer'&&pc){
+  }else if(direct&&v.action==='answer'&&role==='engineer'&&pc){
    const p=pc;await p.setRemoteDescription({type:'answer',sdp:v.sdp});await flush(p);
-  }else if(v.action==='ice'&&peer){
+  }else if(direct&&v.action==='ice'&&peer){
    if(pc?.remoteDescription)await pc.addIceCandidate(v.candidate);
    else if(pending.length<64)pending.push(v.candidate);
   }
  }
  function startConnection(){
-  if(!role||typeof RTCPeerConnection!=='function'){message('WebRTC unavailable in this browser.');return;}
+  if(!role){return;}if(direct&&typeof RTCPeerConnection!=='function'){message('WebRTC unavailable in this browser. Chat and relay remain available.');}
   audioFailed=false;const g=++epoch,w=ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/mix-stage/api/room/rtc');
   message('Connecting to private room…');paint();
   w.onopen=()=>{if(ws===w){timer=setInterval(()=>emit({action:'ping'}),10000);paint();}};
@@ -181,7 +181,7 @@ export function installRoomRtcPilot({menu,announce}){
  };
  addEventListener('pagehide',()=>{close();stopVoice();void voiceCtx?.close().catch(()=>{});});
  const refresh=(state,rejoin=false)=>{
-  const next=state?.webrtcPilot&&['artist','engineer'].includes(state.role)?state.role:null;
+  const next=(state?.webrtcPilot||state?.chatPilot)&&['artist','engineer'].includes(state.role)?state.role:null;direct=!!state?.webrtcPilot;
   if(role!==next||rejoin){close();stopVoice();role=next;wantListen=true;playBlocked=false;audioFailed=false;remote.muted=false;remote.autoplay=true;messages.replaceChildren();sent.clear();unread=0;badge.hidden=true;chatPanel.hidden=true;chat.setAttribute('aria-expanded','false');}
   role=next;dialog.hidden=!role;if(!role&&voiceCtx){const context=voiceCtx;voiceCtx=voiceReader=voiceGain=voiceModule=null;void context.close().catch(()=>{});}if(role)startVoice();if(role&&!ws&&!retryTimer){retryBudget=1;startConnection();}paint();
  };

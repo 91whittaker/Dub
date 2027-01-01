@@ -130,15 +130,15 @@
  mask:url("./fx-dial-notches.svg") center/100% 100% no-repeat;
 }
 
-/* On the single cutoff dials keep the metal bevel and moving face line,
+/* On the single-knob layout keep the metal bevel and moving face line,
    but avoid an inner decorative scale competing with the outer one. */
-#pluginWindows .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){margin-block-start:21px}
+#pluginWindows .fx-card.fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>.fx-knobs:not(:empty){margin-block-start:21px}
 @media(min-height:476px), (orientation:portrait){
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim])>.fx-knobs>.fx-knob-wrap{padding-block-start:17px}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>.fx-knobs>.fx-knob-wrap{padding-block-start:17px}
 }
 @media(max-height:475px) and (orientation:landscape){
- #pluginWindows .fx-card.fx-hardware:is([data-fx=low],[data-fx=high])>.fx-knobs:not(:empty){margin-block-start:8px;margin-inline-start:12px}
- #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:is([data-fx=low],[data-fx=high],[data-fx=trim]){column-gap:14px}
+ #pluginWindows .fx-card.fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>.fx-knobs:not(:empty){margin-block-start:8px;margin-inline-start:12px}
+ #viewerStripEffects .viewer-plugin:not(.tune-river-window) .fx-card.fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child){column-gap:14px}
 }
 
 /* Keep the Compressor's rotating face line legible against the silver cap. */
@@ -603,10 +603,10 @@
 
 /* Pro EQ shares the cutoff instrument glass and measured spectrum ink.
    The separate adjustable EQ response and numbered handles remain distinct. */
-:root[data-finish=glass] #viewerStripEffects .fx-card.fx-hardware[data-fx=peq][data-pro-edition]>.fx-effect-history.eq-live-spectrum{
+:root[data-finish=glass] #viewerStripEffects .fx-card.fx-hardware:is([data-fx=graphicEq],[data-fx=peq][data-pro-edition])>.fx-effect-history.eq-live-spectrum{
  background:#0a1420;border-color:#304252;color:#c6d9eb;
 }
-:root[data-finish=pearl] #viewerStripEffects .fx-card.fx-hardware[data-fx=peq][data-pro-edition]>.fx-effect-history.eq-live-spectrum{
+:root[data-finish=pearl] #viewerStripEffects .fx-card.fx-hardware:is([data-fx=graphicEq],[data-fx=peq][data-pro-edition])>.fx-effect-history.eq-live-spectrum{
  background:#eaf1f7;border-color:#74899f;color:#334b66;
 }
 :root[data-finish=glass] #viewerStripEffects [data-fx=peq]{

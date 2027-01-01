@@ -57,7 +57,7 @@ const configs={
   reverb:{...LEVEL,heading:'Measured reverb tail',kind:'wet',series:[['Input',cyan],['Wet return',green],['Output',warm],['Dry path', '#b3cbfa']]},
   dubdelay:{...LEVEL,heading:'Measured delay echoes',kind:'wet',series:[['Input',cyan],['Wet return',violet],['Output',warm],['Dry path', '#b3cbfa']]},
   delay:{...LEVEL,heading:'Measured echoes over time',kind:'levels',series:[['Input',cyan],['Echo output',violet]]},
-  trim:{...LEVEL,heading:'Trim · before and after',kind:'trim',series:[['Input','#9eaab6'],['Output',cyan]]}
+  trim:{heading:'Trim · before and after',kind:'trim',spectrum:true,series:[['Before','#9eaab6'],['After',cyan]]}
 };
 const views=new Set(),samples=[new Float32Array(SIZE),new Float32Array(SIZE)],bins=new Float32Array(SIZE/2);
 let frame=0,lastTick=-Infinity;
@@ -129,11 +129,13 @@ function drawProSpectrum(g,db,rate,w,h,d,color,fill,dashed){
 }
 function drawCutoffFilter(view,d,w,h,ink,pearl){
  const {canvas,spectra,effect,rate}=view,ctx=canvas.getContext('2d');
- const x0=12*d,x1=w-12*d,top=16*d,bot=h-15*d,hi=Math.min(20000,(rate||48000)*.49),cut=Math.min(hi,Math.max(20,view.readCutoff?.()??80));
+ const trim=view.cfg.kind==='trim';
+ const x0=12*d,x1=w-12*d,top=16*d,bot=h-15*d,hi=Math.min(20000,(rate||48000)*.49),cut=trim?null:Math.min(hi,Math.max(20,view.readCutoff?.()??80));
  if(x1<=x0||bot<=top)return;
- const map=hz=>x0+(x1-x0)*Math.log(hz/20)/Math.log(hi/20),cx=map(cut),lowPass=canvas.dataset.effectHistory==='low',y=db=>bot-(Math.max(-90,Math.min(-8,db))+90)/82*(bot-top);
+ const map=hz=>x0+(x1-x0)*Math.log(hz/20)/Math.log(hi/20),cx=trim?null:map(cut),lowPass=canvas.dataset.effectHistory==='low',y=db=>bot-(Math.max(-90,Math.min(-8,db))+90)/82*(bot-top);
  const style=cutoffChartStyle(pearl);
- ctx.clearRect(0,0,w,h);ctx.font=cutoffFrequencyFont(d);ctx.fillStyle=style.reducedFill;ctx.fillRect(lowPass?cx:x0,top,lowPass?x1-cx:cx-x0,bot-top);
+ ctx.clearRect(0,0,w,h);ctx.font=cutoffFrequencyFont(d);
+ if(!trim){ctx.fillStyle=style.reducedFill;ctx.fillRect(lowPass?cx:x0,top,lowPass?x1-cx:cx-x0,bot-top);}
  const majorHz=CUTOFF_FREQUENCY_MARKS,minorHz=[50,200,500,2000,5000];
  paintCutoffChartGrid(ctx,x0,x1,top,bot,minorHz.filter(hz=>hz<=hi).map(map),majorHz.filter(hz=>hz<=hi).map(map),style);
  const label=(t,x,yy,align='left',color=ink)=>{ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(t,x,yy);};
@@ -149,6 +151,10 @@ function drawCutoffFilter(view,d,w,h,ink,pearl){
   const palette=spectrumInk(pearl);
   paint(spectra[1],palette.after,palette.fill);
   paint(spectra[0],palette.before,null);
+ }
+ if(trim){
+  label('Broadband gain',x0+5*d,11*d,'left',style.guideLabel);
+  return;
  }
  ctx.beginPath();ctx.moveTo(cx,top-2*d);ctx.lineTo(cx,bot);ctx.lineWidth=1.25*d;ctx.strokeStyle=style.guide;ctx.stroke();
  const tag=(cut>=1000?(cut/1000).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+' kHz':Math.round(cut)+' Hz')+' cutoff';
@@ -169,7 +175,7 @@ function render(view,now,values,subtitle){
   view.wrap.style.setProperty('--spectrum-before',before);
   view.wrap.style.setProperty('--spectrum-after',after);
  }
- if(cfg.kind==='filter'){
+ if(cfg.kind==='filter'||cfg.kind==='trim'){
   drawCutoffFilter(view,d,w,h,ink,pearl);
   notes.textContent=subtitle;return;
  }
@@ -206,8 +212,8 @@ function render(view,now,values,subtitle){
  }
  g.save();g.beginPath();g.rect(l,top,r-l,bot-top+1);g.clip();
  for(let i=0;i<(['nodeEq','peq'].includes(canvas.dataset.effectHistory)?0:cfg.series.length);i++){
-  g.strokeStyle=cfg.kind==='trim'?(i?spectrumInk(pearl).after:spectrumInk(pearl).before):color(cfg.series[i][1]);g.lineWidth=cfg.kind==='trim'?(i?1.7:1.3)*d:1.25*d;
-  if(cfg.kind==='trim'&&i===0)g.setLineDash([4*d,3*d]);else g.setLineDash([]);
+  g.strokeStyle=color(cfg.series[i][1]);g.lineWidth=1.25*d;
+  g.setLineDash([]);
   g.beginPath();let down=false;
   for(const row of rows){
    const val=row[i+1];if(val===null){down=false;continue;}
@@ -217,7 +223,7 @@ function render(view,now,values,subtitle){
   g.stroke();
  }
  g.restore();if(!layered){g.fillStyle=ink;g.fillText('−4 s',l,h-1*d);g.fillText('Now',Math.max(l,r-17*d),h-1*d);}
- if(view.pearl!==pearl||cfg.kind==='trim'&&view.trimPalette!==paletteKey){view.pearl=pearl;view.trimPalette=paletteKey;view.dots.forEach((dot,i)=>dot.style.backgroundColor=cfg.kind==='trim'?(i?spectrumInk(pearl).after:spectrumInk(pearl).before):color(cfg.series[i][1]));}
+ if(view.pearl!==pearl){view.pearl=pearl;view.dots.forEach((dot,i)=>dot.style.backgroundColor=color(cfg.series[i][1]));}
  if(notes.textContent!==subtitle)notes.textContent=subtitle;
  notes.style.display=subtitle?'':'none';
  read.forEach((node,i)=>{const value=display(values[i],cfg);if(valuesText[i]!==value){valuesText[i]=value;node.textContent=value;}});
@@ -234,11 +240,13 @@ function tick(now){
  if(now-lastTick<INTERVAL)return;lastTick=now;
  for(const v of views){
   const {cfg,rows}=v;
-  const source=v.canvas.clientWidth&&v.canvas.clientHeight?v.getSource():null;
+  const visible=!document.hidden&&v.canvas.clientWidth&&v.canvas.clientHeight&&!v.canvas.closest('[hidden],[inert]');
+  if(!visible){if(v.taps)untap(v);continue;}
+  const source=v.getSource();
   const effect=source?.effect??null;
   if(effect!==v.effect){
    untap(v);rows.length=0;
-   if(effect){v.effect=effect;const size=v.canvas.dataset.effectHistory==='peq'||cfg.kind==='filter'?8192:SIZE;v.taps=[tap(source.audio,effect.input,size),tap(source.audio,effect.output,size),cfg.kind==='wet'?tap(source.audio,effect.wetTap):null,cfg.kind==='wet'?tap(source.audio,effect.dryTap):null];}
+   if(effect){v.effect=effect;const size=v.canvas.dataset.effectHistory==='peq'||cfg.kind==='filter'||cfg.kind==='trim'?8192:SIZE;v.taps=[tap(source.audio,effect.input,size),tap(source.audio,effect.output,size),cfg.kind==='wet'?tap(source.audio,effect.wetTap):null,cfg.kind==='wet'?tap(source.audio,effect.dryTap):null];}
   }
   const values=cfg.series.map(()=>null);
   let notes=cfg.kind==='bands'?'Low 35–250 Hz · Mid 250 Hz–4 kHz · High 4–20 kHz':'Measured at the insert';
@@ -252,6 +260,16 @@ function tick(now){
     const below=delta(low),above=delta(high),fmt=n=>n==null?'—':(n>0?'+':'')+n.toFixed(1)+' dB';
     v.canvas.dataset.filterBelow=below??'';v.canvas.dataset.filterAbove=above??'';
     notes='Below cutoff: '+fmt(below)+' · Above cutoff: '+fmt(above);
+   }else if(cfg.kind==='trim'){
+    // Same measured stereo spectrum as both cutoff filters; sum actual
+    // analyzed-band power for the trim's broadband change, never a setpoint.
+    v.rate=source.audio.sampleRate;
+    const before=bandPower(a,v.rate,v.spectra[0]).reduce((n,x)=>n+x,0);
+    const after=bandPower(b,v.rate,v.spectra[1]).reduce((n,x)=>n+x,0);
+    const delta=before>1e-8&&after>0?10*Math.log10(after/before):null;
+    v.canvas.dataset.trimMeasuredDb=delta==null?'':String(delta);
+    const fmt=delta==null?'—':(delta>=.05?'+':'')+(Math.abs(delta)<.05?0:delta).toFixed(1)+' dB';
+    notes='Measured change: '+fmt;
    }else if(cfg.kind==='bands'){
     v.rate=source.audio.sampleRate;const input=bandPower(a,v.rate,v.spectra?.[0]),output=bandPower(b,v.rate,v.spectra?.[1]);
     input.forEach((n,i)=>{if(n>1e-8)values[i]=10*Math.log10(Math.max(1e-12,output[i])/n);});
@@ -260,35 +278,45 @@ function tick(now){
     values[1]=measureStereoImage(...stereo(b)).correlation;
    }else if(cfg.kind==='wet'){
     values[0]=rmsDb(a);values[1]=rmsDb(wet);values[2]=rmsDb(b);values[3]=rmsDb(dry);
-   }else{values[0]=rmsDb(a);values[1]=rmsDb(b);
-    if(cfg.kind==='trim'&&values[0]>FLOOR+3&&values[1]>FLOOR+3){
-     const delta=values[1]-values[0];notes='Measured change: '+(delta>=.05?'+':'')+(Math.abs(delta)<.05?0:delta).toFixed(1)+' dB';
-    }
-   }
+   }else{values[0]=rmsDb(a);values[1]=rmsDb(b);}
    rows.push([now,...values]);
    while(rows.length&&rows[0][0]<now-HISTORY)rows.shift();
-  }else {notes=v.suppressIdle?'':cfg.kind==='filter'?'Play audio to compare the two spectra':'Play to see live measurements';if(cfg.kind==='filter'){delete v.canvas.dataset.filterBelow;delete v.canvas.dataset.filterAbove;}}
+  }else {notes=v.suppressIdle?'':cfg.kind==='filter'||cfg.kind==='trim'?'Play audio to compare the two spectra':'Play to see live measurements';if(cfg.kind==='filter'){delete v.canvas.dataset.filterBelow;delete v.canvas.dataset.filterAbove;}if(cfg.kind==='trim')delete v.canvas.dataset.trimMeasuredDb;}
   render(v,now,values,notes);
  }
 }
+document.addEventListener('visibilitychange',()=>{if(document.hidden)for(const v of views)untap(v);});
 export function effectHistory(E,type,getSource,foreground,readCutoff,suppressIdle=false){
  const cfg=configs[type];if(!cfg)return null;
  const wrap=E('section','fx-effect-history'),head=E('strong'),canvas=E('canvas','fx-history-canvas'),legend=E('div','fx-history-legend'),notes=E('p','fx-history-note');
  head.textContent=cfg.heading;canvas.setAttribute('role','img');canvas.setAttribute('aria-label',cfg.heading);canvas.dataset.effectHistory=type;
  const dots=[];const read=cfg.series.map(([label,color])=>{const part=E('span'),dot=E('i'),o=E('output');dot.style.backgroundColor=color;dots.push(dot);o.textContent='—';o.setAttribute('aria-label',label);part.append(dot,label+' ',o);legend.append(part);return o;});
  if(cfg.kind==='filter'){wrap.classList.add('fx-cutoff-filter-live');for(const [i,dot] of dots.entries())dot.className=i?'fx-trace-after':'fx-trace-before';read.forEach(o=>o.hidden=true);canvas.setAttribute('aria-label','Measured before and after frequency spectra. Shading marks the frequencies reduced by the cutoff.');}
- if(cfg.kind==='trim'){wrap.classList.add('fx-trim-one-knob');for(const [i,dot] of dots.entries())dot.className=i?'fx-trace-after':'fx-trace-before';canvas.setAttribute('aria-label','Measured input and output levels over the last four seconds.');}
+ if(cfg.kind==='trim'){wrap.classList.add('fx-trim-one-knob');for(const [i,dot] of dots.entries())dot.className=i?'fx-trace-after':'fx-trace-before';read.forEach(o=>o.hidden=true);canvas.setAttribute('aria-label','Measured before and after frequency spectra of the broadband trim gain.');}
  const layered=!!foreground;
  if(layered){
   const plot=E('div','fx-history-overlap');plot.append(canvas,foreground);
   head.textContent=cfg.heading+(cfg.spectrum||type==='widener'?'':' · last 4 s');wrap.classList.add('layered');if(cfg.spectrum)wrap.classList.add('eq-live-spectrum');wrap.append(head,plot,legend,notes);if(cfg.spectrum){const label=E('p','fx-history-note');label.textContent=['nodeEq','peq'].includes(type)?'Dashed: before · Solid: after · EQ response above':'Dashed: before · Solid: after · Below: band change';wrap.append(label);}
  }else wrap.append(head,canvas,legend,notes);
- const view={wrap,canvas,cfg,getSource,readCutoff,read,dots,notes,layered,suppressIdle,valuesText:[],rows:[],effect:null,taps:null,spectra:cfg.spectrum?[new Float32Array(type==='peq'||cfg.kind==='filter'?4096:SIZE/2),new Float32Array(type==='peq'||cfg.kind==='filter'?4096:SIZE/2)]:null,rate:0};
+ const view={wrap,canvas,cfg,getSource,readCutoff,read,dots,notes,layered,suppressIdle,valuesText:[],rows:[],effect:null,taps:null,spectra:cfg.spectrum?[new Float32Array(type==='peq'||cfg.kind==='filter'||cfg.kind==='trim'?4096:SIZE/2),new Float32Array(type==='peq'||cfg.kind==='filter'||cfg.kind==='trim'?4096:SIZE/2)]:null,rate:0};
+ if(cfg.kind==='phase'&&foreground){
+  // One measured window drives the scope and both legend readouts.
+  wrap.publishStereo=(input,output)=>{
+   const values=[input?.correlation??null,output?.correlation??null];
+   const palette=spectrumInk(document.documentElement.dataset.finish==='pearl');
+   wrap.style.setProperty('--spectrum-before',palette.before);wrap.style.setProperty('--spectrum-after',palette.after);
+   dots.forEach((dot,i)=>dot.style.backgroundColor=i?palette.after:palette.before);
+   read.forEach((node,i)=>{node.textContent=display(values[i],cfg);});
+   canvas.dataset.inputCorrelation=values[0]??'';canvas.dataset.outputCorrelation=values[1]??'';
+   notes.textContent='Measured at the insert';
+  };
+  return wrap;
+ }
  views.add(view);
  if(cfg.kind==='filter')wrap.refreshCutoff=()=>{
   if(view.cutoffFrame)return;
   view.cutoffFrame=requestAnimationFrame(now=>{
-   view.cutoffFrame=0;if(canvas.isConnected)render(view,now,null,notes.textContent);
+   view.cutoffFrame=0;if(!document.hidden&&canvas.isConnected&&canvas.clientWidth&&canvas.clientHeight&&!canvas.closest('[hidden],[inert]'))render(view,now,null,notes.textContent);
   });
  };
  if(!frame)frame=requestAnimationFrame(tick);return wrap;

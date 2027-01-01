@@ -15,7 +15,7 @@ class TestStockRooms(unittest.TestCase):
     def setUp(self):
         self.app=FastAPI()
         mount_mix_stage(self.app)
-        self.env=patch.dict(os.environ, {"DUB_ROOM_HOST_KEY":KEY,"DUB_ROOM_ORIGIN":ORIGIN})
+        self.env=patch.dict(os.environ, {"DUB_ROOM_HOST_KEY":KEY,"DUB_ROOM_ORIGIN":ORIGIN,"DUB_ROOM_MEDIA_PILOT":"1","DUB_ROOM_WEBRTC_PILOT":"0"})
         self.env.start()
         self.addCleanup(self.env.stop)
         self.host=TestClient(self.app,base_url=ORIGIN)
@@ -137,6 +137,14 @@ class TestStockRooms(unittest.TestCase):
     def test_short_code_can_join(self):
         self.create()
         self.assertEqual(self.join(self.artist_code.lower()).status_code,200)
+
+    def test_voice_pilot_off_rejects_authenticated_seats(self):
+        token=self.create();self.assertEqual(self.join(token).status_code,200)
+        with patch.dict(os.environ,{"DUB_ROOM_MEDIA_PILOT":"0","DUB_ROOM_WEBRTC_PILOT":"0"}):
+            self.assertFalse(self.host.get(P+"/state").json()["chatPilot"])
+            for seat in (self.host,self.guest):
+                with self.assertRaises(WebSocketDisconnect):
+                    with self.ws(seat):pass
 
     def test_anonymous_voice_rejected(self):
         with self.assertRaises(WebSocketDisconnect):

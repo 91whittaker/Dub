@@ -1,8 +1,8 @@
 // Monophonic note detection and linked-channel pitch shift; no audio leaves the graph.
 export const PITCH_ROOTS=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 export const PITCH_LIMITS=[[62,1050],[160,3000]];
-export const PITCH_SCALES=['Chromatic','Major','Natural minor','Major pentatonic','Minor pentatonic'];
-const tones=[null,[0,2,4,5,7,9,11],[0,2,3,5,7,8,10],[0,2,4,7,9],[0,3,5,7,10]];
+export const PITCH_SCALES=['Chromatic','Major','Natural minor','Major pentatonic','Minor pentatonic','Harmonic minor','Melodic minor','Dorian','Mixolydian','Blues','Whole tone'];
+const tones=[null,[0,2,4,5,7,9,11],[0,2,3,5,7,8,10],[0,2,4,7,9],[0,3,5,7,10],[0,2,3,5,7,8,11],[0,2,3,5,7,9,11],[0,2,3,5,7,9,10],[0,2,4,5,7,9,10],[0,3,5,6,7,10],[0,2,4,6,8,10]];
 const clip=(v,a,b,d)=>Number.isFinite(v)?Math.min(b,Math.max(a,v)):d;
 const wrap=n=>(n%12+12)%12;
 const note=hz=>69+12*Math.log2(hz/440);
@@ -32,13 +32,17 @@ export class DubPitch {
   const range=p.pitchRange===1?1:0,rangeChanged=range!==this.pitchRange,wasHardSnap=this.hardSnap;
   if(rangeChanged){
    this.pitchRange=range;this.down=range?Math.max(1,Math.round(this.rate/48000)):Math.max(2,Math.round(this.rate/12000));
-   this.d=0;this.detected=null;this.center=null;this.target=null;this.gap=0;this.halfPeriods=null;this.periodWarm=0;this.highLast=null;this.highJump=null;this.highCount=0;
+   this.d=0;this.snapInputAt=null;this.detected=null;this.center=null;this.target=null;this.gap=0;this.halfPeriods=null;this.periodWarm=0;this.highLast=null;this.highJump=null;this.highCount=0;
   }
-  this.root=Math.round(clip(p.root,0,11,0));this.scale=Math.round(clip(p.scale,0,4,0));
+  this.root=Math.round(clip(p.root,0,11,0));this.scale=Math.round(clip(p.scale,0,10,0));
   this.amount=clip(p.amount,0,100,85)/100;this.speed=clip(p.speed,1,200,40);
   if(this.n===0)this.directMix=this.amount===0?1:0;
   this.humanize=clip(p.humanize,0,100,100)/100;
   this.tolerance=clip(p.tolerance,0,35,0);
+  // Zero transition links it to Retune, preserving all previously saved settings exactly.
+  this.transition=clip(p.transition,0,800,0);this.vibrato=clip(p.vibrato,0,100,0)/100;
+  if(!this.transition||rangeChanged)this.transitioning=false;
+  this.transitionStrength=this.transition>0?1-Math.exp(-1000/(this.rate*this.transition)):0;
   this.noteMask=Math.round(clip(p.noteMask,0,4095,0));
   this.fastSnap=this.amount>0&&this.speed<=12&&this.humanize<=.25;
   this.hardSnap=this.fastSnap&&this.amount>=.999&&this.speed<=3&&this.humanize===0&&this.tolerance===0;
@@ -56,13 +60,16 @@ export class DubPitch {
  detect(){
   // Check short periods first; otherwise an out-of-range note can masquerade as its lower octave.
   const high=this.pitchRange===1,r=this.rate/this.down,[lo,hi]=PITCH_LIMITS[this.pitchRange];
-  const min=Math.max(2,Math.floor(r/(high?11000:2400))),max=high?Math.min(340,Math.ceil(r/lo)+1):Math.min(244,Math.ceil(r/65)),win=high?Math.min(680,Math.round(r*.013)):Math.min(300,Math.max(144,Math.round(r*.019)));
+  const min=Math.max(2,Math.floor(r/(high?11000:2400))),legacyMax=high?Math.min(340,Math.ceil(r/lo)+1):Math.min(244,Math.ceil(r/65)),win=high?Math.min(680,Math.round(r*.013)):Math.min(300,Math.max(144,Math.round(r*.019)));
   const stride=high?2:1;
   // Match the measurement to the voiced segment already in the delay
   // buffer, not the newer input. Do not add delay to the output path.
   // The High detector already uses almost the entire decimation ring.
   const lookback=this.hardSnap&&!high?Math.round(r*.008):0;
-  if(this.d<win+max+lookback){this.clearPitch();return;}
+  // Retain the legacy startup cadence for normal signals; extend only the
+  // available low-frequency lag search to honor the advertised 62 Hz floor.
+  if(this.d<win+legacyMax+lookback){this.clearPitch();return;}
+  const max=high?legacyMax:Math.min(244,Math.ceil(r/lo)+1,this.d-win-lookback);
   const pos=this.d-win-lookback,buf=this.dec,mask=this.dm;let energy=0;
   for(let j=0;j<win;j++){const v=buf[(pos+j)&mask];energy+=v*v;}
   if(energy/win<.000006){this.clearPitch();return;}
@@ -95,7 +102,9 @@ export class DubPitch {
    }
   }
   const period=fitted*this.down,hz=this.rate/period,midi=note(hz);
-  if(!Number.isFinite(midi)||hz<lo||hz>hi){this.clearPitch();return;}
+  // The low range floor is an estimated frequency: allow 0.01 Hz
+  // of numeric interpolation error at 62 Hz, keeping high range unchanged.
+  if(!Number.isFinite(midi)||hz<lo-(high?0:.01)||hz>hi){this.clearPitch();return;}
   if(high){
    // One subharmonic frame during a sustained note can look like a register jump.
    // Withhold only octave-like jumps until they persist, rather than snapping there.
@@ -120,6 +129,7 @@ export class DubPitch {
     allowedNote(this.target,this.root,this.scale,null,this.noteMask)===this.target&&
     Math.abs(base-this.target)-Math.abs(base-dest)<.14)dest=this.target;
   if(this.target!==null&&dest!==this.target){
+   if(this.transition>0)this.transitioning=true;
    this.periodWarm=3;
    // Protect abrupt target changes without disturbing slow glides and vibrato
    // around a note boundary. The detector updates every 12 ms in these modes.
@@ -139,7 +149,8 @@ export class DubPitch {
     Math.abs(this.detected-dest)<.035&&Math.abs(this.center-midi)>.12;
   if(centeredArrival)this.center=midi;
   this.target=dest;this.detected=midi;
-  const error=dest-(centeredArrival?midi:base),correction=Math.sign(error)*Math.max(0,Math.abs(error)-this.tolerance/100);
+  const desired=this.vibrato>0?dest+this.vibrato*(midi-(this.center??midi)):dest;
+  const error=desired-(centeredArrival?midi:base),correction=Math.sign(error)*Math.max(0,Math.abs(error)-this.tolerance/100);
   const conf=this.confidence;
   const confidenceWeight=this.hardSnap&&conf>=.55?1:.30+.70*conf*conf*(3-2*conf);
   this.targetRatio=2**(correction*this.amount*confidenceWeight/12);
@@ -158,23 +169,24 @@ export class DubPitch {
  process(src,out){
   if(!out.length)return;
   for(let i=0;i<out[0].length;i++){
-   const l=src[0]?.[i]||0,rr=src[1]?.[i]??l;
+   const rawL=src[0]?.[i],rawR=src[1]?.[i],l=Number.isFinite(rawL)?rawL:0,rr=rawR===undefined?l:Number.isFinite(rawR)?rawR:0;
    this.rings[0][this.n&this.mask]=l;this.rings[1][this.n&this.mask]=rr;
    // Use the clearer side, not a stereo sum that can cancel a voiced input.
    this.inputPower[0]+=.012*(l*l-this.inputPower[0]);this.inputPower[1]+=.012*(rr*rr-this.inputPower[1]);
    const other=this.pitchChannel^1;if(this.inputPower[other]>1.8*this.inputPower[this.pitchChannel]+1e-8)this.pitchChannel=other;
    this.lp+=.25*((this.pitchChannel?rr:l)-this.lp);
-   // Keep the hard analysis at the same source-relative phase in a live
-   // graph that idled before playback and a fresh offline export graph.
-   if(this.hardSnap&&this.snapInputAt===null&&(l!==0||rr!==0)){
+   // Anchor every mode to the first real input, rather than the AudioWorklet
+   // graph idle time. Live and offline analysis cadence then share a phase.
+   if(this.snapInputAt===null&&(l!==0||rr!==0)){
     this.snapInputAt=this.n;this.d=0;this.tick=0;
    }
-   const measureAt=this.hardSnap?(this.snapInputAt===null?0:this.n-this.snapInputAt):this.n;
-   if((!this.hardSnap||this.snapInputAt!==null)&&measureAt%this.down===0)this.dec[this.d++&this.dm]=this.lp;
-   if(++this.tick>=this.detectEvery){this.tick=0;this.detect();}
+   const measureAt=this.snapInputAt===null?0:this.n-this.snapInputAt;
+   if(this.snapInputAt!==null&&measureAt%this.down===0)this.dec[this.d++&this.dm]=this.lp;
+   if(this.snapInputAt!==null&&++this.tick>=this.detectEvery){this.tick=0;this.detect();}
    this.span+=((this.targetSpan??this.rate*.032)-this.span)*this.smoothSpan;
    const ratio=this.detected===null||this.detected===undefined?1:this.targetRatio;
-   this.ratio+=(ratio-this.ratio)*this.strength;
+   this.ratio+=(ratio-this.ratio)*(this.transitioning&&this.transition>0?this.transitionStrength:this.strength);
+   if(this.transitioning&&(this.detected==null||Math.abs(ratio-this.ratio)<.0005))this.transitioning=false;
    const transient=!this.hardSnap&&this.n<this.transientUntil;
    const voiced=this.detected!=null&&this.amount>0;
    const wet=!transient&&voiced&&(this.hardSnap||Math.abs(this.ratio-1)>.0004)?1:0;
@@ -217,6 +229,35 @@ export class DubPitch {
    }
    this.n++;
   }
+ }
+ // Versioned complete continuation state, including absolute detector/ring indices.
+ snapshot(){
+  const state={};
+  for(const [key,value] of Object.entries(this)){
+   if(ArrayBuffer.isView(value))state[key]=value.slice();
+   else if(Array.isArray(value))state[key]=value.map(v=>ArrayBuffer.isView(v)?v.slice():v);
+   else state[key]=value;
+  }
+  return {version:1,rate:this.rate,state};
+ }
+ restore(snapshot){
+  if(snapshot?.version!==1||snapshot.rate!==this.rate)throw Error('Incompatible Dub Tune snapshot');
+  const clone={};
+  for(const [key,value] of Object.entries(snapshot.state??{})){
+   if(ArrayBuffer.isView(value))clone[key]=value.slice();
+   else if(Array.isArray(value))clone[key]=value.map(v=>ArrayBuffer.isView(v)?v.slice():v);
+   else clone[key]=value;
+  }
+  if(clone.rings?.length!==2||clone.rings.some(r=>!(r instanceof Float32Array)||r.length!==16384)
+    ||!(clone.dec instanceof Float32Array)||clone.dec.length!==1024||!(clone.yin instanceof Float32Array)||clone.yin.length!==352
+    ||!Number.isSafeInteger(clone.n)||clone.n<0)throw Error('Invalid Dub Tune snapshot');
+  for(const key of Object.keys(this))delete this[key];
+  Object.assign(this,clone);
+  // Version-1 snapshots created before this feature have no new fields.
+  this.transition=Number.isFinite(this.transition)?clip(this.transition,0,800,0):0;
+  this.vibrato=Number.isFinite(this.vibrato)?clip(this.vibrato,0,1,0):0;
+  this.transitionStrength=this.transition>0?1-Math.exp(-1000/(this.rate*this.transition)):0;
+  this.transitioning=this.transition>0&&this.transitioning===true;
  }
  meter(){
   return this.detected==null?null:{inNote:pitchName(this.detected),targetNote:pitchName(this.target),

@@ -1,7 +1,10 @@
+import {sampleSeekWindow,scheduleSampleWindow,needsSampleStop} from './sample-seek-window.js?v=jan1-nonfade-stop-r1';
+import {createFrameFade} from './sample-fade.js?v=jan1-deferred-dispose-r1';
+import {assertFiniteAudioBuffer} from './pcm-integrity.js';
 import {writeTimelineMidi} from './midi-track.js?v=keith-qa1';
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {checkMixSize,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=dec30-followup-r8';
+import {checkMixSize,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=jan1-tune-feature-r1';
 
 const MAX_STEM_BYTES=240e6;
 const clipLength=c=>c.length??c.buffer.duration;
@@ -12,6 +15,7 @@ const crcTable=Uint32Array.from({length:256},(_,n)=>{
 });
 
 export function floatWav(buffer){
+ assertFiniteAudioBuffer(buffer,'WAV source');
  const {length:n,numberOfChannels:k,sampleRate}=buffer,b=new Uint8Array(44+n*k*4),v=new DataView(b.buffer);
  const tag=(p,s)=>{for(let i=0;i<s.length;i++)b[p+i]=s.charCodeAt(i);};
  tag(0,'RIFF');v.setUint32(4,b.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');v.setUint32(16,16,true);
@@ -77,8 +81,9 @@ async function makeStem(track,frames,rate,speed){
   if(length<=0)continue;
   const src=offline.createBufferSource();src.buffer=clip.buffer;src.playbackRate.value=speed;
   const level=offline.createGain();level.gain.value=clipGainAmplitude(clip);src.connect(level);
-  if(clipFade(clip)){const f=offline.createGain();level.connect(f).connect(offline.destination);scheduleClipFade(f.gain,clip,clip.at/speed,clip.from??0,length,speed);}else level.connect(offline.destination);
-  src.start(clip.at/speed,clip.from??0,length);
+  let frameFade=null,window=null;
+  if(clipFade(clip)){const f=offline.createGain();level.connect(f).connect(offline.destination);window=speed===1?sampleSeekWindow(clip,rate,0):null;frameFade=window?createFrameFade(offline,f.gain,clip,window):null;if(!frameFade)scheduleClipFade(f.gain,clip,clip.at/speed,clip.from??0,length,speed);}else{level.connect(offline.destination);window=speed===1?sampleSeekWindow(clip,rate,0):null;}
+  if(frameFade){frameFade.start(0);src.onended=()=>frameFade.dispose();scheduleSampleWindow(src,window,rate);}else if(!clipFade(clip)&&needsSampleStop(window,rate,clip.from??0,length))scheduleSampleWindow(src,window,rate);else src.start(clip.at/speed,clip.from??0,length);
  }
  return offline.startRendering();
 }

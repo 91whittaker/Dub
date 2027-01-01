@@ -32,7 +32,7 @@ export async function scanDubKey(clips,vocal){
  const chunks=makeKeyScanWindows(clips);
  if(!chunks.length)return {state:'unclear',reason:'Add a longer instrumental or vocal clip first'};
  return new Promise((resolve,reject)=>{
-  const w=new Worker(new URL('./dub-key-scan-worker.js?v=octave-guard',import.meta.url),{type:'module'});
+  const w=new Worker(new URL('./dub-key-scan-worker.js?v=jan1-tune-feature-r1',import.meta.url),{type:'module'});
   const timer=setTimeout(()=>finish(reject,Error('Key analysis did not finish. Try a shorter take.')),10000);
   function finish(done,value){clearTimeout(timer);w.terminate();done(value);}
   w.onmessage=e=>finish(resolve,e.data);

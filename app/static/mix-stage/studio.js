@@ -1260,7 +1260,7 @@ $('projectNameForm').onsubmit=e=>{e.preventDefault();const name=$('projectName')
 $('projectNameCancel').onclick=()=>{if(!projectBusy)closeProjectHub();};
 $('projectQuit').onclick=()=>{
  if(!quietProjectAction())return;
- needProjectLeave(()=>{rememberProjectTab(null);projectLeaving=true;location.href='./sessions.html?v=dec30-batch1528-r1';},'Quit Session opens the separate Sessions page.');
+ needProjectLeave(()=>{rememberProjectTab(null);projectLeaving=true;location.href='./sessions.html?v=jan1-tune-feature-r1';},'Quit Session opens the separate Sessions page.');
 };
 $('projectCancelLeave').onclick=()=>{if(!projectBusy)closeProjectHub();};
 $('projectDiscardLeave').onclick=()=>{const next=projectAction;if(!projectBusy&&next)next();};

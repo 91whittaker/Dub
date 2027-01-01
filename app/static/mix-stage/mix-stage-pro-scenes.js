@@ -1,5 +1,6 @@
+import {allowedNote} from './pitch-build417.js?v=jan1-tune-feature-r1';
 import {proInsertInsight} from './dub-pro-insights.js?v=1';
-import {renderMuseGlass,renderMusePitchMeter} from './muse-v5-glass.js?v=dec30-followup-r8';
+import {renderMuseGlass,renderMusePitchMeter} from './muse-v5-glass.js?v=jan1-width-measured-r1';
 let museSerial=0;
 /* Native Mix Stage Pro v5 scenes: pitch stairs, terrain, canyon, room,
    press, ceiling, door, tube, stage and S shield. The art is an illustration;
@@ -18,7 +19,6 @@ const TITLE={
 };
 const ALIAS={dubpitch:'tune',peq:'eq',nodeEq:'eq',dubdelay:'delay',dubcomp:'comp',widener:'wide',saturation:'sat',deesser:'deess'};
 const KEYS=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
-const SCALE=[[0,1,2,3,4,5,6,7,8,9,10,11],[0,2,4,5,7,9,11],[0,2,3,5,7,8,10],[0,2,4,7,9],[0,3,5,7,10]];
 const f=(v,d=0)=>Number.isFinite(v)?v:d;
 const cap=(v,a,b)=>Math.max(a,Math.min(b,v));
 const num=(v,d=0)=>f(v,d).toFixed(1).replace(/\.0$/,'');
@@ -34,7 +34,7 @@ const terrain=p('M6 102 24 83 39 68 52 76 69 43 86 73 104 64 125 76 145 38 173 5
 const noteIndex=note=>typeof note==='string'?KEYS.indexOf(note.replace(/-?\d+$/,'').replace('#','♯')):Number.isFinite(note)?Math.round(note)%12:-1;
 function tune(q,l){
  const root=cap(Math.round(f(q.root)),0,11),current=noteIndex(l?.target),incoming=noteIndex(l?.detected),white=[0,2,4,5,7,9,11];
- const allowed=i=>q.noteMask>0?(q.noteMask&(1<<i))!==0:(SCALE[q.scale]??SCALE[0]).includes((i-root+12)%12);
+ const allowed=i=>allowedNote(i+60,root,q.scale,null,q.noteMask)===i+60;
  let art=man(27,84,1.08)+p('M48 94V48m-5 46h10m-9-47v-12q4-5 8 0v12z','pro-line')+arc(52,46,3);
  [40,60,80].forEach((y,i)=>{art+=p('M78 '+y+'h224l-10 10H77z',i===1?'pro-lane pro-glow':'pro-lane');});
  art+=t(78,24,current<0?'Key '+KEYS[root]:'Target '+KEYS[current]);
@@ -179,9 +179,10 @@ export function mountProScene(E,host,sceneKey,readParams,options={}){
  let lastPitch=-Infinity;
  let doorOpenAmount=0,doorTime=performance.now();const scopeFit={};
  const reduceMotion=window.matchMedia?.("(prefers-reduced-motion: reduce)");
+ const canRead=()=>!document.hidden&&section.isConnected&&section.getClientRects().length&&!section.closest('[hidden],[inert]');
  const update=()=>{
   if(disposed)return;
-  let q=readParams()??{};const live=options.readLive?.()??null;
+  let q=readParams()??{};const live=canRead()?options.readLive?.()??null:(options.releaseLive?.(),null);
   if(sceneKey==='delay'&&Number.isFinite(q.value))q={...q,time:q.value,feedback:0,mix:100};
   if(sceneKey==='comp'&&Number.isFinite(q.value))q={...q,threshold:q.value};
   if(key==='comp'){
@@ -235,15 +236,17 @@ export function mountProScene(E,host,sceneKey,readParams,options={}){
   if(detail.textContent!==text)detail.textContent=text;
  };
  update();
+ const onVisibility=()=>{if(document.hidden)options.releaseLive?.();};
  // Parameters update through update() from the existing rack refresh. Live
  // instrumentation is optional; do not schedule a frame loop for static art.
  if(typeof options.readLive==='function'){
+  document.addEventListener('visibilitychange',onVisibility);
   const tick=now=>{
-   if(disposed||!section.isConnected){options.releaseLive?.();pending=0;return;}
-   if(now-last>(key==='gate'&&options.muse?32:(options.interval??96))){last=now;if(!document.hidden&&section.getClientRects().length)update();else options.releaseLive?.();}
+   if(disposed||!section.isConnected){options.releaseLive?.();document.removeEventListener('visibilitychange',onVisibility);pending=0;return;}
+   if(now-last>(key==='gate'&&options.muse?32:(options.interval??96))){last=now;if(canRead())update();else options.releaseLive?.();}
    pending=scheduleTick(tick);
   };
   pending=scheduleTick(tick);
  }
- return {element:section,visual,signal,caption,update,dispose(){options.releaseLive?.();disposed=true;if(pending)cancelTick(pending);section.remove();}};
+ return {element:section,visual,signal,caption,update,dispose(){options.releaseLive?.();document.removeEventListener('visibilitychange',onVisibility);disposed=true;if(pending)cancelTick(pending);section.remove();}};
 }

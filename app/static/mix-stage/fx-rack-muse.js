@@ -1,14 +1,13 @@
-import {selectedScopePalette,cachedScopeGradient} from './vector-scope-palette.js?v=dec31-rainbow-restore-r1';
 import {FACTORY_PRESETS as PRESETS,PRESET_TIPS} from './dub-factory-presets.js?v=1';
-import {scanDubKey} from './dub-key-source.js?v=octave-guard';
-import {mountProScene} from './mix-stage-pro-scenes.js?v=dec31-stereo-live-r1';
-import {createProSignalReader,compressorLookaheadSamples} from './pro-insert-signal.js?v=dec31-stereo-live-r1';
-import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
+import {scanDubKey} from './dub-key-source.js?v=jan1-tune-feature-r1';
+import {mountProScene} from './mix-stage-pro-scenes.js?v=jan1-tune-feature-r1';
+import {createProSignalReader,compressorLookaheadSamples} from './pro-insert-signal.js?v=jan1-width-measured-r1';
+import {PRO_TUNE_HARD,PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=jan1-tune-feature-r1';
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
-import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=gate-snap-verified1-pdc-edge1-natural-arrival1';
-import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=trim-palette-r1';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=dec30-followup-r8';
-import {measureStereoImage,imagePoint} from './stereo-image.js';
+import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=jan1-tune-feature-r1';
+import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=jan1-width-measured-r1';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=jan1-tune-feature-r1';
+import {makeStereoImageTap,widenerScopeGain} from './stereo-image.js?v=jan1-width-measured-r1';
 import {createMultibandUI} from './multiband-ui.js?v=dec30-followup-r8';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
 // Renders every loaded insert as studio hardware: recessed display with a
@@ -421,7 +420,14 @@ function peakDb(meters,floor=-72){
  let peak=0;for(const m of meters){m.getFloatTimeDomainData(buffer);for(const x of buffer)peak=Math.max(peak,Math.abs(x))}
  return Math.max(floor,20*Math.log10(Math.max(peak,1e-8)));
 }
-// Signed min/max per time bin from the original stereo input samples.
+// Signed min/max per time bin from aligned stereo input and pre-makeup output.
+// Measure reduction from the same samples as the waveform so changing a
+// threshold or ratio later cannot recolor previously measured audio.
+function measuredCompressorBinReduction(inputEnergy,outputEnergy,hasPreMakeup){
+ if(!hasPreMakeup||!Number.isFinite(inputEnergy)||!Number.isFinite(outputEnergy)||inputEnergy<=1e-12)return null;
+ return Math.max(0,10*Math.log10(inputEnergy/Math.max(1e-20,outputEnergy)));
+}
+const compressorBinReduced=row=>Number.isFinite(row[5])&&row[5]>.05;
 function captureCompressorWave(state,audio,now){
  const sr=audio.sampleRate,end=audio.currentTime,prior=state.waveClock;
  state.waveClock=end;
@@ -435,13 +441,16 @@ function captureCompressorWave(state,audio,now){
  let peak=0;
  for(let k=0;k<bins;k++){
   const a=start+Math.floor(k*n/bins),b=start+Math.floor((k+1)*n/bins);
-  let loL=Infinity,hiL=-Infinity,loR=Infinity,hiR=-Infinity,loIn=Infinity,hiIn=-Infinity;
+  let loL=Infinity,hiL=-Infinity,loR=Infinity,hiR=-Infinity,loIn=Infinity,hiIn=-Infinity,inputEnergy=0,outputEnergy=0;
   for(let j=a;j<b;j++){
-   loL=Math.min(loL,waveL[j]*scale);hiL=Math.max(hiL,waveL[j]*scale);loR=Math.min(loR,waveR[j]*scale);hiR=Math.max(hiR,waveR[j]*scale);
-   loIn=Math.min(loIn,inL[j-lag],inR[j-lag]);hiIn=Math.max(hiIn,inL[j-lag],inR[j-lag]);
+   const l=waveL[j]*scale,r=waveR[j]*scale,il=inL[j-lag],ir=inR[j-lag];
+   loL=Math.min(loL,l);hiL=Math.max(hiL,l);loR=Math.min(loR,r);hiR=Math.max(hiR,r);
+   loIn=Math.min(loIn,il,ir);hiIn=Math.max(hiIn,il,ir);
+   inputEnergy+=il*il+ir*ir;outputEnergy+=l*l+r*r;
   }
   peak=Math.max(peak,Math.abs(loL),Math.abs(hiL),Math.abs(loR),Math.abs(hiR));
-  state.wave.push([now-(waveL.length-b)*1000/sr,Math.min(loL,loR),Math.max(hiL,hiR),loIn,hiIn]);
+  const reduction=measuredCompressorBinReduction(inputEnergy,outputEnergy,!!state.compressed);
+  state.wave.push([now-(waveL.length-b)*1000/sr,Math.min(loL,loR),Math.max(hiL,hiR),loIn,hiIn,reduction]);
  }
  while(state.wave.length>1400||state.wave[0]?.[0]<now-4200)state.wave.shift();
  return Math.max(-72,20*Math.log10(Math.max(peak,1e-8)));
@@ -450,16 +459,16 @@ function paintCompressorWave(view,now){
  const {wave,state,q,threshold,f}=view,w=wave.clientWidth,lanes=1;
  const db=Math.max(-72,Math.min(0,q.threshold)),thresholdAmp=10**(db/20);
  const label=db+' dBFS';
- const mode='compressor-overlay';
- if(wave.dataset.mode!==mode){wave.dataset.lanes='1';wave.dataset.mode=mode;wave.setAttribute('aria-label','Original input behind measured compressed stereo peaks; the current threshold grays peaks outside the guide');}
+ const mode='compressor-measured-reduction';
+ if(wave.dataset.mode!==mode){wave.dataset.lanes='1';wave.dataset.mode=mode;wave.setAttribute('aria-label','Original input behind measured pre-makeup stereo peaks. Gray marks time bins with measured gain reduction; the threshold guide is separate.');}
  if(threshold.textContent!==label)threshold.textContent=label;
  if(!w)return;
  const dpr=Math.min(2,devicePixelRatio||1),W=Math.floor(w*dpr),H=Math.floor(wave.clientHeight*dpr);
  if(wave.width!==W||wave.height!==H){wave.width=W;wave.height=H}
  const c=wave.getContext('2d'),left=(lanes===1?29:19)*dpr,right=W-6*dpr,waveTop=4*dpr,h=Math.max(1,(H-waveTop-13*dpr)/lanes),ux=t=>right-(now-t)*(right-left)/4000;
  c.clearRect(0,0,W,H);c.lineWidth=dpr;c.font=(9*dpr)+'px system-ui';
- const css=getComputedStyle(wave),col=(key,fallback)=>css.getPropertyValue(key).trim()||fallback;
- const grid=col('--fx-scope-grid','#91a3bf44'),normal=col('--fx-scope-gr','#67e8f9'),outside=col('--fx-scope-outside','#7e8993'),mark=col('--fx-scope-threshold','#7194ab');
+ const css=getComputedStyle(wave),pearl=document.documentElement.dataset.finish==='pearl',style=cutoffChartStyle(pearl);
+ const grid=style.major,normal=style.after,outside=pearl?'#75808a':'#a6b0b8',mark=style.guide;
  wave.dataset.thresholdDb=String(db);
  const rows=state.wave.filter(row=>row[0]>=now-4000&&row[0]<=now);
  let peak=0;
@@ -468,7 +477,7 @@ function paintCompressorWave(view,now){
  // permanent logarithmic headroom rather than causing vertical zoom.
  const levelY=value=>{const a=Math.abs(value);return Math.sign(value)*(a<=1?a*.78:.78+.22*(1-Math.exp(-Math.log(a)/Math.log(12))));};
  wave.dataset.displaySpan='fixed';
- const active=f.on!==false&&db<0&&q.ratio>1,pixelRate=(right-left)/4000,tileMs=250;
+ const pixelRate=(right-left)/4000,tileMs=250;
  const nextKey=[W,H,mode].join(':');
  if(view.waveTilesKey!==nextKey){view.waveTiles=new Map();view.waveTilesKey=nextKey;}
  const tiles=view.waveTiles ??=new Map(), groups=new Map();
@@ -495,37 +504,46 @@ function paintCompressorWave(view,now){
   let tile=tiles.get(id);
   if(tile&&tile.first===bins[0]&&tile.last===bins.at(-1)&&tile.length===bins.length)reused++;
   else{
-   const body=new Path2D(),ghost=new Path2D();
+   const body=new Path2D(),reduced=new Path2D(),ghost=new Path2D();
    for(const row of bins){
     const x=(row[0]-id*tileMs)*pixelRate;
-    for(const {ym,a} of lanesY){body.moveTo(x,ym(row[a]));body.lineTo(x,ym(row[a+1]));ghost.moveTo(x,ym(row[3]));ghost.lineTo(x,ym(row[4]));}
+    const path=compressorBinReduced(row)?reduced:body;
+    for(const {ym,a} of lanesY){path.moveTo(x,ym(row[a]));path.lineTo(x,ym(row[a+1]));ghost.moveTo(x,ym(row[3]));ghost.lineTo(x,ym(row[4]));}
    }
-   tile={body,ghost,first:bins[0],last:bins.at(-1),length:bins.length};tiles.set(id,tile);
+   tile={body,reduced,ghost,first:bins[0],last:bins.at(-1),length:bins.length};tiles.set(id,tile);
   }
  }
- // Paint the identical cached waveform in three non-overlapping bands.
- // Boundaries are the same coordinates as the dashed guides, not input
- // peak projections or instantaneous gain reduction.
- c.save();c.strokeStyle=col('--fx-scope-ghost','#9caabd9c');c.lineWidth=2*dpr;
+ // The cached signed waveform is identical to the measured peaks. Split by
+ // measured reduction at each historical time bin, not by the current threshold.
+ c.save();c.strokeStyle=style.before+'99';c.lineWidth=2*dpr;
  for(const id of groups.keys()){c.save();c.translate(ux(id*tileMs),0);c.stroke(tiles.get(id).ghost);c.restore();}c.restore();
  wave.dataset.beforePeak=String(rows.reduce((p,r)=>Math.max(p,Math.abs(r[3]),Math.abs(r[4])),0));
  const ym=lanesY[0].ym,upper=ym(thresholdAmp),lower=ym(-thresholdAmp),upUnity=ym(1),downUnity=ym(-1);
- function paintBand(color,top,bottom){
+ function paintBand(color,top,bottom,paths){
   if(bottom<=top)return;
   c.save();c.beginPath();c.rect(left,top,right-left,bottom-top);c.clip();c.strokeStyle=color;
-  for(const id of groups.keys()){c.save();c.translate(ux(id*tileMs),0);c.stroke(tiles.get(id).body);c.restore();}
+  for(const id of groups.keys()){
+   c.save();c.translate(ux(id*tileMs),0);
+   for(const path of paths)c.stroke(tiles.get(id)[path]);
+   c.restore();
+  }
   c.restore();
  }
- if(active){
-  for(const row of rows){if(row[2]>thresholdAmp)positive++;if(row[1]<-thresholdAmp)negative++;}
-  paintBand(outside,upUnity,upper);paintBand(normal,upper,lower);paintBand(outside,lower,downUnity);
- }else paintBand(normal,upUnity,downUnity);
- // Red warns that those measured output samples exceed digital full scale.
- // A float bus can exceed unity even if the final output is attenuated later.
- paintBand('#ff4f62',0,upUnity);paintBand('#ff4f62',downUnity,H);
+ let compressedBins=0,unknownBins=0;
+ for(const row of rows){
+  if(!Number.isFinite(row[5]))unknownBins++;
+  if(compressorBinReduced(row)){compressedBins++;if(row[2]>0)positive++;if(row[1]<0)negative++;}
+ }
+ paintBand(normal,upUnity,downUnity,['body']);
+ paintBand(outside,upUnity,downUnity,['reduced']);
+ // Preserve the existing over-full-scale warning in either measured state.
+ paintBand('#ff4f62',0,upUnity,['body','reduced']);paintBand('#ff4f62',downUnity,H,['body','reduced']);
+ wave.dataset.compressedBins=String(compressedBins);
+ wave.dataset.unknownReductionBins=String(unknownBins);
+ wave.dataset.uncompressedBins=String(rows.length-compressedBins-unknownBins);
  wave.dataset.upperFullScale=String(upUnity);wave.dataset.lowerFullScale=String(downUnity);
  wave.dataset.overFullScale=String(rows.filter(row=>row[1]<-1||row[2]>1).length);
- wave.dataset.upperGuide=String(upper);wave.dataset.lowerGuide=String(lower);wave.dataset.thresholdShade=outside;
+ wave.dataset.upperGuide=String(upper);wave.dataset.lowerGuide=String(lower);wave.dataset.reductionShade=outside;
  c.restore();
  for(const {ym} of lanesY){
   c.setLineDash([4*dpr,3*dpr]);c.beginPath();
@@ -545,8 +563,10 @@ function scopeTick(now){
  if(!scopes.size)return;
  scopeFrame=requestAnimationFrame(scopeTick);
  if(now-lastScopeTick<38)return;lastScopeTick=now;
+ const visible=document.hidden?[]:[...scopes].filter(v=>v.wave.clientWidth&&v.wave.clientHeight&&!v.wave.closest('[hidden],[inert]'));
+ const liveStates=new Set(visible.map(v=>v.state));for(const view of scopes)if(!liveStates.has(view.state)&&view.state.effect)unhook(view.state);
  const seen=new Set();
- for(const view of scopes){
+ for(const view of visible){
   const st=view.state,current=view.getSource();
   if(!seen.has(st)){
    seen.add(st);
@@ -560,6 +580,7 @@ function scopeTick(now){
   paintCompressorWave(view,now);paintCompressorLevels(view,!!current);
  }
 }
+document.addEventListener('visibilitychange',()=>{if(document.hidden){const states=new Set();for(const v of scopes)if(!states.has(v.state)){states.add(v.state);unhook(v.state);}for(const v of imageViews){v.tap?.remove();v.input?.remove();v.tap=v.input=null;v.effect=null;v.trails.length=0;}}});
 function measuredAverageReduction(rows){
  if(!rows?.length)return null;
  const tail=rows.at(-1)[0],start=tail-4;let sum=0,seconds=0;
@@ -601,7 +622,7 @@ function paintCompressorLevels({transfer,caption,state,f,gr,grFill,grValue,input
 function compressorHistory(E,getSource,f,q,transfer,suppressIdle=false){
  const area=E('div','fx-compressor-history'),legend=E('div','fx-scope-legend'),caption=E('span','fx-scope-readout');
  const wave=E('canvas','fx-scope fx-input-wave'),thresholdLine=E('p','fx-input-threshold'),thresholdLabel=E('span','fx-threshold-label'),threshold=E('output','fx-threshold-value'),inputValue=E('output'),outputValue=E('output');
- wave.setAttribute('role','img');wave.setAttribute('aria-label','Scrolling input and output levels with a threshold line above the stereo waveform and its highlighted crossings');
+ wave.setAttribute('role','img');wave.setAttribute('aria-label','Scrolling original input and pre-makeup output waveform with measured gain reduction highlighted in gray');
  for(const [cls,name,value] of [['in','In',inputValue],['out','Out',outputValue]]){
   const label=E('span',cls);value.textContent='—';label.append(name+' ',value);legend.append(label);
  }
@@ -613,7 +634,7 @@ function compressorHistory(E,getSource,f,q,transfer,suppressIdle=false){
  const plots=E('div','fx-comp-plots'),gr=E('div','fx-gr-meter'),grTitle=E('strong'),grTrack=E('div','fx-gr-track'),grFill=E('i','fx-gr-fill'),grScale=E('div','fx-gr-scale'),grValue=E('output','fx-gr-value');
  let state=histories.get(f);if(!state){state={levels:null,wave:[],waveClock:null};histories.set(f,state)}
  const field=E('div','fx-comp-overlay');
- const modebar=E('div','fx-wave-modebar'),title=E('strong','fx-output-title');title.textContent='Cyan: within · Gray: outside';title.title='The retained measured output before makeup gain is colored against the current threshold. The original input is a gray trace behind it; moving the threshold does not recalculate past audio. The Out meter shows final output.';
+ const modebar=E('div','fx-wave-modebar'),title=E('strong','fx-output-title');title.textContent='Color: unchanged · Gray: reduced';title.title='Gray marks measured gain reduction in each recorded time bin. The faint original input is behind the measured pre-makeup output. The threshold is a guide only and does not recolor earlier audio. The Out meter shows final output.';
  thresholdLabel.textContent='Threshold';thresholdLine.append(thresholdLabel,threshold);
  modebar.append(title,thresholdLine);field.append(wave,transfer);plots.append(modebar,field,legend);
  gr.setAttribute('role','meter');gr.setAttribute('aria-label','Live gain reduction');gr.setAttribute('aria-valuemin','0');gr.setAttribute('aria-valuemax','48');gr.setAttribute('aria-valuenow','0');
@@ -624,7 +645,7 @@ function compressorHistory(E,getSource,f,q,transfer,suppressIdle=false){
  if(!scopeFrame)scopeFrame=requestAnimationFrame(scopeTick);
  return area;
 }
-const imageViews=new Set(),imageInputs=[new Float32Array(2048),new Float32Array(2048)];
+const imageViews=new Set();
 let imageFrame=0,lastImagePaint=0;
 function paintStereoImage(view,phase){
  const {canvas}=view,w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
@@ -660,13 +681,9 @@ function paintStereoImage(view,phase){
  g.strokeStyle=chart.major;g.stroke();
  g.font='600 '+(7.5*d)+'px ui-monospace, monospace';g.fillStyle=pearl?'#35516d':'#adc6dd';g.textAlign='center';
  if(H>=80*d){g.fillText('MID',cx,plane?Math.max(8*d,cy-r-6*d):9*d);g.fillText('SIDE',cx+r+15*d,cy+3*d);g.fillText('SIDE',cx-r-15*d,cy+3*d);}
- const palette=selectedScopePalette();
- canvas.dataset.scopePalette=palette;
- let extent=0;for(const points of view.trails)for(const [x,y] of points)extent=Math.max(extent,Math.hypot(x,y));
- const fit=view.scopeFit??(view.scopeFit={});
- if(!extent)fit.gain=undefined;
- const gain=globalThis.DubListeningHD.fitScopeGain(fit,extent,Math.min(12,.78/Math.max(.065,extent)),.90);
- g.save();g.strokeStyle=cachedScopeGradient(view,g,cx,cy,r*Math.SQRT2,palette);g.lineJoin='bevel';g.lineCap='round';
+ canvas.dataset.scopePalette='stock';
+ const gain=view.gain??1;
+ g.save();g.strokeStyle=chart.after;g.lineJoin='bevel';g.lineCap='round';
  view.trails.forEach((points,i)=>{
   if(points.length<2)return;
   const current=i===view.trails.length-1;
@@ -685,22 +702,21 @@ function paintStereoImage(view,phase){
 }
 function tickStereoImages(now){
  imageFrame=0;
- for(const view of imageViews)if(!view.canvas.isConnected){view.tap?.remove();imageViews.delete(view);}
+ for(const view of imageViews)if(!view.canvas.isConnected){view.tap?.remove();view.input?.remove();imageViews.delete(view);}
  if(!imageViews.size)return;
  imageFrame=requestAnimationFrame(tickStereoImages);
  if(now-lastImagePaint<26)return;lastImagePaint=now;
  for(const view of imageViews){
-  const current=view.canvas.clientWidth&&view.canvas.clientHeight?view.getSource():null,rest=current?.effect??null;
-  if(view.effect!==rest){view.tap?.remove();view.effect=rest;view.tap=current?stereoTap(current.audio,current.effect.output,2048,true):null;view.trails.length=0;}
-  let m={correlation:null,sideDb:null,mono:false};
-  if(view.tap){
-   view.tap.meters.forEach((meter,i)=>meter.getFloatTimeDomainData(imageInputs[i]));
-   m=measureStereoImage(...imageInputs);
-   if(m.correlation!==null||m.sideDb!==null){
-    const trace=[];for(let i=0;i<imageInputs[0].length;i++)trace.push(imagePoint(imageInputs[0][i],imageInputs[1][i]));
-    view.trails.push(trace);if(view.trails.length>3)view.trails.shift();
-   }else view.trails.length=0;
-  }
+  const visible=!document.hidden&&view.canvas.clientWidth&&view.canvas.clientHeight&&!view.canvas.closest('[hidden],[inert]');
+  const current=visible?view.getSource():null,rest=current?.effect??null;
+  if(view.effect!==rest){view.tap?.remove();view.input?.remove();view.effect=rest;view.tap=current?makeStereoImageTap(current.audio,current.effect.output):null;view.input=current?makeStereoImageTap(current.audio,current.effect.input):null;view.trails.length=0;}
+  if(!visible)continue;
+  const input=view.input?.read(false),output=view.tap?.read();
+  const m=output??{correlation:null,sideDb:null,mono:false};
+  view.gain=widenerScopeGain(input,output);
+  // A new width must not leave stale wider trails or contradictory readings.
+  view.trails=output?[output.points]:[];
+  view.scope.publishStereo?.(input,output);
   const phase=m.correlation===null?'—':(m.correlation>=0?'+':'')+m.correlation.toFixed(2);
   const side=m.sideDb===null?'—':m.mono?'Mono':m.sideDb===Infinity?'Side only':m.sideDb.toFixed(1)+' dB';
   if(view.phase.textContent!==phase)view.phase.textContent=phase;
@@ -719,7 +735,7 @@ function widenerImage(E,getSource,disp){
  const phase=E('output'),side=E('output'),p=E('span'),s=E('span');
  phase.setAttribute('aria-label','Stereo output correlation');side.setAttribute('aria-label','Stereo side level relative to mid');
  p.append('Correlation ',phase);s.append('Side/Mid ',side);read.append(p,s);
- scope.append(canvas);if(disp)scope.append(disp);scope.append(read);imageViews.add({canvas,getSource,phase,side,tap:null,effect:null,trails:[]});
+ scope.append(canvas);if(disp)scope.append(disp);scope.append(read);imageViews.add({canvas,getSource,phase,side,scope,tap:null,input:null,effect:null,trails:[]});
  if(!imageFrame)imageFrame=requestAnimationFrame(tickStereoImages);
  return scope;
 }
@@ -779,7 +795,7 @@ function drawLimiterViews(now){
   const c=canvas.getContext('2d'),cache=v.limiterCache,last=v.waveHistory.at(-1)?.[0];
   const stride=(right-left)/LIMITER_VIEW_MS;
   if(!Number.isFinite(last)||stride<=0){
-   const idle=[w,h,pearl,guideKey].join('/');
+   const idle=[w,h,pearl,ink.before,ink.after,guideKey].join('/');
    if(v.limiterIdle!==idle){
     v.limiterIdle=idle;c.clearRect(0,0,w,h);paintLimiterGrid(c,ink,left,right,top,bottom,d);paintLimiterCeiling(c,frame,false);
     canvas.dataset.traceBins=canvas.dataset.limitedBins='0';
@@ -793,7 +809,7 @@ function drawLimiterViews(now){
   const cursor=Math.max(v.limiterCursor??-Infinity,
    Math.min(last,Math.min(now,received+55)-v.limiterClock.wall+v.limiterClock.at));
   v.limiterCursor=cursor;
-  const viewKey=[w,h,pearl,d].join('/');
+  const viewKey=[w,h,pearl,d,ink.before,ink.after].join('/');
   const rebuild=cache?.viewKey!==viewKey||(cache.last!==last&&now-cache.builtAt>=22);
   active=active||now<received+125;
   if(!rebuild&&v.limiterDrawnCursor===cursor&&v.limiterGuideKey===guideKey)continue;
@@ -820,22 +836,28 @@ function drawLimiterViews(now){
 function dynamicsDisplay(E,source,f,q,suppressIdle=false,pro=false){
  const box=E('section','fx-display fx-dynamics'),canvas=E('canvas','fx-dynamics-canvas'),legend=E('div','fx-dynamics-legend');
  const status=E('strong'),level=E('output'),reduction=E('output'),gate=f.type==='gate',oneSided=pro&&!gate;
- canvas.setAttribute('role','img');canvas.setAttribute('aria-label',gate?'Live gate input and output with threshold guide':oneSided?'Live frequency spectrum before and after limiting. The horizontal guide is the broadband peak ceiling.':'Live limiter waveform before and after limiting');
- if(oneSided)canvas.dataset.peakMode='spectrum';
+ canvas.setAttribute('role','img');canvas.setAttribute('aria-label',gate?'Live gate input and output with threshold guide':oneSided?'Live uncorrected FFT-bin levels before and after limiting, from −80 to 0 dBFS. The broadband peak ceiling is labeled separately.':'Live limiter waveform before and after limiting; gray shows measured removed peak amplitude');
+ if(oneSided){canvas.dataset.peakMode='spectrum';canvas.dataset.spectrumRange='-80:0';}
  level.setAttribute('aria-label',gate?'Gate output peak':'Limiter output peak');reduction.setAttribute('aria-label','Measured attenuation');
  const key=E('small','fx-dynamics-key');
- if(gate)key.textContent='Blue: input · Gold: output · Dashed: threshold';
- else for(const [text,kind] of [['Before','before'],['After','after']]){
+ if(gate)key.textContent='Before (dashed) · After · Gray dots: gated · Threshold';
+ else for(const [text,kind] of [['Before','before'],['After','after'],...(oneSided?[]:[['Removed','removed']])]){
   const tag=E('span');tag.dataset.ink=kind;tag.textContent=text;key.append(tag);
+ }
+ const spectrumCeiling=oneSided?E('span'):null;
+ if(spectrumCeiling){
+  spectrumCeiling.textContent='Broadband ceiling: '+q.ceiling+' dBFS';
+  spectrumCeiling.title='The sample-peak ceiling limits the combined time-domain signal, not individual FFT bins.';
+  key.append(spectrumCeiling);
  }
  const reductionMeter=gate?null:E('div','fx-limiter-reduction'),peakTick=gate?null:E('span','fx-limiter-meter-peak');
  if(reductionMeter){
   box.classList.add('fx-limiter-display');
-  const title=E('strong','fx-limiter-plot-title');title.textContent='Peak Limiter · before and after';
+  const title=E('strong','fx-limiter-plot-title');title.textContent=oneSided?'Sample Peak Limiter · FFT dBFS':'Sample Peak Limiter · before and after';
   const head=E('b'),rail=E('div','fx-limiter-meter-rail'),fill=E('span','fx-limiter-meter-fill'),ticks=E('div','fx-limiter-meter-ticks');
   head.textContent='Gain reduction';
   peakTick.hidden=true;rail.append(fill,peakTick);rail.setAttribute('aria-hidden','true');
-  reductionMeter.title='Teal shows current reduction. The narrow tick holds a measured peak for 0.8 seconds.';
+  reductionMeter.title=(oneSided?'Color':'Gray')+' shows current reduction. The narrow tick holds a measured peak for 0.8 seconds.';
   ticks.setAttribute('aria-hidden','true');
   for(const db of [48,36,24,12,0]){const mark=E('span');mark.textContent=db;ticks.append(mark);}
   reductionMeter.setAttribute('role','meter');
@@ -850,7 +872,7 @@ function dynamicsDisplay(E,source,f,q,suppressIdle=false,pro=false){
   legend.append(status,level,reduction);box.append(canvas,legend);
  }
  box.append(key);if(reductionMeter)box.append(reductionMeter);
- dynamicsViews.add({box,canvas,status,level,reduction,reductionMeter,peakTick,suppressIdle,oneSided,heldGR:0,grHoldUntil:0,source,f,q,gate,history:[],waveHistory:[],waveTime:null});
+ dynamicsViews.add({box,canvas,status,level,reduction,reductionMeter,peakTick,suppressIdle,oneSided,spectrumCeiling,heldGR:0,grHoldUntil:0,source,f,q,gate,history:[],waveHistory:[],waveTime:null});
  if(!dynamicsFrame)dynamicsFrame=setTimeout(tickDynamics,gate?50:0);
  return box;
 }
@@ -878,13 +900,16 @@ function tickDynamics(){
   const input=effect?.readStockSignal?db(measured?.input):v.input?peakDb(v.input.meters,-96):null;
   const output=effect?.readStockSignal?db(measured?.output):v.output?peakDb(v.output.meters,-96):null;
   const n=effect?.readReduction?.(),gr=Number.isFinite(n)?Math.max(0,n):null,open=effect?.readGateOpen?.();
-  const pearl=document.documentElement.dataset.finish==='pearl',cutoff=gate?null:cutoffChartStyle(v.oneSided?pearl:true);
-  const ink=cutoff?{...cutoff,reducedFill:pearl?'#66666648':'#b8b8b84d'}:null;
-  if(!gate&&v.palettePearl!==pearl){
-   v.palettePearl=pearl;
-   const face=v.box.closest('.fx-hardware');
-   for(const key of ['before','after','reducedFill'])face?.style.setProperty('--limiter-'+key+'-ink',ink[key]);
-   face?.style.setProperty('--limiter-meter-active-ink',cutoffChartStyle(pearl).after);
+  const pearl=document.documentElement.dataset.finish==='pearl',cutoff=gate?null:cutoffChartStyle(pearl);
+  const ink=cutoff?{...cutoff,reducedFill:pearl?'#75808a78':'#a6b0b878',reducedStroke:pearl?'#75808a':'#a6b0b8'}:null;
+  if(!gate){
+   const paletteKey=[pearl,ink.before,ink.after].join('/');
+   if(v.palettePearl!==paletteKey){
+    v.palettePearl=paletteKey;
+    const face=v.box.closest('.fx-hardware');
+    for(const key of ['before','after','reducedFill'])face?.style.setProperty('--limiter-'+key+'-ink',ink[key]);
+    face?.style.setProperty('--limiter-meter-active-ink',v.oneSided?ink.after:ink.reducedStroke);
+   }
   }
   const threshold=gate?q.threshold:q.ceiling;
   dynText(status,f.on===false?'Bypassed':!curr?(v.suppressIdle?'':'Play to measure'):gate?(typeof open==='boolean'?open?'Open':'Closed':gr===null?'Awaiting meter':'Attenuation'):gr===null?'Awaiting meter':gr>.05?'Limiting':'Ready');
@@ -909,14 +934,15 @@ function tickDynamics(){
     v.waveHistory.push([end-span+(j/4+.5)*span/10,bins[j],-bins[j+1],bins[j+2],-bins[j+3]]);
    while(v.waveHistory.length&&v.waveHistory[0][0]<end-LIMITER_VIEW_MS-160)v.waveHistory.shift();
   }
-  if(curr&&gate)history.push([now,input,output]);
+  if(curr&&gate)history.push([now,input,output,gr]);
   while(history.length&&history[0][0]<now-4000)history.shift();
   const d=Math.min(2,devicePixelRatio||1),w=Math.round(canvas.clientWidth*d),h=Math.round(canvas.clientHeight*d);
   if(!w||!h)continue;
   if(v.oneSided){
+   dynText(v.spectrumCeiling,'Broadband ceiling: '+threshold+' dBFS');
    const rate=curr?.audio.sampleRate??48000;
-   const frame={w,h,ink,pearl,left:11*d,right:w-11*d,top:8*d,bottom:h-15*d,d,ceiling:threshold,oneSided:true};
-   const key=[w,h,d,pearl,threshold,rate,!!effect].join('/');
+   const frame={w,h,ink,pearl,left:27*d,right:w-8*d,top:8*d,bottom:h-15*d,d,ceiling:threshold,oneSided:true};
+   const key=[w,h,d,pearl,ink.before,ink.after,threshold,rate,!!effect].join('/');
    canvas.dataset.limitingNow=String((gr??0)>.05);
    if(v.fixedSpectrumKey!==key||effect&&now-(v.lastSpectrumDraw??-Infinity)>=40){
     v.fixedSpectrumKey=key;v.lastSpectrumDraw=now;
@@ -930,21 +956,63 @@ function tickDynamics(){
    continue;
   }
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
-  const c=canvas.getContext('2d'),left=(gate?18:27)*d,right=w-7*d,top=11*d,bottom=h-9*d,low=gate?-90:-60,
-   y=n=>bottom-(Math.max(low,Math.min(6,n))-low)*(bottom-top)/(6-low),
-   x=t=>right-(now-t)*(right-left)/4000;
-  c.clearRect(0,0,w,h);c.lineWidth=d;c.font=(8*d)+'px system-ui';c.fillStyle=pearl?'#334b66':'#b9cde0';
-  for(const db of [0,-20,-40,low]){c.strokeStyle='#7d9ab23d';c.beginPath();c.moveTo(left,y(db));c.lineTo(right,y(db));c.stroke();c.fillText(String(db),1*d,y(db)+2*d)}
-  for(const [i,col] of [[1,pearl?'#145983':'#70cfff'],[2,pearl?'#865309':'#ffd391']]){
-   c.beginPath();c.strokeStyle=col;
-   history.forEach(([t,...peaks],j)=>{const db=peaks[i-1];if(db!=null)c[j?'lineTo':'moveTo'](x(t),y(db));});c.stroke();
-  }
-  c.strokeStyle=pearl?'#087c86':'#80e7d8';c.setLineDash([4*d,3*d]);c.beginPath();c.moveTo(left,y(threshold));c.lineTo(right,y(threshold));c.stroke();c.setLineDash([]);
+  paintGateHistory(canvas.getContext('2d'),history,now,threshold,pearl,w,h,d);
  }
 }
 
-// Smooth peak envelopes and translucent measured reduction, styled like the cutoff display.
-// Values come from paired signed samples; interpolation for display stays inside each measured pair.
+// Broadband gate history: the threshold remains an amplitude guide, not a cutoff frequency.
+function paintGateHistory(c,history,now,threshold,pearl,w,h,d){
+ const style=cutoffChartStyle(pearl),left=18*d,right=w-7*d,top=11*d,bottom=h-9*d,low=-90,
+  y=n=>bottom-(Math.max(low,Math.min(6,n))-low)*(bottom-top)/(6-low),
+  x=t=>right-(now-t)*(right-left)/4000,
+  gray=pearl?'#75808a':'#a6b0b8';
+ c.clearRect(0,0,w,h);
+ if(right<=left||bottom<=top)return;
+ c.save();c.lineWidth=d;c.font=(8*d)+'px system-ui';c.fillStyle=style.axis;
+ for(const db of [0,-20,-40,low]){c.strokeStyle=style.major;c.beginPath();c.moveTo(left,y(db));c.lineTo(right,y(db));c.stroke();c.fillText(String(db),1*d,y(db)+2*d)}
+ c.save();c.beginPath();c.rect(left,top,right-left,bottom-top+1);c.clip();
+ const valid=(r,i)=>r&&Number.isFinite(r[i]);
+ // Only the measured reduction can mark an attenuated segment. An undecided
+ // state (or a silent input with no reduction measurement) isn't invented.
+ const attenuated=r=>Number.isFinite(r[3])&&r[3]>.05;
+ const segment=(a,b,i,color,dash,width)=>{
+  c.strokeStyle=color;c.lineWidth=width*d;c.setLineDash(dash.map(n=>n*d));
+  c.beginPath();c.moveTo(x(a[0]),y(a[i]));c.lineTo(x(b[0]),y(b[i]));c.stroke();
+ };
+ // Output follows the actual measured peak. A neutral dotted stroke replaces
+ // the normal output ink during gain reduction, including partially closed gates.
+ for(let j=1;j<history.length;j++){
+  const a=history[j-1],b=history[j];if(!valid(a,2)||!valid(b,2))continue;
+  const render=(p,q,gated)=>segment(p,q,2,gated?gray:style.after,gated?[1,3]:[],style.afterWidth);
+  const aGated=attenuated(a),bGated=attenuated(b);
+  if(aGated===bGated)render(a,b,aGated);
+  else{
+   const mid=[(a[0]+b[0])/2,null,(a[2]+b[2])/2];
+   render(a,mid,aGated);render(mid,b,bGated);
+  }
+ }
+ // Dashed before trace is drawn on top, like both stock cutoff graphs.
+ c.beginPath();c.strokeStyle=style.before;c.lineWidth=style.beforeWidth*d;c.setLineDash([4*d,3*d]);
+ let down=false;for(const row of history){
+  if(!valid(row,1)){down=false;continue;}
+  if(down)c.lineTo(x(row[0]),y(row[1]));else{c.moveTo(x(row[0]),y(row[1]));down=true;}
+ }
+ c.stroke();c.restore();
+ if(Number.isFinite(threshold)){
+  c.strokeStyle=style.guide;c.lineWidth=1.25*d;c.setLineDash([4*d,3*d]);
+  c.beginPath();c.moveTo(left,y(threshold));c.lineTo(right,y(threshold));c.stroke();
+ }
+ c.restore();
+}
+
+// The Pro frequency graph displays raw, measured FFT-bin magnitudes. Use
+// the explicit FFT dBFS scale, not the stock time-domain waveform's +24 dB
+// headroom; never apply makeup or window-amplitude compensation to the bins.
+const LIMITER_SPECTRUM_FLOOR=-80;
+function limiterSpectrumY(db,top,bottom){
+ const fraction=(Math.max(LIMITER_SPECTRUM_FLOOR,Math.min(0,db))-LIMITER_SPECTRUM_FLOOR)/(-LIMITER_SPECTRUM_FLOOR);
+ return bottom-fraction*(bottom-top);
+}
 function paintFixedLimiterSpectrum(view,frame,rate){
  const {canvas}=view,{w,h,ink,left,right,top,bottom,d}=frame;
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
@@ -959,21 +1027,26 @@ function paintFixedLimiterSpectrum(view,frame,rate){
   c.textAlign=i===0?'left':i===marks.length-1?'right':'center';
   c.fillText(hz>=1000?hz/1000+'k':String(hz),map(hz),bottom+11*d);
  }
- const spanY=bottom-top,count=Math.max(2,Math.min(220,Math.round((right-left)/d)));
+ const spanY=bottom-top;
+ const dbTicks=spanY>=54*d?[0,-20,-40,-60,-80]:spanY>=30*d?[0,-40,-80]:[0,-80];
+ c.font=(8*d)+'px system-ui';c.textAlign='right';
+ for(const db of dbTicks)c.fillText(String(db),left-4*d,limiterSpectrumY(db,top,bottom)+2*d);
+ c.textAlign='left';
+ const count=Math.max(2,Math.min(220,Math.round((right-left)/d)));
  const scratch=view.spectrumScratch??=(Array.from({length:2},()=>new Float32Array(2048)));
  const draw=(tap,dashed)=>{
   if(!tap)return 0;
   const [a,b]=scratch;tap.meters[0].getFloatFrequencyData(a);tap.meters[1].getFloatFrequencyData(b);
   const step=rate/(2*a.length),path=new Path2D();
-  const at=i=>Math.max(-60,a[i],b[i]);
+  const at=i=>Math.max(LIMITER_SPECTRUM_FLOOR,Number.isFinite(a[i])?a[i]:-Infinity,Number.isFinite(b[i])?b[i]:-Infinity);
   let seen=0;
   for(let i=0;i<count;i++){
    const u=i/(count-1),x=left+(right-left)*u,bin=20*Math.exp(span*u)/step,lo=Math.floor(bin),frac=bin-lo;
    let db=at(lo)+(at(lo+1)-at(lo))*frac;
    const next=20*Math.exp(span*(u+.5/(count-1)))/step;
    for(let p=Math.ceil(20*Math.exp(span*(u-.5/(count-1)))/step);p<=next;p++)db=Math.max(db,at(p));
-   if(db>-60)seen++;
-   const y=bottom-limiterHeight(10**(db/20),spanY);
+   if(db>LIMITER_SPECTRUM_FLOOR)seen++;
+   const y=limiterSpectrumY(db,top,bottom);
    if(i)path.lineTo(x,y);else path.moveTo(x,y);
   }
   if(!seen)return 0;
@@ -988,7 +1061,7 @@ function paintFixedLimiterSpectrum(view,frame,rate){
  };
  const after=draw(view.output,false),before=draw(view.input,true);
  canvas.dataset.spectrumPoints=String(Math.min(before,after));
- paintLimiterCeiling(c,frame,false);
+ // The broadband ceiling is displayed in the legend, not drawn through FFT bins.
 }
 function paintLimiterGrid(c,ink,left,right,top,bottom,d){
  if(right<=left||bottom<=top)return;
@@ -1004,12 +1077,12 @@ function limiterHeight(a,half){return half*Math.max(0,Math.min(1,(20*Math.log10(
 function paintLimiterCeiling(c,{ink,pearl,left,right,top,bottom,d,ceiling,oneSided},live){
  if(!Number.isFinite(ceiling)||right<=left||bottom<=top)return;
  const span=oneSided?bottom-top:(bottom-top)/2,y=top+span-limiterHeight(10**(ceiling/20),span);
- const activeInk='#006c63';
- c.save();c.strokeStyle=oneSided?ink.guide:live?activeInk:ink.guide;c.lineWidth=(oneSided?1.25:live?1.7:1)*d;
+ const activeInk=oneSided?ink.guide:ink.before;
+ c.save();c.strokeStyle=activeInk;c.lineWidth=(oneSided?1.25:live?1.7:1)*d;
  c.globalAlpha=oneSided||live?1:.62;c.setLineDash(oneSided||live?[]:[4*d,3*d]);
  c.beginPath();c.moveTo(left,y);c.lineTo(right,y);c.stroke();c.setLineDash([]);
  if(!oneSided){
-  c.font=(9*d)+'px system-ui';c.textAlign='right';c.fillStyle=live?activeInk:ink.guideLabel;
+  c.font=(9*d)+'px system-ui';c.textAlign='right';c.fillStyle=activeInk;
   c.fillText('Ceiling '+String(ceiling)+' dBFS',right-3*d,Math.max(top+9*d,y-4*d));
  }
  c.restore();
@@ -1047,7 +1120,8 @@ function paintLimiterTrace(c,history,ink,left,right,top,bottom,d,oneSided=false)
   const beforePeak=oneSided?Math.max(up,down):up,afterPeak=oneSided?Math.max(postUp,postDown):postUp;
   const x=xAt(last-t),y1=center-height(beforePeak),y2=oneSided?bottom:center+height(down);
   const after1=center-height(afterPeak),after2=oneSided?bottom:center+height(postDown);body.push([x,after1,after2]);
-  // Paired worklet samples mark exactly where the limiter changed a peak.
+  // Worklet peaks pair driven input with the exact rendered sample. Only the
+  // removed amplitude between those measured endpoints gets a neutral mark.
   if(beforePeak-afterPeak>.0001&&after1-y1>.35*d){hits.moveTo(x,y1);hits.lineTo(x,after1);}
   if(!oneSided&&down-postDown>.0001&&y2-after2>.35*d){hits.moveTo(x,after2);hits.lineTo(x,y2);}
   add(before,x,y1,prior?.[0],prior?.[1]);add(beforeBottom,x,y2,prior?.[0],prior?.[2]);
@@ -1062,7 +1136,7 @@ function paintLimiterTrace(c,history,ink,left,right,top,bottom,d,oneSided=false)
  if(oneSided)c.globalAlpha=.56;
  c.stroke(before);if(!oneSided)c.stroke(beforeBottom);
  c.setLineDash([]);
- if(!oneSided){c.strokeStyle=ink.after;c.globalAlpha=.48;c.lineWidth=d;c.stroke(hits);}
+ if(!oneSided){c.strokeStyle=ink.reducedStroke;c.globalAlpha=.9;c.lineWidth=1.25*d;c.stroke(hits);}
  c.restore();
 }
 
@@ -1228,7 +1302,7 @@ export function renderPremiumFxRack(ctx){
    const front=f.type==='widener'?widenerImage(E,source,edition?disp:null):disp;
    const cutoffFilter=f.type==='high'||f.type==='low';
    const effect=effectHistory(E,f.type,source,cutoffFilter||f.type==='trim'?null:front,cutoffFilter?()=>q.value:null,!edition&&f.type!=='peq')||front;
-   if(f.type==='widener'&&!edition)effect.querySelector('.fx-history-note')?.remove();
+   if(f.type==='widener'){front.publishStereo=effect.publishStereo;if(!edition)effect.querySelector('.fx-history-note')?.remove();}
    card.append(effect);
    if(cutoffFilter)cutoffView=effect;
    if(f.type==='peq'){
@@ -1584,7 +1658,7 @@ export function renderPremiumFxRack(ctx){
    knobPaints.push(paintMode);paintMode();deessMore.append(more,mode,deessAdvanced);card.append(deessMore);
   }
   const foot=actionFooter||E('div','fx-face-foot');
-  const type=f.type,proTune=type==='dubpitch'&&!!edition,presets=proTune?{Snap:PRO_TUNE_SNAP,...PRESETS[type]}:PRESETS[type]||{},sel=E('select','fx-preset');
+  const type=f.type,proTune=type==='dubpitch'&&!!edition,presets=proTune?{Snap:PRO_TUNE_SNAP,...PRESETS[type],'Hard Tune':PRO_TUNE_HARD}:PRESETS[type]||{},sel=E('select','fx-preset');
   sel.setAttribute('aria-label',def.title+' preset');
   sel.title=PRESET_TIPS[type]??'Starting points. Audition at matched loudness.';
   const savedId=n=>'saved:'+n;
@@ -1660,6 +1734,13 @@ export function renderPremiumFxRack(ctx){
    summary.textContent='More';more.append(summary,tray);tray.append(...(proTune?[]:[tune.actions]),reset,...(pitchChrome?.extras??[]));
    tray.addEventListener('click',event=>{if(event.target.closest('button'))toggleMore(false);});
    if(proTune){
+    // Advanced controls stay in the existing menu, without resizing the stock four dials.
+    for(const [key,label,title] of [['transition','Transition (ms)','0 links note transitions to Retune; higher values slow target-note changes.'],['vibrato','Vibrato (%)','0 preserves the original tuning behavior; higher values retain more pitch variation.']]){
+     const p=params.find(p=>p.key===key),wrap=E('label'),input=E('input');wrap.textContent=label+' ';input.type='number';input.min=p.min;input.max=p.max;input.step=p.step;input.title=title;input.setAttribute('aria-label',label);
+     const paint=()=>{if(document.activeElement!==input)input.value=String(q[key]);};
+     input.onchange=()=>{if(Number.isFinite(input.valueAsNumber))setParams({[key]:input.valueAsNumber});paint();};
+     paint();knobPaints.push(paint);wrap.append(input);tray.append(wrap);
+    }
     snap=control('Snap','Apply fast, full pitch correction',()=>setParams(PRO_TUNE_SNAP));
     snap.className='tune-river-snap';snap.title='Fast, full pitch correction. Keeps the selected key and scale.';
     const paintSnap=()=>snap.setAttribute('aria-pressed',String(Object.entries(PRO_TUNE_SNAP).every(([k,v])=>q[k]===v)));

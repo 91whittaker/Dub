@@ -32,7 +32,7 @@ class RoomMedia(unittest.TestCase):
         ref=guide.json()["id"]
         self.assertEqual(self.artist.get(P+"/media").json()["guide"]["grid"]["bpm"],96)
         self.assertEqual(self.stranger.get(P+"/guide/"+ref).status_code,403)
-        self.assertEqual(self.artist.put(P+"/guide",content=sample(),headers=GUIDE).status_code,409)
+        self.assertEqual(self.artist.put(P+"/guide",content=sample(),headers=GUIDE).status_code,403)
         response=self.artist.get(P+"/guide/"+ref)
         self.assertEqual(response.content,sample())
         self.assertIn("no-store",response.headers["cache-control"])
@@ -48,11 +48,13 @@ class RoomMedia(unittest.TestCase):
         self.assertEqual(self.host.delete(P+"/take/"+info["id"],headers=GOOD).status_code,204)
         self.assertEqual(self.host.get(P+"/take/"+info["id"]).status_code,404)
 
-    def test_artist_first_atomic_guide_seat_and_room_isolation(self):
+    def test_engineer_only_atomic_guide_seat_and_room_isolation(self):
         room=self.artist.get(P+"/media").json()["room"]
         self.assertEqual(self.stranger.put(P+"/guide",content=sample(),headers=GUIDE).status_code,403)
-        self.assertEqual(self.artist.put(P+"/guide",content=sample(),headers={**GUIDE,"X-Dub-Room":"wrong"}).status_code,409)
-        first=self.artist.put(P+"/guide",content=sample(),headers={**GUIDE,"X-Dub-Room":room})
+        self.assertEqual(self.artist.put(P+"/guide",content=sample(),headers={**GUIDE,"X-Dub-Room":"wrong"}).status_code,403)
+        self.assertEqual(self.artist.put(P+"/guide",content=sample(),headers={**GUIDE,"X-Dub-Room":room}).status_code,403)
+        self.assertEqual(self.host.put(P+"/guide",content=sample(),headers={**GUIDE,"X-Dub-Room":"wrong"}).status_code,409)
+        first=self.host.put(P+"/guide",content=sample(),headers={**GUIDE,"X-Dub-Room":room})
         self.assertEqual(first.status_code,201,first.text)
         ref=first.json()["id"]
         self.assertEqual(self.host.get(P+"/guide/"+ref).content,sample())

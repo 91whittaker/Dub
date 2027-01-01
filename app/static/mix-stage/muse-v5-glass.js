@@ -1,4 +1,5 @@
-import {selectedScopePalette,scopeInk} from './vector-scope-palette.js?v=dec30-followup-r8';
+import {cutoffChartStyle} from './fx-history-muse.js?v=jan1-width-measured-r1';
+import {widenerScopeGain} from './stereo-image.js?v=jan1-width-measured-r1';
 
 // Muse v5 scene art. Demo signal generation and mock device readouts are not included.
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -100,7 +101,7 @@ function vapor(x,y,rx,ry,opacity,angle=0){
  return '<ellipse cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" rx="'+rx.toFixed(1)+'" ry="'+ry.toFixed(1)+'" opacity="'+clamp(opacity,0,1).toFixed(3)+'" transform="rotate('+angle+' '+x.toFixed(1)+' '+y.toFixed(1)+')" fill="url(#mistGrad)"/>';
 }
 function discoScope(data,phase,input,master,tone,pearl=false){
- const cx=320,cy=111,radius=53,c=data?.correlation,palette=selectedScopePalette(),traceRadius=radius*Math.SQRT2;
+ const cx=320,cy=111,radius=53,c=data?.correlation,palette='stock',chart=cutoffChartStyle(pearl);
  const state=!data?'idle':c==null?'single':c<-.08?'negative':data.phaseBand?'band':c<=.2?'wide':'positive';
  const color=['negative','band'].includes(state)?(pearl?'#a82649':'#fb7185'):state==='wide'?(pearl?'#805b18':'#fde68a'):(pearl?'#087780':'#67e8f9');
  const frame=pearl?'#668399':'#c9d1d9',surface=pearl?'#e3edf3':'#0c1921';
@@ -117,14 +118,12 @@ function discoScope(data,phase,input,master,tone,pearl=false){
  s+='<path d="M320 64v94 M273 111h94" stroke="#91aab4" stroke-opacity=".48" stroke-dasharray="3 3" fill="none"/>';
  if(!data?.points?.length&&LIVE?.scopeFit)LIVE.scopeFit.gain=undefined;
  if(data?.points?.length){
-  let extent=0;for(const [x,y] of data.points)extent=Math.max(extent,Math.hypot(x,y));
-  const fit=LIVE?.scopeFit??{},preferred=36/Math.max(.006,input?.peak??data.peak??.5);
-  const scale=globalThis.DubListeningHD.fitScopeGain(fit,extent,preferred,45);
+  const scale=radius*widenerScopeGain(input,data);
   const dots=data.points.map(([x,y])=>[cx+x*scale,cy-y*scale]);
-  s+='<defs><radialGradient id="scopeTraceGrad" gradientUnits="userSpaceOnUse" cx="'+cx+'" cy="'+cy+'" r="'+traceRadius+'">'+Array.from({length:9},(_,i)=>'<stop offset="'+i/8+'" stop-color="'+scopeInk(palette,i/8)+'"/>').join('')+'</radialGradient></defs>'
-   +'<path d="'+pathFrom(dots.slice(0,-1))+'" fill="none" stroke="url(#scopeTraceGrad)" stroke-width="5" opacity=".20" stroke-linejoin="round"/>'
-   +'<path data-scope-trace d="'+pathFrom(dots.slice(0,-1))+'" fill="none" stroke="url(#scopeTraceGrad)" stroke-width="2" opacity=".95" stroke-linejoin="round"/>';
-  const peak=dots.at(-1);s+='<circle data-scope-current-sample cx="'+peak[0].toFixed(1)+'" cy="'+peak[1].toFixed(1)+'" r="2" fill="'+scopeInk(palette,Math.hypot(peak[0]-cx,peak[1]-cy)/traceRadius)+'"/>';
+  s+='<path d="'+pathFrom(dots)+'" fill="none" stroke="'+chart.after+'" stroke-width="5" opacity=".20" stroke-linejoin="round"/>'
+   +'<path data-scope-trace d="'+pathFrom(dots)+'" fill="none" stroke="'+chart.after+'" stroke-width="2" opacity=".95" stroke-linejoin="round"/>';
+  const peak=dots.at(-1);s+='<circle data-scope-current-sample cx="'+peak[0].toFixed(1)+'" cy="'+peak[1].toFixed(1)+'" r="2" fill="'+chart.after+'"/>';
+
  }
  s+=txt(cx,181,status+value,"middle",state==='idle'?(pearl?"#425e73":"#aab8c3"):color,13,700);
  const ratio=n=>n===Infinity?'+∞':n===-Infinity?'−∞':Number.isFinite(n)?n.toFixed(1).replace('-','−'):'—';

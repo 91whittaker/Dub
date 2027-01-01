@@ -1,3 +1,4 @@
+import {makeStereoImageTap} from './stereo-image.js?v=jan1-width-measured-r1';
 import {measurePhaseBands} from './stereo-phase-bands.js?v=1';
 // Quiet, read-only monitor points. No connections to the master/destination.
 const SIZE=512,data=new Float32Array(SIZE),left=new Float32Array(SIZE),right=new Float32Array(SIZE),QUIET=-72;
@@ -67,21 +68,23 @@ function pairedCompressionPeaks(input,compressed,rate,scale,buffers){
 export function createProSignalReader(source,{waveform:wantWave=false,preMakeup:wantCompression=false,wet:wantWet=false,stereo:wantStereo=false}={}){
  const compBuffers=wantCompression?Array.from({length:4},()=>new Float32Array(4096)):null;
  const phaseOut={next:0,band:null},phaseMaster={next:0,band:null};
- let active=null,input=null,output=null,preMakeup=null,wet=null;
- function release(){active?.monitorStockSignal?.(false);input?.release();output?.release();preMakeup?.release();wet?.release();active=input=output=preMakeup=wet=null;phaseOut.next=phaseMaster.next=0;phaseOut.band=phaseMaster.band=null;}
+ let active=null,input=null,output=null,preMakeup=null,wet=null,scopeInput=null,scopeOutput=null;
+ function release(){active?.monitorStockSignal?.(false);input?.release();output?.release();preMakeup?.release();wet?.release();scopeInput?.remove();scopeOutput?.remove();scopeInput=scopeOutput=null;active=input=output=preMakeup=wet=null;phaseOut.next=phaseMaster.next=0;phaseOut.band=phaseMaster.band=null;}
  function read(){
   const live=source(),e=live?.effect;
   if(!e?.input||!e?.output){release();return null;}
   if(e!==active){
    release();
    if(e.readStockSignal){e.monitorStockSignal(true);active=e;}
-   else try{input=makeTap(live.audio,e.input,wantCompression?4096:SIZE,wantStereo);output=makeTap(live.audio,e.output,wantStereo?4096:SIZE,wantStereo);if(wantCompression&&e.preMakeupTap)preMakeup=makeTap(live.audio,e.preMakeupTap,4096);if(wantWet&&e.wetTap)wet=makeTap(live.audio,e.wetTap);active=e;}catch{release();return null;}
+   else try{input=makeTap(live.audio,e.input,wantCompression?4096:SIZE,wantStereo);output=makeTap(live.audio,e.output,wantStereo?4096:SIZE,wantStereo);if(wantCompression&&e.preMakeupTap)preMakeup=makeTap(live.audio,e.preMakeupTap,4096);if(wantWet&&e.wetTap)wet=makeTap(live.audio,e.wetTap);if(wantStereo){scopeInput=makeStereoImageTap(live.audio,e.input,4096);scopeOutput=makeStereoImageTap(live.audio,e.output,4096);}active=e;}catch{release();return null;}
   }
   if(e.readStockSignal){
    const signal=e.readStockSignal(),db=v=>v>0?Math.max(QUIET,20*Math.log10(v)):QUIET;
    return {inDb:db(signal?.input),outDb:db(signal?.output),effect:e,waves:wantWave?signal?.waves?.map(v=>v?Array.from(v):null):null};
   }
-  return {inDb:peak(input),outDb:peak(output),testTone:live.testTone,wetDb:wet?peak(wet):null,stereo:wantStereo?stereoScope(output,true,false,live.audio.sampleRate,phaseOut):null,stereoInput:wantStereo?stereoScope(input,false):null,stereoMaster:wantStereo&&live.masterMeters?stereoScope({a:live.masterMeters},false,true,live.audio.sampleRate,phaseMaster):null,effect:e,waves:wantWave?[waveform(input),waveform(output)]:null,compressionWaves:preMakeup?pairedCompressionPeaks(input,preMakeup,live.audio.sampleRate,e.readPreMakeupScale?.()??1,compBuffers):null};
+  const measuredIn=scopeInput?.read(false),measuredOut=scopeOutput?.read();
+  if(measuredOut){const now=performance.now();if(measuredOut.mono||now>=phaseOut.next){phaseOut.band=measuredOut.mono?null:measurePhaseBands(measuredOut.left,measuredOut.right,live.audio.sampleRate);phaseOut.next=now+135;}measuredOut.phaseBand=phaseOut.band;}
+  return {inDb:peak(input),outDb:peak(output),testTone:live.testTone,wetDb:wet?peak(wet):null,stereo:measuredOut??null,stereoInput:measuredIn??null,stereoMaster:wantStereo&&live.masterMeters?stereoScope({a:live.masterMeters},false,true,live.audio.sampleRate,phaseMaster):null,effect:e,waves:wantWave?[waveform(input),waveform(output)]:null,compressionWaves:preMakeup?pairedCompressionPeaks(input,preMakeup,live.audio.sampleRate,e.readPreMakeupScale?.()??1,compBuffers):null};
  }
  return {read,release};
 }

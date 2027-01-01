@@ -1,6 +1,8 @@
+import {sampleSeekWindow,scheduleSampleWindow,needsSampleStop} from './sample-seek-window.js?v=jan1-nonfade-stop-r1';
+import {createFrameFade} from './sample-fade.js?v=jan1-deferred-dispose-r1';
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds,prepareMixerAlignment,planMixerAlignment} from './routing-build407.js?v=dec30-followup-r8';
+import {createRouter,fxParams,prepareStockDynamics,resolveStripOutputs,trackSoloPlan,resolveStripSends,delayTempoMs,reverbGridTiming,reverbImpulseSeconds,prepareMixerAlignment,planMixerAlignment} from './routing-build407.js?v=jan1-tune-feature-r1';
 
 export const MAX_MIX_BYTES=128*1024**2;
 export function checkMixSize(frames,rate,{end,tailEnd},stage='render'){
@@ -91,8 +93,11 @@ export async function renderSessionMix(strips,rate){
    if(length<=0)continue;
    const source=context.createBufferSource();
    source.buffer=clip.buffer;const level=context.createGain();level.gain.value=clipGainAmplitude(clip);source.connect(level);
-   if(clipFade(clip)){const f=context.createGain();level.connect(f).connect(n.clipInput);scheduleClipFade(f.gain,clip,clip.at,clip.from??0,length);}else level.connect(n.clipInput);
-   source.start(clip.at,clip.from??0,length);
+   let frameFade=null,window=null;
+   if(clipFade(clip)){const f=context.createGain();level.connect(f).connect(n.clipInput);window=sampleSeekWindow(clip,rate,0);frameFade=window?createFrameFade(context,f.gain,clip,window):null;if(!frameFade)scheduleClipFade(f.gain,clip,clip.at,clip.from??0,length);}else{level.connect(n.clipInput);window=sampleSeekWindow(clip,rate,0);}
+   if(frameFade){frameFade.start(0);source.onended=()=>frameFade.dispose();scheduleSampleWindow(source,window,rate);}
+   else if(!clipFade(clip)&&needsSampleStop(window,rate,clip.from??0,length))scheduleSampleWindow(source,window,rate);
+   else source.start(clip.at,clip.from??0,length);
   }
  }
  const rendered=await context.startRendering(), latency=router.alignment().outputSamples;

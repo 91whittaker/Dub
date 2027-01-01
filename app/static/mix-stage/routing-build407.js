@@ -1,6 +1,9 @@
-import {multibandNeutral,multibandParams,multibandLatencySamples,prepareMultibandCrossovers,MULTIBAND_BANDS} from './multiband-compressor.js?v=dec30-followup-r8';
+import {EQ_HISTORY_TYPES,nativeEqHistorySupported,prepareNativeEqHistoryProfile,eqHistoryStripSupported} from './native-eq-history-profile.js?v=1';
+import {EQ_HISTORY_SHAPES} from './native-eq-history-core.js?v=1';
+import {connectHistoryPort} from './dsp-history.js?v=custom-history1';
+import {multibandNeutral,multibandParams,multibandLatencySamples,prepareMultibandCrossovers,MULTIBAND_BANDS} from './multiband-compressor.js?v=jan1-audit-batch-r2';
 import {graphicSectionQ,solveGraphicGains} from './graphic-eq-compensation.js?v=1';
-import {prepareMixStageProDSP,prepareSaturationDSP,SATURATION_LATENCY,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=adaptive-deess-accuracy1-pdc-edge1-tail-deess1-simd8x1';
+import {prepareMixStageProDSP,prepareSaturationDSP,SATURATION_LATENCY,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=jan1-custom-history-fade-stop-r4';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
 const paramValue=(value,{min,max,init})=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):init;
@@ -85,8 +88,8 @@ export function fxTailSeconds(fx=[]){let t=0;for(const s of fx){if(!s.on)continu
  if(s.type==='multiband')t+=.024;
  if(s.type==='delay'||s.type==='dubdelay')t=Math.max(t,(q.time??s.value??250)/1000*8);
  if(s.type==='reverb')t=Math.max(t,reverbImpulseSeconds(q.decay??2.4)+(q.predelay??0)/1000);}return Math.min(12,t)}
-function composite(ctx,build){const input=ctx.createGain(),output=ctx.createGain();const {nodes,update,readReduction,wetTap,dryTap,preMakeupTap,readPreMakeupScale,dispose}=build(input,output);
- return {input,output,update,readReduction,wetTap,dryTap,preMakeupTap,readPreMakeupScale,disconnect(){dispose?.();input.disconnect();output.disconnect();for(const n of nodes)n.disconnect?.()}}}
+function composite(ctx,build){const input=ctx.createGain(),output=ctx.createGain();const {nodes,update,readReduction,wetTap,dryTap,preMakeupTap,readPreMakeupScale,dispose,history}=build(input,output);
+ return {input,output,...history,update,readReduction,wetTap,dryTap,preMakeupTap,readPreMakeupScale,disconnect(){dispose?.();input.disconnect();output.disconnect();for(const n of nodes)n.disconnect?.()}}}
 function writeParam(ctx,p,v,initial){
  if(initial){p.value=v;return}
  const now=ctx.currentTime;
@@ -221,7 +224,34 @@ export function eqBandNodes(ctx,type,q){
   n.gain.value=graphic?graphic.gains[i]:q[b.key];n.Q.value=graphic?graphic.quality[i]:q[b.key+'Q']??1.414;return n;
  });
 }
-function makeBandEq(type){return (ctx,v,q)=>composite(ctx,(input,output)=>{
+// Same existing section order, parameters and smoothing as the native
+// implementations below. UI response nodes remain native and unchanged.
+export function nativeHistoryEqSections(type,q,rate){
+ if(type==='low'||type==='high')return [{type:type==='low'?'lowpass':'highpass',frequency:Math.min(q.value,rate*.49),Q:eqQ(type==='low'?'lowpass':'highpass',Math.SQRT1_2),gain:0}];
+ if(type==='peq')return PRO_EQ_BANDS.map(b=>{const enabled=q[b.key+'Enabled']!==0,mode=eqShape(b,q),shape=enabled?mode:'peaking';return {type:shape,frequency:Math.min(q[b.hz]??b.freq,rate*.49),Q:eqQ(shape,q[b.q??b.key+'Q']??1),gain:enabled&&eqHasGain(mode)?q[b.key]??0:0};});
+ if(type==='graphicEq'){const g=graphicEqSections(q,rate);return GRAPHIC_BANDS.map((f,i)=>({type:'peaking',frequency:Math.min(f,rate*.49),Q:g.quality[i],gain:g.gains[i]}));}
+ if(type==='nodeEq')return NODE_BANDS.map(b=>({type:b.type,frequency:Math.min(q[b.key+'Hz']??b.freq,rate*.49),Q:q[b.key+'Q']??1.414,gain:q[b.key]}));
+ throw Error('Unsupported EQ history slot');
+}
+function makeNativeHistoryEq(ctx,type,q,channels,seek,allow){
+ if(!allow||!nativeEqHistorySupported()||!ctx[stockKey]?.nativeEqHistoryReady){if(seek)throw Error('Native-equivalent EQ history is not verified in this browser');return null;}
+ let sections=nativeHistoryEqSections(type,q,ctx.sampleRate);const parameterData={};
+ sections.forEach((s,j)=>{parameterData['shape'+j]=EQ_HISTORY_SHAPES.indexOf(s.type);parameterData['frequency'+j]=s.frequency;parameterData['q'+j]=s.Q;parameterData['gain'+j]=s.gain;});
+ const node=new AudioWorkletNode(ctx,'dub-native-eq-history-research',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],parameterData,processorOptions:{channels,types:sections.map(s=>s.type),history:seek??null}});
+ const history=seek?connectHistoryPort(node,seek):{};
+ const update=next=>{
+  const fresh=nativeHistoryEqSections(type,next,ctx.sampleRate);
+  fresh.forEach((s,j)=>{
+   const param=key=>node.parameters.get(key+j);
+   if(s.type!==sections[j].type)param('shape').setValueAtTime(EQ_HISTORY_SHAPES.indexOf(s.type),ctx.currentTime);
+   if(type==='peq'||type==='graphicEq'||type==='nodeEq')writeParam(ctx,param('gain'),s.gain);
+   if(type!=='graphicEq')writeParam(ctx,param('frequency'),s.frequency);
+   if(type==='peq'||type==='graphicEq'||type==='nodeEq'&&s.type==='peaking')writeParam(ctx,param('q'),s.Q);
+  });sections=fresh;
+ };
+ return {input:node,output:node,...history,update,disconnect(){try{node.port.postMessage('dispose');}catch{}if(history.closeHistoryPort)history.closeHistoryPort();else node.port.close();node.disconnect();}};
+}
+function makeBandEq(type){return (ctx,v,q,channels=2,seek=null,allow=false)=>makeNativeHistoryEq(ctx,type,q,channels,seek,allow)??composite(ctx,(input,output)=>{
  const nodes=eqBandNodes(ctx,type,q);
  input.connect(nodes[0]);nodes.forEach((node,i)=>node.connect(nodes[i+1]??output));
  return {nodes,update:p=>{
@@ -279,7 +309,6 @@ export async function prepareStockDynamics(ctx,data){
  const align=prepareMixerAlignment(data,ctx.sampleRate);
  const multiband=!data||data.some(d=>d.fx?.some(s=>s.type==='multiband'));
  const sat=!data||!!data?.some(strip=>strip.fx?.some(slot=>slot.on&&slot.type==='proSaturation'&&fxParams(slot.type,slot).mix>0));
- if(!pitch&&!dynamics&&!pro&&!sat&&!multiband){await align;return false;}
  if(!ctx.audioWorklet||!globalThis.AudioWorkletNode){if(data)throw Error('This insert needs browser AudioWorklet support.');return false;}
  const state=ctx[stockKey]??(ctx[stockKey]={});
  const load=(key,url,label)=>{
@@ -287,50 +316,59 @@ export async function prepareStockDynamics(ctx,data){
   state[key+'Loading']??=ctx.audioWorklet.addModule(url).then(()=>{state[key+'Ready']=true;return true;}).catch(()=>{state[key+'Loading']=null;throw Error(label+' could not load in this browser.');});
   return state[key+'Loading'];
  };
- const jobs=[align];
+ const guard=load('pcmGuard','./pcm-guard-worklet.js?v=jan1-pcm-guard-r1','Mixer PCM protection');
+ const pdc=load('technicalPdc','./technical-pdc-worklet.js?v=integer-r1','Technical PDC');
+ const jobs=[align,guard,pdc];
+ const eq=!data||data.some(d=>d.fx?.some(s=>s.on&&EQ_HISTORY_TYPES.has(s.type)));
+ if(eq&&await prepareNativeEqHistoryProfile())jobs.push(load('nativeEqHistory','./native-eq-history-worklet.js?v=jan1-native-eq-history-r1','Native-equivalent EQ history'));
  if(pro)jobs.push(prepareMixStageProDSP(ctx));
  if(sat)jobs.push(prepareSaturationDSP(ctx));
- if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=dec30-batch1528-r1','Mixer Dynamics'));
- if(multiband)jobs.push(load('multiband','./multiband-worklet.js?v=dec30-followup-r8','Multiband Compressor'));
- if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=claude-audit1-natural-arrival1','Dub Tune'));
+ if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=jan1-custom-history-fade-stop-r4','Mixer Dynamics'));
+ if(multiband)jobs.push(load('multiband','./multiband-worklet.js?v=jan1-multiband-history1','Multiband Compressor'));
+ if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=jan1-tune-feature-r1','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
- return (await Promise.allSettled(jobs.slice(1))).some(r=>r.status==='fulfilled');
+ const settled=await Promise.allSettled(jobs);
+ // No unprotected fallback, even for an empty mixer.
+ for(const required of settled.slice(0,3))if(required.status==='rejected')throw required.reason;
+ return true;
 }
-function pitchEffect(ctx,controls,channels){
- const node=new AudioWorkletNode(ctx,'dub-pitch',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls}});
- let meter=null;node.port.onmessage=({data})=>{meter=data;};
- return {input:node,output:node,update:controls=>node.port.postMessage({type:'controls',controls}),readPitch:()=>meter?.voiced??null,readPitchSignal:()=>meter?.peak??null,disconnect(){node.port.close();node.disconnect();}};
+function pitchEffect(ctx,controls,channels,seek=null){
+ const node=new AudioWorkletNode(ctx,'dub-pitch',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls,seed:seek?.seed??null,captureAt:seek?.captureAt??null,captureFrames:seek?.captureFrames??null}});
+ let meter=null;const history=connectHistoryPort(node,seek,data=>{meter=data;});
+ return {input:node,output:node,...history,update:controls=>node.port.postMessage({type:'controls',controls}),readPitch:()=>meter?.voiced??null,readPitchSignal:()=>meter?.peak??null,disconnect(){history.closeHistoryPort();node.disconnect();}};
 }
-function stockEffect(ctx,type,controls,channels){
- const node=new AudioWorkletNode(ctx,'dub-stock-dynamics',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{type,controls}});
+function stockEffect(ctx,type,controls,channels,seek=null){
+ const node=new AudioWorkletNode(ctx,'dub-stock-dynamics',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{type,controls,history:seek}});
  // The worklet's connect() reads its output. Give meters a separate pre-DSP tap.
  const input=ctx.createGain();input.connect(node);
  let reduction=null,gateOpen=null,signal=null,watchers=0;
  const limiterFrames=[];
- node.port.onmessage=({data})=>{reduction=Number.isFinite(data?.reductionDb)?data.reductionDb:null;gateOpen=typeof data?.gateOpen==='boolean'?data.gateOpen:null;signal=data?.signal??null;if(signal?.limiterWave){limiterFrames.push(signal);if(limiterFrames.length>10)limiterFrames.shift();}};
- return {input,output:node,update:controls=>node.port.postMessage({type:'controls',controls}),readReduction:()=>reduction,readGateOpen:()=>gateOpen,readStockSignal:()=>signal,readLimiterFrames:()=>limiterFrames,
+ const receive=data=>{reduction=Number.isFinite(data?.reductionDb)?data.reductionDb:null;gateOpen=typeof data?.gateOpen==='boolean'?data.gateOpen:null;signal=data?.signal??null;if(signal?.limiterWave){limiterFrames.push(signal);if(limiterFrames.length>10)limiterFrames.shift();}};
+ const history=seek?connectHistoryPort(node,seek,receive):{};if(!seek)node.port.onmessage=({data})=>receive(data);
+ return {input,output:node,...history,update:controls=>node.port.postMessage({type:'controls',controls}),readReduction:()=>reduction,readGateOpen:()=>gateOpen,readStockSignal:()=>signal,readLimiterFrames:()=>limiterFrames,
  monitorStockSignal(on){watchers=Math.max(0,watchers+(on?1:-1));if(!watchers)limiterFrames.length=0;if(watchers<=1)node.port.postMessage({type:'monitor',enabled:watchers>0});},
- disconnect(){input.disconnect();node.port.close();node.disconnect();}};
+ disconnect(){input.disconnect();if(history.closeHistoryPort)history.closeHistoryPort();else node.port.close();node.disconnect();}};
 }
-function multibandEffect(ctx,q,channels=2){
+function multibandEffect(ctx,q,channels=2,seek){
  let params=multibandParams(q),reduction=null;
- const node=new AudioWorkletNode(ctx,'dub-multiband',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls:params,filters:prepareMultibandCrossovers(ctx.sampleRate,params)}});
- node.port.onmessage=({data})=>{if(Array.isArray(data?.bandReduction)&&data.bandReduction.length===3)reduction=data.bandReduction;};
- return {input:node,output:node,readBandReduction:()=>reduction?.slice()??null,readReduction:()=>reduction?Math.max(...reduction):0,
+ const node=new AudioWorkletNode(ctx,'dub-multiband',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls:params,filters:prepareMultibandCrossovers(ctx.sampleRate,params),seek}});
+ const read=data=>{if(Array.isArray(data?.bandReduction)&&data.bandReduction.length===3)reduction=data.bandReduction;};
+ const history=seek?connectHistoryPort(node,seek,read):null;if(!history)node.port.onmessage=({data})=>read(data);
+ return {...history,input:node,output:node,readBandReduction:()=>reduction?.slice()??null,readReduction:()=>reduction?Math.max(...reduction):0,
   update(value){const next=multibandParams(value),changed=params.lowCrossover!==next.lowCrossover||params.highCrossover!==next.highCrossover;params=next;
    const message={type:'controls',controls:params};if(changed)message.filters=prepareMultibandCrossovers(ctx.sampleRate,params);node.port.postMessage(message);},
-  disconnect(){node.port.close();node.disconnect();}};
+  disconnect(){if(history?.closeHistoryPort)history.closeHistoryPort();else node.port.close();node.disconnect();}};
 }
 export const INSERTS={
- multiband:{title:'Dub Multiband Compressor',params:[P('lowCrossover','Low crossover',100,1000,1,250,'Hz'),P('highCrossover','High crossover',1000,12000,1,3000,'Hz'),...MULTIBAND_BANDS.flatMap(b=>[P(b+'Threshold','Threshold',-60,0,1,-18,'dBFS'),P(b+'Ratio','Ratio',1,20,.1,1,''),P(b+'Attack','Attack',1,200,1,10,'ms'),P(b+'Release','Release',20,1000,1,180,'ms'),P(b+'Makeup','Makeup',-18,18,.1,0,'dB')])],make:(ctx,v,q,channels)=>multibandEffect(ctx,q,channels)},
- proSaturation:{title:'Dub Saturation Pro',params:[P('drive','Drive',0,24,.5,6,'dB'),P('mix','Mix',0,100,1,65,'%'),P('output','Output',-24,12,.5,0,'dB')],make:(ctx,v,q,channels)=>makeProSaturation(ctx,q,channels)},
- proDeEsser:{title:'Dub De-Esser Pro',params:[P('frequency','Frequency',2500,12500,50,6400,'Hz'),P('threshold','Threshold',-60,0,1,-31,'dBFS'),P('range','Max reduction',0,18,.5,9,'dB'),P('release','Release',20,400,1,94,'ms'),P('adaptive','Automatic threshold',0,1,1,0,'')],make:(ctx,v,q,channels)=>makeProDeEsser(ctx,q,channels)},
- dubpitch:{title:'Dub Tune',param:'Amount',min:0,max:100,step:1,init:85,unit:'%',params:[P('amount','Amount',0,100,1,85,'%'),P('speed','Retune',1,200,1,40,'ms'),P('root','Key',0,11,1,0,''),P('scale','Scale',0,4,1,0,''),P('humanize','Humanize',0,100,1,100,'%'),P('tolerance','Tolerance',0,35,1,0,'¢'),P('noteMask','Custom Notes',0,4095,1,0,''),P('pitchRange','Voice Range',0,1,1,0,'')],
-  make:(ctx,v,q,channels=2)=>pitchEffect(ctx,q,channels)},
+ multiband:{title:'Dub Multiband Compressor',params:[P('lowCrossover','Low crossover',100,1000,1,250,'Hz'),P('highCrossover','High crossover',1000,12000,1,3000,'Hz'),...MULTIBAND_BANDS.flatMap(b=>[P(b+'Threshold','Threshold',-60,0,1,-18,'dBFS'),P(b+'Ratio','Ratio',1,20,.1,1,''),P(b+'Attack','Attack',1,200,1,10,'ms'),P(b+'Release','Release',20,1000,1,180,'ms'),P(b+'Makeup','Makeup',-18,18,.1,0,'dB')])],make:(ctx,v,q,channels,seek)=>multibandEffect(ctx,q,channels,seek)},
+ proSaturation:{title:'Dub Saturation Pro',params:[P('drive','Drive',0,24,.5,6,'dB'),P('mix','Mix',0,100,1,65,'%'),P('output','Output',-24,12,.5,0,'dB')],make:(ctx,v,q,channels,seek=null)=>makeProSaturation(ctx,q,channels,seek)},
+ proDeEsser:{title:'Dub De-Esser Pro',params:[P('frequency','Frequency',2500,12500,50,6400,'Hz'),P('threshold','Threshold',-60,0,1,-31,'dBFS'),P('range','Max reduction',0,18,.5,9,'dB'),P('release','Release',20,400,1,94,'ms'),P('adaptive','Automatic threshold',0,1,1,0,'')],make:(ctx,v,q,channels,seek=null)=>makeProDeEsser(ctx,q,channels,seek)},
+ dubpitch:{title:'Dub Tune',param:'Amount',min:0,max:100,step:1,init:85,unit:'%',params:[P('amount','Amount',0,100,1,85,'%'),P('speed','Retune',1,200,1,40,'ms'),P('root','Key',0,11,1,0,''),P('scale','Scale',0,10,1,0,''),P('humanize','Humanize',0,100,1,100,'%'),P('tolerance','Tolerance',0,35,1,0,'¢'),P('noteMask','Custom Notes',0,4095,1,0,''),P('pitchRange','Voice Range',0,1,1,0,''),P('transition','Transition',0,800,1,0,'ms'),P('vibrato','Vibrato',0,100,1,0,'%')],
+  make:(ctx,v,q,channels=2,seek=null)=>pitchEffect(ctx,q,channels,seek)},
  gate:{title:'Noise Gate',param:'Threshold',min:-90,max:0,step:1,init:-45,unit:'dBFS',params:[P('threshold','Threshold',-90,0,1,-45,'dBFS'),P('attack','Attack',.1,100,.1,2,'ms'),P('hold','Hold',0,500,1,35,'ms'),P('release','Release',5,2000,5,120,'ms'),P('range','Range',0,90,1,60,'dB')],
-  make:(ctx,v,q,channels=2)=>stockEffect(ctx,'gate',q,channels)},
- limiter:{title:'Peak Limiter',param:'Ceiling',min:-24,max:0,step:.1,init:-1,unit:'dBFS',params:[P('ceiling','Ceiling',-24,0,.1,-1,'dBFS'),P('release','Release',5,2000,5,80,'ms'),P('inputGain','Input Gain',-24,24,.1,0,'dB')],
-  make:(ctx,v,q,channels=2)=>stockEffect(ctx,'limiter',q,channels)},
+  make:(ctx,v,q,channels=2,seek=null)=>stockEffect(ctx,'gate',q,channels,seek)},
+ limiter:{title:'Sample Peak Limiter',param:'Ceiling',min:-24,max:0,step:.1,init:-1,unit:'dBFS',params:[P('ceiling','Ceiling',-24,0,.1,-1,'dBFS'),P('release','Release',5,2000,5,80,'ms'),P('inputGain','Input Gain',-24,24,.1,0,'dB')],
+  make:(ctx,v,q,channels=2,seek=null)=>stockEffect(ctx,'limiter',q,channels,seek)},
  graphicEq:{title:'Graphic EQ',param:'63 Hz',min:-15,max:15,step:.5,init:0,unit:'dB',
   params:GRAPHIC_BANDS.map((f,i)=>bandGain('band'+i,f>=1000?f/1000+'k':String(f))),make:makeBandEq('graphicEq')},
  nodeEq:{title:'Dub EQ',param:'Low shelf gain',min:-15,max:15,step:.5,init:0,unit:'dB',
@@ -339,8 +377,8 @@ export const INSERTS={
    ...(b.type==='peaking'?[P(b.key+'Q','Q',.3,12,.1,1.4,'')]:[])
   ]),make:makeBandEq('nodeEq')},
  trim:{title:'Trim',param:'Gain',min:-24,max:12,step:.5,init:0,unit:'dB',make:(ctx,v)=>{const n=ctx.createGain();n.gain.value=linear(v);return simpleEffect(ctx,n,p=>writeParam(ctx,n.gain,linear(p.value)))}},
- low:{title:'Low-pass',param:'Cutoff',min:100,max:18000,step:20,init:18000,unit:'Hz',make:(ctx,v)=>simpleFilter(ctx,'lowpass',v)},
- high:{title:'High-pass',param:'Cutoff',min:20,max:4000,step:5,init:80,unit:'Hz',make:(ctx,v)=>simpleFilter(ctx,'highpass',v)},
+ low:{title:'Low-pass',param:'Cutoff',min:100,max:18000,step:20,init:18000,unit:'Hz',make:(ctx,v,q,channels=2,seek=null,allow=false)=>makeNativeHistoryEq(ctx,'low',q,channels,seek,allow)??simpleFilter(ctx,'lowpass',v)},
+ high:{title:'High-pass',param:'Cutoff',min:20,max:4000,step:5,init:80,unit:'Hz',make:(ctx,v,q,channels=2,seek=null,allow=false)=>makeNativeHistoryEq(ctx,'high',q,channels,seek,allow)??simpleFilter(ctx,'highpass',v)},
  peq:{title:'Dub Pro EQ',param:'Mid gain',min:-15,max:15,step:.1,init:0,unit:'dB',
   params:[
    P('low','Low shelf',-15,15,.1,0,'dB'),P('mid','Mid gain',-15,15,.1,0,'dB'),
@@ -356,7 +394,7 @@ export const INSERTS={
     ...(!b.q?[P(b.key+'Q','Q',.3,12,.05,1,'')]:[])
    ])
   ],
-  make:(ctx,v,q)=>composite(ctx,(input,output)=>{
+  make:(ctx,v,q,channels=2,seek=null,allow=false)=>makeNativeHistoryEq(ctx,'peq',q,channels,seek,allow)??composite(ctx,(input,output)=>{
    const nodes=parametricEqNodes(ctx,q);
    input.connect(nodes[0]);nodes.forEach((n,i)=>n.connect(nodes[i+1]??output));
    return {nodes,update:p=>nodes.forEach((n,i)=>tuneParametricEqBand(n,PRO_EQ_BANDS[i],ctx.sampleRate,p,ctx))};
@@ -369,13 +407,14 @@ export const INSERTS={
    input.channelCount=2;input.channelCountMode='explicit';input.channelInterpretation='speakers';
    input.connect(split);for(let i=0;i<4;i++){const n=ctx.createGain();n.gain.value=(i===0||i===3)?(1+w)/2:(1-w)/2;split.connect(n,i%2);n.connect(merge,0,i>>1);g.push(n)}
    merge.connect(output);return {nodes:[split,merge,...g],update:p=>g.forEach((n,i)=>writeParam(ctx,n.gain,(1+(i===0||i===3?1:-1)*p.width/100)/2))}});}},
- comp:{title:'Compressor',param:'Threshold',min:-60,max:0,step:1,init:-20,unit:'dBFS',make:(ctx,v,q,channels=2)=>{
+ comp:{title:'Compressor',param:'Threshold',min:-60,max:0,step:1,init:-20,unit:'dBFS',make:(ctx,v,q,channels=2,seek=null)=>{
   const controls=threshold=>({threshold,knee:30,ratio:4,attack:9,release:180,legacy:true});
   if(ctx[stockKey]?.dynamicsReady){
-   const processor=stockEffect(ctx,'dubcomp',controls(v),channels);
+   const processor=stockEffect(ctx,'dubcomp',controls(v),channels,seek);
    const write=processor.update;
    return {...processor,update:p=>write(controls(p.value))};
   }
+  if(seek)throw Error('Custom compressor history requires its worklet');
   return composite(ctx,(input,output)=>{
    const {node:n,manual}=nativeCompressor(ctx),gain=ctx.createGain(),knee=30,ratio=4;
    const compensate=threshold=>manual?1:linear(-compressorAutoMakeupDb(threshold,knee,ratio));
@@ -386,14 +425,15 @@ export const INSERTS={
  }},
  dubcomp:{title:'Dub Compressor',param:'Threshold',min:-48,max:0,step:1,init:-18,unit:'dBFS',
   params:[P('threshold','Threshold',-48,0,1,-18,'dBFS'),P('ratio','Ratio',1,20,.5,4,':1'),P('attack','Attack',1,200,1,10,'ms'),P('release','Release',20,1000,5,180,'ms'),P('makeup','Makeup',0,24,.5,3,'dB'),P('knee','Knee',0,40,1,18,'dB')],
-  make:(ctx,v,q,channels=2)=>composite(ctx,(input,output)=>{
+  make:(ctx,v,q,channels=2,seek=null)=>composite(ctx,(input,output)=>{
    if(ctx[stockKey]?.dynamicsReady){
-    const comp=stockEffect(ctx,'dubcomp',q,channels),makeup=ctx.createGain();
+    const comp=stockEffect(ctx,'dubcomp',q,channels,seek),makeup=ctx.createGain();
     setChannelMode(makeup,channels);makeup.gain.value=linear(q.makeup);
     input.connect(comp.input);comp.output.connect(makeup);makeup.connect(output);
-    return {nodes:[makeup],preMakeupTap:comp.output,readPreMakeupScale:()=>1,readReduction:comp.readReduction,dispose:()=>comp.disconnect(),
+    return {nodes:[makeup],preMakeupTap:comp.output,readPreMakeupScale:()=>1,readReduction:comp.readReduction,dispose:()=>comp.disconnect(),history:seek?{restorePitchFrame:comp.restorePitchFrame,restorePitch:comp.restorePitch,seedReadyFrame:comp.seedReadyFrame,armedPitchFrame:comp.armedPitchFrame,restoredPitchFrame:comp.restoredPitchFrame,capturePitch:comp.capturePitch,closeHistoryPort:comp.closeHistoryPort}:null,
      update:p=>{comp.update(p);writeParam(ctx,makeup.gain,linear(p.makeup));}};
    }
+   if(seek)throw Error('Custom compressor history requires its worklet');
    const {node:c,manual}=nativeCompressor(ctx),g=ctx.createGain();
    setChannelMode(c,channels);setChannelMode(g,channels);
    const net=p=>linear(p.makeup-(manual?0:compressorAutoMakeupDb(p.threshold,p.knee??18,p.ratio)));
@@ -682,21 +722,22 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
  function disposePath(path){
   if(!path||path.samples===undefined)return;
   path.from.disconnect(path.delay??path.to);
-  path.delay?.disconnect();
+  path.delay?.disconnect();path.delay?.port?.close();
   path.delay=null;path.samples=undefined;
  }
  function alignPath(path,samples){
-  if(path.samples===samples)return;
-  const seconds=samples/ctx.sampleRate;
-  if(path.delay&&samples&&seconds<=path.maxDelay){
-   path.delay.delayTime.value=seconds;path.samples=samples;return;
+  const channels=path.channels===1?1:2;
+  if(path.samples===samples&&(!samples||path.delayChannels===channels))return;
+  if(path.delay&&samples&&samples<path.capacity&&path.delayChannels===channels){
+   path.delay.parameters.get('delaySamples').value=samples;path.samples=samples;return;
   }
   disposePath(path);
   if(samples){
-   path.maxDelay=Math.max(.05,seconds+.025);
-   const delay=ctx.createDelay(path.maxDelay);
-   delay.delayTime.value=seconds;
-   path.delay=delay;path.from.connect(delay);delay.connect(path.to);
+   if(!ctx[stockKey]?.technicalPdcReady)throw Error('Technical PDC worklet is not ready');
+   const capacity=Math.max(Math.ceil(.05*ctx.sampleRate),samples+Math.ceil(.025*ctx.sampleRate))+1;
+   const delay=new AudioWorkletNode(ctx,'dub-technical-pdc',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],parameterData:{delaySamples:samples},processorOptions:{capacity,channels}});
+   path.delay=delay;path.capacity=capacity;path.delayChannels=channels;
+   path.from.connect(delay);delay.connect(path.to);
   }else path.from.connect(path.to);
   path.samples=samples;
  }
@@ -722,10 +763,15 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
    for(let k=0;k<2;k++){split.connect(pair[k],k);pair[k].connect(post,0,k);}
    balance={split,pair};
   }
-  const preFx=ctx.createGain(),clipInput=d.kind==='track'?ctx.createGain():input;input.connect(preFx);
-  const clipPath=clipInput!==input?{from:clipInput,to:input}:null;
+  const preFx=ctx.createGain(),clipInput=d.kind==='track'?ctx.createGain():input;
+  if(!ctx[stockKey]?.pcmGuardReady)throw Error('Mixer PCM protection is not ready in this browser.');
+  // A one-input/one-output worklet dynamically preserves the input channel count.
+  // Sanitize before the desk EQ and any insert, including neutral or empty chains.
+  const pcmGuard=new AudioWorkletNode(ctx,'dub-pcm-guard',{channelCountMode:'max',channelInterpretation:'speakers'});
+  input.connect(pcmGuard);pcmGuard.connect(preFx);
+  const clipPath=clipInput!==input?{from:clipInput,to:input,channels:d.format==='mono'||d.format==='midi'||((!d.format||d.format==='auto')&&d.clips?.length&&d.clips.every(c=>c.buffer?.numberOfChannels===1))?1:2}:null;
   if(clipPath)alignPath(clipPath,0);
-  const n={clipPath,routePath:null,sendPaths:[],stripId:d.id,input,clipInput,preFx,output,pan,panSum,post,space,balance,chain:[],fxKey:null,patches:[],patchKey:null};
+  const n={clipPath,routePath:null,sendPaths:[],stripId:d.id,input,clipInput,pcmGuard,preFx,output,pan,panSum,post,space,balance,chain:[],fxKey:null,patches:[],patchKey:null};
   strips.set(d.id,n);setSpace(d,true);if(balance)setPan(d.id,d.pan||0,true);return n;
  }
  function setSpace(d,initial=false){
@@ -766,7 +812,7 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
   const n=strips.get(d.id);if(!n)return;
   const values=deskEqValues(d.deskEq);
   if(!n.eq&&values.some(Boolean)){
-   n.input.disconnect(n.preFx);let tail=n.input;
+   n.pcmGuard.disconnect(n.preFx);let tail=n.pcmGuard;
    n.eq=DESK_EQ_BANDS.map(band=>{
     const part=ctx.createBiquadFilter();part.type=band.type;part.frequency.value=Math.min(band.hz,ctx.sampleRate*.46);part.Q.value=1;tail.connect(part);tail=part;return part;
    });tail.connect(n.preFx);
@@ -777,7 +823,7 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
   });
   n.eqGains=values;
  }
- function updateChain(d,n){
+ function updateChain(d,n,seekSeeds=[]){
   // Track format can change on a non-destructive move or undo. Update the
   // existing input node; constructing it only once left legacy mono nodes
   // permanently downmixing even after the model switched to Auto.
@@ -787,11 +833,13 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
    if(n.input.channelCountMode!==mode)n.input.channelCountMode=mode;
   }
   const channels=d.kind==='track'&&(d.format==='mono'||d.format==='midi'||((!d.format||d.format==='auto')&&d.clips?.length&&d.clips.every(c=>c.buffer?.numberOfChannels===1)))?1:2;
+  if(n.clipPath)n.clipPath.channels=channels;
 
   const tempo=d.tempoBpm??readTempo?.()??120,meter=d.tempoMeter??readMeter?.()??[4,4];
   const gridFx=d.fx.some(s=>s.on&&(s.type==='dubdelay'&&s.params?.division>0||
    s.type==='reverb'&&(s.params?.preDivision>0||s.params?.decayDivision>0)));
-  const key=JSON.stringify([d.fx,channels,gridFx?tempo:null,gridFx?meter:null]);
+  const eqHistory=eqHistoryStripSupported(d)&&!!ctx[stockKey]?.nativeEqHistoryReady;
+  const key=JSON.stringify([d.fx,channels,gridFx?tempo:null,gridFx?meter:null,eqHistory]);
   if(n.fxKey===key)return;
   let currentChannels=channels;
   const enabled=d.fx.flatMap((s,i)=>{
@@ -812,7 +860,7 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
    if(s.type==='reverb'&&!neutral)currentChannels=2;
    return [{id:i+':'+s.type,s,params,neutral,inputChannels,delay:insertAlgorithmicLatencySamples(ctx.sampleRate,s)}];
   });
-  const sig=enabled.map(x=>[x.id,JSON.stringify(x.params),x.neutral,x.delay,x.inputChannels]);
+  const sig=enabled.map(x=>[x.id,JSON.stringify(x.params),x.neutral,x.delay,x.inputChannels,EQ_HISTORY_TYPES.has(x.s.type)&&eqHistory]);
   const oldChain=n.chain, prior=new Map(n.fxSignature?.map((row,i)=>[row[0],{row,part:oldChain[i]}]));
   const retained=new Set(),made=[];
   let chain;
@@ -820,11 +868,11 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
    chain=enabled.map(({s,params,neutral,inputChannels},i)=>{
     const [id,p,skip,delay,inChannels]=sig[i],old=prior.get(id);
     const livePitch=s.type==='dubpitch'&&typeof ctx.startRendering!=='function';
-    if(old&&old.row[2]===skip&&(old.row[3]===delay||livePitch)&&old.row[4]===inChannels&&
+    if(old&&old.row[2]===skip&&(old.row[3]===delay||livePitch)&&old.row[4]===inChannels&&old.row[5]===sig[i][5]&&
       (old.row[1]===p||typeof old.part.update==='function')){
      retained.add(old.part);return old.part;
     }
-    const part=neutral?{...simpleEffect(ctx,ctx.createGain(),()=>{}),readReduction:()=>0}:INSERTS[s.type].make(ctx,params.value??s.value,params,inputChannels);
+    const part=neutral?{...simpleEffect(ctx,ctx.createGain(),()=>{}),readReduction:()=>0}:INSERTS[s.type].make(ctx,params.value??s.value,params,inputChannels,seekSeeds.find(row=>row.id===d.id&&row.slot+':'+s.type===id)??options.pitchCapture?.find(row=>row.id===d.id&&row.slot+':'+s.type===id)??null,eqHistory);
     made.push(part);return part;
    });
   }catch(error){for(const part of made)part.disconnect();throw error;}
@@ -867,7 +915,7 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
  function connectPatches({n,key,route,sends},ids,align){
   const connect=(to,gain,samples)=>{
    if(gain)n.post.connect(gain);
-   const path={from:gain??n.post,to,gain};
+   const path={from:gain??n.post,to,gain,channels:2};
    alignPath(path,samples);n.patches.push(path);return path;
   };
   if(route!=='none'){
@@ -925,13 +973,14 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
  }
  function rebuild(data){
   if(frozen()){pendingRouting=data.map(copyStrip);return false;}
-  if(needsDynamics(data)&&!ctx[stockKey]?.dynamicsReady)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');if(needsPitch(data)&&!ctx[stockKey]?.pitchReady)throw Error('Dub Tune is not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d])),outputs=resolveStripOutputs(ids),sendPlan=resolveStripSends(ids);
+  if(nativeEqHistorySupported()&&data.some(d=>d.fx?.some(s=>s.on&&EQ_HISTORY_TYPES.has(s.type)))&&!ctx[stockKey]?.nativeEqHistoryReady)throw Error('Native-equivalent EQ history is not ready');if(needsDynamics(data)&&!ctx[stockKey]?.dynamicsReady)throw Error('Noise Gate and Peak Limiter are not ready in this browser.');if(needsPitch(data)&&!ctx[stockKey]?.pitchReady)throw Error('Dub Tune is not ready in this browser.');const ids=new Map(data.map(d=>[d.id,d])),outputs=resolveStripOutputs(ids),sendPlan=resolveStripSends(ids);
   const plan=planMixerAlignment(ids,ctx.sampleRate);
   for(const [id,n] of strips)if(!ids.has(id)){
    for(const effect of n.chain)effect.disconnect();detachPatches(n);disposePath(n.clipPath);
    routeTrackPan(null,n,false);
    for(const band of n.eq||[])band.disconnect();
-   for(const a of new Set([n.input,n.clipInput,n.preFx,n.output,n.pan,n.panSum,n.post,n.balance?.split,...(n.balance?.pair??[])]))a?.disconnect();strips.delete(id);
+   n.pcmGuard.port.close();
+   for(const a of new Set([n.input,n.clipInput,n.pcmGuard,n.preFx,n.output,n.pan,n.panSum,n.post,n.balance?.split,...(n.balance?.pair??[])]))a?.disconnect();strips.delete(id);
   }
   const changed=[];
   for(const d of data)node(d);for(const d of data){const n=node(d);setDeskEq(d,ctx.state!=='running'||typeof ctx.startRendering==='function');updateChain(d,n);
@@ -962,10 +1011,10 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
   const n=strips.get(id),i=n?.fxSignature?.findIndex(([key])=>key===slot+':'+type)??-1;
   return i<0?null:n.chain[i];
  }
- function resetTimeEffects(data){
+ function resetTimeEffects(data,seekSeeds=[]){
   if(frozen())return;
-  for(const d of data){const n=strips.get(d.id);if(!n||!d.fx.some(s=>s.on&&(s.type==='delay'||s.type==='dubdelay'||s.type==='reverb'||s.type==='dubpitch')))continue;
-   n.fxKey=null;n.fxSignature=null;updateChain(d,n);
+  for(const d of data){const n=strips.get(d.id);if(!n||(!seekSeeds.some(row=>row.id===d.id)&&!d.fx.some(s=>s.on&&(s.type==='delay'||s.type==='dubdelay'||s.type==='reverb'||s.type==='dubpitch'))))continue;
+   n.fxKey=null;n.fxSignature=null;updateChain(d,n,seekSeeds);
   }
  }
  return {node,rebuild,alignment:()=>activeAlignment,latencySamples:()=>activeAlignment.outputSamples,flushPendingRouting,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects,syncTrackGains,setStripGain,setSendLevel,setInsertParams,setAuxMonitorExclusions(data,entries){auxMonitorExcluded=new Set(entries);syncTrackGains(data);}};

@@ -465,23 +465,11 @@
  .plugin-window [data-fx=dubcomp] .fx-comp-overlay .fx-display-svg{height:calc(100% - 12px)}
 }
 
-/* A single, full-size Width control in the same hardware finish. */
-.plugin-window [data-fx=widener] .fx-knobs{margin-top:15px}
-.plugin-window [data-fx=widener] .fx-knob-wrap:only-child{grid-column:1/-1;gap:5px}
-.plugin-window [data-fx=widener] .fx-knob{width:80px;height:80px;min-height:80px}
+/* Width control face artwork. Geometry is shared in channel-strip-uniform.css. */
 .plugin-window [data-fx=widener] .fx-knob::before{inset:-7px}
 .plugin-window [data-fx=widener] .fx-knob::after{inset:6px}
-.plugin-window [data-fx=widener] .fx-knob-label{font-size:10px;letter-spacing:.20em}
-.plugin-window [data-fx=widener] .fx-knob-value{font-size:13px}
 .fx-live-image{border-color:#456477;border-radius:7px;box-shadow:inset 0 0 12px #02060ecc;background:#07111b}
 .fx-image-readouts{background:#0d1c2c;border-color:#39566c;color:#c3ddf1}
-@media(max-height:475px){
- .plugin-window [data-fx=widener] .fx-knobs{margin-top:21px}
- .plugin-window [data-fx=widener] .fx-knob-wrap:only-child{display:grid;grid-template-columns:auto;grid-template-rows:auto auto auto;justify-items:center;gap:3px}
- .plugin-window [data-fx=widener] .fx-knob-wrap :is(.fx-knob,.fx-knob-label,.fx-knob-value){grid-area:auto}
- .plugin-window [data-fx=widener] .fx-knob{width:54px;height:54px;min-height:54px}
-}
-
 /* Shared instrument-grade screen styling without changing meter geometry. */
 .fx-hardware :is(.fx-effect-history,.fx-compressor-history){
  border-color:#344d65;
@@ -493,7 +481,7 @@
 .fx-hardware .fx-zero{stroke:#abc0d7;opacity:.48}
 .fx-hardware .fx-readout{letter-spacing:.025em}
 .fx-graphic-slider{
- background:linear-gradient(to bottom,transparent var(--band-start,50%),#83e5bf var(--band-start,50%) var(--band-end,50%),transparent var(--band-end,50%)) center/3px 100% no-repeat,
+ background:linear-gradient(to bottom,transparent var(--band-start,50%),var(--fx-accent) var(--band-start,50%) var(--band-end,50%),transparent var(--band-end,50%)) center/3px 100% no-repeat,
  repeating-linear-gradient(0deg,transparent 0 calc(25% - 1px),#a9bad367 calc(25% - 1px) 25%) center/15px 100% no-repeat,
  linear-gradient(90deg,#0a1019,#384857,#0a1019) center/5px 100% no-repeat;
 }
@@ -800,3 +788,7 @@ button.rotary.fx-knob::before{
  background:radial-gradient(ellipse at 36% 27%,#fff3,transparent 34%),
   radial-gradient(circle at 42% 42%,color-mix(in srgb,var(--fx-accent) 48%,#192331),#192331 76%);
 }
+
+/* Widener scope uses the active stock filter ink, not the Listening palette. */
+:root .fx-hardware[data-fx=widener] .fx-image-readouts output{color:var(--spectrum-after,#69aaff)}
+:root[data-finish=pearl] .fx-hardware[data-fx=widener] .fx-image-readouts output{color:var(--spectrum-after,#155fbd)}

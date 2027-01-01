@@ -14,4 +14,7 @@ const BY_TYPE=new Map(PRO_SUITE.map(row=>[row[0],row]));
 export function proInsert(f){return f?.edition==='pro'||f?.type==='proSaturation'||f?.type==='proDeEsser'?BY_TYPE.get(f.type):undefined;}
 export function insertTitle(f,defs){return proInsert(f)?.[1]??(f?.type==='peq'?'Parametric EQ · Legacy':defs[f?.type]?.title)??f?.unavailable?.name;}
 
-export const PRO_TUNE_SNAP=Object.freeze({amount:100,speed:2,humanize:0,tolerance:0});
+export const PRO_TUNE_SNAP=Object.freeze({amount:100,speed:2,humanize:0,tolerance:0,transition:0,vibrato:0});
+
+// Explicit hard quantization preset; legacy Hard/Snap values and key/scale unchanged.
+export const PRO_TUNE_HARD=Object.freeze({amount:100,speed:1,humanize:0,tolerance:0,transition:1,vibrato:0});

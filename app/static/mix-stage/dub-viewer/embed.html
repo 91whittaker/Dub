@@ -8310,7 +8310,8 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       const d=listenHistoryDrag;
       if(!d)return;
       stageHistorySeek?.(d.target,'preview');
-      listenNow(d.anchor,d.rows,d.target);
+      // Keep the touched six-second window stable while seeking; no visual playhead.
+      listenNow(d.anchor,d.rows,false);
     });
   }
   listenUI.now.addEventListener('pointerdown',e=>{
@@ -8393,7 +8394,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
       if(end>start)visit(f,(start-from)/6,(end-from)/6);
     });
   }
-  function listenNow(t,frames,cursor=null){
+  function listenNow(t,frames,rememberWindow=true){
     const b=listenCanvas(listenUI.now);if(!b)return;
     const {g,w,h}=b,W=listenUI.now.width,H=listenUI.now.height,rows=Math.min(1200,Math.max(320,H)),scale=W/6;
     const edge=Math.round(t*scale),left=edge-W;
@@ -8450,10 +8451,9 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     }
     g.restore();
     listenRulers(g,w,h,[['-4s',1/3],['-2s',2/3],['Now',1]]);
-    if(cursor!==null){
-      const x=clip((cursor-(t-6))/6)*w;
-      g.strokeStyle=pearlPlot()?'#172d4b':'#d4f9ff';g.lineWidth=1.5;g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke();
-    }else listenHistoryRendered={anchor:t,rows:frames.slice()};
+    // The history can still be tapped/dragged using its rendered time mapping,
+    // but never draw a moving seek line over the Listening spectrogram.
+    if(rememberWindow)listenHistoryRendered={anchor:t,rows:frames.slice()};
   }
   let listenPhaseGradient=null,listenPhaseGradientKey='';const listenPhaseFit={};
   function listenPhase(){
@@ -8621,8 +8621,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
     if(listenHistoryDrag){queueListenHistoryPaint();return;}
     const {t,frames}=snapshot(),stamp=performance.now();
     const stable=frames.filter(f=>f.listenRaw?.length);
-    const freeze=listenFreezeAt??(listenResume?listenLastTime:null),paintTime=freeze??t;
-    if(!running||stamp-listenScrollAt>=16){listenScrollAt=stamp;listenNow(paintTime,continuousListenRows(stable));if(running&&freeze===null)listenLastTime=t;}
+    // Track the audio clock while running, even while fresh analysis is warming
+    // up. Missing measured cells stay empty; do not visually hold then catch up.
+    const paintTime=running?t:(listenFreezeAt??t);
+    if(!running||stamp-listenScrollAt>=16){listenScrollAt=stamp;listenNow(paintTime,continuousListenRows(stable));if(running)listenLastTime=t;}
     if(running&&stamp-listenPaintAt<33)return;
     listenPaintAt=stamp;listenSpectrum(frames.at(-1));listenWhole(t);
   }

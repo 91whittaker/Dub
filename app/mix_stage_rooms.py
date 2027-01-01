@@ -52,6 +52,8 @@ class RoomAudio:
     guide: str | None = None
     grid: dict[str, Any] | None = None
     release: Any = None
+    readers: int = 0
+    retired: bool = False
 
     def __del__(self):
         # A streaming response holds its own reference; keep the anonymous
@@ -60,6 +62,14 @@ class RoomAudio:
             self.data.close()
         if self.release:
             with suppress(Exception): self.release(self.size)
+
+@dataclass
+class MediaTransfer:
+    role: str
+    cookie: str
+    ident: str
+    cancelled: Any = field(default_factory=asyncio.Event)
+    cleanup: Any = None
 
 @dataclass
 class Room:
@@ -74,8 +84,11 @@ class Room:
     guide: RoomAudio | None = None
     take: RoomAudio | None = None
     media_busy: bool = False
+    media_transfer: MediaTransfer | None = None
     collaboration: Collaboration = field(default_factory=Collaboration)
-    take_receipts: dict[str, dict[str, Any]] = field(default_factory=dict)
+    artist_generation: int = 0
+    take_receipts: dict[tuple[int,str], dict[str, Any]] = field(default_factory=dict)
+    seat_lock: Any = field(default_factory=asyncio.Lock)
 
 async def bounded_room_json(req: Request, model: type[BaseModel]) -> BaseModel:
     if req.headers.get("content-type","").split(";",1)[0].strip().lower() != "application/json":
@@ -155,6 +168,57 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         if not room or room.expires <= time.monotonic(): return None
         role = next((r for r,s in room.sessions.items() if secrets.compare_digest(s,key)),None)
         return (ident,room,role) if role else None
+    def seat_current(cookie,ident,room,role):
+        ctx=resolve(cookie)
+        return bool(ctx and ctx[0]==ident and ctx[1] is room and ctx[2]==role)
+
+    def socket_current(ws,ident,room,role,peers):
+        return bool(ws and peers.get(role) is ws and seat_current(ws.cookies.get(COOKIE),ident,room,role))
+
+    async def notify_absent(ident,room,role,peers,action,timeout):
+        # Caller holds seat_lock. A replaced socket's old cleanup must not
+        # announce a disconnected peer or remove the new healthy connection.
+        if role in peers:return
+        other="artist" if role=="engineer" else "engineer"
+        peer=peers.get(other)
+        if socket_current(peer,ident,room,other,peers):
+            with suppress(Exception):await asyncio.wait_for(peer.send_json({"action":action,"present":False}),timeout)
+
+    def cancel_transfer(room,role=None):
+        transfer=room.media_transfer
+        if transfer and (role is None or transfer.role==role):
+            room.media_transfer=None;room.media_busy=False
+            transfer.cancelled.set()
+            # Free the revoked writer's temp reservation even if its next ASGI
+            # body chunk never arrives. The old finally cannot unlock a new writer.
+            if transfer.cleanup:
+                cleanup,transfer.cleanup=transfer.cleanup,None
+                cleanup()
+
+    def begin_transfer(room,ctx,cookie):
+        transfer=MediaTransfer(ctx[2],cookie,ctx[0]);room.media_transfer=transfer;room.media_busy=True
+        return transfer
+
+    def finish_transfer(room,transfer):
+        if room.media_transfer is transfer:
+            room.media_transfer=None;room.media_busy=False
+
+    def transfer_current(room,transfer):
+        return room.media_transfer is transfer and not transfer.cancelled.is_set() and seat_current(transfer.cookie,transfer.ident,room,transfer.role)
+
+    def discard_audio(media):
+        with suppress(Exception):media.data.close()
+        if media.release:
+            release,media.release=media.release,None
+            release(media.size)
+
+    def retire_audio(media):
+        # Explicit owner removal frees storage deterministically; an already
+        # active authorized download keeps its read lease until it exits.
+        if not media:return
+        media.retired=True
+        if not media.readers:discard_audio(media)
+
     def set_seat(response, ident, credential):
         response.set_cookie(COOKIE,ident+"."+credential,secure=True,httponly=True,samesite="strict",path="/",max_age=TTL)
 
@@ -164,7 +228,14 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         payload = {"available":enabled(),"role":ctx[2] if ctx else None}
         if ctx and ctx[2] == "engineer":
             payload["artistJoined"] = "artist" in ctx[1].sessions
+        if ctx:
+            other = "artist" if ctx[2] == "engineer" else "engineer"
+            payload["peerJoined"] = other in ctx[1].sessions
         payload["webrtcPilot"] = bool(ctx and enabled() and os.environ.get("DUB_ROOM_WEBRTC_PILOT") == "1")
+        payload["mediaPilot"] = bool(ctx and enabled() and os.environ.get("DUB_ROOM_MEDIA_PILOT") == "1")
+        # Chat + bounded PCM voice relay ride the media pilot too; direct
+        # WebRTC audio still requires its own pilot flag.
+        payload["chatPilot"] = bool(payload["webrtcPilot"] or payload["mediaPilot"])
         return json(payload)
 
     def room_invite(room: Room) -> dict[str, Any]:
@@ -221,8 +292,57 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
             raise HTTPException(409,"The artist seat is already taken.")
         if previous and previous[0]==id and previous[2]=="engineer":
             raise HTTPException(409,"Open the artist link on the second device.")
-        auth=secrets.token_urlsafe(32);r.sessions["artist"]=auth
+        auth=secrets.token_urlsafe(32);r.artist_generation+=1;r.sessions["artist"]=auth
         out=json({"role":"artist"});set_seat(out,id,auth);return out
+
+    @app.post(P + "/leave", include_in_schema=False)
+    async def leave(req: Request):
+        require_origin(req)
+        cookie=req.cookies.get(COOKIE);ctx=resolve(cookie);closing=[]
+        if ctx:
+            ident,room,role=ctx
+            async with room.seat_lock:
+                if seat_current(cookie,ident,room,role):
+                    if role=="engineer":
+                        room.expires=time.monotonic();rooms.pop(ident,None)
+                        targets=("engineer","artist");room.sessions.clear();cancel_transfer(room)
+                        retire_audio(room.guide);retire_audio(room.take);room.guide=room.take=None
+                    else:
+                        targets=("artist",);room.sessions.pop(role,None);cancel_transfer(room,"artist")
+                    for seat in targets:room.collaboration.peers.pop(seat,None)
+                    room.collaboration.reset_control()
+                    for peers,action,timeout in ((room.sockets,"relay-peer",.2),(room.signaling,"peer",.4)):
+                        for seat in targets:
+                            conn=peers.pop(seat,None)
+                            if conn:closing.append(conn)
+                        if role=="artist":await notify_absent(ident,room,"artist",peers,action,timeout)
+        for conn in closing:
+            with suppress(Exception):await asyncio.wait_for(conn.close(1000),.5)
+        out=json({"left":True})
+        out.delete_cookie(COOKIE,path="/",secure=True,httponly=True,samesite="strict")
+        return out
+
+    @app.post(P + "/revoke", include_in_schema=False)
+    async def revoke(req: Request):
+        require_origin(req)
+        cookie=req.cookies.get(COOKIE);ctx=resolve(cookie)
+        if not ctx or ctx[2]!="engineer":raise HTTPException(403,"Only the engineer can revoke the artist seat.")
+        ident,room,_=ctx;closing=[]
+        async with room.seat_lock:
+            if not seat_current(cookie,ident,room,"engineer"):raise HTTPException(403,"Engineer seat ended.")
+            room.sessions.pop("artist",None);cancel_transfer(room,"artist");room.artist=secrets.token_urlsafe(32)
+            while True:
+                code="".join(secrets.choice(CODE_ALPHABET) for _ in range(5))
+                if all(r.code!=code for r in rooms.values()):break
+            room.code=code;room.collaboration.peers.pop("artist",None);room.collaboration.reset_control()
+            for peers,action,timeout in ((room.sockets,"relay-peer",.2),(room.signaling,"peer",.4)):
+                conn=peers.pop("artist",None)
+                if conn:closing.append(conn)
+                await notify_absent(ident,room,"artist",peers,action,timeout)
+            out=room_invite(room);out["revoked"]=True
+        for conn in closing:
+            with suppress(Exception):await asyncio.wait_for(conn.close(1000),.5)
+        return json(out)
 
     @app.post(P + "/collaboration", include_in_schema=False)
     async def collaboration(req: Request):
@@ -232,12 +352,14 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         ctx=resolve(req.cookies.get(COOKIE))
         if not ctx:raise HTTPException(403,"Join the session first.")
         update=await bounded_room_json(req,CollaborationUpdate)
-        room,role=ctx[1],ctx[2]
-        guide=room.guide.ident if room.guide else None
-        shared_ids={x["id"] for x in room.take_receipts.values() if x.get("guide")==guide}
-        if room.take and room.take.guide==guide:shared_ids.add(room.take.ident)
-        if guide:shared_ids.add(guide)
-        return json(room.collaboration.update(role,update,guide,shared_ids))
+        ident,room,role=ctx
+        async with room.seat_lock:
+            if not seat_current(req.cookies.get(COOKIE),ident,room,role):raise HTTPException(403,"Session seat ended.")
+            guide=room.guide.ident if room.guide else None
+            shared_ids={x["id"] for x in room.take_receipts.values() if x.get("guide")==guide}
+            if room.take and room.take.guide==guide:shared_ids.add(room.take.ident)
+            if guide:shared_ids.add(guide)
+            return json(room.collaboration.update(role,update,guide,shared_ids))
 
     def media_seat(req: Request, role: str) -> Room:
         if os.environ.get("DUB_ROOM_MEDIA_PILOT") != "1" or not enabled():
@@ -259,7 +381,7 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         return json({"role":ctx[2],"room":ctx[0],"guide":audio_info(room.guide),
                      "take":audio_info(room.take) if ctx[2]=="engineer" else None})
 
-    async def receive_room_audio(req: Request, room: Room, guide: str | None) -> RoomAudio:
+    async def receive_room_audio(req: Request, room: Room, guide: str | None, transfer: MediaTransfer) -> RoomAudio:
         if req.headers.get("content-type","").strip().lower()!="audio/wav":
             raise HTTPException(415, "Send a lossless WAV from Mix Stage.")
         try:
@@ -283,18 +405,33 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         except OSError:
             free_storage(size)
             raise HTTPException(507,"Temporary room audio storage is unavailable.") from None
-        keep = False
-        received = 0
-        digest = hashlib.sha256()
+        keep=False;released=False;received=0;digest=hashlib.sha256()
+        def cleanup_temp():
+            nonlocal released
+            if released:return
+            released=True
+            with suppress(Exception):audio.close()
+            free_storage(size)
+        transfer.cleanup=cleanup_temp
+        cancel_wait=asyncio.create_task(transfer.cancelled.wait());next_chunk=None
         try:
             try:
                 async with asyncio.timeout(150):
-                    async for chunk in req.stream():
-                        if received+len(chunk)>size:
-                            raise HTTPException(413,"Audio exceeds its declared size.")
+                    stream=req.stream().__aiter__()
+                    while True:
+                        if not transfer_current(room,transfer):raise HTTPException(403,"Session seat ended during transfer.")
+                        next_chunk=asyncio.create_task(anext(stream))
+                        ready,_=await asyncio.wait((next_chunk,cancel_wait),return_when=asyncio.FIRST_COMPLETED)
+                        if cancel_wait in ready or not transfer_current(room,transfer):
+                            raise HTTPException(403,"Session seat ended during transfer.")
+                        try:chunk=next_chunk.result()
+                        except StopAsyncIteration:next_chunk=None;break
+                        next_chunk=None
+                        if received+len(chunk)>size:raise HTTPException(413,"Audio exceeds its declared size.")
                         audio.write(chunk);digest.update(chunk);received+=len(chunk)
             except TimeoutError:
                 raise HTTPException(408,"Media transfer timed out.") from None
+            if not transfer_current(room,transfer):raise HTTPException(403,"Session seat ended during transfer.")
             if received!=size:
                 raise HTTPException(400,"Incomplete WAV transfer.")
             audio.seek(0);header=audio.read(44)
@@ -317,20 +454,31 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
                 raise HTTPException(410,"The private room expired.")
             audio.flush()
             result=RoomAudio(secrets.token_urlsafe(18),audio,size,sha,at,guide,release=free_storage)
+            transfer.cleanup=lambda:discard_audio(result)
             keep=True
             return result
         except OSError:
             raise HTTPException(507,"Temporary room audio storage is unavailable.") from None
         finally:
+            cancel_wait.cancel()
+            if next_chunk and not next_chunk.done():next_chunk.cancel()
+            # A disconnected or intentionally stalled upload cannot hold the
+            # room writer lock or reservation while ASGI unwinds its iterator.
+            pending=[t for t in (cancel_wait,next_chunk) if t]
+            for t in pending:
+                if t.done():
+                    with suppress(BaseException):t.result()
+                else:
+                    t.add_done_callback(lambda task: task.exception() if not task.cancelled() else None)
             if not keep:
-                audio.close();free_storage(size)
+                cleanup_temp();transfer.cleanup=None
 
     @app.put(P + "/guide", include_in_schema=False)
     async def put_guide(req: Request):
         require_origin(req)
         ctx=resolve(req.cookies.get(COOKIE))
         if not ctx:raise HTTPException(403,"Join the session first.")
-        room=media_seat(req,ctx[2])
+        room=media_seat(req,"engineer")
         expected=req.headers.get("x-dub-room")
         if expected is not None and expected!=ctx[0]:raise HTTPException(409,"Room changed; backing not uploaded.")
         if room.guide:raise HTTPException(409,"This room already has its backing beat.")
@@ -344,13 +492,18 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
                 raise ValueError("invalid grid")
         except ValueError:
             raise HTTPException(400,"Invalid guide tempo, meter, or Bar 1.") from None
-        room.media_busy=True
+        async with room.seat_lock:
+            if not seat_current(req.cookies.get(COOKIE),ctx[0],room,"engineer"):raise HTTPException(403,"Engineer seat ended.")
+            if room.guide or room.media_busy or room.take:raise HTTPException(409,"Room transfer already active.")
+            transfer=begin_transfer(room,ctx,req.cookies.get(COOKIE))
         try:
-            room.guide=await receive_room_audio(req,room,None)
-            room.guide.grid={"bpm":bpm,"meter":meter,"barOne":zero}
-            return json(audio_info(room.guide),201)
+            media=await receive_room_audio(req,room,None,transfer)
+            async with room.seat_lock:
+                if not transfer_current(room,transfer):discard_audio(media);raise HTTPException(403,"Engineer seat ended during transfer; guide was not saved.")
+                media.grid={"bpm":bpm,"meter":meter,"barOne":zero};room.guide=media;transfer.cleanup=None
+                return json(audio_info(media),201)
         finally:
-            room.media_busy=False
+            finish_transfer(room,transfer)
 
     @app.put(P + "/take", include_in_schema=False)
     async def put_take(req: Request):
@@ -362,8 +515,9 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         client_id=req.headers.get("x-dub-take-id")
         if client_id is not None and not re.fullmatch(r"[0-9a-f-]{36}",client_id):
             raise HTTPException(400,"Invalid take transfer identifier.")
-        if client_id in room.take_receipts:
-            receipt=room.take_receipts[client_id]
+        receipt_key=(room.artist_generation,client_id) if client_id else None
+        if receipt_key in room.take_receipts:
+            receipt=room.take_receipts[receipt_key]
             if receipt["sha256"]!=req.headers.get("x-dub-sha256"):
                 raise HTTPException(409,"Take transfer identifier already used.")
             return json(receipt)
@@ -372,27 +526,39 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
         guide=req.headers.get("x-dub-guide")
         if not room.guide or guide!=room.guide.ident or room.media_busy or room.take:
             raise HTTPException(409,"Load the current guide and wait for the previous take to be received.")
-        room.media_busy=True
+        async with room.seat_lock:
+            if not seat_current(req.cookies.get(COOKIE),ctx[0],room,"artist"):raise HTTPException(403,"Artist seat ended.")
+            if not room.guide or room.guide.ident!=guide or room.media_busy or room.take:raise HTTPException(409,"Room transfer already active.")
+            transfer=begin_transfer(room,ctx,req.cookies.get(COOKIE))
         try:
-            room.take=await receive_room_audio(req,room,guide)
-            receipt=audio_info(room.take)
-            if client_id:room.take_receipts[client_id]=receipt
-            return json(receipt,201)
+            media=await receive_room_audio(req,room,guide,transfer)
+            async with room.seat_lock:
+                if not transfer_current(room,transfer):discard_audio(media);raise HTTPException(403,"Artist seat ended during transfer; take was not saved.")
+                room.take=media;receipt=audio_info(media);transfer.cleanup=None
+                if receipt_key:room.take_receipts[receipt_key]=receipt
+                return json(receipt,201)
         finally:
-            room.media_busy=False
+            finish_transfer(room,transfer)
 
-    def deliver_audio(media: RoomAudio | None, ident: str):
+    def deliver_audio(media: RoomAudio | None, ident: str, cookie, ctx):
         if not media or ident!=media.ident:
             raise HTTPException(404,"This room clip is no longer available.")
-        def chunks():
-            # Each download gets an independent offset; concurrent downloads
-            # and a room expiry cannot move another reader's file pointer.
-            offset=0
-            while offset<media.size:
-                block=os.pread(media.data.fileno(),min(MEDIA_CHUNK,media.size-offset),offset)
-                if not block:raise RuntimeError("Room audio ended unexpectedly")
-                offset+=len(block)
-                yield block
+        async def chunks():
+            # Each download gets an independent offset/read lease. Revocation
+            # cannot recall sent bytes, but no subsequent chunks are served.
+            if media.retired:return
+            media.readers+=1;offset=0
+            try:
+                while offset<media.size:
+                    if not seat_current(cookie,ctx[0],ctx[1],ctx[2]):return
+                    block=os.pread(media.data.fileno(),min(MEDIA_CHUNK,media.size-offset),offset)
+                    if not seat_current(cookie,ctx[0],ctx[1],ctx[2]):return
+                    if not block:raise RuntimeError("Room audio ended unexpectedly")
+                    offset+=len(block)
+                    yield block
+            finally:
+                media.readers-=1
+                if media.retired and not media.readers:discard_audio(media)
         return StreamingResponse(chunks(),media_type="audio/wav",headers={
             "Content-Length":str(media.size),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
 
@@ -400,58 +566,71 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
     async def get_guide(req: Request, ident: str):
         ctx=resolve(req.cookies.get(COOKIE))
         if not ctx:raise HTTPException(403,"Join the session first.")
-        return deliver_audio(media_seat(req,ctx[2]).guide,ident)
+        return deliver_audio(media_seat(req,ctx[2]).guide,ident,req.cookies.get(COOKIE),ctx)
 
     @app.get(P + "/take/{ident}", include_in_schema=False)
     async def get_take(req: Request, ident: str):
-        return deliver_audio(media_seat(req,"engineer").take,ident)
+        room=media_seat(req,"engineer");ctx=resolve(req.cookies.get(COOKIE))
+        return deliver_audio(room.take,ident,req.cookies.get(COOKIE),ctx)
 
     @app.delete(P + "/take/{ident}", include_in_schema=False)
     async def clear_take(req: Request, ident: str):
         require_origin(req)
         room=media_seat(req,"engineer")
         if room.take and room.take.ident==ident:
-            room.take=None
+            media=room.take;room.take=None;retire_audio(media)
         return Response(status_code=204,headers={"Cache-Control":"private, no-store"})
 
     @app.websocket(P + "/voice")
     async def voice(ws: WebSocket):
         ctx=resolve(ws.cookies.get(COOKIE))
-        if ws.headers.get("origin")!=origin() or not ctx:
+        # Chat and bounded PCM talkback share the same opt-in gate. A hidden
+        # control is not access control; reject the relay handshake when both
+        # pilots are disabled, even for a valid room seat.
+        pilot=os.environ.get("DUB_ROOM_MEDIA_PILOT")=="1" or os.environ.get("DUB_ROOM_WEBRTC_PILOT")=="1"
+        if not pilot or not enabled() or ws.headers.get("origin")!=origin() or not ctx:
             await ws.close(1008);return
-        _,room,role=ctx
+        ident,room,role=ctx
         other="artist" if role=="engineer" else "engineer"
         if role in room.sockets:
             await ws.close(1008);return
         room.sockets[role]=ws
         try:
             await ws.accept()
-            peer=room.sockets.get(other)
-            with suppress(Exception): await ws.send_json({"action":"relay-ready","peer":peer is not None,"role":role})
-            if peer:
-                with suppress(Exception): await asyncio.wait_for(peer.send_json({"action":"relay-peer","present":True}),.2)
+            async with room.seat_lock:
+                if not socket_current(ws,ident,room,role,room.sockets):return
+                peer=room.sockets.get(other)
+                present=socket_current(peer,ident,room,other,room.sockets)
+                with suppress(Exception):await ws.send_json({"action":"relay-ready","peer":present,"role":role})
+                if present:
+                    with suppress(Exception):await asyncio.wait_for(peer.send_json({"action":"relay-peer","present":True}),.2)
             quota=70.0;last=time.monotonic()
-            while room.expires>time.monotonic():
+            while socket_current(ws,ident,room,role,room.sockets):
                 try: msg=await asyncio.wait_for(ws.receive(),timeout=min(20,max(.01,room.expires-time.monotonic())))
                 except asyncio.TimeoutError: break
-                if msg["type"]=="websocket.disconnect": break
+                if msg["type"]=="websocket.disconnect" or not socket_current(ws,ident,room,role,room.sockets):break
                 data=msg.get("bytes")
                 if data is None:
-                    if msg.get("text")=="ping": await ws.send_json({"action":"pong"});continue
+                    if msg.get("text")=="ping":
+                        async with room.seat_lock:
+                            if socket_current(ws,ident,room,role,room.sockets):await ws.send_json({"action":"pong"})
+                        continue
                     break
                 if len(data)!=FRAME: break
                 now=time.monotonic();quota=min(70.0,quota+(now-last)*55);last=now
                 if quota<1: continue
                 quota-=1
-                peer=room.sockets.get(other)
-                if peer:
-                    with suppress(Exception): await asyncio.wait_for(peer.send_bytes(data),.12)
+                async with room.seat_lock:
+                    if not socket_current(ws,ident,room,role,room.sockets):break
+                    peer=room.sockets.get(other)
+                    if socket_current(peer,ident,room,other,room.sockets):
+                        with suppress(Exception):await asyncio.wait_for(peer.send_bytes(data),.12)
         except (WebSocketDisconnect,RuntimeError): pass
         finally:
-            if room.sockets.get(role) is ws: del room.sockets[role]
-            peer=room.sockets.get(other)
-            if peer:
-                with suppress(Exception): await asyncio.wait_for(peer.send_json({"action":"relay-peer","present":False}),.2)
+            async with room.seat_lock:
+                if room.sockets.get(role) is ws:
+                    del room.sockets[role]
+                    await notify_absent(ident,room,role,room.sockets,"relay-peer",.2)
             with suppress(Exception): await ws.close(1000)
 
     # Private session signaling and ephemeral text chat. Audio packets never transit this route and cannot
@@ -459,30 +638,33 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
     @app.websocket(P + "/rtc")
     async def rtc(ws: WebSocket):
         ctx=resolve(ws.cookies.get(COOKIE))
-        if (os.environ.get("DUB_ROOM_WEBRTC_PILOT")!="1" or not enabled()
+        direct=os.environ.get("DUB_ROOM_WEBRTC_PILOT")=="1"
+        if (not (direct or os.environ.get("DUB_ROOM_MEDIA_PILOT")=="1") or not enabled()
                 or ws.headers.get("origin")!=origin() or not ctx):
             await ws.close(1008);return
-        _,room,role=ctx
+        room_id,room,role=ctx
         other="artist" if role=="engineer" else "engineer"
         if role in room.signaling:
             await ws.close(1008);return
         room.signaling[role]=ws
         await ws.accept()
-        async def send(peer, value):
-            if not peer: return False
-            try:
-                await asyncio.wait_for(peer.send_json(value),.4)
-                return True
-            except Exception: return False
+        async def send(peer,value):
+            async with room.seat_lock:
+                if not socket_current(ws,room_id,room,role,room.signaling):return False
+                target_role=role if peer is ws else other
+                if not socket_current(peer,room_id,room,target_role,room.signaling):return False
+                try:
+                    await asyncio.wait_for(peer.send_json(value),.4);return True
+                except Exception:return False
         peer=room.signaling.get(other)
         await send(ws,{"action":"ready","role":role,"peer":bool(peer)})
         await send(peer,{"action":"peer","present":True})
         tokens=60.;last=time.monotonic()
         try:
-            while room.expires>time.monotonic():
+            while socket_current(ws,room_id,room,role,room.signaling):
                 try: message=await asyncio.wait_for(ws.receive(),timeout=min(25,max(.01,room.expires-time.monotonic())))
                 except asyncio.TimeoutError:break
-                if message["type"]=="websocket.disconnect":break
+                if message["type"]=="websocket.disconnect" or not socket_current(ws,room_id,room,role,room.signaling):break
                 raw=message.get("text")
                 if not isinstance(raw,str) or len(raw)>65536:break
                 now=time.monotonic();tokens=min(60.,tokens+(now-last)*12);last=now
@@ -502,8 +684,9 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
                     await send(ws,{"action":"chat_ack","id":ident,"sent":delivered})
                     continue
                 if action in ("offer","answer"):
-                    if (role=="engineer")!=(action=="offer") or set(v)!={"action","sdp"} or not isinstance(v.get("sdp"),str) or len(v["sdp"])>60000:break
+                    if not direct or (role=="engineer")!=(action=="offer") or set(v)!={"action","sdp"} or not isinstance(v.get("sdp"),str) or len(v["sdp"])>60000:break
                 elif action=="ice":
+                    if not direct:break
                     if set(v)!={"action","candidate"}:break
                     candidate=v.get("candidate")
                     if not isinstance(candidate,dict) or set(candidate)-{"candidate","sdpMid","sdpMLineIndex","usernameFragment"} or not isinstance(candidate.get("candidate"),str) or len(candidate["candidate"])>4096:break
@@ -512,6 +695,8 @@ def mount_rooms(app: FastAPI, *, client_identity: Callable[[Request], str] | Non
                 await send(room.signaling.get(other),v)
         except (WebSocketDisconnect,RuntimeError):pass
         finally:
-            if room.signaling.get(role) is ws: del room.signaling[role]
-            await send(room.signaling.get(other),{"action":"peer","present":False})
+            async with room.seat_lock:
+                if room.signaling.get(role) is ws:
+                    del room.signaling[role]
+                    await notify_absent(room_id,room,role,room.signaling,"peer",.4)
             with suppress(Exception): await ws.close(1000)

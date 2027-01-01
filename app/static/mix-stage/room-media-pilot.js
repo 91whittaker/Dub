@@ -115,7 +115,7 @@ export function installRoomMediaPilot({menu,announce,printSelected,acceptClip,ma
   sync();void runAuto();
  }
  function queueGuide(seatToken,job){
-  if(!role||roomGeneration!==seatToken||guidePublished||pendingGuide)return false;
+  if(role!=='engineer'||roomGeneration!==seatToken||guidePublished||pendingGuide)return false;
   pendingGuide=job;void runAuto();return true;
  }
  function takeToken(){return role==='artist'&&activeRoom&&loadedGuide&&project?.current()?{room:activeRoom,guide:loadedGuide,gen:roomGeneration}:null;}
@@ -127,5 +127,5 @@ export function installRoomMediaPilot({menu,announce,printSelected,acceptClip,ma
  }
  sync();
  addEventListener('pagehide',()=>{role='';roomGeneration++;clearTimeout(timer);});
- return {seat,queueGuide,hostToken:()=>role&&!guidePublished?roomGeneration:null,currentGuideId:()=>project?.current()?loadedGuide:null,currentRole:()=>role,takeToken,queueTake};
+ return {seat,queueGuide,hostToken:()=>role==='engineer'&&!guidePublished?roomGeneration:null,currentGuideId:()=>project?.current()?loadedGuide:null,currentRole:()=>role,takeToken,queueTake};
 }

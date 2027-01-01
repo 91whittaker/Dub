@@ -142,7 +142,7 @@ export async function prepareStockDynamics(ctx,data){
   return state[key+'Loading'];
  };
  const jobs=[];
- if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=dec30-batch1528-r1','Noise Gate and Peak Limiter'));
+ if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=jan1-custom-history-fade-stop-r4','Noise Gate and Peak Limiter'));
  if(pitch)jobs.push(load('pitch','./pitch-worklet-build277.js','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
  return (await Promise.allSettled(jobs)).some(r=>r.status==='fulfilled');

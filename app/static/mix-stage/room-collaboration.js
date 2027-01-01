@@ -55,25 +55,11 @@ export function installRoomCollaboration({seat,guide,read,apply,applyMix,unlock,
   if(!state){text.textContent=LABEL[role]+' · connecting';clearCursors();return;}
   const peer=state.participants.find(p=>p.role!==role);
   text.textContent=!peer?'Waiting for '+LABEL[role==='artist'?'engineer':'artist'].toLowerCase():!state.paired?'Both seats need shared beat':LABEL[state.controller]+' controls transport';
-  if(state.paired){
-   control.hidden=false;
-   if(role==='engineer'){
-    control.textContent=state.controller===role?'Release control':state.requested?'Request pending':'Request control';
-    control.disabled=state.requested&&state.controller!==role;
-   }else{
-    control.hidden=!state.requested&&state.controller!=='engineer';
-    control.disabled=false;control.textContent=state.controller==='engineer'?'Take back control':'Allow engineer';
-   }
-  }
+  // Ownership is fixed; no control transfer UI. Artist transport follow is optional.
+  control.hidden=true;followBtn.hidden=role==='engineer';
   paintCursors();
  }
  function requestAction(a){if(action||!state)return;action={action:a,revision:state.revision};void beat();}
- control.onclick=()=>{
-  if(state.controller===role&&role==='engineer')requestAction('revoke');
-  else if(role==='engineer')requestAction('request');
-  else if(state.controller==='engineer')requestAction('revoke');
-  else if(state.requested)requestAction('grant');
- };
  followBtn.onclick=async()=>{
   if(follow){follow=false;prior=null;mixPrior.clear();sync();return;}
   if(!state?.paired)return;
@@ -101,7 +87,7 @@ export function installRoomCollaboration({seat,guide,read,apply,applyMix,unlock,
    const local=read(),g=guide(),payload={client,action:'presence',guide:g,cursor:g&&Number.isFinite(local.cursor)?Math.max(0,Math.min(86400,local.cursor)):null};
    const queued=action;action=null;
    if(queued)Object.assign(payload,queued);
-   else if(follow&&state?.paired&&state.controller===role&&!remote&&local.safe&&g===state.guide){
+   else if(role==='engineer'&&state?.paired&&!remote&&local.safe&&g===state.guide){
     const stamp=[local.epoch,local.running].join(':');
     if(prior!==null&&stamp!==prior){Object.assign(payload,{action:'transport',revision:state.revision,position:Math.max(0,Math.min(86400,local.position)),running:!!local.running});}
     prior=stamp;
@@ -110,7 +96,7 @@ export function installRoomCollaboration({seat,guide,read,apply,applyMix,unlock,
     if(payload.action==='presence'){
      for(const strip of local.mix??[]){
       const key=JSON.stringify(strip),previous=mixPrior.get(strip.id);
-      if(previous!==undefined&&previous!==key){
+      if(previous!==key){
        Object.assign(payload,{action:'mix',revision:state.revision,strip});
        mixPrior.set(strip.id,key);break;
       }
@@ -126,7 +112,7 @@ export function installRoomCollaboration({seat,guide,read,apply,applyMix,unlock,
    if(state?.revision!==nextState.revision){prior=null;mixPrior.clear();}
    if(!nextState.paired)follow=false;
    state=nextState;sync();
-   if(follow&&state.paired){
+   if(role==='artist'&&state.paired){
     for(const strip of state.mix??[]){
      if((seenMix.get(strip.id)??0)>=strip.sequence)continue;
      if(strip.by===role){seenMix.set(strip.id,strip.sequence);continue;}

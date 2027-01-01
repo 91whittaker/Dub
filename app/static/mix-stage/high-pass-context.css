@@ -2,64 +2,56 @@
 :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-history-legend{display:flex;gap:12px;justify-content:flex-start}
 :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-history-note{font-variant-numeric:tabular-nums}
 /* Compact standalone one-knob inserts; Channel Strip cards retain their shared size. */
-#pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim])){
+#pluginWindows>.plugin-window.uniform-plugin-window:has(.fx-hardware>.fx-knobs>.fx-knob-wrap:only-child){
  --shared-plugin-width:min(376px,calc(100vw - 24px));
  --shared-plugin-height:max-content;
  max-inline-size:var(--shared-plugin-width);
  grid-template-rows:auto minmax(0,auto) auto;
 }
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]){display:flex;flex-direction:column;padding:6px 9px;gap:0}
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-face-top{margin-block:0;min-height:19px}
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) :is(.fx-cutoff-filter-live,.fx-trim-one-knob){
- min-height:0;flex:none;margin:4px 0 2px;padding:5px 6px;
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child){display:flex;flex-direction:column;padding:6px 9px;gap:0;--single-plot-slot:148px}
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child) .fx-face-top{margin-block:0;min-height:19px}
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>:is(.fx-effect-history,.fx-live-image,.muse-v5-glass){
+ box-sizing:border-box;block-size:var(--single-plot-slot);min-block-size:0;max-block-size:var(--single-plot-slot);
+ flex:none;margin:4px 0 2px;padding:5px 6px;
 }
-#pluginWindows :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-history-canvas{height:96px}
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>.fx-effect-history{
+ display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;
+}
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>.fx-effect-history>:is(.fx-history-canvas,.fx-history-overlap){
+ height:100%;min-height:0;max-height:100%;
+}
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>.fx-effect-history .fx-live-image .fx-image-canvas{
+ height:100%;min-height:0;max-height:100%;
+}
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>.muse-v5-glass{grid-template-rows:minmax(0,1fr)}
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>.muse-v5-glass>.mix-pro-scene{
+ display:grid;height:100%;min-height:0;grid-template-rows:auto minmax(0,1fr) auto auto;
+}
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>.muse-v5-glass .muse-v5-scene{
+ height:100%;min-height:0;max-height:100%;
+}
 #pluginWindows :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-history-legend{
  display:flex;justify-content:flex-start;gap:14px;block-size:auto;font-size:11px;line-height:1.2;
 }
 #pluginWindows :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-history-note{
  block-size:auto;min-block-size:0;font-size:10px;line-height:1.2;
 }
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knobs{
- display:flex;justify-content:center;grid-template-columns:none;margin:4px 0 0;
-}
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap{
- display:grid;justify-items:start;align-items:center;gap:1px 9px;grid-template:1fr 1fr/auto minmax(55px,auto);margin:0;
-}
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap>.fx-knob{grid-area:1/1/3/2}
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap>.fx-knob-label{grid-area:1/2;align-self:end}
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap>.fx-knob-value{grid-area:2/2;align-self:start;text-align:left}
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob{width:48px;height:48px;min-height:48px}
 :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-history-legend i:is(.fx-trace-before,.fx-trace-after){
  width:12px;height:0;vertical-align:middle;border-radius:0;background:transparent!important;
 }
 :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-trace-before{border-top:2px dashed var(--spectrum-before,#9eb7dc)}
 :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-trace-after{border-top:2px solid var(--spectrum-after,#69aaff)}
 @media(max-height:475px) and (orientation:landscape){
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]){
-  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);gap:1px 8px;
+ #pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child){
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,38%);grid-template-rows:auto minmax(0,1fr);gap:1px 8px;--single-plot-slot:clamp(116px,31dvh,142px);
  }
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) :is(.fx-cutoff-filter-live,.fx-trim-one-knob){grid-area:1/1/3/2;margin:0}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-face-top{grid-area:1/2;justify-content:end}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-brand{display:none}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knobs{grid-area:2/2;align-self:end}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap{grid-template:repeat(3,auto)/1fr;justify-items:center;gap:1px}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap>*{grid-area:auto}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap>.fx-knob{grid-area:1/1}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap>.fx-knob-label{grid-area:2/1}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob-wrap>.fx-knob-value{grid-area:3/1;text-align:center}
- #pluginWindows :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-history-canvas{height:clamp(76px,23dvh,96px)}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob{width:44px;height:44px;min-height:44px}
+ #pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child)>:is(.fx-effect-history,.fx-live-image,.muse-v5-glass){grid-area:1/1/3/2;margin:0}
+ #pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child) .fx-face-top{grid-area:1/2;justify-content:end}
+ #pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child) .fx-brand{display:none}
+ #pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child) .fx-knobs{grid-area:2/2;align-self:end}
 }
 
-/* Give each filter’s only control a little more presence. */
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knobs{margin-block-start:12px}
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob{width:58px;height:58px;min-height:58px}
-@media(max-height:475px) and (orientation:landscape){
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knobs{margin-inline-start:5px;margin-block-start:8px}
- #pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]) .fx-knob{width:54px;height:54px;min-height:54px}
-}
-#pluginWindows .fx-hardware:is([data-fx=high],[data-fx=low],[data-fx=trim]){padding-block-end:13px}
+#pluginWindows .fx-hardware:has(>.fx-knobs>.fx-knob-wrap:only-child){padding-block-end:13px}
 
 /* Recessed instrument glass. The surrounding insert face stays flat. */
 .fx-hardware :is(.fx-cutoff-filter-live,.fx-trim-one-knob){
@@ -72,5 +64,3 @@
 }
 :is(.fx-cutoff-filter-live,.fx-trim-one-knob) .fx-history-canvas{display:block}
 
-.fx-hardware[data-fx=trim] .fx-history-legend{color:var(--fx-history-ink,var(--dub-metal-ink))}
-.fx-trim-one-knob .fx-history-legend output{font-variant-numeric:tabular-nums}

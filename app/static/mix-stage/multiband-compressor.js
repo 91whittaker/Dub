@@ -44,13 +44,26 @@ export class MultibandCompressor{
  constructor(rate,p,filters=prepareMultibandCrossovers(rate,p)){
   this.rate=rate;this.delay=multibandLatencySamples(rate);this.filters=filters;this.count=filters[0].length;
   this.channels=Array.from({length:2},()=>({ring:Array.from({length:this.count},complex),prior:new Float64Array(B),dry:new Float64Array(this.delay),low:complex(),upper:complex(),swapLow:complex(),swapUpper:complex()}));
-  this.cursor=this.head=0;this.reductionDb=[0,0,0];this.set(p);this.pendingFilters=null;this.queuedFilters=null;this.fade=0;
+  this.cursor=this.head=0;this.reductionDb=[0,0,0];
+  // A linked peak envelope holds through a band half-cycle instead of
+  // modulating gain at the carrier frequency. Windows are bounded and
+  // preallocated; the crossover latency and audio path remain unchanged.
+  this.detectors=[.025,.006,.002].map(seconds=>{const size=Math.max(1,Math.ceil(rate*seconds));return {size,level:new Float64Array(size+1),time:new Float64Array(size+1),head:0,tail:0,frame:0};});
+  this.set(p);this.pendingFilters=null;this.queuedFilters=null;this.fade=0;
  }
  set(p,filters){
   const q=multibandParams(p),pole=ms=>-Math.expm1(-Math.log(10)*1000/(ms*this.rate));
-  this.neutral=multibandNeutral(q);if(this.neutral)this.reductionDb.fill(0);
+  this.neutral=multibandNeutral(q);if(this.neutral){this.reductionDb.fill(0);for(const d of this.detectors??[]){d.head=d.tail=d.frame=0;}}
   this.ctrl=MULTIBAND_BANDS.map(b=>({threshold:q[b+'Threshold'],slope:1-1/q[b+'Ratio'],attack:pole(q[b+'Attack']),release:pole(q[b+'Release']),makeup:q[b+'Makeup']}));
   if(filters){if(this.pendingFilters)this.queuedFilters=filters;else {this.pendingFilters=filters;this.fade=0;}}
+ }
+ bandPeak(k,peak){
+  const q=this.detectors[k],level=q.level,time=q.time,cap=level.length,n=q.frame++;
+  let h=q.head,t=q.tail;
+  while(h!==t&&n-time[h]>=q.size)h=(h+1)%cap;
+  while(h!==t){const last=(t+cap-1)%cap;if(level[last]>peak)break;t=last;}
+  level[t]=peak;time[t]=n;t=(t+1)%cap;if(t===h)h=(h+1)%cap;
+  q.head=h;q.tail=t;return level[h];
  }
  convolve(c,filter,out){
   const [r,i]=out;r.fill(0);i.fill(0);
@@ -67,7 +80,7 @@ export class MultibandCompressor{
   const channels=output.length,fade=this.pendingFilters?this.fade:0;
   for(let k=0;k<channels;k++){
    const c=this.channels[k],a=input[k]??input[0],slot=c.ring[this.head];
-   slot[0].set(c.prior);for(let n=0;n<B;n++){const v=a?.[n]??0;c.prior[n]=v;slot[0][B+n]=v;}slot[1].fill(0);fft(...slot);
+   slot[0].set(c.prior);for(let n=0;n<B;n++){const raw=a?.[n],v=Number.isFinite(raw)?raw:0;c.prior[n]=v;slot[0][B+n]=v;}slot[1].fill(0);fft(...slot);
    if(!this.neutral){
     this.convolve(c,this.filters[0],c.low);this.convolve(c,this.filters[1],c.upper);
     if(this.pendingFilters){this.convolve(c,this.pendingFilters[0],c.swapLow);this.convolve(c,this.pendingFilters[1],c.swapUpper);}
@@ -86,7 +99,7 @@ export class MultibandCompressor{
    }
    let out0=0,out1=0;
    if(this.neutral){out0=d0;out1=d1;}else for(let k=0;k<3;k++){
-    const a=k===0?l0:k===1?m0:h0,b=k===0?l1:k===1?m1:h1,p=this.ctrl[k],peak=Math.max(Math.abs(a),Math.abs(b));
+    const a=k===0?l0:k===1?m0:h0,b=k===0?l1:k===1?m1:h1,p=this.ctrl[k],peak=this.bandPeak(k,Math.max(Math.abs(a),Math.abs(b)));
     const target=p.slope?Math.max(0,20*Math.log10(Math.max(1e-12,peak))-p.threshold)*p.slope:0;
     let gr=this.reductionDb[k];gr+=(target-gr)*(target>gr?p.attack:p.release);this.reductionDb[k]=gr;
     const g=p.makeup===0&&gr===0?1:10**((p.makeup-gr)/20);out0+=a*g;out1+=b*g;

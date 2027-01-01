@@ -1,8 +1,10 @@
 import {midiInstrument} from './midi-instruments.js';
-import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs,resolveStripSends} from './routing-build407.js?v=dec30-followup-r8';
+import {INSERTS,SLOT_COUNT,fxParams,stripData,deskEqValues,resolveStripOutputs,resolveStripSends} from './routing-build407.js?v=jan1-tune-feature-r1';
 
 export const TEMPLATE_KEY='dub-session-templates-v1';
 export const templateName=value=>String(value??'').trim().replace(/\s+/g,' ').slice(0,56);
+// The analyzer can add any meter in this supported range to the session picker.
+export const validSessionMeter=value=>typeof value==='string'&&/^[2-9]\/(?:2|4|8|16)$/.test(value);
 const clamp=(v,min,max,fallback)=>typeof v==='number'&&Number.isFinite(v)?Math.min(max,Math.max(min,v)):fallback;
 const named=(v,fallback)=>typeof v==='string'&&v.trim()?v.trim().slice(0,64):fallback;
 const ownType=type=>typeof type==='string'&&Object.hasOwn(INSERTS,type)?type:'';
@@ -50,7 +52,7 @@ export function captureTemplate({tracks,auxes,buses,main,bpm,meter,instrumentalI
   return d;
  };
  const home=Number.isInteger(instrumentalIndex)&&instrumentalIndex>=0&&instrumentalIndex<tracks.length?instrumentalIndex:0;
- return {version:1,...(home?{instrumentalIndex:home}:{}),bpm:clamp(bpm,30,320,120),meter:['4/4','3/4','6/8','5/4','7/8'].includes(meter)?meter:'4/4',
+ return {version:1,...(home?{instrumentalIndex:home}:{}),bpm:clamp(bpm,30,320,120),meter:validSessionMeter(meter)?meter:'4/4',
   tracks:tracks.map((t,i)=>pack(t,i+1,'track','Track '+(i+1))),auxes:auxes.map((t,i)=>pack(t,'aux-'+(i+1),'aux','Aux '+(i+1))),
   buses:buses.map((t,i)=>pack(t,'bus-'+(i+1),'bus','Bus '+(i+1))),main:pack(main,'main','main','Master')};
 }
