@@ -1,6 +1,6 @@
 import {multibandNeutral,multibandParams,multibandLatencySamples,prepareMultibandCrossovers,MULTIBAND_BANDS} from './multiband-compressor.js?v=jan1-audit-batch-r2';
 import {graphicSectionQ,solveGraphicGains} from './graphic-eq-compensation.js?v=1';
-import {prepareMixStageProDSP,prepareSaturationDSP,SATURATION_LATENCY,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=jan1-audit-batch-r2';
+import {prepareMixStageProDSP,prepareSaturationDSP,SATURATION_LATENCY,makeProSaturation,makeProDeEsser} from './mix-stage-pro-dsp.js?v=jan1-combined-tune-arm-r1';
 export const SLOT_COUNT=5;
 const P=(key,param,min,max,step,init,unit)=>({key,param,min,max,step,init,unit});
 const paramValue=(value,{min,max,init})=>Number.isFinite(value)?Math.max(min,Math.min(max,value)):init;
@@ -292,17 +292,34 @@ export async function prepareStockDynamics(ctx,data){
  if(sat)jobs.push(prepareSaturationDSP(ctx));
  if(dynamics)jobs.push(load('dynamics','./stock-dynamics-worklet.js?v=jan1-audit-batch-r2','Mixer Dynamics'));
  if(multiband)jobs.push(load('multiband','./multiband-worklet.js?v=jan1-audit-batch-r2','Multiband Compressor'));
- if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=jan1-audit-batch-r2','Dub Tune'));
+ if(pitch)jobs.push(load('pitch','./pitch-worklet-build417.js?v=jan1-combined-tune-arm-r1','Dub Tune'));
  if(data){await Promise.all(jobs);return true;}
  const settled=await Promise.allSettled(jobs);
  // No unprotected fallback, even for an empty mixer.
  for(const required of settled.slice(0,2))if(required.status==='rejected')throw required.reason;
  return true;
 }
-function pitchEffect(ctx,controls,channels){
- const node=new AudioWorkletNode(ctx,'dub-pitch',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls}});
- let meter=null;node.port.onmessage=({data})=>{meter=data;};
- return {input:node,output:node,update:controls=>node.port.postMessage({type:'controls',controls}),readPitch:()=>meter?.voiced??null,readPitchSignal:()=>meter?.peak??null,disconnect(){node.port.close();node.disconnect();}};
+function pitchEffect(ctx,controls,channels,seek=null){
+ const node=new AudioWorkletNode(ctx,'dub-pitch',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{controls,seed:seek?.seed??null,captureAt:seek?.captureAt??null,captureFrames:seek?.captureFrames??null}});
+ let meter=null,restoreResolve,readyResolve,armedResolve;const restored=new Promise(resolve=>restoreResolve=resolve),ready=new Promise(resolve=>readyResolve=resolve),armed=new Promise(resolve=>armedResolve=resolve),captures=new Map(),waiters=new Map();
+ node.port.onmessage=({data})=>{
+  if(data?.type==='snapshot'){captures.set(data.at,data.state);waiters.get(data.at)?.(data.state);waiters.delete(data.at);}
+  else if(data?.type==='seed-ready')readyResolve(data.at);
+  else if(data?.type==='restore-armed')armedResolve({at:data.at,seenAt:data.seenAt});
+  else if(data?.type==='restored')restoreResolve(data.at);
+  else if(data?.type==='restore-missed')restoreResolve(-1);
+  else meter=data;
+ };
+ function restorePitchFrame(frame){
+  if(!Number.isSafeInteger(frame)||frame<0||frame>=16777216**2)throw Error('Invalid Tune restore frame');
+  // Exact integer transport arm, not a floating-point time transition.
+  node.parameters.get('seekFrameHi').value=Math.floor(frame/16777216);
+  node.parameters.get('seekFrameLo').value=frame%16777216;
+  return frame;
+ }
+ return {input:node,output:node,restorePitchFrame,restorePitch:at=>restorePitchFrame(Math.round(at*ctx.sampleRate)),restoredPitchFrame:()=>restored,seedReadyFrame:()=>ready,armedPitchFrame:()=>armed,
+  capturePitch:(at=seek?.captureAt)=>captures.has(at)?Promise.resolve(captures.get(at)):new Promise(resolve=>waiters.set(at,resolve)),closeHistoryPort:()=>node.port.close(),
+  update:controls=>node.port.postMessage({type:'controls',controls}),readPitch:()=>meter?.voiced??null,readPitchSignal:()=>meter?.peak??null,disconnect(){node.port.close();node.disconnect();}};
 }
 function stockEffect(ctx,type,controls,channels){
  const node=new AudioWorkletNode(ctx,'dub-stock-dynamics',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'speakers',outputChannelCount:[channels],processorOptions:{type,controls}});
@@ -329,7 +346,7 @@ export const INSERTS={
  proSaturation:{title:'Dub Saturation Pro',params:[P('drive','Drive',0,24,.5,6,'dB'),P('mix','Mix',0,100,1,65,'%'),P('output','Output',-24,12,.5,0,'dB')],make:(ctx,v,q,channels)=>makeProSaturation(ctx,q,channels)},
  proDeEsser:{title:'Dub De-Esser Pro',params:[P('frequency','Frequency',2500,12500,50,6400,'Hz'),P('threshold','Threshold',-60,0,1,-31,'dBFS'),P('range','Max reduction',0,18,.5,9,'dB'),P('release','Release',20,400,1,94,'ms'),P('adaptive','Automatic threshold',0,1,1,0,'')],make:(ctx,v,q,channels)=>makeProDeEsser(ctx,q,channels)},
  dubpitch:{title:'Dub Tune',param:'Amount',min:0,max:100,step:1,init:85,unit:'%',params:[P('amount','Amount',0,100,1,85,'%'),P('speed','Retune',1,200,1,40,'ms'),P('root','Key',0,11,1,0,''),P('scale','Scale',0,4,1,0,''),P('humanize','Humanize',0,100,1,100,'%'),P('tolerance','Tolerance',0,35,1,0,'¢'),P('noteMask','Custom Notes',0,4095,1,0,''),P('pitchRange','Voice Range',0,1,1,0,'')],
-  make:(ctx,v,q,channels=2)=>pitchEffect(ctx,q,channels)},
+  make:(ctx,v,q,channels=2,seek=null)=>pitchEffect(ctx,q,channels,seek)},
  gate:{title:'Noise Gate',param:'Threshold',min:-90,max:0,step:1,init:-45,unit:'dBFS',params:[P('threshold','Threshold',-90,0,1,-45,'dBFS'),P('attack','Attack',.1,100,.1,2,'ms'),P('hold','Hold',0,500,1,35,'ms'),P('release','Release',5,2000,5,120,'ms'),P('range','Range',0,90,1,60,'dB')],
   make:(ctx,v,q,channels=2)=>stockEffect(ctx,'gate',q,channels)},
  limiter:{title:'Sample Peak Limiter',param:'Ceiling',min:-24,max:0,step:.1,init:-1,unit:'dBFS',params:[P('ceiling','Ceiling',-24,0,.1,-1,'dBFS'),P('release','Release',5,2000,5,80,'ms'),P('inputGain','Input Gain',-24,24,.1,0,'dB')],
@@ -785,7 +802,7 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
   });
   n.eqGains=values;
  }
- function updateChain(d,n){
+ function updateChain(d,n,seekSeeds=[]){
   // Track format can change on a non-destructive move or undo. Update the
   // existing input node; constructing it only once left legacy mono nodes
   // permanently downmixing even after the model switched to Auto.
@@ -832,7 +849,7 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
       (old.row[1]===p||typeof old.part.update==='function')){
      retained.add(old.part);return old.part;
     }
-    const part=neutral?{...simpleEffect(ctx,ctx.createGain(),()=>{}),readReduction:()=>0}:INSERTS[s.type].make(ctx,params.value??s.value,params,inputChannels);
+    const part=neutral?{...simpleEffect(ctx,ctx.createGain(),()=>{}),readReduction:()=>0}:INSERTS[s.type].make(ctx,params.value??s.value,params,inputChannels,seekSeeds.find(row=>row.id===d.id&&row.slot+':'+s.type===id)??options.pitchCapture?.find(row=>row.id===d.id&&row.slot+':'+s.type===id)??null);
     made.push(part);return part;
    });
   }catch(error){for(const part of made)part.disconnect();throw error;}
@@ -971,10 +988,10 @@ export function createRouter(ctx,destination,readTempo,readMeter,options={}){
   const n=strips.get(id),i=n?.fxSignature?.findIndex(([key])=>key===slot+':'+type)??-1;
   return i<0?null:n.chain[i];
  }
- function resetTimeEffects(data){
+ function resetTimeEffects(data,seekSeeds=[]){
   if(frozen())return;
   for(const d of data){const n=strips.get(d.id);if(!n||!d.fx.some(s=>s.on&&(s.type==='delay'||s.type==='dubdelay'||s.type==='reverb'||s.type==='dubpitch')))continue;
-   n.fxKey=null;n.fxSignature=null;updateChain(d,n);
+   n.fxKey=null;n.fxSignature=null;updateChain(d,n,seekSeeds);
   }
  }
  return {node,rebuild,alignment:()=>activeAlignment,latencySamples:()=>activeAlignment.outputSamples,flushPendingRouting,setSpace,setPan,setDeskEq,insertEffect,resetTimeEffects,syncTrackGains,setStripGain,setSendLevel,setInsertParams,setAuxMonitorExclusions(data,entries){auxMonitorExcluded=new Set(entries);syncTrackGains(data);}};

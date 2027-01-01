@@ -218,6 +218,30 @@ export class DubPitch {
    this.n++;
   }
  }
+ // Versioned complete continuation state, including absolute detector/ring indices.
+ snapshot(){
+  const state={};
+  for(const [key,value] of Object.entries(this)){
+   if(ArrayBuffer.isView(value))state[key]=value.slice();
+   else if(Array.isArray(value))state[key]=value.map(v=>ArrayBuffer.isView(v)?v.slice():v);
+   else state[key]=value;
+  }
+  return {version:1,rate:this.rate,state};
+ }
+ restore(snapshot){
+  if(snapshot?.version!==1||snapshot.rate!==this.rate)throw Error('Incompatible Dub Tune snapshot');
+  const clone={};
+  for(const [key,value] of Object.entries(snapshot.state??{})){
+   if(ArrayBuffer.isView(value))clone[key]=value.slice();
+   else if(Array.isArray(value))clone[key]=value.map(v=>ArrayBuffer.isView(v)?v.slice():v);
+   else clone[key]=value;
+  }
+  if(clone.rings?.length!==2||clone.rings.some(r=>!(r instanceof Float32Array)||r.length!==16384)
+    ||!(clone.dec instanceof Float32Array)||clone.dec.length!==1024||!(clone.yin instanceof Float32Array)||clone.yin.length!==352
+    ||!Number.isSafeInteger(clone.n)||clone.n<0)throw Error('Invalid Dub Tune snapshot');
+  for(const key of Object.keys(this))delete this[key];
+  Object.assign(this,clone);
+ }
  meter(){
   return this.detected==null?null:{inNote:pitchName(this.detected),targetNote:pitchName(this.target),
    cents:Math.round((this.target-this.detected)*100),confidence:Math.round(this.confidence*100),applied:Math.round(1200*Math.log2(this.ratio))};

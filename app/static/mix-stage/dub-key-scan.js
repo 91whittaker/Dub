@@ -1,4 +1,4 @@
-import {DubPitch} from './pitch-build417.js?v=zero-amount';
+import {DubPitch} from './pitch-build417.js?v=jan1-combined-tune-arm-r1';
 export const KEY_SCAN_RATE=12000;
 const N=4096,HOP=1024,R=KEY_SCAN_RATE;
 const major=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];

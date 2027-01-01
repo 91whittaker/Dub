@@ -2,7 +2,7 @@ import {assertFiniteAudioBuffer} from './pcm-integrity.js';
 import {writeTimelineMidi} from './midi-track.js?v=keith-qa1';
 import {clipFade,scheduleClipFade} from './clip-fade.js';
 import {clipGainAmplitude} from './clip-gain.js';
-import {checkMixSize,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=jan1-audit-batch-r2';
+import {checkMixSize,renderSessionMix,sessionMixBounds} from './session-mix-build352.js?v=jan1-combined-tune-arm-r1';
 
 const MAX_STEM_BYTES=240e6;
 const clipLength=c=>c.length??c.buffer.duration;

@@ -1,3 +1,4 @@
+import {prepareDirectTuneSeek,directTuneTargets,warmTuneHistory,complexTuneHistoryCount} from './tune-seek.js?v=serial-r1';
 import {assertFiniteAudioBuffer,sanitizeAudioBuffer} from './pcm-integrity.js';
 import {makeVst3TestPilot} from './vst3-test-pilot.js?v=hosted-fixture1';
 import {canAutoLockGrid,autoGridHoldReason} from './auto-grid-lock.js?v=2-apply-manual';
@@ -9,8 +10,8 @@ import {installRoomCollaboration} from './room-collaboration.js?v=room-engineer-
 import {installRoomSession} from './room-session.js?v=room-engineer-owner1';
 import {pushStripSpectrum} from './strip-spectrogram.js?v=history';
 import {toneTHDAnalyzer,THD_MIN_HZ,THD_MAX_HZ,THD_DISPLAY_FLOOR} from './tone-thd.js';
-import {scanDubKey} from './dub-key-source.js?v=octave-guard';
-import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=jan1-audit-batch-r2';
+import {scanDubKey} from './dub-key-source.js?v=jan1-combined-tune-arm-r1';
+import {PITCH_ROOTS as AUTO_KEY_NOTES} from './pitch-build417.js?v=jan1-combined-tune-arm-r1';
 import {PRO_SUITE,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {readSessionPreview,writeSessionPreview} from './session-hd-preview.js?v=2';
 import {eqComparisonTap} from './eq-overlap.js';
@@ -26,14 +27,14 @@ import {CAPTURE_LOOKBACK_SECONDS,createLeadIn,keepLeadInChunk,takeLeadIn} from '
 import {buildTrackoutReference} from './stem-grid-mix.js?v=2';
 import {auditStemGrid} from './stem-grid-audit.js?v=1';
 import {isStemZip,zipAudioEntries} from './stem-zip.js?v=3';
-import {exportSession,floatWav} from './audio-export-build352.js?v=jan1-audit-batch-r2';
-import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,adoptLocalDraftId,writeLocalDraft,archiveLocalDraft,stageLocalZipRecovery,makeLocalEditCheckpoint,restoreLocalEditCheckpoint,readRecoveryCursor,writeRecoveryCursor} from './local-sessions-midi-picker.js?v=jan1-audit-batch-r2';
+import {exportSession,floatWav} from './audio-export-build352.js?v=jan1-combined-tune-arm-r1';
+import {checkDubSessionFile,listLocalSessions,markRecent,packSession,packSessionCompact,readLocalSession,sessionDetails,unpackSession,writeLocalSession,localDraftId,resetLocalDraftId,adoptLocalDraftId,writeLocalDraft,archiveLocalDraft,stageLocalZipRecovery,makeLocalEditCheckpoint,restoreLocalEditCheckpoint,readRecoveryCursor,writeRecoveryCursor} from './local-sessions-midi-picker.js?v=jan1-combined-tune-arm-r1';
 import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=keith-qa1';
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName,midiRenderRate} from './midi-instruments.js?v=midi-render-recovery2';
 import {prepareMidiInstrument} from './midi-instrument-client.js?v=midi-render-recovery2';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=jan1-audit-batch-r2';
-import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=jan1-audit-batch-r2';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=jan1-combined-tune-arm-r1';
+import {captureTemplate,checkedTemplate,readTemplates,saveTemplate} from './session-templates-midi-picker.js?v=jan1-combined-tune-arm-r1';
 import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=dec31-rainbow-restore-r1';
 import {mountOrbit} from './dub-orbit-build378.js?v=dec31-dense-cloud-r1';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=dec30-followup-r8';
@@ -42,8 +43,8 @@ import {waitForMic} from './mic-permission.js';
 import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
 import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-rainbow-restore-r1';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
-import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=jan1-audit-batch-r2';
-import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=jan1-audit-batch-r2';
+import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=jan1-combined-tune-arm-r1';
+import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=jan1-combined-tune-arm-r1';
 // Keep browser magnification distinct from the editor's timeline zoom.
 function pageZoomed(){return (window.visualViewport?.scale??1)>1.015;}
 function editKeyDirection(e){
@@ -161,7 +162,7 @@ function timelineClipIntent(kind,dx,dy,elapsed){
  if(!held&&!sideways&&!vertical&&distance<8)return 'wait';
  return held?'drag':'pan';
 }
-let playGeneration=0,playStartPending=null,tailUntil=0,ringingTail=false,playbackClockHealth=null;
+let playGeneration=0,playStartPending=null,tailUntil=0,ringingTail=false,playbackClockHealth=null,tuneWarmTimer=null;
 let midiAccess=null,midiCapture=null,midiArming=null;
 let activePrecisionDismiss=null,activePrecisionStrip=null,precisionOverviewPending=false,precisionRecoveryPending=false,precisionSpecFramePending=null,precisionSpecPaintPending=false;
 let tracks=[], instrumentalTrackId=1, active=0, audio, master, viewerTap, monoNode, analyserL, analyserR, mic, worklet, running=false, recording=null, saving=false, origin=0, offset=0, scheduled=new Map(), nodes=new Map(), snap=true, id=0, outlines=[];
@@ -1529,13 +1530,15 @@ function prepareVoice(t,c,playhead,fade=0,regionEnd=Infinity,nativeRange=null){
  const envelope=clipFade(c)?audio.createGain():null;v.envelope=envelope;
  s.connect(level);if(envelope)level.connect(envelope).connect(g);else level.connect(g);g.connect(trackNode(t).input);
  s.onended=()=>{s.disconnect();level.disconnect();envelope?.disconnect();g.disconnect();if(scheduled.get(id)===v)scheduled.delete(id);loopVoices.delete(v);retiringVoices.delete(v);};
- return when=>{
+ const start=when=>{
   const at=when+delay;
   if(fade){g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(1,at+Math.min(fade,len));}
   if(regionEnd===Infinity)scheduled.set(id,v);else loopVoices.add(v);
   if(envelope)scheduleClipFade(envelope.gain,c,at,from,len);
   if(nativeRange)s.start(at,from);else s.start(at,from,len);
  };
+ start.cancel=()=>{s.onended=null;try{s.disconnect();}catch{}level.disconnect();envelope?.disconnect();g.disconnect();};
+ return start;
 }
 function startVoice(t,c,when,playhead,fade=0){prepareVoice(t,c,playhead,fade)?.(when);}
 function tickLiveEdit(){
@@ -1603,7 +1606,19 @@ const playedAudioContexts=new WeakSet();
 // Reset the same time-effect histories while the stopped transport is muted,
 // not on the next Play click. The generation guard keeps rapid Stop→Play and
 // active capture on the original synchronous reset path.
+function scheduleTuneHistoryIdle(){
+ if(!audio||running||recording||saving||recStarting||playStartPending!==null||micActive()||document.hidden)return;
+ if(tuneWarmTimer!==null)return;
+ const ctx=audio,ticket=playGeneration;
+ tuneWarmTimer=setTimeout(()=>{
+  tuneWarmTimer=null;
+  const blocked=()=>audio!==ctx||ticket!==playGeneration||running||recording||saving||recStarting||playStartPending!==null||micActive()||document.hidden;
+  if(blocked())return;
+  void warmTuneHistory(routingData(),ctx.sampleRate,sessionTail(),blocked)?.catch(()=>{});
+ },450);
+}
 function prewarmStoppedEffects(){
+ scheduleTuneHistoryIdle();
  const ctx=audio,ticket=playGeneration;
  if(!ctx||!playedAudioContexts.has(ctx)||recording||saving||recStarting||micActive()||sweepVoice)return;
  const work=()=>{
@@ -1612,11 +1627,11 @@ function prewarmStoppedEffects(){
  };
  if(typeof requestIdleCallback==='function')requestIdleCallback(work,{timeout:250});else setTimeout(work,0);
 }
-function engine(t,onSchedule=null){
+function prepareEngine(t,tuneSeeds=[]){
  endQuickPass();
  timelineEnded=false;homeViewPending=false;metroPractice=null;stopSources();ringingTail=false;tailUntil=0;
  router?.flushPendingRouting?.(routingData());syncClipFormatRouting();
- if(playedAudioContexts.has(audio))router?.resetTimeEffects?.(routingData());
+ if(playedAudioContexts.has(audio)||tuneSeeds.length)router?.resetTimeEffects?.(routingData(),tuneSeeds);
  const looping=loopEnabled&&validLoop()&&!recording&&!recStarting;
  if(looping&&(t<loopStart||t>=loopEnd))t=loopStart;
  const voices=[],nativeClips=new Set();
@@ -1625,23 +1640,34 @@ function engine(t,onSchedule=null){
   const voice=prepareVoice(tr,c,t,0,looping?loopEnd:Infinity,range);
   if(voice){voices.push(voice);if(range)nativeClips.add(clipId(c));}
  }
- // Build the graph before taking the clock stamp; give the audio worker
- // two render blocks without a device-independent 35 ms start penalty.
- offset=t;const now=audio.currentTime,block=audio.renderQuantumSize||128,rate=audio.sampleRate;
- // A fractional live start smears an impulse the offline mix renders on one sample.
- // Round the scheduling lead-in up; keep the session position and relative clip timing.
- const readyForPunch=!looping&&!recording&&!recStarting&&quickPrintReady.has(audio)&&playableQuickInputs();
- const sourceWhen=Math.ceil((now+Math.max(onSchedule||readyForPunch ? .08 : .008,2*block/rate))*rate-1e-7)/rate;
+ offset=t;
+ return {t,voices,nativeClips,looping,readyForPunch:!looping&&!recording&&!recStarting&&quickPrintReady.has(audio)&&playableQuickInputs()};
+}
+function cancelPreparedVoices(prepared){for(const start of prepared.voices)start.cancel?.();}
+function waitTuneFrames(promise,ms,label){let timer;return Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error(label)),ms))]).finally(()=>clearTimeout(timer));}
+function commitPreparedEngine(prepared,onSchedule,sourceFrame,seeded=false){
+ const {t,voices,nativeClips,looping,readyForPunch}=prepared,rate=audio.sampleRate,block=audio.renderQuantumSize||128,sourceWhen=sourceFrame/rate,now=audio.currentTime;
+ if(seeded){
+  // Keep Master muted until every voice is queued with at least one block
+  // of source-clock headroom. If scheduling ran late, discard and retry.
+  for(const start of voices)start(sourceWhen);
+  if(sourceFrame-Math.ceil(audio.currentTime*rate)<block){stopSources();return false;}
+ }
  playbackAlignment=mixerAlignmentSeconds();
  playbackAlignmentKey=router?.alignment?.().key??'';
  // Disk clips can enter the mixer early; audible cues, the playhead and
  // recording still follow the common arrival time at Master.
- const when=sourceWhen+playbackAlignment;origin=when-t;
+ const outputFrame=sourceFrame+(router?.latencySamples?.()??Math.round(playbackAlignment*rate));
+ const when=outputFrame/rate;origin=when-t;
  quickPassBlocked='';
  if(readyForPunch)startQuickPass(when,origin);
  onSchedule?.(when,origin);
- master.gain.cancelScheduledValues(now);master.gain.setValueAtTime(0,now);master.gain.setValueAtTime(1,when);
- for(const start of voices)start(sourceWhen);
+ // Open in the interval immediately before the intended aligned sample.
+ // An event at sourceWhen+latency can round infinitesimally beyond that
+ // sample, delaying the first audible frame; the interior quarter-sample
+ // time avoids ambiguity without opening on the previous sample.
+ master.gain.cancelScheduledValues(now);master.gain.setValueAtTime(0,now);master.gain.setValueAtTime(1,(outputFrame-.25)/rate);
+ if(!seeded)for(const start of voices)start(sourceWhen);
  if(looping){
   const span=loopEnd-loopStart;
   let loopVoiceCount=0;
@@ -1653,7 +1679,45 @@ function engine(t,onSchedule=null){
   const lookAhead=Math.max(.28,Math.min(.95,128*span/Math.max(1,loopVoiceCount)));
   loopPlayback={start:loopStart,end:loopEnd,span,lookAhead,next:sourceWhen+loopEnd-t,nativeClips,scheduledCount:loopVoiceCount};
  }
- playedAudioContexts.add(audio);playbackClockHealth=null;running=true;if(!recording&&!recStarting&&!looping)restartMicLeadIn();maintainLoopPlayback();tickMetro();buttons();paintTransport();}
+ playedAudioContexts.add(audio);playbackClockHealth=null;running=true;if(!recording&&!recStarting&&!looping)restartMicLeadIn();maintainLoopPlayback();tickMetro();buttons();paintTransport();return true;}
+async function engineSeeded(t,onSchedule,tuneSeeds){
+ const ticket=playGeneration,ctx=audio,rate=ctx.sampleRate,block=ctx.renderQuantumSize||128;
+ const liveState=()=>ticket===playGeneration&&audio===ctx&&!running&&!recording&&!saving&&!recStarting&&!micActive()&&!playableQuickInputs()&&!(loopEnabled&&validLoop());
+ if(!liveState())return false;offset=t;
+ const current=()=>liveState()&&offset===t;
+ const revisionCurrent=()=>{const latest=directTuneTargets(routingData(),rate,t);return latest.length===tuneSeeds.length&&latest.every((row,i)=>row.key===tuneSeeds[i].key&&row.id===tuneSeeds[i].id&&row.slot===tuneSeeds[i].slot);};
+ let lastError=null;
+ for(let attempt=0;attempt<3;attempt++){
+  if(!current()||!revisionCurrent())return false;
+  // The fresh nodes must actually run before an integer restore is armed.
+  const prepared=prepareEngine(t,tuneSeeds),parts=tuneSeeds.map(row=>({row,part:router?.insertEffect?.(row.id,row.slot,'dubpitch')}));
+  let committed=false,started=false;
+  try{
+   if(parts.some(({part})=>!part?.restorePitchFrame||!part?.seedReadyFrame||!part?.armedPitchFrame))throw Error('Tune seek target changed. Press Play again.');
+   await waitTuneFrames(Promise.all(parts.map(({part})=>part.seedReadyFrame())),1500,'Tune history processor did not become ready');
+   if(!current()||!revisionCurrent())return false;
+   const margin=Math.max(2*block,Math.ceil(rate*Math.min(.12,.008+prepared.voices.length*.00015)));
+   const sourceFrame=Math.ceil(ctx.currentTime*rate)+margin+Math.ceil(rate*.025*(attempt+1));
+   for(const {row,part} of parts)part.restorePitchFrame(sourceFrame+(row.inputSamples??0));
+   const acks=await waitTuneFrames(Promise.all(parts.map(({part})=>part.armedPitchFrame())),1500,'Tune history arm was not acknowledged');
+   if(!current()||!revisionCurrent())return false;
+   if(acks.some((ack,i)=>ack.at!==sourceFrame+(parts[i].row.inputSamples??0)||ack.seenAt>=ack.at)||sourceFrame-Math.ceil(ctx.currentTime*rate)<margin)continue;
+   for(const {row,part} of parts){const wanted=sourceFrame+(row.inputSamples??0);void part.restoredPitchFrame().then(got=>{if(got!==wanted&&ticket===playGeneration&&audio===ctx&&running&&router?.insertEffect?.(row.id,row.slot,'dubpitch')===part){stop();status('Tune history could not be restored. Press Play again.');}});}
+   started=true;
+   if(commitPreparedEngine(prepared,onSchedule,sourceFrame,true)){committed=true;return true;}
+   // Sources were queued too close to their deadline; they remained muted
+   // and were stopped by commitPreparedEngine. Rebuild fresh seeds/voices.
+  }catch(error){lastError=error;if(started)stopSources();if(!current())return false;}
+  finally{if(!committed&&!started)cancelPreparedVoices(prepared);}
+ }
+ throw Error(lastError?.message??'Tune history could not find a safe playback deadline. Press Play again.');
+}
+function engine(t,onSchedule=null,tuneSeeds=[]){
+ if(tuneSeeds.length)return engineSeeded(t,onSchedule,tuneSeeds);
+ const prepared=prepareEngine(t),now=audio.currentTime,block=audio.renderQuantumSize||128,rate=audio.sampleRate;
+ const sourceFrame=Math.ceil((now+Math.max(onSchedule||prepared.readyForPunch ? .08 : .008,2*block/rate))*rate-1e-7);
+ return commitPreparedEngine(prepared,onSchedule,sourceFrame);
+}
 // Rows stay sorted vertically. Resolve the current pointer in the actual
 // scrolled layout without measuring every track on every touch frame.
 function timelineRowAt(y){
@@ -1681,7 +1745,44 @@ function trackDropTarget(x,y){
 }
 function choose(t){timelineTrackSelection=null;if(active!==t.id)setSelection([]);active=t.id;stripOverride=null;draw()}
 let homeViewPending=false,specCue=false,timelineEnded=false;
-function loc(t,fromSpec=false){releaseShiftEdit();timelineEnded=false;viewerEpoch++;homeViewPending=false;specCue=fromSpec;offset=limit(t,0,end());specSeekAt=offset;specWheelUntil=0;if(running){engine(offset);paintTransport();}paint()}
+let tuneSeekPending=null;
+async function resumeDirectTuneSeek(prior,rate,ticket,ctx){
+ try{
+  const seeds=await prepareDirectTuneSeek(routingData(),rate,prior);
+  if(ticket!==playGeneration||audio!==ctx||running||recording||saving||recStarting||offset!==prior)return;
+  const latest=directTuneTargets(routingData(),rate,prior);
+  if(latest.length!==seeds.length||latest.some((row,i)=>row.key!==seeds[i].key||row.id!==seeds[i].id||row.slot!==seeds[i].slot))throw Error('Tune history changed. Press Play again.');
+  if(!await engine(prior,null,seeds))return;status(complexTuneHistoryCount(routingData(),rate,prior)?'Playing · some complex Tune history resets on seek.':'Now playing');paintTransport();paint();
+ }catch(e){if(ticket===playGeneration)status(e.message||'Tune history could not be prepared');}
+ finally{if(tuneSeekPending===ticket)tuneSeekPending=null;if(playStartPending===ticket)playStartPending=null;}
+}
+function loc(t,fromSpec=false){
+ // On ordinary running transport, silence the old timeline before graph
+ // history eligibility/signature work and before retiring scheduled sources.
+ // A superseding pending seek is already held muted. Do not interrupt mic,
+ // capture, looping or scrub-grain monitoring.
+ const pending=tuneSeekPending!==null&&tuneSeekPending===playGeneration&&playStartPending===tuneSeekPending;
+ const earlyMute=running&&audio&&master&&!recording&&!recStarting&&!saving&&!micActive()&&!(loopEnabled&&validLoop())&&!arrowScrub;
+ if(earlyMute){const now=audio.currentTime;master.gain.cancelScheduledValues(now);master.gain.setValueAtTime(0,now);}
+ releaseShiftEdit();timelineEnded=false;viewerEpoch++;homeViewPending=false;specCue=fromSpec;offset=limit(t,0,end());specSeekAt=offset;specWheelUntil=0;
+ if(running||pending){
+  // Only normal playback; never intervene in recording, punch, loop or scrub-grain transport.
+  const eligible=audio&&!recording&&!recStarting&&!saving&&!micActive()&&!playableQuickInputs()&&!(loopEnabled&&validLoop())&&!arrowScrub;
+  const q=eligible?Math.round(offset*audio.sampleRate)/audio.sampleRate:offset;
+  if(eligible&&q>0&&directTuneTargets(routingData(),audio.sampleRate,q).length){
+   const ticket=++playGeneration;tuneSeekPending=playStartPending=ticket;
+   // Do not let the old timeline continue behind the requested new cursor.
+   endQuickPass();running=false;playbackClockHealth=null;ringingTail=false;tailUntil=0;stopSources();
+   if(!earlyMute&&!pending){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setValueAtTime(0,audio.currentTime);}
+   offset=q;specSeekAt=q;buttons();status('Preparing Tune history…');
+   void resumeDirectTuneSeek(q,audio.sampleRate,ticket,audio);
+  }else{
+   if(pending){playGeneration++;tuneSeekPending=null;playStartPending=null;}
+   engine(offset);if(audio&&complexTuneHistoryCount(routingData(),audio.sampleRate,offset))status('Playing · some complex Tune history resets on seek.');paintTransport();
+  }
+ }
+ paint();
+}
 function stop(){finishMidiCapture();if(arrowScrub){closeScrubGrains(arrowScrub);clearTimeout(arrowScrub.timer);cancelAnimationFrame(arrowScrub.frame);arrowScrub=null;}endQuickPass();endSweep();stopCompareAudition();timelineEnded=false;playGeneration++;playStartPending=null;playAfterImport=false;homeViewPending=false;recWanted++;recStarting=false;if(!recording){cancelMicArmRequest();discardMicLeadIn();}if(running){offset=audiblePosition();if(shiftEditAnchor!==null)editCursor=offset;}running=false;playbackClockHealth=null;metroPractice=null;ringingTail=false;quietVisualUntil=performance.now()+420;tailUntil=0;stopSources();if(master&&audio){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setTargetAtTime(0,audio.currentTime,.003);}if(recording&&!saving){recording.finishedAt=Date.now();saving=true;if(recording.batch)stopMultitrack(recording);else stopSingleCapture(recording);status('Finishing local recording…')}else if(pendingBeat&&!recording)applyBeatResult(pendingBeat);prewarmStoppedEffects();buttons();paint();if(trackoutAnalysisPending&&!recording)setTimeout(()=>{if(trackoutAnalysisPending&&!running)void analyzeTrackouts();},600)}
 function paintEditCursor(){
  const sc=$('scroll');sc.style.setProperty('--edit-cursor-x',(editCursor??0)*transportScale+'px');clipPlayhead(sc);
@@ -2642,6 +2743,7 @@ function paintTimelineMeters(){
  for(const [key,meter] of visible)drawTrackDb(key,meter);
 }
 function paint(){
+ scheduleTuneHistoryIdle();
  const previous=masterMeterSnapshotFlags;
  masterMeterSnapshotFlags=[false,false];
  try{paintWorkspace();}finally{masterMeterSnapshotFlags=previous;}
@@ -3320,7 +3422,19 @@ async function transportPlay(){
   if(prior>=tail-1e-6){status('No audio after the playhead. Move it back or press Stop to return to the start.');return;}
   // Clip edits change what is scheduled, never where Play starts.
   const audible=playable(),next=audible.reduce((at,c)=>c.at+clipTime(c)>prior?Math.min(at,Math.max(prior,c.at)):at,Infinity);
-  engine(prior);
+  let seeds=[],startAt=prior;
+  if(prior>0&&!micReady&&!playableQuickInputs()){
+   const rate=ctx.sampleRate,quantized=Math.round(prior*rate)/rate,targets=directTuneTargets(routingData(),rate,quantized);
+   if(targets.length){
+    status('Preparing Tune history…');
+    startAt=quantized;seeds=await prepareDirectTuneSeek(routingData(),rate,startAt);
+    if(ticket!==playGeneration||running||recording||saving||recStarting||offset!==prior)return;
+    const latest=directTuneTargets(routingData(),rate,startAt);
+    if(latest.length!==seeds.length||latest.some((row,i)=>row.key!==seeds[i].key||row.id!==seeds[i].id||row.slot!==seeds[i].slot))throw Error('Tune history changed. Press Play again.');
+   }
+  }
+  if(seeds.length){if(!await engine(startAt,null,seeds))return;}else engine(startAt);
+  if(complexTuneHistoryCount(routingData(),ctx.sampleRate,startAt)){status('Playing · some complex Tune history resets on seek.');return;}
   status(!audible.length?'Playing silently · raise a fader or check Mute and Solo.':
    Number.isFinite(next)&&next>prior+1e-6?'Playing from the playhead · audio starts at '+clockTime(next)+'.':'Now playing');
  }catch(e){if(ticket===playGeneration)status(e.message||'Playback could not start');}

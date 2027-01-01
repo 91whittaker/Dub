@@ -1,13 +1,13 @@
 import {selectedScopePalette,cachedScopeGradient} from './vector-scope-palette.js?v=dec31-rainbow-restore-r1';
 import {FACTORY_PRESETS as PRESETS,PRESET_TIPS} from './dub-factory-presets.js?v=1';
-import {scanDubKey} from './dub-key-source.js?v=octave-guard';
+import {scanDubKey} from './dub-key-source.js?v=jan1-combined-tune-arm-r1';
 import {mountProScene} from './mix-stage-pro-scenes.js?v=dec31-stereo-live-r1';
 import {createProSignalReader,compressorLookaheadSamples} from './pro-insert-signal.js?v=dec31-stereo-live-r1';
 import {PRO_TUNE_SNAP,proInsert,insertTitle} from './mix-stage-pro-catalog.js?v=tune-console';
 import {overlapBands,EQ_COMPARE_FLOOR} from './eq-overlap.js';
-import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=jan1-audit-batch-r2';
+import {PITCH_ROOTS,PITCH_SCALES,PITCH_LIMITS,allowedNote} from './pitch-build417.js?v=jan1-combined-tune-arm-r1';
 import {effectHistory,cutoffChartStyle,paintCutoffChartGrid,cutoffFrequencyStrokeCoverage} from './fx-history-muse.js?v=trim-palette-r1';
-import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=jan1-audit-batch-r2';
+import {parametricEqNodes,tuneParametricEq,measureEqResponse,stockFilterNode,eqBandNodes,graphicEqSections,NODE_BANDS,PRO_EQ_BANDS,PRO_EQ_SHAPES,eqShape,eqHasGain,eqHasQ,tuneParametricEqBand,delayTempoMs,DELAY_DIVISIONS,DELAY_TONE_OFF,factoryFxParams,reverbGridTiming,reverbRoomModel,REVERB_PRE_DIVISIONS,REVERB_DECAY_DIVISIONS} from './routing-build407.js?v=jan1-combined-tune-arm-r1';
 import {measureStereoImage,imagePoint} from './stereo-image.js';
 import {createMultibandUI} from './multiband-ui.js?v=dec30-followup-r8';
 // Dub Mix Stage — premium styled FX rack (source, Dec 26 2026)
