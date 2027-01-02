@@ -22,12 +22,12 @@
 }
 
 /* Display-only channel numbers; no change to names or routing identifiers. */
-#tracks .chstrip > [data-channel-number]::before,
 #viewerFaderBank .viewer-channel-fader > [data-channel-number]::before{
  content:attr(data-channel-number);display:inline-block;margin-inline-end:.4em;
  font-size:.76em;font-weight:700;font-variant-numeric:tabular-nums;opacity:.72;
 }
-#consoleBank .console-label[data-channel-reorder-handle]{touch-action:none;cursor:grab}
+#consoleBank .console-label[data-channel-reorder-handle]{touch-action:pan-x;cursor:grab}
 #consoleBank .console-label[data-channel-reorder-handle] .muse-ch-num{cursor:grab}
+#consoleBank .console-strip[data-channel-reorder-ready]{cursor:grabbing}
 #consoleBank .console-strip[data-channel-drag]{opacity:.65}
 #consoleBank .console-strip[data-channel-drop]{outline:1px solid var(--accent);outline-offset:-1px}

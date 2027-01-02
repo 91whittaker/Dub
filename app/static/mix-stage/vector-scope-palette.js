@@ -1,6 +1,6 @@
 // Reuse the Listening spectral LUT for displayed radial mid/side intensity.
 // The geometry remains the measured stereo trajectory, not FFT frequency.
-import './listening-hd.js?v=dec31-rainbow-restore-r1';
+import './listening-hd.js?v=jan1-rainbow-calibrated-r1';
 const PALETTES=['warm','blue','heat','rainbow'];
 export function selectedScopePalette(){
  let p;try{p=localStorage.getItem('dubListenPalette');}catch{}
@@ -13,7 +13,7 @@ export function cachedScopeGradient(view,g,x,y,r,palette){
  const key=[x,y,r,view.canvas.width,view.canvas.height,palette].join('/');
  if(view.scopePaletteKey!==key||!view.scopePaletteGradient){
   const gr=g.createRadialGradient(x,y,0,x,y,r);
-  for(let i=0;i<=8;i++)gr.addColorStop(i/8,scopeInk(palette,i/8));
+  const steps=palette==='rainbow'?64:8;for(let i=0;i<=steps;i++)gr.addColorStop(i/steps,scopeInk(palette,i/steps));
   view.scopePaletteKey=key;view.scopePaletteGradient=gr;
  }
  return view.scopePaletteGradient;

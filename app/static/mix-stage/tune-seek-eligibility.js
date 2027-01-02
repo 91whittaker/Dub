@@ -8,14 +8,31 @@ const duration=c=>c.length??c.buffer.duration;
 const CUSTOM=new Set(['dubpitch','dubcomp','comp','gate','limiter','proDeEsser','proSaturation']);
 const rowKey=(id,slot)=>JSON.stringify([id,slot]);
 function stateful(s,p,d){return s.type==='multiband'||s.on&&(CUSTOM.has(s.type)||eqHistoryStripSupported(d)&&EQ_HISTORY_TYPES.has(s.type))&&!isNeutralInsert(s.type,p)&&(s.type!=='proSaturation'||p.mix>0);}
-export function routedTuneTargets(strips,rate,t){
+// A graph revision has a stable set of potential audio sources, independent
+// of the requested playhead/checkpoint. Empty plugin strips do not need
+// historical reconstruction unless fed by another audible source.
+function historyGraph(strips){
+ const outputs=resolveStripOutputs(strips),sends=resolveStripSends(strips,outputs),byId=new Map(strips.map(d=>[d.id,d]));
+ const solo=trackSoloPlan(strips,outputs);
+ const inputs=new Map(strips.map(d=>[d.id,new Set()])),children=new Map(strips.map(d=>[d.id,new Set()]));
+ const outputActive=d=>d.kind==='track'?solo.outputs.has(d.id)&&(Number.isFinite(d.gain)?d.gain:1)>0:!d.mute;
+ const edge=(id,to)=>{if(inputs.has(to)&&outputActive(byId.get(id))){inputs.get(to).add(id);children.get(id).add(to);}};
+ for(const [id,out] of outputs)edge(id,out);
+ for(const [id,list] of sends)for(const send of list)if(send)edge(id,send.target);
+ const sources=strips.filter(d=>d.kind==='track'&&solo.sources.has(d.id)&&outputActive(d)&&(d.clips??[]).some(c=>c.buffer&&!c.buffer.midiNotesOnly&&duration(c)>0)).map(d=>d.id);
+ const walk=(seeds,edges)=>{const seen=new Set(seeds),queue=[...seen];for(let i=0;i<queue.length;i++)for(const id of edges.get(queue[i])??[])if(!seen.has(id)){seen.add(id);queue.push(id);}return seen;};
+ const signal=walk(sources,children),audible=walk(strips.filter(d=>d.kind==='main'&&!d.mute).map(d=>d.id),inputs);
+ const relevant=new Set([...signal].filter(id=>audible.has(id)));
+ return {outputs,sends,byId,solo,inputs,children,relevant};
+}
+export function routedTuneTargets(strips,rate,t,graph=historyGraph(strips)){
  const alignment=planMixerAlignment(strips,rate),frame=Math.round(t*rate),targets=[],stateRows=[];
  for(const d of strips){
   let inputSamples=alignment.byStrip.get(d.id)?.inputSamples??0;
   let channels=d.kind==='track'&&(d.format==='mono'||d.format==='midi'||((!d.format||d.format==='auto')&&d.clips?.length&&d.clips.every(c=>c.buffer?.numberOfChannels===1)))?1:2;
   for(const [slot,s] of (d.fx??[]).entries()){
    const p=fxParams(s.type,s);
-   if(stateful(s,p,d)){
+   if(graph.relevant.has(d.id)&&stateful(s,p,d)){
     const row={id:d.id,slot,type:s.type,channels,inputSamples,captureAt:frame+inputSamples};stateRows.push(row);
     if(s.type==='dubpitch')targets.push(row);
    }
@@ -29,15 +46,9 @@ export function routedTuneTargets(strips,rate,t){
 // unrelated to the original Tune. A safe local Tune can still be restored when
 // the complete audible graph has native history, but never claim output parity.
 export function tuneSeekDependencyPlan(strips,rate,t){
- const all=routedTuneTargets(strips,rate,t);
+ const graph=historyGraph(strips),all=routedTuneTargets(strips,rate,t,graph);
  if(!all.targets.length)return {rows:[],eligibleTuneTargets:[],issues:[],fullOutput:false};
- const outputs=resolveStripOutputs(strips),sends=resolveStripSends(strips,outputs),byId=new Map(strips.map(d=>[d.id,d]));
- const solo=trackSoloPlan(strips,outputs);
- const inputs=new Map(strips.map(d=>[d.id,new Set()])),children=new Map(strips.map(d=>[d.id,new Set()]));
- const outputActive=d=>d.kind==='track'?solo.outputs.has(d.id)&&(Number.isFinite(d.gain)?d.gain:1)>0:!d.mute;
- const edge=(id,to)=>{if(inputs.has(to)&&outputActive(byId.get(id))){inputs.get(to).add(id);children.get(id).add(to);}};
- for(const [id,out] of outputs)edge(id,out);
- for(const [id,list] of sends)for(const send of list)if(send)edge(id,send.target);
+ const {byId,solo,inputs,children,relevant}=graph;
  const issues=[],required=new Set(),eligibleTuneTargets=[],memo=new Map();
  const issue=(id,slot,reason)=>({id,slot,reason});
  const merge=(into,from)=>{for(const key of from)into.add(key);};
@@ -54,6 +65,7 @@ export function tuneSeekDependencyPlan(strips,rate,t){
   seen=new Set(seen);seen.add(key);
   const d=byId.get(id),found=new Set(),blocked=[];
   if(!d)return {rows:found,issues:[issue(id,null,'Missing strip')]};
+  if(!relevant.has(id))return {rows:found,issues:blocked};
   if(deskEqValues(d.deskEq).some(Boolean))blocked.push(issue(id,null,'Desk EQ native history'));
   for(const clip of d.clips??[]){
    if(clip.buffer?.midiNotesOnly||d.kind!=='track'||!solo.sources.has(id))continue;
@@ -102,7 +114,7 @@ export function tuneSeekDependencyPlan(strips,rate,t){
  // Full output parity is a stronger claim than safe Tune prefix restoration.
  // Inspect all audible Master dependencies, including unrelated branches.
  let fullOutput=true;
- const roots=strips.filter(d=>d.kind==='main'&&!d.mute);
+ const roots=strips.filter(d=>d.kind==='main'&&!d.mute&&relevant.has(d.id));
  for(const root of roots){
   const complete=prefix(root.id,root.fx?.length??0);
   if(complete.issues.length){fullOutput=false;issues.push(...complete.issues);}

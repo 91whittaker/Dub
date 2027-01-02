@@ -11,3 +11,25 @@
 #dubKaleidoscopeView input[type=range]{width:64px}
 #dubKaleidoscopeView .dk-stage{min-height:0;min-width:0;position:relative;border:1px solid var(--viewer-border,#333945);border-radius:5px;overflow:hidden;background:#060912}
 #dubKaleidoscopeView canvas{width:100%;height:100%;display:block;position:absolute;inset:0}
+
+#dubKaleidoscopeView .dk-wall-legend[hidden]{display:none}
+#dubKaleidoscopeView .dk-wall-legend{position:absolute;left:6px;bottom:6px;z-index:1;padding:6px 8px;border:1px solid #8094a954;border-radius:5px;background:#060914cc;color:#e5e9ef;font:10px/1.45 system-ui,sans-serif;pointer-events:none;max-width:calc(100% - 12px)}
+#dubKaleidoscopeView .dk-wall-legend>div{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#dubKaleidoscopeView .dk-wall-legend b{width:51px;font-weight:500}
+#dubKaleidoscopeView .dk-wall-legend [data-key=wallRamp],#dubKaleidoscopeView .dk-energy-ramp{width:75px;height:6px;border-radius:3px}
+#dubKaleidoscopeView .dk-energy-ramp{background:linear-gradient(90deg,#121212,#ddd)}
+#dubKaleidoscopeView .dk-wall-legend output{display:block;color:#e8eef7;font-variant-numeric:tabular-nums}
+
+#dubKaleidoscopeView [data-key=guideWrap][hidden],#dubKaleidoscopeView .dk-circle-guide[hidden],#dubKaleidoscopeView [data-key=circleLevels][hidden],#dubKaleidoscopeView [data-key=circlePeaks][hidden]{display:none!important}
+#dubKaleidoscopeView .dk-circle-guide{pointer-events:none;z-index:1;background:transparent}
+#dubKaleidoscopeView .dk-wall-legend{z-index:2}
+#dubKaleidoscopeView .dk-circle-levels{display:flex;justify-content:space-between;gap:6px;font-size:9px;font-variant-numeric:tabular-nums}
+#dubKaleidoscopeView [data-key=circlePeaks]{margin-top:2px;max-width:100%;font-size:10px;white-space:normal}
+
+#dubKaleidoscopeView [data-key=wallEnergyRow][hidden]{display:none!important}
+#dubKaleidoscopeView .dk-circle-levels{display:grid;grid-template-rows:6px 12px;gap:2px;width:100%;min-width:185px;padding-right:4px}
+#dubKaleidoscopeView .dk-circle-energy{display:block;width:100%;height:6px;border-radius:3px}
+#dubKaleidoscopeView .dk-level-ticks{display:block;position:relative;height:12px;width:100%;font-variant-numeric:tabular-nums}
+#dubKaleidoscopeView .dk-level-ticks>span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+#dubKaleidoscopeView .dk-level-ticks>span:first-child{transform:none}
+#dubKaleidoscopeView .dk-level-ticks>span:last-child{transform:translateX(-100%)}

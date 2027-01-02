@@ -111,6 +111,8 @@ body:has(#dubViewDock[data-expanded]:not([hidden]) #dubMixerConsole:not([hidden]
 
 /* Category-colored bypass and insert lamps. Off stays muted, not glowing. */
 .muse-console #consoleBank .console-insert [data-effect-category][data-bypassed=true]::before{background:color-mix(in srgb,var(--slot-led) 50%,#333b48);box-shadow:none}
-.muse-console #consoleBank .console-insert button[data-effect-category]:last-child:not(:disabled){color:var(--slot-led);border-color:color-mix(in srgb,var(--slot-led) 50%,#344052)}
-.muse-console #consoleBank .console-insert button[data-effect-category]:last-child[aria-pressed=true]:not(:disabled){color:color-mix(in srgb,var(--slot-led) 50%,#667280);box-shadow:none;border-color:color-mix(in srgb,var(--slot-led) 30%,#344052)}
-:root[data-finish=pearl] .muse-console #consoleBank .console-insert button[data-effect-category]:last-child:not(:disabled){color:color-mix(in srgb,var(--slot-led) 62%,#182433)}
+/* Neutral power controls; keep the actual plug-in category lamp independent. */
+.muse-console #consoleBank .console-insert button:last-child[aria-pressed=false]:not(:disabled){color:#fff;background:#080a0d;border:1px solid #343b45;box-shadow:none}
+/* Bypassed remains clickable, with the existing empty insert face and muted icon. */
+.muse-console #consoleBank .console-insert button:last-child[aria-pressed=true]:not(:disabled){background:#111923;color:#727b86;border:1px dashed #8ba1b77a;box-shadow:inset 0 1px 2px #0008}
+:root[data-finish=pearl] .muse-console #consoleBank .console-insert button:last-child[aria-pressed=true]:not(:disabled){background:#ffffff28;color:#4c5560;border:1px dashed #262a327d;box-shadow:inset 0 1px 3px #262a3229,0 1px #fff9}

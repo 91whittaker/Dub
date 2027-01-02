@@ -52,5 +52,11 @@
 .watch-meter meter:not([data-level=near]):not([data-level=clip]){--out-fill:var(--dub-db-out)}
 
 /* Clip a full-scale ramp, rather than compressing hot colors into quiet levels. */
-#consoleBank .console-deck .console-db-layer .dbfill,.trackdb .dbrail:not(.console-db-layer) .dbfill{transform:none;clip-path:inset(calc(100% - var(--db-level,0%)) 0 0 0);transition:clip-path 15ms linear;will-change:clip-path}
+/* No clip-path transition: JS meterEnvelope already smooths attack/release,
+   and --db-level updates every paint frame. A 15ms clip-path transition kept
+   every fill in continuous paint interpolation (clip-path is not composited),
+   which dropped Mixer Console cable frames to p95 50ms during playback
+   (measured 49->59fps, stutter 900->~120ms/5s after removal, headless).
+   will-change:clip-path also pinned a layer per fill for no benefit. */
+#consoleBank .console-deck .console-db-layer .dbfill,.trackdb .dbrail:not(.console-db-layer) .dbfill{transform:none;clip-path:inset(calc(100% - var(--db-level,0%)) 0 0 0);transition:none;will-change:auto}
 @media(prefers-reduced-motion:reduce){#consoleBank .console-deck .console-db-layer .dbfill,.trackdb .dbrail:not(.console-db-layer) .dbfill{transition:none}}

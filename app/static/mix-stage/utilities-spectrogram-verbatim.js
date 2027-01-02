@@ -1,6 +1,7 @@
+import './listening-hd.js?v=jan1-rainbow-calibrated-r1';
 // Dub Utilities, app/static/index.html: original Listening Mode whole-song plot.
 // The adapter below supplies arrange-view data; the copied plot routines are unchanged.
-export function mountUtilitiesSpectrogram({hide10k=false}={}){
+export function mountUtilitiesSpectrogram({hide10k=false,rainbowFloor=-83,rainbowOffset=0}={}){
   let listenRaster=null,listenRasterData=null,wholeRaster=null,zoomCrop=null,zoomRoll=null,zoomAxis=null,zoomAxisKey='';
   const listenUI={whole:null,palette:{value:'warm'},duration:{textContent:''}};
   const dur=()=>0; // Mix Stage already supplies the independent, interactive playhead.
@@ -22,14 +23,7 @@ export function mountUtilitiesSpectrogram({hide10k=false}={}){
     const blend=j?(v-a[0])/(b[0]-a[0]):0;
     return a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',');
   });
-  const rainbowRGB=Array.from({length:65},(_,i)=>{
-    // A frequency-band level scale: blue → cyan → green → yellow → orange → red.
-    const stops=[[0,7,6,95],[.11,7,36,233],[.29,0,207,255],[.42,0,239,118],
-      [.52,61,229,22],[.62,248,255,22],[.72,255,156,0],[.82,255,65,0],[.92,237,8,8],[1,130,0,0]];
-    const v=i/64,j=stops.findIndex(x=>x[0]>=v),a=stops[Math.max(0,j-1)],b=stops[j];
-    const blend=j?(v-a[0])/(b[0]-a[0]):0;
-    return a.slice(1).map((x,k)=>Math.round(Math.round(x+(b[k+1]-x)*blend)*.82)).join(',');
-  });
+  const rainbowRGB=Array.from({length:65},(_,i)=>globalThis.DubListeningHD.spectralColor('rainbow',i/64,rainbowFloor,.82,true,rainbowOffset).join(','));
   const listenPaints=[[9,14,25],[40,20,61],[127,25,85],[206,56,83],[244,127,66],[255,210,100],[255,249,213]];
   function listenInk(v){
     if(!Number.isFinite(v)||v<=0)return 'rgb(9,14,25)';
@@ -94,14 +88,14 @@ export function mountUtilitiesSpectrogram({hide10k=false}={}){
         if(page.width!==pageW)page.width=pageW;
         if(page.height!==h)page.height=h;
         const ctx=page.getContext('2d'),content=Math.min(pageW,worldW-at);
-        ctx.clearRect(0,0,pageW,h);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+        ctx.clearRect(0,0,pageW,h);ctx.imageSmoothingEnabled=listenUI.palette.value!=='rainbow';ctx.imageSmoothingQuality='high';
         const from=Math.max(0,Math.floor(at/scale)-2),to=Math.min(raster.width,Math.ceil((at+content)/scale)+2);
         ctx.drawImage(raster,from,0,to-from,raster.height,from*scale-at,0,(to-from)*scale,h);
         if(content<pageW)ctx.drawImage(raster,raster.width-1,0,1,raster.height,Math.floor(content),0,pageW-Math.floor(content),h);
         zoomRoll={raster,scale,w,h,at,page};
       }
       const g=canvas.getContext('2d');g.setTransform(1,0,0,1,0,0);
-      g.imageSmoothingEnabled=true;g.imageSmoothingQuality='low';
+      g.imageSmoothingEnabled=listenUI.palette.value!=='rainbow';g.imageSmoothingQuality='low';
       g.drawImage(zoomRoll.page,zoomRoll.at-worldX,0);
       g.imageSmoothingEnabled=false;
       const axisWidth=Math.min(w,Math.round(42*d)),key=[axisWidth,h,d].join(':');

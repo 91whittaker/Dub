@@ -64,6 +64,15 @@ export function swingAt(events,time){
  const hit=events[i],next=events[i+1]?.at??hit.nextAt,age=time-hit.at;
  return {angle:hit.index%2===0?-25:25,index:hit.index,accent:hit.strong,strike:beatStrike(age,next-hit.at)};
 }
+// Schedule far enough ahead that a main-thread stall (heavy paint, GC,
+// a slow frame on device) cannot starve the click: the session tick runs
+// every 45 ms, so 145 ms of cover drops beats after ~150 ms stalls.
+// 400 ms is safe because every tempo/grid/stop change calls clear(),
+// which stops already-scheduled voices before they can sound.
+// Beat times stay absolute (origin + beatAt(index)); never accumulate a
+// per-beat interval, so the fractional part of the period is carried in
+// the index arithmetic instead of being truncated beat after beat.
+const SCHEDULE_AHEAD_SECONDS=.4,MAX_BEATS_PER_TICK=32;
 export function makeMetronome(){
  let next=null; let tone="click";const voices=new Set(),events=[];
  function clear(){
@@ -76,8 +85,8 @@ export function makeMetronome(){
   while(events.length>2&&events[1].at<now-2)events.shift();
   const start=Math.ceil(indexAt(now-origin+.004)-1e-7);
   if(next===null||next<start)next=start;
-  for(let i=0;i<12;i++){
-   const at=origin+beatAt(next);if(!Number.isFinite(at)||at>now+.145)return;
+  for(let i=0;i<MAX_BEATS_PER_TICK;i++){
+   const at=origin+beatAt(next);if(!Number.isFinite(at)||at>now+SCHEDULE_AHEAD_SECONDS)return;
    const index=(next++||0),strong=((index%beatsPerBar)+beatsPerBar)%beatsPerBar===0;
    if(at<now+.002)continue;
    const osc=ctx.createOscillator(),gain=ctx.createGain(),voice={osc,gain};

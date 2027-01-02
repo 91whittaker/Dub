@@ -1,7 +1,7 @@
 // Experimental bounded live-editable history checkpoints. Uses actual router,
 // not repeated warm-up or frozen PCM. Static native-state ancestry excluded.
 import {createRouter,prepareStockDynamics,prepareMixerAlignment,trackSoloPlan} from './routing-build407.js?v=jan1-tune-feature-r1';
-import {seedOnlyTuneTargets} from './tune-seek-eligibility.js?v=jan1-tune-feature-r1';
+import {seedOnlyTuneTargets} from './tune-seek-eligibility.js?v=jan1-tune-relevance-r1';
 import {historyBytes} from './dsp-history.js?v=custom-history1';
 import {createFrameFade} from './sample-fade.js?v=jan1-deferred-dispose-r1';
 import {sampleSeekWindow,sampleWindowTimes,scheduleSampleWindow} from './sample-seek-window.js?v=jan1-nonfade-stop-r1';

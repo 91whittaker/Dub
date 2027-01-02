@@ -2,8 +2,8 @@ import {nativeEqHistoryProfile} from './native-eq-history-profile.js?v=1';
 // One immutable graph revision and bounded exact-history cache. No PCM
 // substitution and no change to playback from zero; unsupported native-state
 // ancestry remains on the ordinary existing reset path.
-import {seedOnlyTuneTargets,routedTuneTargets,tuneSeekDependencyPlan} from './tune-seek-eligibility.js?v=jan1-tune-feature-r1';
-import {TuneCheckpoints} from './seed-checkpoints.js?v=jan1-tune-feature-r1';
+import {seedOnlyTuneTargets,routedTuneTargets,tuneSeekDependencyPlan} from './tune-seek-eligibility.js?v=jan1-tune-relevance-r1';
+import {TuneCheckpoints} from './seed-checkpoints.js?v=jan1-tune-relevance-r1';
 let seq=0,current=null;
 const ids=new WeakMap(),assetId=b=>{if(!ids.has(b))ids.set(b,++seq);return ids.get(b);};
 function revision(strips,rate){

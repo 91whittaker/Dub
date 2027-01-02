@@ -2031,13 +2031,15 @@ function classifyScopeClip(e){
   }
   // Scope 3D material shade only. Keep the leading slice and trace identical.
   const scopeShadeBegin=.10,scopeShadeFull=.93,scopeShadeDrop=.26,scopeShadeSteps=24;
-  const scopeAgePalette=Array.from({length:scopeShadeSteps+1},(_,u)=>{
+  const scopeBlueAgePalette=Array.from({length:scopeShadeSteps+1},(_,u)=>{
     const gain=1-scopeShadeDrop*u/scopeShadeSteps;
     return Array.from({length:32},(_,j)=>{
       const q=j/31,channel=v=>Math.round(Math.round(v)*gain);
       return 'rgb('+channel(21+34*q)+','+channel(58+137*q)+','+channel(115+140*q)+')';
     });
   });
+  let scopeRainbowAgePalette;
+  const scopeAgePalette=()=>rainbow3D?(scopeRainbowAgePalette??=Array.from({length:scopeShadeSteps+1},(_,u)=>Array.from({length:32},(_,j)=>'rgb('+rainbowMeterRGB(j/31,1-scopeShadeDrop*u/scopeShadeSteps).join(',')+')'))):scopeBlueAgePalette;
   function scopeAgeShadeIndex(age,edge){
     const q=clip((age-edge-scopeShadeBegin)/(scopeShadeFull-scopeShadeBegin));
     return Math.round(scopeShadeSteps*q*q*(3-2*q));
@@ -2087,7 +2089,7 @@ function classifyScopeClip(e){
           if(!scopeHasSamples(run[k-1],p.at,q.at)&&!scopeHasSamples(run[k],s.at,r.at))continue;
           const tone=Math.max(0,Math.min(31,Math.round(14+9*(p.v+q.v+r.v+s.v)/4+4*(q.v-p.v)+4*(r.v-q.v))));
           const age=(p.age+s.age)*.5,alpha=scopeTailOpacity(age,tailStart,tailEnd);
-          if(alpha>0)add(p.top,q.top,r.top,s.top,scopeAgePalette[scopeAgeShadeIndex(age,edgeZ)][tone],alpha);
+          if(alpha>0)add(p.top,q.top,r.top,s.top,scopeAgePalette()[scopeAgeShadeIndex(age,edgeZ)][tone],alpha);
         }
       }
     }
@@ -2589,14 +2591,42 @@ function classifyScopeClip(e){
     const blend=j?(v-a[0])/(b[0]-a[0]):0;
     return a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',');
   });
-  const rainbowRGB=Array.from({length:65},(_,i)=>{
-    // A frequency-band level scale: blue → cyan → green → yellow → orange → red.
-    const stops=[[0,7,6,95],[.11,7,36,233],[.29,0,207,255],[.42,0,239,118],
-      [.52,61,229,22],[.62,248,255,22],[.72,255,156,0],[.82,255,65,0],[.92,237,8,8],[1,130,0,0]];
-    const v=i/64,j=stops.findIndex(x=>x[0]>=v),a=stops[Math.max(0,j-1)],b=stops[j];
-    const blend=j?(v-a[0])/(b[0]-a[0]):0;
-    return a.slice(1).map((x,k)=>Math.round(x+(b[k+1]-x)*blend)).join(',');
-  });
+  const rainbowMeterStops=[[0.0,7,6,95],[0.11,7,36,233],[0.29,0,207,255],[0.42,0,239,118],[0.52,61,229,22],[0.62,248,255,22],[0.72,255,156,0],[0.82,255,65,0],[0.92,237,8,8],[1.0,130,0,0]];
+  const rainbowMeterRGB=(v,gain=1)=>{
+    const j=rainbowMeterStops.findIndex(x=>x[0]>=v),a=rainbowMeterStops[Math.max(0,j-1)],b=rainbowMeterStops[j],u=j?(v-a[0])/(b[0]-a[0]):0;
+    return a.slice(1).map((x,k)=>Math.round(Math.round(x+(b[k+1]-x)*u)*gain));
+  };
+
+  // Original mixer dB pigment. The standalone viewer has no imported SDK.
+  function rainbowDbColor(db,floor,gain=.82){
+    const x=Math.max(0,Math.min(1,(db+60)/60));
+    if(db>=-60)return rainbowMeterRGB(x,gain);
+    const fade=Math.max(0,Math.min(1,(db-floor)/Math.max(1e-9,-60-floor))),blue=rainbowMeterRGB(0,gain);
+    return [9,14,25].map((v,i)=>Math.round(v+(blue[i]-v)*fade));
+  }
+  // Geometry keeps all of its existing projection and motion. Pigment
+  // converts the stored height back through the known display transfer
+  // wherever it is invertible. Tapered faint contours remain conservative
+  // (never infer extra measured level from the softened geometry).
+  const projectionFloor=-83-20*Math.log10(.42/2);
+  const projectedRainbowDb=(v,soft=false)=>{
+    // The palette arrays initialize before the shared clip helper.
+    v=Math.max(0,Math.min(1,v));
+    const x=soft&&v>.8?.8-.2*Math.log(1-Math.min(.999999,(v-.8)/.2)):v;
+    return projectionFloor+69*x;
+  };
+  const projectedRainbowColor=(v,soft=false,gain=.82)=>rainbowDbColor(projectedRainbowDb(v,soft),projectionFloor,gain);
+  const rainbowRGB=Array.from({length:65},(_,i)=>projectedRainbowColor(i/64,false).join(','));
+
+  function rainbowGradient(g,at0,at1,level0,level1,gain=.82){
+    // Same measured endpoint indices; insert intermediate palette samples
+    // only between them, preserving geometry and shading.
+    const a=Math.min(level0,level1),b=Math.max(level0,level1);
+    for(let k=Math.floor(a*64)+1;k<b*64;k++){
+      const v=k/64,at=at0+(at1-at0)*(v-level0)/(level1-level0);
+      g.addColorStop(at,'rgb('+projectedRainbowColor(v,false,gain).join(',')+')');
+    }
+  }
   const selectedSpectrumRGB=()=>rainbow3D?rainbowRGB:heat3D?heatRGB:spectralRGB;
   const regionColors=spectralRGB.map(rgb=>'rgb('+rgb+')');
   const detailRGB=spectralRGB.map(rgb=>rgb.split(',').map(Number));
@@ -3655,6 +3685,42 @@ function classifyScopeClip(e){
         `;
         G.setIndex(index);G.setDrawRange(0,0);
         const SATIN_LIGHT=`
+            vec3 rainbowRaw(float v){
+if(v<=0.110000)return mix(vec3(0.027450980,0.023529412,0.372549020),vec3(0.027450980,0.141176471,0.913725490),clamp((v-0.000000)/0.110000,0.0,1.0));
+if(v<=0.290000)return mix(vec3(0.027450980,0.141176471,0.913725490),vec3(0.000000000,0.811764706,1.000000000),clamp((v-0.110000)/0.180000,0.0,1.0));
+if(v<=0.420000)return mix(vec3(0.000000000,0.811764706,1.000000000),vec3(0.000000000,0.937254902,0.462745098),clamp((v-0.290000)/0.130000,0.0,1.0));
+if(v<=0.520000)return mix(vec3(0.000000000,0.937254902,0.462745098),vec3(0.239215686,0.898039216,0.086274510),clamp((v-0.420000)/0.100000,0.0,1.0));
+if(v<=0.620000)return mix(vec3(0.239215686,0.898039216,0.086274510),vec3(0.972549020,1.000000000,0.086274510),clamp((v-0.520000)/0.100000,0.0,1.0));
+if(v<=0.720000)return mix(vec3(0.972549020,1.000000000,0.086274510),vec3(1.000000000,0.611764706,0.000000000),clamp((v-0.620000)/0.100000,0.0,1.0));
+if(v<=0.820000)return mix(vec3(1.000000000,0.611764706,0.000000000),vec3(1.000000000,0.254901961,0.000000000),clamp((v-0.720000)/0.100000,0.0,1.0));
+if(v<=0.920000)return mix(vec3(1.000000000,0.254901961,0.000000000),vec3(0.929411765,0.031372549,0.031372549),clamp((v-0.820000)/0.100000,0.0,1.0));
+if(v<=1.000000)return mix(vec3(0.929411765,0.031372549,0.031372549),vec3(0.509803922,0.000000000,0.000000000),clamp((v-0.920000)/0.080000,0.0,1.0));
+return vec3(0.509803922,0.,0.);
+}
+// Interpolate the measured scalar first. Adjacent red and blue
+            // observations never create an off-ramp magenta intermediate.
+            vec3 rainbowDecode(vec3 payload){
+              if(payload.g>=0.0)return payload;
+              float v=clamp(payload.r,0.0,1.0);
+              // Mark -2 is linear spectral projection; -3 is soft raised
+              // headroom. Mark -1 remains the original scope-time palette.
+              if(payload.g< -1.5){
+                float x=v;
+                if(payload.g< -2.5&&v>.8)x=.8-.2*log(1.-min(.999999,(v-.8)/.2));
+                float db=-69.444385895+69.*x;
+                if(db< -60.){
+                  return mix(vec3(9.,14.,25.)/255.,rainbowRaw(0.)*payload.b,clamp((db+69.444385895)/9.444385895,0.,1.));
+                }
+                return rainbowRaw(clamp((db+60.)/60.,0.,1.))*payload.b;
+              }
+              vec3 base=rainbowRaw(v);
+              return base*payload.b;
+            }
+            vec3 rainbowShade(vec3 pigment,vec3 neutralLight){
+              float gain=clamp(dot(neutralLight,vec3(0.2126,0.7152,0.0722))*2.,0.,1.);
+              return pigment*gain;
+            }
+
             vec3 satinShade(vec3 n,vec3 pigment,vec3 cameraRay,float age){
               n=normalize(n);
               vec3 key=normalize(vec3(-0.48,0.76,-0.42));
@@ -3744,7 +3810,7 @@ function classifyScopeClip(e){
                 clothCeiling=0.0;
                 clothRay=normalize(vec3(-surfaceCamera.y*.85,.49,surfaceCamera.x*.85));
                 #ifdef LOW_SURFACE_GPU
-                clothLighting=satinShade(clothNormal,pigment,clothRay,clothPosition.z);
+                clothLighting=satinShade(clothNormal,pigment.g<0.0?vec3(.5):pigment,clothRay,clothPosition.z);
                 #endif
                 gl_Position=vec4(2.0*p.x-1.0,1.0-2.0*p.y,clamp(-.92*crossZ-.49*y-(cursor?.001:0.0),-.99,.99),1.0);
                 return;
@@ -3767,7 +3833,7 @@ function classifyScopeClip(e){
                 surfaceCamera.w>0.0?-surfaceCamera.x*.80:-.80));
               #ifdef LOW_SURFACE_GPU
               // Use the same light strength throughout raised Blue; normals still shape the folds.
-              clothLighting=surfaceFlat>0.5?pigment:satinShade(clothNormal,pigment,clothRay,surfaceLegacyBlue>0.5?0.0:clothPosition.z);
+              clothLighting=surfaceFlat>0.5?rainbowDecode(pigment):satinShade(clothNormal,pigment.g<0.0?vec3(.5):pigment,clothRay,surfaceLegacyBlue>0.5?0.0:clothPosition.z);
               #endif
               if(surfacePlane.x>0.5){
                 // The same flat knot mesh, with a rectangular time/frequency camera.
@@ -3825,8 +3891,10 @@ function classifyScopeClip(e){
             uniform float surfaceFlat;
             uniform vec3 surfacePlane;
             void main(){
+              bool measuredRainbow=clothPigment.g<0.0;
+              vec3 displayPigment=rainbowDecode(clothPigment);
               if(scopeProjection.x>0.0){
-                bool cursor=clothPigment.g>.995&&clothPigment.b>.995;
+                bool cursor=displayPigment.g>.995&&displayPigment.b>.995;
                 float fixedZ=clothPosition.z-scopeScroll;
                 if(clothPosition.z>1.0)discard;
                 if(!cursor&&scopeReveal.x<1.0&&fixedZ<mix(scopeReveal.y,scopeReveal.z,scopeReveal.x)-.0001
@@ -3836,16 +3904,16 @@ function classifyScopeClip(e){
                 float edge=mix(scopeReveal.y,scopeReveal.z,scopeReveal.x)+scopeScroll;
                 float shade=cursor?1.0:1.0-${scopeShadeDrop}*smoothstep(${scopeShadeBegin},${scopeShadeFull},clothPosition.z-edge);
                 #ifdef LOW_SURFACE_GPU
-                gl_FragColor=vec4(clothLighting*shade,alpha);
+                gl_FragColor=vec4((measuredRainbow?rainbowShade(displayPigment,clothLighting):clothLighting)*shade,alpha);
                 #else
-                gl_FragColor=vec4(satinShade(clothNormal,clothPigment,normalize(clothRay),clothPosition.z)*shade,alpha);
+                gl_FragColor=vec4((measuredRainbow?rainbowShade(displayPigment,satinShade(clothNormal,vec3(.5),normalize(clothRay),clothPosition.z)):satinShade(clothNormal,displayPigment,normalize(clothRay),clothPosition.z))*shade,alpha);
                 #endif
                 return;
               }
-              if(surfacePlane.x>0.5){gl_FragColor=vec4(clothPigment,1.0);return;}
+              if(surfacePlane.x>0.5){gl_FragColor=vec4(displayPigment,1.0);return;}
               if(clothPosition.z>=1.0)discard;
               float exitFade=1.0-smoothstep(0.990,1.0,clothPosition.z);
-              if(surfaceFlat>0.5){gl_FragColor=vec4(clothPigment,exitFade);return;}
+              if(surfaceFlat>0.5){gl_FragColor=vec4(displayPigment,exitFade);return;}
               if(solidWall.y>1.5){gl_FragColor=vec4(.470588,1.0,.941176,1.0);return;}
               if(solidWall.x>0.5){
                 vec2 uv=vec2(clamp(clothPosition.x,0.0,1.0),.5);
@@ -3855,15 +3923,15 @@ function classifyScopeClip(e){
                 return;
               }
               #ifdef LOW_SURFACE_GPU
-              vec3 cloth=clothLighting;
+              vec3 cloth=measuredRainbow?rainbowShade(displayPigment,clothLighting):clothLighting;
               #else
-              vec3 cloth=satinShade(clothNormal,clothPigment,normalize(clothRay),surfaceLegacyBlue>0.5?0.0:clothPosition.z);
+              vec3 cloth=measuredRainbow?rainbowShade(displayPigment,satinShade(clothNormal,vec3(.5),normalize(clothRay),surfaceLegacyBlue>0.5?0.0:clothPosition.z)):satinShade(clothNormal,displayPigment,normalize(clothRay),surfaceLegacyBlue>0.5?0.0:clothPosition.z);
               #endif
-              if(surfaceBlue<-.5)cloth=mix(clothPigment,cloth,.28);
+              if(surfaceBlue<-.5)cloth=mix(displayPigment,cloth,.28);
 
               // A height-based snowcap sits above the lighting, not in the FFT or level meters.
               bool frontWall=clothPosition.z<0.00001&&clothPosition.z>=0.0&&clothNormal.z<-.999&&abs(clothNormal.y)<.00001;
-              if(surfaceBlue>.5&&frontWall)cloth=clothPigment;
+              if(surfaceBlue>.5&&frontWall)cloth=displayPigment;
               if(surfaceBlue>0.5&&!frontWall){
                 float height=clothPosition.y/0.37;
                 float measuredHeight=surfaceLegacyBlue>0.5?clothMeasuredHeight:height;
@@ -3876,23 +3944,23 @@ function classifyScopeClip(e){
                     smoothstep(0.19,0.36,measuredHeight)*smoothstep(0.025,0.09,clothPosition.z);
                   float priorGate=smoothstep(0.08,0.78,n.z)*
                     smoothstep(0.22,0.64,measuredHeight)*smoothstep(0.025,0.09,clothPosition.z);
-                  vec3 softRear=cloth+clothPigment*vec3(0.10,0.19,0.25)*priorGate;
+                  vec3 softRear=cloth+displayPigment*vec3(0.10,0.19,0.25)*priorGate;
                   if(rearGate>0.0){
                     vec3 mirrorDepth=vec3(1.0,1.0,-1.0);
-                    vec3 rearKey=satinShade(n*mirrorDepth,clothPigment,ray*mirrorDepth,0.0)*1.055;
+                    vec3 rearKey=satinShade(n*mirrorDepth,displayPigment,ray*mirrorDepth,0.0)*1.055;
                     cloth=max(softRear,mix(cloth,max(cloth,rearKey),rearGate));
                   }else cloth=softRear;
                   // Area light reaches the entire lowering rear slope regardless
                   // of its changing normal. Genuine quiet bands do not gain light.
                   float areaLight=smoothstep(0.58,0.80,clothPosition.z)*
                     smoothstep(0.22,0.49,measuredHeight);
-                  vec3 broadRear=clothPigment*(0.95+0.10*measuredHeight);
+                  vec3 broadRear=displayPigment*(0.95+0.10*measuredHeight);
                   cloth=mix(cloth,max(cloth,broadRear),areaLight);
                 }
                 cloth=surfaceBlueContrast(cloth,measuredHeight);
                 // The back ramp can be read without a dark facing shadow.
                 float frontLight=1.0-smoothstep(${surfaceTailStart-.06},${surfaceTailStart},clothPosition.z);
-                if(surfaceLegacyBlue<0.5)cloth=mix(clothPigment,cloth,frontLight);
+                if(surfaceLegacyBlue<0.5)cloth=mix(displayPigment,cloth,frontLight);
                 // A cap is a solid white part of a ceiling-contact face,
                 // not a tinted blend through the blue material or lighting.
                 bool cap=(clothCeiling>=0.16&&height>=0.912)
@@ -3906,7 +3974,7 @@ function classifyScopeClip(e){
                 float drift=sin(x*61.0+h*43.0-frontFlareTime*4.3+sin(x*16.0+frontFlareTime*1.6)*1.2);
                 float flare=pow(max(0.0,0.5+0.5*drift),3.0);
                 float soft=smoothstep(.013,.055,h)*(1.0-smoothstep(.19,.31,h));
-                cloth=mix(cloth, max(cloth,clothPigment*.58),soft*flare*.34);
+                cloth=mix(cloth, max(cloth,displayPigment*.58),soft*flare*.34);
               }
               gl_FragColor=vec4(cloth,exitFade);
             }
@@ -3995,7 +4063,9 @@ function classifyScopeClip(e){
     return surfaceBlueFaceRGB[Math.min(shade,63)][Math.round(clip(height)*24)];
   }
   const surfaceHeatPigment=heatRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
-  const surfaceRainbowPigment=rainbowRGB.map(rgb=>rgb.split(',').map(n=>Number(n)/255));
+  // Encode measured Rainbow level, marker, and display shading, then decode after GPU interpolation.
+  const surfaceRainbowPigment=rainbowRGB.map((_,i)=>[i/64,-2,.82]);
+  const scopeRainbowPigment=rainbowRGB.map((_,i)=>[i/64,-1,1]);
   function presentSurfaceGPU(time,force=false){
     const g=surfaceGPU;
     if(!g||g.el.hidden||g.builtAt===null)return;
@@ -4050,6 +4120,8 @@ function classifyScopeClip(e){
     const rw=Math.max(1,Math.floor(w*d)),rh=Math.max(1,Math.floor(h*d));
     const set=(o,a)=>o.set(a.lo,a.hi,a.linear?1:0);
     set(u.uniforms.sourceHz.value,p.axis);set(u.uniforms.outputHz.value,p.targetAxis);
+    const filter=rainbow3D?T.NearestFilter:T.LinearFilter;
+    if(u.target.texture.minFilter!==filter){u.target.texture.minFilter=u.target.texture.magFilter=filter;u.target.texture.needsUpdate=true;}
     const cache=g.cacheFlat,shift=cache?Math.max(0,time-g.builtAt)/span:0;
     u.uniforms.shift.value=shift;
     u.uniforms.times.value.set((time-p.end)/span,(p.end-p.from)/span);
@@ -4503,11 +4575,11 @@ function classifyScopeClip(e){
       const pairs=new Map();
       for(const run of runs)for(let k=1;k<run.length;k++)pairs.set(run[k].row,[run[k-1],run[k]]);
       if(!pairs.size){el.hidden=true;return false;}
-      const dirty=[];
-      for(const [row,slot] of used)if(!pairs.has(row)||ring.ms!==ms||ring.vertical!==vertical){
+      const dirty=[],palette=rainbow3D?scopeRainbowPigment:surfaceRaisedBluePigment;
+      for(const [row,slot] of used)if(!pairs.has(row)||ring.ms!==ms||ring.vertical!==vertical||ring.palette!==palette){
         p.fill(0,slot*block*3,(slot+1)*block*3);mask.fill(0,slot*cells,(slot+1)*cells);dirty.push(slot);free.push(slot);used.delete(row);
       }
-      ring.ms=ms;ring.vertical=vertical;
+      ring.ms=ms;ring.vertical=vertical;ring.palette=palette;
       for(const [row,[prior,live]] of pairs){
         if(used.has(row))continue;
         const slot=free.pop();if(slot===undefined)break;
@@ -4523,7 +4595,7 @@ function classifyScopeClip(e){
           const x=i/(C-1),raw=q.row.v,source=q.start+Math.round(x*(q.n-1)),v=raw[source]/vertical;
           const left=q.start+Math.round(Math.max(0,i-1)*(q.n-1)/(C-1)),right=q.start+Math.round(Math.min(C-1,i+1)*(q.n-1)/(C-1));
           const slope=(raw[right]-raw[left])/vertical*C*.16,nn=Math.hypot(slope,1);
-          const color=surfaceRaisedBluePigment[Math.round(clip(.62+.23*v)*64)];
+          const color=palette[Math.round(clip(rainbow3D?.50+.50*v:.62+.23*v)*64)];
           const k=(slot*block+j*C+i)*3;
           p[k]=x;p[k+1]=v;p[k+2]=q.row.z;
           n[k]=-slope/nn;n[k+1]=1/nn;n[k+2]=0;
@@ -4864,7 +4936,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
             const dx=nor[from]*taper,dz=-dydz*h,len=Math.hypot(dx,1,dz);
             nor[k]=dx/len;nor[k+1]=1/len;nor[k+2]=dz/len;
             const ramp=pigmentRamp[raisedPigmentIndex(h*taper)];
-            col[k]=ramp[0]*.85;col[k+1]=ramp[1]*.9;col[k+2]=ramp[2]*.95;
+            if(rainbow3D){col[k]=ramp[0];col[k+1]=ramp[1];col[k+2]=ramp[2]*.9;}else{col[k]=ramp[0]*.85;col[k+1]=ramp[1]*.9;col[k+2]=ramp[2]*.95;}
           }
           stitches.push([prev,rim,bands]);faces+=6*bands.length;prev=rim;
         }
@@ -4874,7 +4946,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
           const k=3*count++;
           pos[k]=front.x[i];pos[k+1]=0;pos[k+2]=0;
           nor[k]=0;nor[k+1]=-1;nor[k+2]=0;
-          col[k]=.024;col[k+1]=.055;col[k+2]=.111;
+          if(rainbow3D){col[k]=0;col[k+1]=-1;col[k+2]=.35;}else{col[k]=.024;col[k+1]=.055;col[k+2]=.111;}
         }
         stitches.push([prev,floor,bands]);faces+=6*bands.length;
       }
@@ -5022,7 +5094,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
               const nx=nor[from]*drop,nz=-slope*amplitude,nn=Math.hypot(nx,1,nz);
               nor[k]=nx/nn;nor[k+1]=1/nn;nor[k+2]=nz/nn;
               const ramp=pigmentRamp[raisedPigmentIndex(amplitude*drop)];
-              col[k]=ramp[0]*.78;col[k+1]=ramp[1]*.83;col[k+2]=ramp[2]*.88;
+              if(rainbow3D){col[k]=ramp[0];col[k+1]=ramp[1];col[k+2]=ramp[2]*.83;}else{col[k]=ramp[0]*.78;col[k+1]=ramp[1]*.83;col[k+2]=ramp[2]*.88;}
             }
             stitches.push([prev,rim]);faces+=6*(n-1);prev=rim;
           }
@@ -5344,7 +5416,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
               let ink='rgb('+(colorRampSelected()?tint[k0]:canvasBlueFace(k0,height))+')';
               if(Math.hypot(p[0]-q[0],p[1]-q[1])>.7){
                 const g=c.createLinearGradient(p[0],p[1],q[0],q[1]);
-                g.addColorStop(0,ink);g.addColorStop(1,'rgb('+(colorRampSelected()?tint[k1]:canvasBlueFace(k1,height*taper))+')');ink=g;
+                g.addColorStop(0,ink);if(rainbow3D)rainbowGradient(g,0,1,k0/64,k1/64,.82);g.addColorStop(1,'rgb('+(colorRampSelected()?tint[k1]:canvasBlueFace(k1,height*taper))+')');ink=g;
               }
               quad(p,prior[i+1],next[i+1],q,ink);
             }
@@ -6236,10 +6308,10 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
         active=at;
       });
       if(ok){
-        if(wgbWire){
+        if(wgbWire&&!rainbow3D){
           const tint=c.createLinearGradient(0,0,w,0);tint.addColorStop(0,'#6c94ff');tint.addColorStop(.5,'#9ceeff');tint.addColorStop(1,'#dea1ff');
           c.strokeStyle=tint;c.shadowColor='#a084ff';c.shadowBlur=5;
-        }else c.strokeStyle=heat3D?'#dce8a0':rainbow3D?'#e5ddff':'#9fe7ff';
+        }else c.strokeStyle=heat3D?'#dce8a0':rainbow3D?'#00cfff':'#9fe7ff';
         c.lineWidth=1.1;c.lineJoin='round';c.stroke();
       }
       c.restore();
@@ -7541,6 +7613,7 @@ function measuredProfile(raw,n=144,variant=0,axis=spectrumAxis(),lockBelow=0){
   try{const saved=localStorage.getItem('dubListenPalette');if(listenPalettes.includes(saved))listenUI.palette.value=saved;}catch(_){}
   function listenInk(v){
     if(!Number.isFinite(v)||v<=0)return 'rgb(9,14,25)';
+    if(listenUI.palette.value==='rainbow')return 'rgb('+rainbowDbColor(-83+83*clip(v),-83,.82).join(',')+')';
     const options={blue:spectralRGB,heat:heatRGB,rainbow:rainbowRGB};
     const chosen=options[listenUI.palette.value];
     if(chosen)return 'rgb('+chosen[v>=1?64:Math.min(63,measuredColorIndex(v))]+')';

@@ -74,11 +74,60 @@ const stops={
  heat:[[0,7,17,15],[.20,10,38,26],[.43,19,94,49],[.64,52,164,64],[.77,195,219,53],[.85,255,211,46],[.92,255,101,28],[1,255,35,23]],
  rainbow:[[0,7,6,95],[.11,7,36,233],[.29,0,207,255],[.42,0,239,118],[.52,61,229,22],[.62,248,255,22],[.72,255,156,0],[.82,255,65,0],[.92,237,8,8],[1,130,0,0]]
 };
+// The mixer Rainbow meter rail is the canonical pigment. A display may
+// shade it, but never mix unrelated RGB colors across measured levels.
+const rainbowStops=Object.freeze(stops.rainbow.map(row=>Object.freeze(row.slice())));
+function rainbowColor(v,gain=1){
+ v=Math.max(0,Math.min(1,v));
+ const j=rainbowStops.findIndex(x=>x[0]>=v),a=rainbowStops[Math.max(0,j-1)],b=rainbowStops[j],f=j>0?(v-a[0])/(b[0]-a[0]):0;
+ return a.slice(1).map((x,k)=>Math.round(Math.round(x+(b[k+1]-x)*f)*gain));
+}
+// Measured Rainbow colors use the actual mixer rail's -60..0 dBFS
+// domain, not the percentage of a spectrogram's wider measurement floor.
+// The extra quiet range stays a smooth blue shadow; no new hue or gain.
+function rainbowDbColor(db,floor=DB_FLOOR,gain=.82){
+ if(!Number.isFinite(db))db=db===Infinity?0:floor;
+ const lo=Math.min(-60,floor),x=Math.max(0,Math.min(1,(db+60)/60));
+ if(db>=-60)return rainbowColor(x,gain);
+ const fade=lo===-60?0:Math.max(0,Math.min(1,(db-lo)/(-60-lo))),blue=rainbowColor(0,gain),dark=[9,14,25];
+ return dark.map((v,i)=>Math.round(v+(blue[i]-v)*fade));
+}
+function spectralColor(name,v,floor=DB_FLOOR,gain=.82,continuous=false,offset=0){
+ if(name==='rainbow')return rainbowDbColor(floor+(0-floor)*Math.max(0,Math.min(1,v))+offset,floor+offset,gain);
+ return color(name,v,gain,continuous);
+}
 function color(name,v,rainbowGain=1,continuous=false){
  if(v<=0)return [9,14,25];
  if(!continuous&&name!=='warm'&&v<1)v=Math.min(63,Math.round(v*64))/64;
+ if(name==='rainbow')return rainbowColor(v,rainbowGain);
  const ramp=stops[name],j=ramp.findIndex(x=>x[0]>=v),a=ramp[Math.max(0,j-1)],b=ramp[j],f=j>0?(v-a[0])/(b[0]-a[0]):0;
  return a.slice(1).map((x,k)=>{const c=Math.round(x+(b[k+1]-x)*f);return name==='rainbow'?Math.round(c*rainbowGain):c;});
+}
+function nativeColumn(raw,edges,db,bytes,offset=0, enabled=null){
+ // Same measured-bin peak and narrow-bin power interpolation as Dub's HD view.
+ const correction=-20*Math.log10(.42/2);let k=0;
+ for(let y=0;y<edges.length-1;y++){const lo=edges[y],hi=edges[y+1];while(k<raw.length&&raw[k]<lo)k+=2;let peak=-Infinity,hasBin=false;
+  for(let i=k;i<raw.length&&raw[i]<hi;i+=2){hasBin=true;if(Number.isFinite(raw[i+1]))peak=Math.max(peak,raw[i+1]);}
+  if(!hasBin&&k>=2&&k<raw.length){const low=raw[k-2],up=raw[k],center=Math.sqrt(lo*hi),gap=up-low;if(gap>0&&gap<=Math.max(12,center*.003)&&center>=low&&center<=up){const q=(center-low)/gap,a=Number.isFinite(raw[k-1])?10**(raw[k-1]/10):0,b=Number.isFinite(raw[k+1])?10**(raw[k+1]/10):0,p=a*(1-q)+b*q;peak=p>0?10*Math.log10(p):-Infinity;hasBin=true;}}
+  // FFT centers represent finite-width native bins. At the first/last
+  // frequency endpoint only, carry that measured bin to its actual half-bin
+  // support (no extrapolation beyond the captured frequency range).
+  if(!hasBin&&raw.length>=4){const center=Math.sqrt(lo*hi);
+   if(k===0&&center>=raw[0]-(raw[2]-raw[0])*.5&&center<=raw[0]){peak=raw[1];hasBin=true;}
+   else if(k>=raw.length&&center<=raw[raw.length-2]+(raw[raw.length-2]-raw[raw.length-4])*.5&&center>=raw[raw.length-2]){peak=raw[raw.length-1];hasBin=true;}
+  }
+  if(enabled&&!enabled(Math.sqrt(lo*hi)))hasBin=false;
+  db[offset+y]=peak+correction;const level=Math.max(0,Math.min(1,(db[offset+y]-DB_FLOOR)/-DB_FLOOR));
+  bytes[(offset+y)*2]=Math.round(level*255);bytes[(offset+y)*2+1]=hasBin?255:0;
+ }
+}
+
+// Exact pigment mapping shared with the perspective wall shader.
+function spectrumPigment(name,level){
+ if(name==='rainbow')return spectralColor(name,level,DB_FLOOR,.82,true);
+ const floor={blue:[18,45,101],warm:[100,36,67],heat:[0,90,0]}[name];
+ const max=Math.max(...floor),e=Math.max(0,Math.min(1,level)),q=Math.min(1,e/.23),blend=q*q*(3-2*q);
+ const hd=color(name,e,1);return hd.map((v,i)=>Math.round(floor[i]/max*40.8*(1-blend)+v*blend));
 }
  // Standard mixer Heat rail, separate from the calibrated spectral Heat ramp.
  function meterColor(name,v){
@@ -105,5 +154,5 @@ function color(name,v,rainbowGain=1,continuous=false){
    state.gain=Number.isFinite(prior)?(target<prior?target:Math.min(target,prior+(target-prior)*(1-Math.exp(-dt/150)))):target;
    return state.gain;
  }
- globalThis.DubListeningHD=Object.freeze({FFT_SIZE,DB_FLOOR,color,meterColor,key,rulers:listenRulers,raster,engine:listenOverviewEngine,fitScopeGain});
+ globalThis.DubListeningHD=Object.freeze({FFT_SIZE,DB_FLOOR,color,rainbowColor,rainbowStops,rainbowDbColor,spectralColor,nativeColumn,spectrumPigment,meterColor,key,rulers:listenRulers,raster,engine:listenOverviewEngine,fitScopeGain});
 })();

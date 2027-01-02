@@ -65,7 +65,7 @@ let cacheRevision=null;const measuredCache=new Map(),MAX_ROWS=360;
 self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revision,deep,nativeFlat,hd=false,previewSpan=6,prefetch=0,known=[],maxRows=Infinity,priority=false,direction=0,stream=false}})=>{
  try{
   if(deep||hd){await focusReady;if(!(rate>56000?focusWindow:focusFastWindow))throw Error('Calibrated bass window unavailable');}
-  const started=clock(),pad=Math.max(0,Math.min(2.4,prefetch)),first=Math.max(0,target-Math.min(6,Math.max(0,previewSpan))-pad),last=target+pad;
+  const started=clock(),pad=Math.max(0,Math.min(2.4,prefetch)),first=Math.max(0,target-Math.min(6,Math.max(0,previewSpan))-pad),last=Math.min(target+pad,Number.isInteger(totalFrames)?Math.max(target,totalFrames/rate):target+pad);
   const times=new Map();
   for(let k=Math.ceil(first*15);k/15<=last+1e-8;k++)times.set(Math.round(k/15*rate),k/15);
   times.set(Math.round(target*rate),target);
@@ -79,7 +79,12 @@ self.onmessage=async({data:{id,channels,rate,base,totalFrames,target,stereo,revi
   let computed=0,reused=0,skipped=0;
   const frames=[];let delivered=0;
   const flush=()=>{const batch=frames.splice(0);delivered+=batch.length;batch.sort((a,b)=>a.sample-b.sample);self.postMessage({id,target,stereo,partial:true,frames:batch},batch.flatMap(f=>f.rows.flatMap(r=>r.nativeFlat?[r.raw.buffer,r.nativeFlat.buffer]:[r.raw.buffer])));};
-  for(const [sample,t] of [...times].sort((a,b)=>priority?(direction?(Math.abs(a[1]-target)+(direction*(a[1]-target)<-.001?2.4:0))-(Math.abs(b[1]-target)+(direction*(b[1]-target)<-.001?2.4:0)):Math.abs(a[1]-target)-Math.abs(b[1]-target))||a[0]-b[0]:a[0]-b[0])){
+  // The exact front and its nearest measured historical rows are what
+  // the display can actually draw now; future-direction prefetch comes
+  // after that contiguous suffix. No fabricated or out-of-mix rows.
+  const targetSample=Math.round(target*rate);
+  const rankTime=([sample,t])=>sample===targetSample?-10:t<=target&&target-t<=.205?-5+(target-t):Math.abs(t-target)+(direction&&direction*(t-target)<-.001?.30:0);
+  for(const [sample,t] of [...times].sort((a,b)=>priority?rankTime(a)-rankTime(b)||a[0]-b[0]:a[0]-b[0])){
    if(delivered+frames.length>=maxRows)break;
    if(knownSamples.has(sample)){skipped++;continue;}
    const k=prefix+sample;let rows=measuredCache.get(k);

@@ -76,11 +76,15 @@ export function previewMixWindow(strips,start,end,maxSeconds=60){
   return copy;
  });
 }
-export async function renderSessionMix(strips,rate){
+// Read-only analysis may request a bounded initial segment of the exact
+// full render graph. The default export path is unchanged.
+export async function renderSessionMix(strips,rate,{prefixFrames=null}={}){
  const bounds=sessionMixBounds(strips),{end,tailEnd}=bounds;
  if(!end)throw Error('Import audio before exporting a mix.');
  await prepareMixerAlignment(strips,rate);
- const frames=Math.ceil(tailEnd*rate),alignment=planMixerAlignment(strips,rate);
+ const fullFrames=Math.ceil(tailEnd*rate);
+ if(prefixFrames!==null&&(!Number.isSafeInteger(prefixFrames)||prefixFrames<=0))throw Error('Invalid mix preview length');
+ const frames=prefixFrames===null?fullFrames:Math.min(fullFrames,prefixFrames),alignment=planMixerAlignment(strips,rate);
  const paddedFrames=frames+alignment.outputSamples;
  checkMixSize(paddedFrames,rate,bounds);
  const context=new OfflineAudioContext(2,paddedFrames,rate);await prepareStockDynamics(context,strips);const router=createRouter(context,context.destination);

@@ -1,6 +1,7 @@
+import {createWorkspaceFocus} from './workspace-focus.js?v=jan1-focus-r2';
 import {createFrameFade,canFrameFade} from './sample-fade.js?v=jan1-deferred-dispose-r1';
 import {sampleSeekWindow,sampleWindowTimes,scheduleSampleWindow,needsSampleStop} from './sample-seek-window.js?v=jan1-nonfade-stop-r1';
-import {prepareDirectTuneSeek,directTuneTargets,warmTuneHistory,complexTuneHistoryCount} from './tune-seek.js?v=jan1-tune-feature-r1';
+import {prepareDirectTuneSeek,directTuneTargets,warmTuneHistory,complexTuneHistoryCount} from './tune-seek.js?v=jan1-tune-relevance-r1';
 import {assertFiniteAudioBuffer,sanitizeAudioBuffer} from './pcm-integrity.js';
 import {makeVst3TestPilot} from './vst3-test-pilot.js?v=hosted-fixture1';
 import {canAutoLockGrid,autoGridHoldReason} from './auto-grid-lock.js?v=2-apply-manual';
@@ -35,15 +36,15 @@ import {isMidiFile,readMidi,paintMidi,midiNotesBuffer} from './midi-track.js?v=k
 import {MIDI_INSTRUMENTS,midiInstrument,midiInstrumentName,midiRenderRate} from './midi-instruments.js?v=midi-render-recovery2';
 import {prepareMidiInstrument} from './midi-instrument-client.js?v=midi-render-recovery2';
 import {IMPORT_RATE,bufferBytes,assertImportBudget,assertImportSourceBytes,planImportQueue,peakImportEstimate,inspectImportHeader,aiffForDecode,localMediaDuration,decodeBoundedPcmWav} from './import-budget.js?v=bounded-wav';
-import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=jan1-tune-feature-r1';
+import {sessionMixBounds,renderSessionMix,previewMixWindow} from './session-mix-build352.js?v=jan1-loudness-prefix-r1';
 import {captureTemplate,checkedTemplate,readTemplates,saveTemplate,validSessionMeter} from './session-templates-midi-picker.js?v=jan1-tune-feature-r1';
-import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=dec31-rainbow-restore-r1';
+import {createStemLayerOverview,STEM_ROWS} from './master-stem-layers-hd.js?v=jan1-rainbow-calibrated-r1';
 import {mountOrbit} from './dub-orbit-build378.js?v=dec31-dense-cloud-r1';
 import {newCapturePeaks,paintCaptureWave} from './capture-wave.js?v=dec30-followup-r8';
 import {listPluginPackages} from './plugin-inventory.js';
 import {waitForMic} from './mic-permission.js';
-import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=output-clock-guard';
-import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=dec31-rainbow-restore-r1';
+import {makeMetronome,outputTime,displayTime,makePresentationClock,presentationTime,beatReadout,mappedBeatAt,mappedIndexAt,activeCueClock,beatStrike,firstVisibleBarIndex} from './metronome.js?v=jan1-ahead400-r1';
+import {createMasterSpectrogram,spectrogramWindow,followSpectrogramWindow,isSpectrogramZoomed} from './master-spectrogram.js?v=jan1-rainbow-calibrated-r1';
 import {paintWave,paintWaveFallback,prepareWaveform,waveformReady} from './waveform-scroll-cache.js?v=dec30-followup-r8';
 import {SLOT_COUNT,INSERTS,stripData,createRouter,fxParams,fxTailSeconds,prepareStockDynamics,deskEqValues,canRouteTrackOutput,trackSoloPlan,auxMonitorPlan,canRouteAuxSend,resolveStripOutputs,resolveStripSends,factoryFxParams} from './routing-build407.js?v=jan1-tune-feature-r1';
 import {renderPremiumFxRack,refreshPremiumFx} from './fx-rack-muse.js?v=jan1-tune-feature-r1';
@@ -82,6 +83,15 @@ document.addEventListener('dragstart',e=>{
  if(target instanceof Element&&target.closest('.studio,#insertFlyout')&&!target.closest('input,textarea,[contenteditable]:not([contenteditable="false"])'))e.preventDefault();
 });
 const $=id=>document.getElementById(id), E=(tag,cl)=>{const n=document.createElement(tag);if(cl)n.className=cl;return n};
+// Live readouts (clock, position, meter dB, knob value) update many times a
+// second. Writing textContent replaces the child text node, and that childList
+// mutation invalidates style document-wide through the ~150 :has() rules in
+// the console/plugin sheets (measured 6.6-8.1ms per write at 7 clips, far
+// more under load), which is what made the Mixer Console stutter in playback.
+// Mutating the existing text node's nodeValue is a characterData change: same
+// rendered text, no childList invalidation (measured ~0.001ms). Fall back to
+// textContent when the element does not hold exactly one text node yet.
+function setLiveText(el,text){const n=el.firstChild;if(n&&n.nodeType===3&&el.childNodes.length===1){if(n.nodeValue!==text)n.nodeValue=text;}else if(el.textContent!==text)el.textContent=text;}
 // The artist room is a playback/capture surface, not the engineer's editor.
 // Backend role authorization is the security boundary for shared mutations.
 let roomSeatRole=null,artistRoomTrack=null,artistArmControl=null;
@@ -195,7 +205,7 @@ let statusText='',roomStatus='',roomStatusTimer,copyActive=false;
 function announceRoom(value){roomStatus=value;clearTimeout(roomStatusTimer);roomStatusTimer=setTimeout(()=>{roomStatus='';renderStatus()},5200);renderStatus();}
 function renderStatus(){
  const o=$('status'),text=recording?(saving?'Saving recording…':recording.confirmed?'Recording…':'Starting recording…'):
-  importing?'Importing audio':saving?'Preparing audio…':copyActive?'Making MP3 copy…':roomStatus||statusText||(beatBusy?'Analyzing audio…':running?'Now playing':gridOffer?.needsBarOneReview?'Grid not applied · Compare Grids':'Ready');
+  importing?(playAfterImport?'Importing audio · Play queued':'Importing audio'):saving?'Preparing audio…':playStartPending!==null&&!running?'Starting playback…':copyActive?'Making MP3 copy…':roomStatus||statusText||(beatBusy?'Analyzing audio…':running?'Now playing':gridOffer?.needsBarOneReview?'Grid not applied · Compare Grids':'Ready');
  if(o.textContent!==text)o.textContent=text;
  const dots=$('importDots');if(dots.hidden===importing)dots.hidden=!importing;
 }
@@ -1061,7 +1071,7 @@ function zoomBy(dir){stopTouchCoast();const sc=$('scroll'),width=trackWidth(),ol
 const timeX=(p,z)=>p*z;
 let waveItems=[],waveFrame=0,transportScale=0,transportTrackWidth=0,transportX=0,transportTime=0,beatCells=[],lastBeat=-1;
 const masterSpecCanvas=$('masterSpecCanvas'),masterSpecSeek=$('masterSpecSeek'),masterSpecZoom=$('masterSpecZoom');
-const masterSpectrogram=createMasterSpectrogram(),liveMasterSpectrogram=createMasterSpectrogram(),metronome=makeMetronome();
+const masterSpectrogram=createMasterSpectrogram(),liveMasterSpectrogram=createMasterSpectrogram({rainbowFloor:-95,rainbowOffset:-20*Math.log10(.42/2)}),metronome=makeMetronome();
 const liveSpecWidth=92,liveSpecRows=128,liveSpecPixels=new Uint16Array(liveSpecWidth*liveSpecRows);
 const liveSpecLeft=new Float32Array(4096),liveSpecRight=new Float32Array(4096);
 let liveSpecOwner=null,liveSpecLast=-Infinity,liveSpecFrames=0;
@@ -1374,7 +1384,7 @@ function drawTrackDb(id,e){
  }
  if(!live||t-state.readAt>=95||e.meterText===undefined||e.meterText==='−∞'){
   const readout=formatMeterPeak(instant,e.parts.some(part=>part.clipped));
-  if(e.meterText!==readout){e.meterText=readout;e.value.textContent=readout;}
+  if(e.meterText!==readout){e.meterText=readout;setLiveText(e.value,readout);}
   state.readAt=t;
  }
  let compressor=false,db=0;
@@ -1386,7 +1396,7 @@ function drawTrackDb(id,e){
  if(e.grEnabled!==compressor){e.grEnabled=compressor;e.gr.hidden=!compressor;}
  if(compressor){
   const text=db>.05?'−'+db.toFixed(1)+' dB':'0.0 dB';
-  if(e.grTitle!==text)e.gr.textContent=text;
+  if(e.grTitle!==text)setLiveText(e.gr,text);
   if(e.grRed!==(db>.05)){e.grRed=db>.05;e.gr.classList.toggle('is-reducing',e.grRed);}
   if(e.grTitle!==text){e.grTitle=text;e.gr.title=e.track.name+' compressor gain reduction: '+text;}
  }
@@ -1744,7 +1754,7 @@ async function engineSeeded(t,onSchedule,tuneSeeds){
    const acks=await waitTuneFrames(Promise.all(parts.map(({part})=>part.armedPitchFrame())),1500,'Tune history arm was not acknowledged');
    if(!current()||!revisionCurrent())return false;
    if(acks.some((ack,i)=>ack.at!==sourceFrame+(parts[i].row.inputSamples??0)||ack.seenAt>=ack.at)||sourceFrame-Math.ceil(ctx.currentTime*rate)<margin)continue;
-   for(const {row,part} of parts){const wanted=sourceFrame+(row.inputSamples??0);void part.restoredPitchFrame().then(got=>{if(got!==wanted&&ticket===playGeneration&&audio===ctx&&running&&router?.insertEffect?.(row.id,row.slot,row.type??'dubpitch')===part){stop();status('Tune history could not be restored. Press Play again.');}});}
+   for(const {row,part} of parts){const wanted=sourceFrame+(row.inputSamples??0);void part.restoredPitchFrame().then(got=>{if(got!==wanted&&ticket===playGeneration&&audio===ctx&&running&&router?.insertEffect?.(row.id,row.slot,row.type??'dubpitch')===part){stop();status('Playback interrupted. Tap Play to retry.');}});}
    started=true;
    if(commitPreparedEngine(prepared,onSchedule,sourceFrame,true)){committed=true;return true;}
    // Sources were queued too close to their deadline; they remained muted
@@ -1822,10 +1832,10 @@ async function resumeDirectTuneSeek(prior,rate,ticket,ctx){
   const seeds=await prepareDirectTuneSeek(routingData(),rate,prior);
   if(ticket!==playGeneration||audio!==ctx||running||recording||saving||recStarting||offset!==prior)return;
   const latest=directTuneTargets(routingData(),rate,prior);
-  if(latest.length!==seeds.length||latest.some((row,i)=>row.key!==seeds[i].key||row.id!==seeds[i].id||row.slot!==seeds[i].slot||row.type!==seeds[i].type))throw Error('Tune history changed. Press Play again.');
-  if(!await engine(prior,null,seeds)||ticket!==playGeneration||audio!==ctx||!running)return;status(complexTuneHistoryCount(routingData(),rate,prior)?'Playing · some effect history resets on seek.':'Now playing');paintTransport();paint();
- }catch(e){if(ticket===playGeneration)status(e.message||'Tune history could not be prepared');}
- finally{if(tuneSeekPending===ticket)tuneSeekPending=null;if(playStartPending===ticket)playStartPending=null;}
+  if(latest.length!==seeds.length||latest.some((row,i)=>row.key!==seeds[i].key||row.id!==seeds[i].id||row.slot!==seeds[i].slot||row.type!==seeds[i].type))throw Error('Playback settings changed. Tap Play to retry.');
+  if(!await engine(prior,null,seeds)||ticket!==playGeneration||audio!==ctx||!running)return;status(complexTuneHistoryCount(routingData(),rate,prior)?'Playing · some effects restarted at this position.':'Now playing');paintTransport();paint();
+ }catch(e){if(ticket===playGeneration)status('Playback could not start. Tap Play to retry.');}
+ finally{if(tuneSeekPending===ticket)tuneSeekPending=null;if(playStartPending===ticket){playStartPending=null;syncPlayButton();renderStatus();}}
 }
 function loc(t,fromSpec=false){
  // On ordinary running transport, silence the old timeline before graph
@@ -1847,11 +1857,11 @@ function loc(t,fromSpec=false){
    // Do not let the old timeline continue behind the requested new cursor.
    endQuickPass();running=false;playbackClockHealth=null;ringingTail=false;tailUntil=0;stopSources();
    if(!earlyMute&&!pending){master.gain.cancelScheduledValues(audio.currentTime);master.gain.setValueAtTime(0,audio.currentTime);}
-   offset=q;seekAt=q;specSeekAt=q;buttons();status('Preparing Tune history…');
+   offset=q;seekAt=q;specSeekAt=q;buttons();status('Starting playback…');
    void resumeDirectTuneSeek(q,audio.sampleRate,ticket,audio);
   }else{
    if(pending){playGeneration++;tuneSeekPending=null;playStartPending=null;}
-   engine(offset);if(audio&&complexTuneHistoryCount(routingData(),audio.sampleRate,offset))status('Playing · some effect history resets on seek.');paintTransport();
+   engine(offset);if(audio&&complexTuneHistoryCount(routingData(),audio.sampleRate,offset))status('Playing · some effects restarted at this position.');paintTransport();
   }
  }
  paint(); }catch(error){
@@ -1956,11 +1966,17 @@ function selectReturnLaneTime(lane,at,align=false){
  row.firstElementChild?.focus({preventScroll:true});
 }
 function control(name,label,fn){const b=E('button');b.textContent=name;b.title=label;b.setAttribute('aria-label',label);b.onclick=fn;return b}
+function syncPlayButton(captureOn=(!!recording?.confirmed||!!midiCapture)&&!saving){
+ const play=$('play'),active=running||captureOn,pending=!active&&(playStartPending!==null||playAfterImport);
+ play.disabled=saving||recStarting;play.dataset.running=String(active);play.dataset.pending=String(pending);
+ play.setAttribute('aria-busy',String(pending));play.setAttribute('aria-label',active?'Pause':pending?'Cancel pending playback':'Play');
+ play.title=captureOn?'Pause here and finish recording (Space)':running?(quickPass?'Pause (Space) · armed inputs buffered for Quick Punch':'Pause (Space)'):pending?'Cancel pending playback (Space)':'Play (Space)';
+}
 function buttons(){
  syncLoopControls();wakeSessionClock();
  const captureOn=(!!recording?.confirmed||!!midiCapture)&&!saving;
  $('rec').disabled=saving||recStarting;$('rec').setAttribute('aria-pressed',String(captureOn));$('rec').setAttribute('aria-label',recording||midiCapture?'Stop recording':'Record');
- $('play').disabled=saving||recStarting;$('play').dataset.running=String(running||captureOn);$('play').setAttribute('aria-label',running||captureOn?'Pause':'Play');$('play').title=captureOn?'Pause here and finish recording (Space)':running?(quickPass?'Pause (Space) · armed inputs buffered for Quick Punch':'Pause (Space)'):'Play (Space)';
+ syncPlayButton(captureOn);
  $('recordState').hidden=!captureOn;document.querySelector('.glass-transport').classList.toggle('has-recording',captureOn);
  for(const strip of document.querySelectorAll('[data-track-strip]'))strip.classList.toggle('is-recording',captureOn&&Boolean(recordLane(Number(strip.dataset.trackStrip))));
  $('home').disabled=!!recording;$('import').disabled=$('importBtn').disabled=!!recording||saving||importing;$('export').disabled=!editOK();
@@ -2746,7 +2762,7 @@ function paintTransport(frame=performance.now(),now=performance.now()){
  const {index,barNumber,pre}=beatReadout(t,indexAt,sig()[0]),elapsed=timelineClock(t);
  const barLabel=String(barNumber).padStart(3,'0');
  const txt=rulerMode==='time'?elapsed:pre?'PRE · '+elapsed:barLabel+'.'+(index+1)+' · '+elapsed;
- if($('clock').textContent!==txt)$('clock').textContent=txt;
+ setLiveText($('clock'),txt);
  setPlayheadX(t);
  if(!viewerDock.hidden){return;}
  const sc=$('scroll');
@@ -3487,9 +3503,9 @@ function transportStop(){
 async function transportPlay(){
  if(running||recording||saving||recStarting)return;
  if(importing){status('Finish importing before playback starts.');return;}
- const ticket=++playGeneration;playStartPending=ticket;
+ const ticket=++playGeneration;playStartPending=ticket;syncPlayButton();status('Starting playback…');
  $('previewAudio').pause();pauseViewer();
- const clips=arranged().filter(c=>!c.buffer.midiNotesOnly);
+ let preparingHistory=false;
  try{
   const micReady=!!worklet&&micActive()&&hasMicArm();
   const ctx=await init(micReady);
@@ -3508,10 +3524,11 @@ async function transportPlay(){
    catch {} finally {clearTimeout(timer);}
   }
   if(ticket!==playGeneration||running||recording||saving||recStarting)return;
-  if(!clips.length){engine(offset);status('Now playing');return;}
+  const clips=arranged().filter(c=>!c.buffer.midiNotesOnly);
+  if(!clips.length){if(engine(offset)&&running)status('Now playing');return;}
   const tail=Math.max(...clips.map(c=>c.at+clipTime(c)));
   const prior=offset;
-  if(loopEnabled&&validLoop()){engine(prior);status('Playing loop · '+clockTime(loopStart,3)+' – '+clockTime(loopEnd,3));return;}
+  if(loopEnabled&&validLoop()){if(!engine(prior)||!running)return;status('Playing loop · '+clockTime(loopStart,3)+' – '+clockTime(loopEnd,3));return;}
   if(prior>=tail-1e-6){status('No audio after the playhead. Move it back or press Stop to return to the start.');return;}
   // Clip edits change what is scheduled, never where Play starts.
   const audible=playable(),next=audible.reduce((at,c)=>c.at+clipTime(c)>prior?Math.min(at,Math.max(prior,c.at)):at,Infinity);
@@ -3519,21 +3536,32 @@ async function transportPlay(){
   if(prior>0&&!micReady&&!playableQuickInputs()){
    const rate=ctx.sampleRate,quantized=Math.round(prior*rate)/rate,targets=directTuneTargets(routingData(),rate,quantized);
    if(targets.length){
-    status('Preparing Tune history…');
+    preparingHistory=true;status('Starting playback…');
     startAt=quantized;seeds=await prepareDirectTuneSeek(routingData(),rate,startAt);
     if(ticket!==playGeneration||running||recording||saving||recStarting||offset!==prior)return;
     const latest=directTuneTargets(routingData(),rate,startAt);
-    if(latest.length!==seeds.length||latest.some((row,i)=>row.key!==seeds[i].key||row.id!==seeds[i].id||row.slot!==seeds[i].slot||row.type!==seeds[i].type))throw Error('Tune history changed. Press Play again.');
+    if(latest.length!==seeds.length||latest.some((row,i)=>row.key!==seeds[i].key||row.id!==seeds[i].id||row.slot!==seeds[i].slot||row.type!==seeds[i].type))throw Error('Playback settings changed. Tap Play to retry.');
    }
   }
-  if(seeds.length){if(!await engine(startAt,null,seeds)||ticket!==playGeneration||audio!==ctx||!running)return;}else engine(startAt);
-  if(complexTuneHistoryCount(routingData(),ctx.sampleRate,startAt)){status('Playing · some effect history resets on seek.');return;}
+  if(seeds.length){if(!await engine(startAt,null,seeds)||ticket!==playGeneration||audio!==ctx||!running){if(ticket===playGeneration&&audio===ctx&&!running)status('Playback could not start. Tap Play to retry.');return;}}else if(!engine(startAt)||!running){if(ticket===playGeneration&&audio===ctx&&!running)status('Playback could not start. Tap Play to retry.');return;}
+  if(complexTuneHistoryCount(routingData(),ctx.sampleRate,startAt)){status('Playing · some effects restarted at this position.');return;}
   status(!audible.length?'Playing silently · raise a fader or check Mute and Solo.':
    Number.isFinite(next)&&next>prior+1e-6?'Playing from the playhead · audio starts at '+clockTime(next)+'.':'Now playing');
- }catch(e){if(ticket===playGeneration)status(e.message||'Playback could not start');}
- finally{if(playStartPending===ticket)playStartPending=null;}
+ }catch(e){if(ticket===playGeneration)status(preparingHistory?'Playback could not start. Tap Play to retry.':e.message||'Playback could not start');}
+ finally{if(playStartPending===ticket){playStartPending=null;syncPlayButton();renderStatus();}}
 }
-function cancelPendingPlayback(){if(playStartPending===null)return false;playGeneration++;playStartPending=null;status('Playback start canceled.');return true;}
+function cancelPendingPlayback(){
+ if(playStartPending===null)return false;
+ playGeneration++;playStartPending=null;syncPlayButton();status('Playback start canceled.');return true;
+}
+// Pointer and both keyboard surfaces share exactly the same command.
+function requestTransportToggle(target=null){
+ if(saving||recStarting)return;
+ if(running||recording){transportPause();return;}
+ if(importing){playAfterImport=!playAfterImport;syncPlayButton();if(playAfterImport)prewarmPlayback();status(playAfterImport?'Play queued for when import finishes.':'Queued playback canceled.');return;}
+ if(cancelPendingPlayback())return;
+ if(target?.id==='import')importTransportFocus();void transportPlay();
+}
 function prewarmPlayback(){
  if(recording||recStarting||saving||micLoading||micActive()||audio?.state==='running')return;
  if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return;
@@ -3545,7 +3573,7 @@ function releaseTransportTap(event){
  const focused=document.activeElement;
  if(focused===$('play')||focused===$('stop'))focused.blur();
 }
-$('play').onclick=e=>{releaseTransportTap(e);return running||recording?transportPause():cancelPendingPlayback()||void transportPlay();};
+$('play').onclick=e=>{releaseTransportTap(e);requestTransportToggle();};
 $('stop').onclick=e=>{releaseTransportTap(e);transportStop();};
 $('loopStartHere').onclick=()=>{setLoopBoundary('start');closeCommands();};
 $('loopEndHere').onclick=()=>{setLoopBoundary('end');closeCommands();};
@@ -4206,6 +4234,19 @@ function pushDeskCord(e,dx,dy,elapsed,kind='mouse',coupling=1){
  e.x=limit(e.x+x*force*12,-72,72);e.y=limit(e.y+y*force*12,-72,72);
  e.vx=limit(e.vx+x*force*290,-750,750);e.vy=limit(e.vy+y*force*290,-750,750);
 }
+// Cable bodies and captured jacks bypass ordinary click-focus release.
+// Keep a distinct pointer ownership token so a later keyboard or pointer
+// action, or a modal/new editor, cannot lose its deliberate focus.
+let deskCableFocusEpoch=0;
+document.addEventListener('pointerdown',()=>{deskCableFocusEpoch++;},true);
+window.addEventListener('keydown',()=>{deskCableFocusEpoch++;},true);
+function deskCableFocusClaim(owner=null){return {epoch:deskCableFocusEpoch,prior:document.activeElement,owner};}
+function completeDeskCableFocus(claim){
+ if(!claim||claim.epoch!==deskCableFocusEpoch||!deskArrowAvailable())return false;
+ const focused=document.activeElement;
+ if(focused&&focused!==claim.prior&&focused!==claim.owner&&focused!==document.body&&focused!==deskScroll)return false;
+ deskScroll.focus({preventScroll:true});return true;
+}
 function beginDeskCableGrab(x,y,type,id,target){
  if(consoleDragPoint||activePrecisionDismiss||target?.closest?.('.desk-jack,.desk-send-jack,.track-fader-control,.console-label'))return;
  const box=deskSvg.getBoundingClientRect(),px=x-box.left,py=y-box.top,r=type==='touch'?20:type==='pen'?12:10,members=[];
@@ -4231,7 +4272,7 @@ function beginDeskCableGrab(x,y,type,id,target){
  if(members.length){
   finishDeskCableGrab();
   for(const {entry} of members){deskSwaying.delete(entry);entry.vx=entry.vy=0;entry.releaseRippleUntil=0;}
-  deskCableGrab={members,type,id,startX:px,startY:py,screenX:x,screenY:y,x,y,time:performance.now(),dirty:false,selectable:!target?.closest?.('button,input,select,textarea,a,[role=slider]')};
+  deskCableGrab={members,type,id,startX:px,startY:py,screenX:x,screenY:y,x,y,time:performance.now(),dirty:false,selectable:!target?.closest?.('button,input,select,textarea,a,[role=slider]'),focusClaim:deskCableFocusClaim()};
  }
 }
 function moveDeskCableGrab(x,y,type,id){
@@ -4318,7 +4359,7 @@ function releaseDeskCord(e,still){
   e.vx=limit(e.vx-e.x*snap,-1550,1550);e.vy=limit(e.vy-e.y*snap,-1550,1550);
  }
 }
-function finishDeskCableGrab(type,id){
+function finishDeskCableGrab(type,id,commitFocus=false){
  const g=deskCableGrab;if(!g||(type&&g.type!==type)||(id!=null&&g.id!==id))return;
  const now=performance.now();paintDeskCableGrab(g,now);deskCableGrab=null;
  for(const {entry:e} of g.members){
@@ -4326,6 +4367,7 @@ function finishDeskCableGrab(type,id){
   if(e.x||e.y||e.vx||e.vy){deskSwaying.add(e);if(Math.hypot(e.x,e.y)>20){e.releaseRippleUntil=now+270;e.nextReleaseRipple=now;}}
  }
  if(deskSwaying.size&&!deskSwayFrame)deskSwayFrame=requestAnimationFrame(animateDeskSway);
+ if(commitFocus&&g.selectable)completeDeskCableFocus(g.focusClaim);
 }
 function animateDeskSway(now){
  deskSwayFrame=0;
@@ -4501,7 +4543,7 @@ deskScroll.addEventListener('pointermove',e=>{
 },{passive:true});
 for(const type of ['pointerup','pointercancel','lostpointercapture','pointerleave'])deskScroll.addEventListener(type,e=>{
  if(type==='pointerup')selectDeskCableTap(e.clientX,e.clientY,e.pointerType,e.pointerId);
- if(type!=='pointerleave')finishDeskCableGrab(e.pointerType,e.pointerId);
+ if(type!=='pointerleave')finishDeskCableGrab(e.pointerType,e.pointerId,type==='pointerup');
  deskSweepPrevious=null;
 },{passive:true});
 let deskCableClickUntil=0;
@@ -4541,7 +4583,7 @@ for(const type of ['touchend','touchcancel'])deskScroll.addEventListener(type,e=
  if(!e.touches.length){
   const t=e.changedTouches[0];
   if(type==='touchend'&&t)selectDeskCableTap(t.clientX,t.clientY,'touch',t.identifier);
-  finishDeskCableGrab('touch');
+  finishDeskCableGrab('touch',null,type==='touchend');
  }
  deskSweepPrevious=null;
 },{passive:true});
@@ -4750,7 +4792,7 @@ function wireConsolePatch(plug,t,index=null){
  plug.addEventListener('pointerdown',e=>{
   if(e.button!==0||!e.isPrimary)return;
   swallow=false;held={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false,slop:e.pointerType==='touch'?4:7,
-    existing:index===null?deskOutletConnection(t,index):null};
+    existing:index===null?deskOutletConnection(t,index):null,focusClaim:deskCableFocusClaim(plug)};
   plug.setPointerCapture(e.pointerId);
  });
  plug.addEventListener('pointermove',e=>{
@@ -4767,6 +4809,7 @@ function wireConsolePatch(plug,t,index=null){
  });
  const end=(e,commit)=>{
   if(held?.id!==e.pointerId)return;
+  const completed=held;
   if(held.drag){
    const lastPoint=consoleDragPoint;
    if(held.svg)held.svg.style.visibility='';
@@ -4783,6 +4826,7 @@ function wireConsolePatch(plug,t,index=null){
    }
   }
   held=null;
+  if(commit&&completed.drag)completeDeskCableFocus(completed.focusClaim);
  };
  plug.addEventListener('pointerup',e=>end(e,true));
  plug.addEventListener('pointercancel',e=>end(e,false));
@@ -4848,7 +4892,7 @@ function wireDeskInputUnplug(plug,destination){
   const selected=connections.find(c=>c.id===deskSelectedCableId);
   if(selected)connections=[selected];
   if(!connections.length)return;
-  held={id:e.pointerId,x:e.clientX,y:e.clientY,connections,drag:false};
+  held={id:e.pointerId,x:e.clientX,y:e.clientY,connections,drag:false,focusClaim:deskCableFocusClaim(plug)};
   plug.setPointerCapture(e.pointerId);
  });
  plug.addEventListener('pointermove',e=>{
@@ -4869,7 +4913,9 @@ function wireDeskInputUnplug(plug,destination){
   held=null;if(!p.drag)return;
   swallow=true;if(p.svg)p.svg.style.visibility='';
   consoleDragPoint=null;consolePatchSource=null;consolePatchIndex=null;paintConsolePatch();
-  if(!commit||Math.hypot(e.clientX-p.x,e.clientY-p.y)<18)return;
+  if(!commit)return;
+  try{
+  if(Math.hypot(e.clientX-p.x,e.clientY-p.y)<18)return;
   const targetId=locateConsoleDrop(e.clientX,e.clientY,e.pointerType);
   if(targetId!=null){
    if(String(destination.id)===String(targetId))return;
@@ -4883,6 +4929,7 @@ function wireDeskInputUnplug(plug,destination){
   }
   if(p.connections.length===1)unplugDeskEnd(p.connections[0],destination);
   else chooseDeskCable(p.connections,destination,plug);
+  }finally{completeDeskCableFocus(p.focusClaim);}
  };
  plug.addEventListener('pointerup',e=>end(e,true));
  plug.addEventListener('pointercancel',e=>end(e,false));
@@ -4967,48 +5014,103 @@ function reorderDeskChannel(channel,index){
  draw();selectDeskStrip([...consoleBank.querySelectorAll('.console-strip[data-channel]')].find(s=>s.dataset.channel===String(channel.id)));
  status(channel.name+' moved to channel '+(index+1)+'.');return true;
 }
+// Blank strip surfaces can be held and moved, but real controls retain their
+// own pointer gestures. In particular, meter reset, fader/pan surrounds,
+// insert/send transfer drop rows and patch jacks are not blank space.
+const DESK_REORDER_WIDGET='button,input,select,textarea,a,summary,dialog,[contenteditable]:not([contenteditable=false]),[role=button],[role=slider],[role=combobox],[role=textbox],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=spinbutton],[role=meter],[data-fader-reset],[data-pan-reset],[data-console-send-drop],[data-console-input-label],[data-console-input],[data-console-out],[data-send-jack],.track-fader,.knob,.muse-dial,.desk-knob-line,.desk-jack-wrap,.desk-send-jack,.console-patch,.console-insert,.desk-send-row,.desk-output-control,.route-picker-trigger,[data-desk-color-popover]';
 function wireDeskChannelReorder(label,strip,channel){
  label.dataset.channelReorderHandle='';
  const kind=label.querySelector('.muse-ch-num');
- if(kind)kind.title='Drag to reorder channel · '+channel.name;
- label.addEventListener('pointerdown',e=>{
-  if(deskChannelDrag||!e.isPrimary||e.button!==0||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||!editOK()||e.target.closest('input,.desk-color-hit'))return;
-  const id=e.pointerId,x0=e.clientX,y0=e.clientY;
-  let moved=false,marked=null,target=-1,x=x0,raf=0,closed=false;
+ if(kind)kind.title='Drag this label or hold blank strip space to reorder channel · '+channel.name;
+ function begin(event,point,id,type){
+  if(deskChannelDrag||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||
+     !editOK()||pageZoomed()||viewerDock.hidden||viewMode!=='mixer-console'||!strip.contains(event.target)||
+     event.target.closest?.(DESK_REORDER_WIDGET)||consoleDragPoint||activePrecisionDismiss||deskCableGrab)return;
+  // Preserve the old fast mouse gesture on the non-interactive label.
+  // Other blank areas require a short hold; a quick horizontal mouse drag
+  // scrolls the bank, while a quick touch/pen swipe remains native scrolling.
+  const touch=type==='touch',direct=touch||type==='pen',labelMouse=type==='mouse'&&label.contains(event.target);
+  const hold=labelMouse?0:type==='pen'?PEN_EDIT_HOLD_MS:TOUCH_ROW_HOLD_MS;
+  const began=performance.now(),x0=point.clientX,y0=point.clientY,left0=deskScroll.scrollLeft;
+  let moved=false,panning=false,armed=hold===0,marked=null,target=-1,x=x0,y=y0,raf=0,timer=0,closed=false;
+  const cableOwns=()=>!!(deskCableGrab||consoleDragPoint||activePrecisionDismiss);
+  const valid=()=>!closed&&strip.isConnected&&!viewerDock.hidden&&viewMode==='mixer-console'&&editOK()&&!pageZoomed()&&!activeCommand&&!fly&&!document.querySelector('dialog[open]')&&!cableOwns();
+  function arm(){timer=0;if(!valid()){cleanup();return;}armed=true;strip.setAttribute('data-channel-reorder-ready','');}
+  if(hold)timer=setTimeout(arm,hold);
   function mark(){
    marked?.removeAttribute('data-channel-drop');marked=null;target=-1;
    const strips=[...consoleBank.querySelectorAll('.console-strip[data-channel]')],bounds=deskScroll.getBoundingClientRect();
-   if(x<bounds.left-4||x>bounds.right+4||!strips.length)return;
+   if(x<bounds.left-4||x>bounds.right+4||y<bounds.top-4||y>bounds.bottom+4||!strips.length)return;
    let nearest=Infinity;
    for(const [i,node] of strips.entries()){const b=node.getBoundingClientRect(),d=Math.abs(x-(b.left+b.right)*.5);if(d<nearest){nearest=d;target=i;marked=node;}}
    marked?.setAttribute('data-channel-drop','');
   }
   function scroll(){
    raf=0;if(!moved||closed)return;
-   const b=deskScroll.getBoundingClientRect(),step=x>b.right-32?Math.min(18,Math.max(0,(x-b.right+32)*.45)):x<b.left+32?-Math.min(18,Math.max(0,(b.left+32-x)*.45)):0;
+   const b=deskScroll.getBoundingClientRect(),step=y<b.top-4||y>b.bottom+4?0:x>b.right-32?Math.min(18,Math.max(0,(x-b.right+32)*.45)):x<b.left+32?-Math.min(18,Math.max(0,(b.left+32-x)*.45)):0;
    if(step){deskScroll.scrollLeft+=step;mark();}raf=requestAnimationFrame(scroll);
   }
   function cleanup(){
-   if(closed)return;closed=true;if(raf)cancelAnimationFrame(raf);
-   marked?.removeAttribute('data-channel-drop');strip.removeAttribute('data-channel-drag');
-   window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',cancel,true);
-   if(label.hasPointerCapture?.(id))try{label.releasePointerCapture(id);}catch(_){}
-   if(deskChannelDrag?.id===id)deskChannelDrag=null;
+   if(closed)return;closed=true;if(timer)clearTimeout(timer);if(raf)cancelAnimationFrame(raf);
+   marked?.removeAttribute('data-channel-drop');strip.removeAttribute('data-channel-drag');strip.removeAttribute('data-channel-reorder-ready');
+   window.removeEventListener('keydown',escape,true);window.removeEventListener('blur',cleanup);strip.removeEventListener('contextmenu',contextMenu);
+   if(touch){window.removeEventListener('touchmove',touchMove,true);window.removeEventListener('touchend',touchUp,true);window.removeEventListener('touchcancel',touchCancel,true);window.removeEventListener('touchstart',otherTouch,true);}
+   else{window.removeEventListener('pointermove',pointerMove,true);window.removeEventListener('pointerup',pointerUp,true);window.removeEventListener('pointercancel',pointerCancel,true);window.removeEventListener('pointerdown',otherPointer,true);strip.removeEventListener('lostpointercapture',pointerCancel);
+    if(strip.hasPointerCapture?.(id))try{strip.releasePointerCapture(id);}catch(_){} }
+   if(deskChannelDrag?.id===id&&deskChannelDrag?.type===type)deskChannelDrag=null;
   }
-  function move(ev){
-   if(ev.pointerId!==id)return;x=ev.clientX;
-   if(!moved){if(Math.abs(x-x0)<8||Math.abs(x-x0)<Math.abs(ev.clientY-y0))return;moved=true;strip.setAttribute('data-channel-drag','');try{label.setPointerCapture(id);}catch(_){}raf=requestAnimationFrame(scroll);}
-   if(ev.cancelable)ev.preventDefault();ev.stopPropagation();mark();
+  function capture(){if(!touch)try{strip.setPointerCapture(id);}catch(_){} }
+  function consume(ev){if(ev.cancelable)ev.preventDefault();ev.stopPropagation();}
+  function move(ev,p){
+   if(!valid()||ev.ctrlKey||ev.metaKey||ev.altKey||ev.shiftKey){cleanup();return;}
+   x=p.clientX;y=p.clientY;const dx=Math.abs(x-x0),dy=Math.abs(y-y0);
+   if(panning){consume(ev);deskScroll.scrollLeft=left0+x0-x;return;}
+   if(!moved){
+    if(!armed&&performance.now()-began>=hold){if(timer)clearTimeout(timer);arm();}
+    if(closed)return;
+    if(!armed&&Math.hypot(dx,dy)>=(direct?TOUCH_SCROLL_SLOP:8)){
+     if(type==='mouse'&&dx>=8&&dx>=dy){panning=true;clearTimeout(timer);timer=0;capture();consume(ev);deskScroll.scrollLeft=left0+x0-x;return;}
+     cleanup();return;
+    }
+    if(dy>=8&&dy>dx){cleanup();return;}
+    if(!armed||dx<8||dx<dy)return;
+    // A browser that already committed native touch scrolling owns this
+    // gesture. Never reorder after a non-cancelable scroll move.
+    if(direct&&!ev.cancelable){cleanup();return;}
+    moved=true;strip.removeAttribute('data-channel-reorder-ready');strip.setAttribute('data-channel-drag','');capture();raf=requestAnimationFrame(scroll);
+   }
+   consume(ev);mark();
   }
-  function up(ev){
-   if(ev.pointerId!==id)return;if(moved){if(ev.cancelable)ev.preventDefault();ev.stopPropagation();deskChannelClickUntil=performance.now()+500;}
-   const next=target;cleanup();if(moved&&next>=0)reorderDeskChannel(channel,next);
+  function finish(ev,p,commit){
+   if(closed)return;
+   const reorder=moved&&commit&&valid();
+   if(reorder&&p){x=p.clientX;y=p.clientY;mark();}
+   if(moved||panning){if(ev)consume(ev);deskChannelClickUntil=performance.now()+500;}
+   const next=target;cleanup();
+   if(reorder&&next>=0)reorderDeskChannel(channel,next);
   }
-  function cancel(ev){if(!ev||ev.pointerId===id)cleanup();}
-  deskChannelDrag={id,cancel:cleanup};
-  window.addEventListener('pointermove',move,{capture:true,passive:false});window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',cancel,true);
- });
+  function pointerMove(ev){if(ev.pointerId===id)move(ev,ev);}
+  function pointerUp(ev){if(ev.pointerId===id)finish(ev,ev,true);}
+  function pointerCancel(ev){if(ev.pointerId===id&&(ev.type!=='lostpointercapture'||ev.target===strip))finish(ev,null,false);}
+  function otherPointer(ev){if(ev.pointerId!==id)finish(null,null,false);}
+  const finger=ev=>Array.from(ev.changedTouches??[]).find(p=>p.identifier===id);
+  function touchMove(ev){if(ev.touches.length!==1){finish(null,null,false);return;}const p=finger(ev);if(p)move(ev,p);}
+  function touchUp(ev){const p=finger(ev);if(p)finish(ev,p,true);}
+  function touchCancel(ev){if(finger(ev))finish(ev,null,false);}
+  function otherTouch(ev){if(ev.touches.length!==1)finish(null,null,false);}
+  function escape(ev){if(ev.key==='Escape'){if(moved||panning||armed)consume(ev);finish(null,null,false);}}
+  function contextMenu(ev){if(direct&&!closed&&strip.contains(ev.target)&&!ev.target.closest?.(DESK_REORDER_WIDGET))ev.preventDefault();}
+  deskChannelDrag={id,type,cancel:cleanup};
+  window.addEventListener('keydown',escape,true);window.addEventListener('blur',cleanup);if(direct)strip.addEventListener('contextmenu',contextMenu);
+  if(touch){window.addEventListener('touchmove',touchMove,{capture:true,passive:false});window.addEventListener('touchend',touchUp,{capture:true,passive:false});window.addEventListener('touchcancel',touchCancel,true);window.addEventListener('touchstart',otherTouch,true);}
+  else{window.addEventListener('pointermove',pointerMove,{capture:true,passive:false});window.addEventListener('pointerup',pointerUp,true);window.addEventListener('pointercancel',pointerCancel,true);window.addEventListener('pointerdown',otherPointer,true);strip.addEventListener('lostpointercapture',pointerCancel);}
+ }
+ strip.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch'&&e.isPrimary&&e.button===0)begin(e,e,e.pointerId,e.pointerType||'mouse');});
+ // Touch Events let an early swipe keep the browser's horizontal pan, and
+ // only cancel the first post-hold move if it is still cancelable.
+ strip.addEventListener('touchstart',e=>{if(e.touches.length===1){const t=e.changedTouches[0];if(t)begin(e,t,t.identifier,'touch');}},{passive:true});
 }
+consoleBank.addEventListener('pointerdown',()=>{deskChannelClickUntil=0;},true);
 consoleBank.addEventListener('click',e=>{if(performance.now()<deskChannelClickUntil&&e.detail){e.preventDefault();e.stopImmediatePropagation();}},true);
 function renderMixerConsole(){
  if(viewerDock.hidden||viewMode!=='mixer-console')return;
@@ -5241,7 +5343,7 @@ function renderMixerConsole(){
 
 let viewerMixerKey='',viewerSpectrumLast=-Infinity;
 const viewerFFT=[new Float32Array(4096),new Float32Array(4096)];
-const stripSpectrogram=createMasterSpectrogram(),stripSpecColumns=96,stripSpecRows=96,stripSpecPeriod=50;
+const stripSpectrogram=createMasterSpectrogram({rainbowFloor:-95,rainbowOffset:-20*Math.log10(.42/2)}),stripSpecColumns=96,stripSpecRows=96,stripSpecPeriod=50;
 const stripSpecHistory=new Uint16Array(stripSpecColumns*stripSpecRows);
 let stripSpecPalette=null,stripSpecHasFrames=false,stripSpecChannel=null,stripSpecContext=null,stripSpecMeters=null;
 function selectedViewerChannel(channels=orderedDisplayRows()){
@@ -5662,30 +5764,18 @@ viewerView.onchange=event=>{
  }else{
   orbit.hide();syncViewerControls(null);
   if(!viewerFrame.getAttribute('src')){
-   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=dec31-listen-floor-native-r1';
+   viewerFrame.loading='eager';viewerFrame.src='./dub-viewer/embed.html?v=jan2-release-r1';
   }else if(commitViewerFrame()){registerViewerControls();linkDubViewer();}
  }
 };
-// A committed pointer selection hands the shortcut keys back to the
-// workspace; keep focus during keyboard stepping through a native select.
-function returnMenuFocusOnChange(select,returnFocus){
- let stepping=false;
- select.addEventListener('pointerdown',()=>{stepping=false});
- select.addEventListener('keydown',e=>{
-  stepping=!e.ctrlKey&&!e.metaKey&&!e.altKey&&
-   (['ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key)||e.key.length===1&&e.key!==' ');
- });
- select.addEventListener('keyup',()=>{stepping=false});
- select.addEventListener('blur',()=>{stepping=false});
- select.addEventListener('change',()=>{
-  if(!stepping&&document.activeElement===select&&!document.querySelector('dialog[open]'))returnFocus();
- });
-}
 const focusViewerWorkspace=()=>{if(!viewerDock.hidden){viewerDock.tabIndex=-1;viewerDock.focus({preventScroll:true});}};
-returnMenuFocusOnChange(viewerView,focusViewerWorkspace);
+const workspaceFocus=createWorkspaceFocus({
+ inScope:(control,doc)=>doc!==document||!!control.closest('.studio,#pluginWindows,#insertFlyout,#dubRoomFloat,#dubRoomCollab'),
+ focusWorkspace:()=>{if(!viewerDock.hidden)focusViewerWorkspace();else{const workspace=document.querySelector('.studio');workspace.tabIndex=-1;workspace.focus({preventScroll:true});}},
+ blocked:()=>!!(fly||activeCommand||document.querySelector('dialog[open],[data-desk-color-popover]:not([hidden])')||!$('beatTapPanel').hidden&&$('beatTapPanel').contains(document.activeElement)||!soundMenu.hidden&&soundMenu.contains(document.activeElement)),
+ onCommit:(control,doc)=>{if(doc===document&&activeCommand?.panel.contains(control)&&control.matches('select'))closeCommands();}
+});
 waterfallStyle.onchange=()=>{if(!isWaterfallView(viewMode))return;viewMode=waterfallStyle.value;try{localStorage.setItem('dub-waterfall-style',viewMode);}catch{}viewerView.onchange(null);};
-returnMenuFocusOnChange(waterfallStyle,focusViewerWorkspace);
-for(const name of ['masterSpecZoom'])returnMenuFocusOnChange($(name),()=>{if(!viewerDock.hidden)focusViewerWorkspace();else $('scroll').focus({preventScroll:true});});
 
 const UNIVERSAL_PALETTES=['blue','warm','heat','rainbow'];
 const PLUGIN_PALETTES={blue:['#76b6ff','#155fbd'],warm:['#ffc078','#965315'],heat:['#b8de55','#39751c'],rainbow:['#5db9d5','#166989']};
@@ -5737,7 +5827,7 @@ const viewerDryMix=strips=>strips.every(s=>!(s.fx??[]).some(f=>f.on&&f.type&&!['
 const viewerLowMemory=()=>navigator.maxTouchPoints>0||Number.isFinite(navigator.deviceMemory)&&navigator.deviceMemory<=4;
 async function viewerDryPCM(strips,rate,key,target,historySpan,prefetch){
  const totalFrames=Math.ceil(sessionMixBounds(strips).end*rate),pad=Math.min(2.4,Math.max(0,Number(prefetch)||0));
- const base=Math.min(totalFrames,Math.max(0,Math.floor((target-Math.min(6,Math.max(0,Number(historySpan)||0))-.8-pad)*rate))),end=Math.min(totalFrames,Math.ceil((target+pad)*rate)+1);
+ const base=Math.min(totalFrames,Math.max(0,Math.floor((target-Math.min(8,Math.max(0,Number(historySpan)||0))-.8-pad)*rate))),end=Math.min(totalFrames,Math.ceil((target+pad)*rate)+1);
  if(end<=base)return null;
  if(viewerDryKey!==key){viewerDryKey=key;viewerDryRevision=++viewerMixRevision;viewerWindowCache=null;}
  const revision=viewerDryRevision;
@@ -5772,14 +5862,14 @@ async function viewerAcquireMix(strips,rate,key,allowRender=true){
  }
  return viewerMixCache&&viewerMixCache.key===key&&key===rate+'|'+viewerMixKey(audioRenderRouting())?viewerMixCache:null;
 }
-let viewerRadarCache=null,viewerRadarJob=null,viewerRadarToken=0;
+let viewerRadarCache=null,viewerRadarPartial=null,viewerRadarJob=null,viewerRadarToken=0;
 const radarBusy=()=>running||recording||recStarting||saving||!!sweepVoice;
 const radarCurrent=(key,revision)=>(viewerMixCache?.revision===revision&&viewerMixCache?.key===key||viewerRadarCache?.revision===revision&&viewerRadarCache?.key===key)&&key===sessionRenderRate()+'|'+viewerMixKey(audioRenderRouting());
 function radarStatus(status,reason){return {status,reason};}
 function radarResult(result,key,revision,rate){
  return {...result,status:'ready',revision,rate,seekableDuration:sessionTail(),source:'Rendered master mix (stock routing + FX, including tails)',isCurrent:()=>!recording&&!recStarting&&!saving&&!sweepVoice&&radarCurrent(key,revision)};
 }
-function measureViewerRadar(entry){
+function measureViewerRadar(entry,valid=()=>radarCurrent(entry.key,entry.revision)){
  return new Promise((resolve,reject)=>{
   let worker,timeout=0,position=0,done=false;
   const {mix,key,revision}=entry,rate=mix.sampleRate,token=++viewerRadarToken;
@@ -5791,7 +5881,7 @@ function measureViewerRadar(entry){
    worker.onerror=()=>end(null,Error('Loudness history worker unavailable.'));
    worker.onmessage=({data})=>{
     if(data?.token!==token||done)return;
-    if(radarBusy()||!radarCurrent(key,revision)){end(null);return;}
+    if(radarBusy()||!valid()){end(null);return;}
     if(data.type==='error'){end(null,Error(data.error));return;}
     if(data.type==='result'){end(data.result);return;}
     if(data.type!=='ack')return;
@@ -5804,29 +5894,60 @@ function measureViewerRadar(entry){
   }catch(error){end(null,error);}
  });
 }
-async function viewerLoudnessHistory(){
+const radarKeyCurrent=(key)=>!recording&&!recStarting&&!saving&&!sweepVoice&&key===sessionRenderRate()+'|'+viewerMixKey(audioRenderRouting());
+function partialRadarResult(entry,key,totalSeconds,reason,retry=false){
+ return {...entry.result,status:'partial',revision:entry.revision,duration:totalSeconds,coverageSeconds:entry.result.duration,seekableDuration:sessionTail(),integrated:null,integratedState:'unmeasured',integratedReason:null,source:'Measured initial master mix',reason,retry,isCurrent:()=>radarKeyCurrent(key)};
+}
+async function viewerLoudnessHistory(onProgress){
  if(recording||recStarting||saving||sweepVoice)return radarStatus('paused-required','Stop recording or the signal generator before measuring the programme.');
  const strips=audioRenderRouting(),rate=sessionRenderRate(),key=rate+'|'+viewerMixKey(strips);
  if(!strips.some(t=>t.kind==='track'&&t.clips?.some(c=>(c.length??c.buffer.duration)>0)))return radarStatus('empty','Import audio or render MIDI instruments before measuring the master mix.');
  const ready=viewerRadarCache;
  if(ready&&ready.key===key&&radarCurrent(key,ready.revision))return radarResult(ready.result,key,ready.revision,rate);
- if(radarBusy())return radarStatus('paused-required','Pause transport to measure the whole master mix; no partial live history is substituted.');
+ const totalFrames=Math.ceil(sessionMixBounds(strips).tailEnd*rate),totalSeconds=totalFrames/rate;
+ const prior=viewerRadarPartial?.key===key?viewerRadarPartial:null;
+ const partial=(reason,retry=false)=>prior?partialRadarResult(prior,key,totalSeconds,reason,retry):radarStatus('paused-required',reason);
+ if(radarBusy())return partial('Live master active · whole-song analysis completes while stopped.',true);
  if(viewerRadarJob){
-  if(viewerRadarJob.key===key)return viewerRadarJob.promise;
+  if(viewerRadarJob.key===key){
+   if(typeof onProgress==='function'){viewerRadarJob.listeners.add(onProgress);if(prior)onProgress(partialRadarResult(prior,key,totalSeconds,'Measuring the remainder…'));}
+   return viewerRadarJob.promise;
+  }
   return radarStatus('stale','The mix changed; retry after the pending measurement finishes.');
  }
- const job={key,promise:null};
+ const job={key,promise:null,listeners:new Set(typeof onProgress==='function'?[onProgress]:[])};
+ const publish=result=>{for(const listener of job.listeners)try{listener(result);}catch{}};
  job.promise=(async()=>{
+  // Paint the view before graph construction. A real bounded prefix is
+  // available before allocating a whole-song stereo output buffer.
+  await new Promise(resolve=>setTimeout(resolve,0));
+  let measured=prior;
+  if(!measured&&totalFrames>rate*4&&!radarBusy()&&radarKeyCurrent(key)&&viewerMixCache?.key!==key){
+   try{
+    const snapshot=previewMixWindow(strips,0,Infinity,Infinity);
+    const mix=await renderSessionMix(snapshot,rate,{prefixFrames:4*rate});
+    if(!radarBusy()&&radarKeyCurrent(key)){
+     const revision=++viewerMixRevision,result=await measureViewerRadar({mix,key,revision},()=>radarKeyCurrent(key));
+     if(result&&!radarBusy()&&radarKeyCurrent(key)){
+      measured=viewerRadarPartial={key,revision,result};
+      publish(partialRadarResult(measured,key,totalSeconds,'First '+result.duration.toFixed(1)+' seconds measured · measuring the remainder…'));
+     }
+    }
+   }catch{} // The original full renderer remains the independent fallback.
+  }
+  const fallback=(reason,retry=false)=>measured&&radarKeyCurrent(key)?partialRadarResult(measured,key,totalSeconds,reason,retry):radarStatus('unavailable',reason);
+  if(!radarKeyCurrent(key))return radarStatus('stale','Mix changed before measurement.');
+  if(radarBusy())return fallback('Live master active · whole-song analysis completes while stopped.',true);
   const entry=await viewerAcquireMix(strips,rate,key,!radarBusy());
-  if(!entry)return radarStatus('unavailable','The complete stock mix could not be rendered (including any effect tails). No loudness has been estimated.');
-  if(radarBusy()||!radarCurrent(key,entry.revision))return radarStatus('stale','Transport or mix changed before measurement.');
+  if(!entry)return fallback('The complete master mix could not be rendered; unmeasured regions and integrated loudness are left blank.');
+  if(radarBusy()||!radarCurrent(key,entry.revision))return fallback('Transport or mix changed before measurement.',true);
   try{
    const result=await measureViewerRadar(entry);
-   if(!result||radarBusy()||!radarCurrent(key,entry.revision))return radarStatus('stale','Transport or mix changed during measurement.');
-   viewerRadarCache={key,revision:entry.revision,result};
+   if(!result||radarBusy()||!radarCurrent(key,entry.revision))return fallback('Transport or mix changed during measurement.',true);
+   viewerRadarCache={key,revision:entry.revision,result};viewerRadarPartial=null;
    if(viewerLowMemory()&&entry.mix.length*entry.mix.numberOfChannels*4>16*1024**2&&viewerMixCache===entry)viewerMixCache=null;
    return radarResult(result,key,entry.revision,rate);
-  }catch(error){return radarStatus('unavailable',String(error?.message??error));}
+  }catch(error){return fallback(String(error?.message??error));}
  })().finally(()=>{if(viewerRadarJob===job)viewerRadarJob=null;});
  viewerRadarJob=job;return job.promise;
 }
@@ -5837,7 +5958,7 @@ async function viewerSeekPCM(target,{prefetch=0,historySpan=6,warmOnly=false}={}
  const bytes=Math.ceil(sessionMixBounds(strips).tailEnd*rate)*8;
  if(viewerMixCache?.key!==key&&viewerLowMemory()&&(bytes>32*1024**2||warmOnly&&bytes>8*1024**2)){if(!warmOnly)status('History preview paused to protect memory in this long FX session. Audio and saved session remain unchanged.');return null;}
  if(!await viewerAcquireMix(strips,rate,key))return null;
- const mix=viewerMixCache.mix,pad=Math.min(2.4,Math.max(0,Number(prefetch)||0)),base=Math.min(mix.length,Math.max(0,Math.floor((target-Math.min(6,Math.max(0,Number(historySpan)||0))-.8-pad)*rate))),end=Math.min(mix.length,Math.ceil((target+pad)*rate)+1);
+ const mix=viewerMixCache.mix,pad=Math.min(2.4,Math.max(0,Number(prefetch)||0)),base=Math.min(mix.length,Math.max(0,Math.floor((target-Math.min(8,Math.max(0,Number(historySpan)||0))-.8-pad)*rate))),end=Math.min(mix.length,Math.ceil((target+pad)*rate)+1);
  // Every FFT window must have real PCM coverage; only time outside the mix
  // is known silence. Pending scrub requests can share the validated revision.
  if(arrowScrub?.viewer)arrowScrub.previewRevision=viewerMixCache.revision;
@@ -5846,27 +5967,33 @@ async function viewerSeekPCM(target,{prefetch=0,historySpan=6,warmOnly=false}={}
 }
 function viewerApi(){try{return viewerFrame.contentWindow?.dubMixViewer;}catch{return null;}}
 function seekViewerHistory(time,phase){
- if(phase==='cancel'){viewerHistoryScrub=null;paintTransport();return true;}
- if(viewerDock.hidden||viewerFrame.hidden||!['listen','depth-surface'].includes(viewMode)||!editOK()||!sessionTail()||!Number.isFinite(time))return false;
+ if(phase==='cancel'){viewerHistoryScrub=null;paintTransport();viewerApi()?.cancelScrub?.();return true;}
+ if(viewerDock.hidden||viewerFrame.hidden||!['listen','2d','depth','depth-waterfall','depth-hybrid','depth-surface','scope','scope-trace'].includes(viewMode)||!editOK()||!sessionTail()||!Number.isFinite(time))return false;
  const t=limit(time,0,sessionTail());
- if(phase==='preview'){viewerHistoryScrub=t;paintTransport();if(viewMode==='depth-surface')viewerApi()?.scrubAt?.(t,viewerReadyRevision());return true;}
+ if(phase==='preview'){viewerHistoryScrub=t;paintTransport();if(viewMode!=='listen')viewerApi()?.scrubAt?.(t,viewerReadyRevision());return true;}
  if(phase==='commit'){viewerHistoryScrub=null;cueSpecTime(t);return true;}
  return false;
 }
 let viewerClockEpoch=null,viewerClockRevision=null;
-function viewerSessionClock(){
+function viewerSessionClock({loudnessHistory=false}={}){
  const sweepOnly=!!(sweepVoice&&!running),epoch=sweepOnly?viewerEpoch+':sweep':viewerEpoch;
  if(viewerClockEpoch!==epoch){viewerClockEpoch=epoch;viewerClockRevision=viewerReadyRevision();}
  const t=viewerHistoryScrub??(arrowScrub?.viewer?arrowScrub.position:((specScrub?.moved||specScrub?.pointerType!=='touch')?specScrub?.time:undefined));
  const seconds=sweepOnly&&audio?Math.max(0,audio.currentTime-sweepVoice.startedAt):t??(running||recording?audiblePosition():position());
- return {seconds,bpm:bpm(),gridIndex:sweepOnly?null:indexAt(seconds),duration:sessionTail(),scrubbing:Number.isFinite(t),running:!!(running||sweepVoice)&&audio?.state==='running',epoch,previewRevision:arrowScrub?.viewer?arrowScrub.previewRevision:viewerClockRevision};
+ // The viewer tap is on Master before the device presentation delay.
+ // The engine origin already includes the common mixer PDC at Master.
+ // Exclude ambiguous timeline mappings (loops/capture/scrub/generator).
+ const historyEligible=loudnessHistory&&running&&audio?.state==='running'&&!recording&&!recStarting&&!saving&&!sweepVoice&&!micActive()&&!playableQuickInputs()&&!(loopEnabled&&validLoop())&&!Number.isFinite(t)&&!ringingTail;
+ const livePass=JSON.stringify([playGeneration,viewerEpoch,origin,audio?.sampleRate]);
+ const liveTimeline=historyEligible?{pass:livePass+'|'+viewerMixKey(audioRenderRouting()),livePass,origin,rate:audio.sampleRate,startFrame:Math.ceil((origin+offset)*audio.sampleRate-1e-6),duration:sessionTail()}:null;
+ return {seconds,bpm:bpm(),gridIndex:sweepOnly?null:indexAt(seconds),duration:sessionTail(),scrubbing:Number.isFinite(t),running:!!(running||sweepVoice)&&audio?.state==='running',epoch,livePass,liveTimeline,previewRevision:arrowScrub?.viewer?arrowScrub.previewRevision:viewerClockRevision};
 }
 function paintViewerPosition(){
  if(viewerDock.hidden)return;const {seconds:t,duration:D}=viewerSessionClock(),out=$('dubViewerPosition'),text=clockTime(t,1)+' / '+clockTime(D,1);
- if(out.textContent!==text)out.textContent=text;if(out.dataset.seconds!==String(t))out.dataset.seconds=String(t);
+ setLiveText(out,text);if(out.dataset.seconds!==String(t))out.dataset.seconds=String(t);
  if(viewMode==='mixer-console'){
   const {index,barNumber,pre}=beatReadout(t,indexAt,sig()[0]),elapsed=timelineClock(t),txt=rulerMode==='time'?elapsed:pre?'PRE · '+elapsed:String(barNumber).padStart(3,'0')+'.'+(index+1)+' · '+elapsed;
-  if($('clock').textContent!==txt)$('clock').textContent=txt;
+  setLiveText($('clock'),txt);
  }
 }
 const viewerSeek=t=>{if(!recording&&!recStarting&&!saving&&Number.isFinite(t))loc(Math.min(sessionTail(),Math.max(0,t)),true);};
@@ -5913,6 +6040,7 @@ function readyViewerFrame(){
  viewerReadyDocument=doc;
  try{
  lockWorkspaceGestures(doc);
+ workspaceFocus.install(doc);
  doc.defaultView?.addEventListener('keydown',viewerTransportKeys,true);
  doc.addEventListener('focusout',clearTransportPlotFocus,true);
  doc.addEventListener('pointerdown',clearTransportPlotFocus,true);
@@ -6036,7 +6164,7 @@ function rotary(track,label,min,max,step,read,format,update,reset,historyKey=lab
  const panReset=label==='Pan',resetModifier=panReset?faderResetModifier:timelineGroupModifier;
  const wrap=E('div','knob'), caption=E('span'), face=E('button','rotary fx-knob'), value=E('output','rotaryvalue');caption.textContent=label;face.type='button';face.setAttribute('role','slider');face.setAttribute('aria-label',track.name+' '+label);face.setAttribute('aria-valuemin',min);face.setAttribute('aria-valuemax',max);face.title='Drag up/down or sideways · scroll when focused · arrow keys · double-tap or Control-click to reset';const marker=E('i','fx-knob-indicator');marker.setAttribute('aria-hidden','true');face.append(marker);wrap.append(caption,face,value);
  if(panReset){face.dataset.panReset='';face.title='Drag to pan · Control-click or Command-click to center';}
- const paint=()=>{const v=limit(read(),min,max),a=dialPosition(v,min,max,reset)*135;face.style.setProperty('--turn',a+'deg');face.style.setProperty('--p',String((a/135+1)/2));face.style.setProperty('--pan-start',(Math.min(a,0)+135)+'deg');face.style.setProperty('--pan-end',(Math.max(a,0)+135)+'deg');face.style.setProperty('--pan-lit',a===0?'0':'1');value.textContent=format(v);face.setAttribute('aria-valuenow',String(+v.toFixed(2)));face.setAttribute('aria-valuetext',value.textContent)};
+ const paint=()=>{const v=limit(read(),min,max),a=dialPosition(v,min,max,reset)*135;face.style.setProperty('--turn',a+'deg');face.style.setProperty('--p',String((a/135+1)/2));face.style.setProperty('--pan-start',(Math.min(a,0)+135)+'deg');face.style.setProperty('--pan-end',(Math.max(a,0)+135)+'deg');face.style.setProperty('--pan-lit',a===0?'0':'1');setLiveText(value,format(v));face.setAttribute('aria-valuenow',String(+v.toFixed(2)));face.setAttribute('aria-valuetext',value.textContent)};
  const set=(v,gesture=null)=>{const next=limit(Math.round(v/step)*step,min,max);if(Math.abs(next-read())>1e-7)applyMixerGesture(track,historyKey,()=>update(next),gesture);paint();if(panReset)for(const v of panViews.get(track)??[]){if(v!==wrap){if(v.isConnected)v.refreshLevel();else panViews.get(track).delete(v);}}};
  let lastTouch=0,knobFrame=0,nextValue=null,wheelRemainder=0,pointerGesture=null;
  const commit=()=>{if(knobFrame)cancelAnimationFrame(knobFrame);knobFrame=0;if(nextValue!==null){const v=nextValue;nextValue=null;set(v,pointerGesture);}};
@@ -6433,7 +6561,9 @@ async function importFiles(list,targetId,dropAt=null,{resumePending=false}={}){
  if(!list.length||recording||saving||importing)return;
  const start=targetId===null?null:tracks.find(t=>t.id===(targetId??active));const fail=[];let count=0,stems=0,ignored=0,shown='',initialInstrumental=null;
  const instrumental=instrumentalTrack(),roomToken=roomMedia?.hostToken(),roomProject=currentProject,roomEpoch=recoveryEpoch;
- importing=true;buttons();$('importBtn').textContent='Importing…';
+ importing=true;
+ if(!running&&!recording&&playStartPending!==null){playGeneration++;playStartPending=null;playAfterImport=true;}
+ buttons();$('importBtn').textContent='Importing…';
  let notesOnly=0,incomingInstrumental=null,secured=resumePending;
  try{
   // Originals are made durable before decoding or exposing imported clips.
@@ -6520,6 +6650,7 @@ async function importFiles(list,targetId,dropAt=null,{resumePending=false}={}){
   const visibleStamp=count?projectStamp():null,notSaved=count&&(hasPendingRecoveryMedia()||visibleStamp!==recoveryStamp&&visibleStamp!==projectSavedStamp);
   status((count&&stems===count?stems+' '+(stems===1?'stem':'stems')+' added':count===1?'Imported to '+shown:count?count+' files added':'Import failed')+(notesOnly?' · '+notesOnly+' MIDI '+(notesOnly===1?'clip':'clips')+' kept as notes only (audio preview unavailable)':'')+(ignored?' · '+ignored+' non-audio '+(ignored===1?'entry':'entries')+' skipped':'')+(fail.length?' · '+fail.length+' not imported: '+fail[0].slice(0,140):'')+(notSaved?' · Not saved in this browser; keep this tab open and use File → Save.':''));
  }finally{
+  const resume=playAfterImport;playAfterImport=false;
   importing=false;$('importBtn').textContent='Import';buttons();renderStatus();
   const importEpoch=recoveryEpoch,importProject=currentProject;
   const backgroundAnalysis=()=>{if(recoveryEpoch!==importEpoch||currentProject!==importProject)return;
@@ -6538,8 +6669,8 @@ async function importFiles(list,targetId,dropAt=null,{resumePending=false}={}){
    roomMedia?.queueGuide(roomToken,{current:()=>currentProject===roomProject&&recoveryEpoch===roomEpoch&&instrumentalTrack()?.clips.some(c=>c===clip),print:()=>printRoomClip(clip)});
   }
   setTimeout(nextCopy,0);
-  const resume=playAfterImport;playAfterImport=false;
   if(resume&&count&&!running)void transportPlay();
+  else if(resume&&!count&&!running)status('Queued playback canceled: import added no audio.');
  }
  return {count,fail};
 }
@@ -7902,7 +8033,7 @@ if(typeof ResizeObserver!=='undefined'){
 
 const pluginKey=(t,i)=>String(t.id)+':'+i;
 const pluginSlot=(t,i)=>document.querySelector('[data-slot-track="'+t.id+'"][data-slot-kind="insert"][data-slot-index="'+i+'"]');
-function closePluginWindow(k,restore=false){
+function closePluginWindow(k,restore=false,closeEvent=null){
  const w=pluginWindows.get(k);if(!w)return;stopBandAuditionIn(w.root);
  if(fly&&w.root.contains(fly.anchor))closeInsertMenu(false);
  w.bodyFitObserver?.disconnect();pluginWindows.delete(k);w.root.remove();
@@ -7910,6 +8041,7 @@ function closePluginWindow(k,restore=false){
  if(restore){
   const front=[...pluginWindows.values()].sort((a,b)=>Number(a.root.style.zIndex||0)-Number(b.root.style.zIndex||0)).at(-1);
   (front?.close||pluginSlot(w.t,w.i)||$('mixerBtn'))?.focus({preventScroll:true});
+  if(closeEvent)workspaceFocus.finishPointerCommit(closeEvent);
  }
 }
 function renderPluginWindow(w){
@@ -7952,7 +8084,7 @@ function createPluginShell(t,i,{embedded=false}={}){
   root.classList.toggle('viewer-plugin-collapsed',on);body.hidden=tools.hidden=on;
   close.textContent=on?'＋':'×';close.title=on?'Show plug-in controls':'Hide plug-in controls';close.setAttribute('aria-label',close.title);
  };
- const close=control('×','Close plug-in window',()=>embedded?setCollapsed(!body.hidden):closePluginWindow(key(),true));
+ const close=control('×','Close plug-in window',e=>embedded?setCollapsed(!body.hidden):closePluginWindow(key(),true,e));
  const change=control('Change','Change effect',()=>openInsertMenu(slot.t,slot.i,change));change.setAttribute('aria-haspopup','dialog');
  tools.append(actionFooter,change,control('Remove','Remove effect',()=>{
   const current=slot.t,index=slot.i;
@@ -8135,7 +8267,7 @@ function closeInsertMenu(restoreFocus=true){
   else if(inViewerStrip&&viewMode==='channel-strip'&&!document.querySelector('dialog[open]'))focusViewerWorkspace();
  }
 }
-async function applyFlyout(type,action,edition){
+async function applyFlyout(type,action,edition,commitEvent=null){
  if(!fly)return;const {track,i,anchor,inViewerStrip}=fly, name=track.name, inMixer=!!anchor.closest('#mixerDialog'), f=track.fx[i];
  const requested=action==='bypass'&&!f.on?f.type:type;
  if(audio&&['dubpitch','gate','limiter','proDeEsser','dubcomp','comp','proSaturation','multiband'].includes(requested)){
@@ -8152,6 +8284,10 @@ async function applyFlyout(type,action,edition){
  }else if(action==='choose'&&f.type)openPluginWindow(track,i);
  else if(!inMixer)document.querySelector('[data-slot-track="'+track.id+'"][data-slot-kind="insert"][data-slot-index="'+i+'"]')?.focus();
  status(name+' · Insert '+(i+1)+(f.type?' · '+insertTitle(f,INSERTS)+(f.on?'':' bypassed'):' · cleared'));
+ // A worklet-backed choice can complete after the click's propagation and
+ // deferred focus task. Finish the same pointer claim after the actual
+ // menu closes; a newer pointer/Tab/editor invalidates the claim.
+ if(commitEvent)workspaceFocus.finishPointerCommit(commitEvent);
 }
 function positionInsertMenu(){
  if(!fly)return;const root=$('insertFlyout'),anchor=fly.anchor;if(!anchor.isConnected){closeInsertMenu(false);return}
@@ -8180,7 +8316,7 @@ function renderInsertMenu(){
  root.replaceChildren();root.hidden=false;root.dataset.depth=cat?'2':'1';
  const header=E('div','fx-head'),title=E('strong');title.textContent=track.name+' · Insert '+(i+1);header.append(title);header.append(control('×','Close effect menu',()=>closeInsertMenu()));root.append(header);
  if(f.type){const current=E('div','fx-current'),name=E('span');name.textContent=insertTitle(f,INSERTS)+(f.on?'':' · bypassed');current.append(name);
-  current.append(control(f.on?'Bypass':'Enable','Toggle selected insert bypass',()=>applyFlyout('', 'bypass')),control('Controls','Open effect controls',()=>{closeInsertMenu(false);openPluginWindow(track,i)}),control('Remove','Remove effect from this insert',()=>applyFlyout('','clear')));root.append(current);}
+  current.append(control(f.on?'Bypass':'Enable','Toggle selected insert bypass',e=>applyFlyout('', 'bypass',undefined,e)),control('Controls','Open effect controls',()=>{closeInsertMenu(false);openPluginWindow(track,i)}),control('Remove','Remove effect from this insert',e=>applyFlyout('','clear',undefined,e)));root.append(current);}
  const columns=E('div','fx-columns');
  function pane(label,crumb){const el=E('div','fx-pane'),h=E('div','fx-label');h.textContent=label;if(crumb){const back=control('‹ '+crumb,'Back to '+crumb,()=>{fly.category=null;renderInsertMenu()});back.classList.add('fx-back');el.append(back)}el.append(h);columns.append(el);return el;}
  function row(el,label,fn,selected=false,forward=false){const b=control(label,label,fn);b.className='fx-choice';if(selected)b.setAttribute('aria-pressed','true');
@@ -8191,11 +8327,11 @@ function renderInsertMenu(){
   const e=pane(cat.name,'effect type');
   for(const id of cat.essentials){
    const title=INSERTS[id].title;
-   row(e,title,()=>applyFlyout(id,'choose'),f.type===id&&!proInsert(f));
+   row(e,title,event=>applyFlyout(id,'choose',undefined,event),f.type===id&&!proInsert(f));
   }
   for(const id of cat.pro){
    const [,title,scene]=proPickerItems.get(id);
-   row(e,title,()=>applyFlyout(id,'choose','pro'),f.type===id&&!!proInsert(f));
+   row(e,title,event=>applyFlyout(id,'choose','pro',event),f.type===id&&!!proInsert(f));
    e.lastElementChild.dataset.proInsert='';e.lastElementChild.title=scene+' · Mix Stage Pro';
   }
   if(cat.name==='Dynamics'){
@@ -8276,7 +8412,6 @@ for(const trigger of document.querySelectorAll('.command-bar .menu-trigger[aria-
   if(panel.contains(document.activeElement)||document.activeElement===trigger||document.activeElement===document.body)focusTimelineTransport();
   else closeCommands();
  };
- for(const select of panel.querySelectorAll('select'))returnMenuFocusOnChange(select,focusTimelineTransport);
  panel.onkeydown=e=>{
   if(e.key!=='ArrowDown'&&e.key!=='ArrowUp'||e.target instanceof HTMLSelectElement)return;
   const elements=[...panel.querySelectorAll('button:not(:disabled),select')],index=elements.indexOf(document.activeElement);
@@ -8724,22 +8859,8 @@ function shiftFollowEdit(){
 }
 for(const ev of ['pointerdown','wheel','blur'])window.addEventListener(ev,()=>{revealShift=null;},true);
 
-// A pointer press makes a one-shot command; it should not leave Space
-// activating the same button. Keyboard focus and modal menus stay native.
-document.addEventListener('click',e=>{
- if(!e.detail||!(e.target instanceof Element))return;
- const button=e.target.closest('button:not([role=slider])');
- if(button?.closest('.desk-color-hit,[data-desk-color-popover]'))return;
- if(!button||!e.composedPath().some(el=>el instanceof Element&&el.matches('.studio,#pluginWindows,#insertFlyout')))return;
- queueMicrotask(()=>{
-  if((document.activeElement!==button&&document.activeElement!==document.body)||fly||activeCommand||document.querySelector('dialog[open]'))return;
-  if(!viewerDock.hidden)focusViewerWorkspace();
-  else{
-   const workspace=document.querySelector('.studio');
-   workspace.tabIndex=-1;workspace.focus({preventScroll:true});
-  }
- });
-});
+// Delegated; includes dynamically rebuilt plugin and channel controls.
+workspaceFocus.install(document);
 const beatTapPanel=$('beatTapPanel');
 let beatTaps=[],beatTapClock=null,beatTapUnit=null,beatTapResult=null,beatTapFlash=0;
 function paintBeatTapPreview(){
@@ -9145,22 +9266,31 @@ function handleMixShortcuts(e){
  return true;
 }
 const isSpaceTransportKey=e=>[' ','Spacebar','Space','UIKeyInputSpace'].includes(e.key)||e.code==='Space'||e.keyCode===32;
-let spaceKeyDown=false,beatTapSpaceOwned=false;
-window.addEventListener('keydown',e=>{if(isSpaceTransportKey(e))spaceKeyDown=true;},true);
+let spaceKeyDown=false,beatTapSpaceOwned=false,transportSpaceOwned=false;
+// Host and same-origin Viewer share one physical Space press. Focus can
+// cross the frame while the key is held; blur is not a key release.
+function rememberTransportSpaceDown(e){
+ if(!isSpaceTransportKey(e))return;
+ if(!e.repeat){beatTapSpaceOwned=false;transportSpaceOwned=false;}
+ spaceKeyDown=true;
+}
+window.addEventListener('keydown',rememberTransportSpaceDown,true);
 function releaseTransportSpace(e){
  if(!isSpaceTransportKey(e))return;
- const down=spaceKeyDown;spaceKeyDown=false;
- if(beatTapSpaceOwned){beatTapSpaceOwned=false;e.preventDefault();e.stopImmediatePropagation();return;}
+ const down=spaceKeyDown,owned=beatTapSpaceOwned||transportSpaceOwned;
+ spaceKeyDown=beatTapSpaceOwned=transportSpaceOwned=false;
+ if(owned){e.preventDefault();e.stopImmediatePropagation();return;}
+ // Keep keyup-only compatibility, but never repeat a handled keydown.
  if(!down&&handleBeatTapKeys(e)){beatTapSpaceOwned=false;return;}
  if(!down)handleTransportKeys(e);
 }
 window.addEventListener('keyup',releaseTransportSpace,true);
-window.addEventListener('blur',()=>{spaceKeyDown=false;beatTapSpaceOwned=false;});
 function handleTransportKeys(e){
  if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return false;
  const enter=['Enter','Return','UIKeyInputReturn'].includes(e.key)||['NumpadEnter','Enter'].includes(e.code)||e.keyCode===13;
  const space=isSpaceTransportKey(e);
- if(!enter&&!space)return false;
+ if(!enter&&!space||e.defaultPrevented)return false;
+ if(workspaceFocus.keyboardOwns(e))return false;
  if(!beatTapPanel.hidden&&(space||enter&&e.target?.closest?.('#beatTapPanel')))return false;
  if(activeCommand||fly)return false;
  const target=e.composedPath?.()[0]??e.target;
@@ -9169,6 +9299,7 @@ function handleTransportKeys(e){
  if(typingInShortcutField(e)||document.querySelector('dialog[open]')||target?.ownerDocument?.querySelector('dialog[open]'))return false;
  try{if(target?.matches?.('select:open'))return false;}catch{}
  e.preventDefault();e.stopImmediatePropagation();
+ if(space&&e.type==='keydown')transportSpaceOwned=true;
  if(!viewerDock.hidden){
   // Playback keys do not navigate a plot. Suppress only its screen-sized
   // focus paint; preserve explicit Tab/arrow focus and real controls.
@@ -9177,9 +9308,7 @@ function handleTransportKeys(e){
  }
  if(e.repeat)return true;
  if(enter)transportStop();
- else if(running||recording)transportPause();
- else if(!running&&importing){playAfterImport=!playAfterImport;if(playAfterImport)prewarmPlayback();status(playAfterImport?'Play queued for when import finishes.':'Queued playback canceled.');}
- else if(!running&&!cancelPendingPlayback()){if(target?.id==='import')importTransportFocus();void transportPlay();}
+ else requestTransportToggle(target);
  return true;
 }
 const ARROW_SCRUB_HOLD=195,ARROW_SCRUB_RATE=6,ARROW_SCRUB_GRAIN=.074;
@@ -9234,7 +9363,7 @@ function finishArrowScrub(commit){
  arrowScrub=null;clearTimeout(hold.timer);cancelAnimationFrame(hold.frame);closeScrubGrains(hold);
  if(!commit||!editOK()){
   if(hold.grains&&running&&editOK())engine(hold.start);
-  paintTransport();return;
+  paintTransport();if(hold.viewer)viewerApi()?.cancelScrub?.();return;
  }
  if(hold.position===undefined){stepPlaybackBeat(hold.direction);return;}
  const tail=sessionTail(),time=limit(hold.position,0,tail||end()),atEnd=tail>0&&time>=tail-1e-6;
@@ -9316,6 +9445,42 @@ function handleClipFadeShortcut(e){
  if(!selectedClips().some(({c})=>!c.midi))return false;
  e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)$('clipFadeEdit').click();return true;
 }
+// Track View owns its timeline navigation keys even when pointer handoff
+// focused the studio root or a lane click focused the track header.
+// Real controls, text fields, dialogs and active menus retain native Tab.
+function isTimelineTabTarget(target){
+ if(!target||target===document.body||target===document.documentElement||target===document.querySelector('.studio')||target===$('scroll')||target===document.querySelector('.editor-workspace'))return true;
+ if(target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),.plugin-window,[role=slider],[role=combobox],[role=textbox],[role=searchbox],[role=spinbutton]'))return false;
+ const control=target.closest?.('button,a[href],summary,[role=button],[role=checkbox],[role=radio],[role=switch],[role=menuitem],[role=option],[role=tab]');
+ if(control&&!control.matches('.session-marker,#tracks .clip'))return false;
+ return !!target.closest?.('.session-marker,#ticks,#tracks .clip,#tracks .lane,#tracks .masterLane,#tracks [data-track-strip]');
+}
+function handleTimelineTab(e){
+ const tab=e.key==='Tab'||e.code==='Tab',leave=e.key==='F6'||e.code==='F6';
+ if(!tab&&!leave||e.defaultPrevented||e.isComposing||e.metaKey||e.ctrlKey||
+    !viewerDock.hidden||activeCommand||fly||!beatTapPanel.hidden||!sweepPanel.hidden||document.querySelector('dialog[open]'))return false;
+ const target=e.composedPath?.()[0]??e.target;
+ if(!isTimelineTabTarget(target)||e.altKey&&e.shiftKey||leave&&(e.altKey||e.shiftKey))return false;
+ const markerFocused=!!target?.closest?.('.session-marker');
+ if(tab&&markerFocused&&e.altKey)return false;
+ // A timeline command is consumed even at the end of the track, while
+ // analysis is unavailable or when no marker exists. Never fall through
+ // into the browser's unrelated focus order.
+ e.preventDefault();e.stopImmediatePropagation();
+ if(leave){transientTabTicket++;document.querySelector('.command-bar .menu-trigger')?.focus({preventScroll:true});return true;}
+ if(markerFocused||e.shiftKey){
+  transientTabTicket++;
+  if(!stepSessionMarker(e.shiftKey))status(e.shiftKey?'No earlier marker.':'No later marker.');
+  return true;
+ }
+ // The stable scroll viewport survives clip/track redraws while the onset
+ // scan is pending; selected track, clips and edit/playhead remain unchanged.
+ $('scroll').focus({preventScroll:true});
+ if(!tabToNextTransient(e.altKey)){
+  transientTabTicket++;status(!editOK()||recording||recStarting?'Tab to Transient is unavailable during this recording or edit.':'Select an audio track with a clip to use Tab to Transient.');
+ }
+ return true;
+}
 function handleViewerToggleKey(e){
  if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||activeCommand||fly||
     document.querySelector('dialog[open]')||e.target?.ownerDocument?.querySelector('dialog[open]')||
@@ -9327,15 +9492,15 @@ function handleViewerToggleKey(e){
 }
 function viewerTransportKeys(e){
  clearTransportPlotFocus(e);
- if(isSpaceTransportKey(e))spaceKeyDown=true;
- if(handleBeatTapKeys(e)||typingInShortcutField(e)||handleViewerToggleKey(e)||handleViewerPivotKey(e)||handleViewerScrubKey(e))return;
+ rememberTransportSpaceDown(e);
+ if(handleBeatTapKeys(e)||workspaceFocus.keyboardOwns(e)||typingInShortcutField(e)||handleViewerToggleKey(e)||handleViewerPivotKey(e)||handleViewerScrubKey(e))return;
  if(!viewerDock.hidden&&!viewerFrame.hidden&&!handleTransportKeys(e)&&!handleImportShortcut(e)&&!handleProjectSaveShortcut(e)&&!handleClipboardShortcuts(e)&&!handleDeskFlipShortcut(e))handleMixShortcuts(e);
 }
 // Transport takes priority over every non-modal workspace control. Register
 // once on Window so focus changes and individual view handlers cannot steal it.
 window.addEventListener('keydown',e=>{
  clearTransportPlotFocus(e);
- if(handleBeatTapKeys(e))return;
+ if(handleBeatTapKeys(e)||workspaceFocus.keyboardOwns(e)||handleTimelineTab(e))return;
  if(e.key==='Escape'&&stripReorder){e.preventDefault();e.stopPropagation();clearStripReorder();return;}
  if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&typingInShortcutField(e))return;
  // A strip rebuild can remove an insert trigger while its picker is open.
@@ -9355,15 +9520,6 @@ document.addEventListener('keydown',e=>{
  if(handleMixShortcuts(e))return;
  if(e.metaKey)return;
  const key=e.key,mod=e.ctrlKey,step=editKeyDirection(e);
- if(key==='Tab'&&!mod&&viewerDock.hidden&&
-    (!target||target===document.body||target.closest('.session-marker,#ticks,#tracks .clip')||target===$('scroll'))&&
-    !target?.closest('input,textarea,select,[contenteditable],.plugin-window,[role=slider]')){
-  const markerFocused=!!target?.closest('.session-marker');
-  if(e.altKey&&!e.shiftKey&&!markerFocused){if(tabToNextTransient(true))e.preventDefault();}
-  else if(!e.altKey&&(e.shiftKey||markerFocused)){if(stepSessionMarker(e.shiftKey))e.preventDefault();}
-  else if(!e.altKey&&(tabToNextTransient()||(!stripOverride&&!target?.closest('#tracks .clip')&&stepSessionMarker(false))))e.preventDefault();
-  return;
- }
  if(target?.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"]),[role=slider],#dubViewDock,#metroSound,.plugin-window'))return;
  if(step&&!mod&&!e.altKey){
   e.preventDefault();

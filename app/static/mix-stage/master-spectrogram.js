@@ -1,5 +1,5 @@
 // Master spectrogram viewport independent of the arrangement timeline.
-import {mountUtilitiesSpectrogram} from './utilities-spectrogram-verbatim.js?v=dec31-rainbow-restore-r1';
+import {mountUtilitiesSpectrogram} from './utilities-spectrogram-verbatim.js?v=jan1-rainbow-calibrated-r1';
 const H=256;
 export function spectrogramWindow(total, requested, time, pixels=0, pinned){
  total=Math.max(0,Number(total)||0);
@@ -24,9 +24,9 @@ export function followSpectrogramWindow(total,requested,time,pixels,pinned,{play
  if(!Number.isFinite(previousTime)||time<=previousTime)return view;
  return {...view,start:Math.min(total-view.span,view.start+time-previousTime)};
 }
-export function createMasterSpectrogram(){
+export function createMasterSpectrogram({rainbowFloor=-83,rainbowOffset=0}={}){
  let version=0,prev=null,source=null;
- const utilities=mountUtilitiesSpectrogram({hide10k:true});
+ const utilities=mountUtilitiesSpectrogram({hide10k:true,rainbowFloor,rainbowOffset});
  function set(data,w,rows=H,known=null){
   source=data&&w?{width:w,rows}:null;
   if(source){const u=new Uint8Array(data.length);for(let i=0;i<data.length;i++)u[i]=Math.round(255*data[i]/4095);utilities.set(u,w,rows,known);}
